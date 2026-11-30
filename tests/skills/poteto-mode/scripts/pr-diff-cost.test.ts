@@ -42,6 +42,8 @@ test("reports matched test file and line changes against the merge base", () => 
     put("pkg/test_a.py", "old\nkeep\n");
     put("spec/removed.py", "one\ntwo\n");
     put("spec/move.py", "same\n");
+    put("spec/outgoing.py", "outgoing one\noutgoing two\noutgoing three\n");
+    put("lib/incoming.py", "incoming one\nincoming two");
     commit("base");
     git("switch", "-qc", "feature");
     put("pkg/test_a.py", "new\nkeep\nnew again\n");
@@ -49,6 +51,8 @@ test("reports matched test file and line changes against the merge base", () => 
     put("spec/binary", new Uint8Array([0, 1, 2]));
     rmSync(join(cwd, "spec/removed.py"));
     renameSync(join(cwd, "spec/move.py"), join(cwd, "spec/moved name.py"));
+    renameSync(join(cwd, "spec/outgoing.py"), join(cwd, "lib/outgoing.py"));
+    renameSync(join(cwd, "lib/incoming.py"), join(cwd, "lib/test_in[1].py"));
     commit("change");
     git("switch", "-q", "main");
     put("spec/base-only.py", "base only\n");
@@ -56,9 +60,11 @@ test("reports matched test file and line changes against the merge base", () => 
     put("spec/uncommitted.py", "working tree\n");
     git("add", ".");
     const result = cost("main", "feature");
-    expect(result).toContain("Tests: files +2 / -1, lines +3 / -3 (1 without text line counts).");
+    expect(result).toContain("Tests: files +3 / -2, lines +5 / -6 (1 without text line counts).");
     expect(result).toContain("`pkg/test_a.py` (test/spec filename)");
     expect(result).toContain("`spec/moved name.py` (test/spec directory)");
+    expect(result).toContain("`spec/outgoing.py` (test/spec directory)");
+    expect(result).toContain("`lib/test_in[1].py` (test/spec filename)");
     expect(result).not.toContain("base-only");
     expect(result).not.toContain("uncommitted");
   });

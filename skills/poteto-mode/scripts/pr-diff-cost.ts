@@ -9,6 +9,17 @@ function git(...args: string[]) {
   return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+function lineCounts(diff: string) {
+  const stats = diff.split("\0").slice(0, -1);
+  const lines = new Map<string, [string, string]>();
+  for (let i = 0; i < stats.length; i++) {
+    const [, added, removed, path] = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(stats[i])!;
+    if (!path) i += 2;
+    lines.set(path || stats[i], [added, removed]);
+  }
+  return lines;
+}
+
 function testMatch(path: string) {
   if (/(^|\/)(?:tests?|specs?|__tests__|__specs__)\//i.test(path)) return "test/spec directory";
   if (/(^|\/)(?:test_[^/]+|[^/]+[._-](?:test|tests|spec))(?:\.[^/.]+)+$/i.test(path)) {
@@ -94,14 +105,10 @@ function main() {
     git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`).trim()
   );
   const mergeBase = git("merge-base", base, head).trim();
-  const diff = ["diff", "--find-renames", "--no-ext-diff", "--no-textconv", "-z", mergeBase, head, "--"];
-  const status = git(...diff.slice(0, 1), "--name-status", ...diff.slice(1)).split("\0").slice(0, -1);
-  const stats = git(...diff.slice(0, 1), "--numstat", ...diff.slice(1)).split("\0").slice(0, -1);
-  const lines = new Map<string, [string, string]>();
-  for (let i = 0; i < stats.length; i++) {
-    const [, added, removed, path] = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(stats[i])!;
-    lines.set(path || stats[i += 2], [added, removed]);
-  }
+  const diff = ["--no-ext-diff", "--no-textconv", "-z", mergeBase, head, "--"];
+  const status = git("diff", "--name-status", "--find-renames", ...diff).split("\0").slice(0, -1);
+  const lines = lineCounts(git("diff", "--numstat", "--find-renames", ...diff));
+  let linesWithoutRenames: typeof lines | undefined;
 
   const matched: string[] = [];
   const unknownCi = new Set<string>();
@@ -125,7 +132,10 @@ function main() {
       matched.push(oldPath === newPath
         ? `${code(path)} (${newMatch})`
         : [oldMatch && `${code(oldPath)} (${oldMatch})`, newMatch && `${code(newPath)} (${newMatch})`].filter(Boolean).join(" → "));
-      const [added, removed] = lines.get(newPath || oldPath)!;
+      const pathCounts = kind === "R" && (!oldMatch || !newMatch)
+        ? (linesWithoutRenames ??= lineCounts(git("diff", "--numstat", "--no-renames", ...diff))).get(newMatch ? newPath : oldPath)
+        : lines.get(newPath || oldPath);
+      const [added, removed] = pathCounts!;
       binaryFiles += Number(added === "-" || removed === "-");
       if (newMatch && added !== "-") addedLines += Number(added);
       if (oldMatch && removed !== "-") removedLines += Number(removed);
