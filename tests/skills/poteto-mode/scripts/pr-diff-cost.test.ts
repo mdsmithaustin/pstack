@@ -161,6 +161,33 @@ jobs:
   });
 });
 
+test("reports workflow step reordering without counting it as additions or removals", () => {
+  withRepo(({ put, commit, cost }) => {
+    const smoke = `      - id: smoke
+        run: echo smoke
+`;
+    const integration = `      - id: integration
+        if: success()
+        run: echo integration
+`;
+    const workflow = (steps: string) => `on: push
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+${steps}`;
+    put(".github/workflows/check.yml", workflow(smoke + integration));
+    commit("base");
+    put(".github/workflows/check.yml", workflow(integration + smoke));
+    commit("reorder steps");
+    expect(cost("HEAD^")).toBe("CI: `.github/workflows/check.yml` workflow changed, job `verify` step order changed.\n");
+
+    put(".github/workflows/check.yml", workflow("      - run: echo setup\n" + integration + smoke));
+    commit("insert step");
+    expect(cost("HEAD^")).toBe("CI: `.github/workflows/check.yml` workflow changed, job `verify` steps +1 / -0.\n");
+  });
+});
+
 test("prints nothing for a source-only diff", () => {
   withRepo(({ put, commit, cost }) => {
     put("readme.md", "base\n");

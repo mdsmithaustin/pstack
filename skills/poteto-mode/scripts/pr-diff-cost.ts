@@ -87,18 +87,39 @@ function workflowChanges(before: Record<string, unknown>, after: Record<string, 
       const { id, name, uses, run } = fields(step);
       return id ?? name ?? uses ?? run;
     };
-    const steps = changes(Array.isArray(stepsBefore) ? stepsBefore : [], Array.isArray(stepsAfter) ? stepsAfter : []);
-    const removed = steps.removed.filter(step => {
-      const label = identity(step);
-      if (typeof label !== "string") return true;
-      const index = steps.added.findIndex(other => identity(other) === label);
-      if (index === -1) return true;
-      steps.added.splice(index, 1);
-      facts.push(`job ${code(job)} step changed ${code(label)}`);
-      return false;
+    const previous = Array.isArray(stepsBefore) ? stepsBefore : [];
+    const current = Array.isArray(stepsAfter) ? stepsAfter : [];
+    const remaining = new Set(current.keys());
+    const positions = previous.map(step => {
+      const index = current.findIndex((other, i) => remaining.has(i) && isDeepStrictEqual(step, other));
+      remaining.delete(index);
+      return index;
     });
-    if (steps.added.length || removed.length) {
-      facts.push(`job ${code(job)} steps +${steps.added.length} / -${removed.length}`);
+    let removed = 0;
+    let lastPosition = -1;
+    let reordered = false;
+    for (const [i, step] of previous.entries()) {
+      let position = positions[i];
+      if (position === -1) {
+        const label = identity(step);
+        if (typeof label === "string") {
+          position = current.findIndex((other, j) => remaining.has(j) && identity(other) === label);
+          if (position !== -1) {
+            remaining.delete(position);
+            facts.push(`job ${code(job)} step changed ${code(label)}`);
+          }
+        }
+        if (position === -1) {
+          removed++;
+          continue;
+        }
+      }
+      if (position < lastPosition) reordered = true;
+      lastPosition = position;
+    }
+    if (reordered) facts.push(`job ${code(job)} step order changed`);
+    if (remaining.size || removed) {
+      facts.push(`job ${code(job)} steps +${remaining.size} / -${removed}`);
     }
   }
   return facts;
