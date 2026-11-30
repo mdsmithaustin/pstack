@@ -56,7 +56,7 @@ When a bug has a cheap local test path, the whole prompt can be two words:
 /poteto-tdd implement
 ```
 
-In context, that's enough. [`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md) writes the smallest test that fails for the intended reason, then the fix, then reruns the test. If a test would need broad harness setup or brittle mocks, the skill says so and uses the closest executable check instead. Don't force a test where a real command is stronger evidence.
+In context, that's enough. [`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md#workflow) checks that the regression case fails for the intended reason before the fix and passes afterward. If a test would need broad harness setup or brittle mocks, the skill says so and uses the closest executable check instead. Don't force a test where a real command is stronger evidence.
 
 ## Load the TypeScript rules by name
 
