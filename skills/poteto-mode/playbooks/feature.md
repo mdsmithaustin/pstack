@@ -18,7 +18,7 @@
    - **Shared mutable state.** Default to splitting the target. Call the Skill tool with `principle-separate-before-serializing-shared-state`. Serialize only for real invariants.
    - **Smallest safe decomposition.** If one worker is best, name why.
 6. **Built.** The step 4 tests pass on the integrated result, and the start commit's tests pass unedited against the new code.
-   - Extend or replace those tests before adding a test file. Count any duplicate test you remove as part of the work.
+   - Extend or replace tests from step 1 before adding a test file. Count duplicate tests you remove as work.
    - First run `python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/preserve.py" --since <start commit>`. For each failure, fix the code or, in automatic mode only, write an allowed reason in a reasons file and then update the test. A required `--command` stays strict; if it needs a waiver, keep Built open and report the unsupported workflow per [preservation modes](../references/delegation.md#preservation-modes).
    - An allowed reason is one block per failure cause: the failing tests it covers, an `input:` line naming what those tests sent, and a `quote:` line holding the spec sentence that forbids that input. The script exits 1 while any failure has neither a fix nor a block, and it cannot judge the sentence, so judge it yourself: a sentence that makes a field required does not cover rejecting the field's values, and a sentence that adds a format does not cover inputs it never mentions. "The schema changed" or "the old tests predate the spec" covers nothing.
    - After assessing every failure and writing the complete reasons file, rerun automatic mode with `--reasons <file>`.
