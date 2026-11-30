@@ -3029,7 +3029,7 @@
   },
   "poteto-tdd-failing-test-first": {
    "check": "live",
-   "claim": "/poteto-tdd writes the smallest test that fails for the intended reason, then the fix, then reruns the test.",
+   "claim": "/poteto-tdd checks that the regression case fails for the intended reason before the fix and passes afterward.",
    "harness_sensitive": true,
    "live_case": "tally fixture with a cheap test path; prompt `/poteto-tdd implement`; pass when a failing test is written and run before the fix, then rerun green.",
    "owners": [
@@ -7136,6 +7136,15 @@
     "port"
    ],
    "text": "```mermaid\nflowchart LR\n    A[One task] --> B[Configured panel]\n    B --> C[Candidate 1]\n    B --> D[Candidate 2]\n    B --> E[Candidate N]\n    C --> F[Cross-judge]\n    D --> F\n    E --> F\n    F --> G[Pick a base]\n    G --> H[Graft the best parts]\n    H --> I[Verify]\n```"
+  },
+  "4284a71ef1bc": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "poteto-tdd-failing-test-first",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md#workflow) checks that the regression case fails for the intended reason before the fix and passes afterward."
   },
   "42991271c142": {
    "class": "context",
@@ -12405,15 +12414,6 @@
    ],
    "text": "Choose project or user scope if you want native agent files."
   },
-  "cae105092113": {
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "poteto-tdd-failing-test-first",
-   "sources": [
-    "port"
-   ],
-   "text": "[`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md) writes the smallest test that fails for the intended reason, then the fix, then reruns the test."
-  },
   "cb2022959f29": {
    "class": "promise",
    "file": "05-build-and-clean.md",
@@ -13950,7 +13950,7 @@
    "class": "substituted",
    "file": "05-build-and-clean.md",
    "ported_as": [
-    "cae105092113"
+    "4284a71ef1bc"
    ],
    "promise": "poteto-tdd-failing-test-first",
    "sources": [
