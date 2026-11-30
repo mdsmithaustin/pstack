@@ -78,15 +78,16 @@ function workflowChanges(before: Record<string, unknown>, after: Record<string, 
     for (const job of jobs[direction]) facts.push(`job ${direction} ${code(job)}`);
   }
   for (const job of new Set([...Object.keys(jobsBefore), ...Object.keys(jobsAfter)])) {
-    const jobSteps = (value: unknown) => {
-      const steps = fields(value).steps;
-      return Array.isArray(steps) ? steps : [];
-    };
+    const { steps: stepsBefore, ...configBefore } = fields(jobsBefore[job]);
+    const { steps: stepsAfter, ...configAfter } = fields(jobsAfter[job]);
+    if (Object.hasOwn(jobsBefore, job) && Object.hasOwn(jobsAfter, job) && !isDeepStrictEqual(configBefore, configAfter)) {
+      facts.push(`job changed ${code(job)}`);
+    }
     const identity = (step: unknown) => {
       const { id, name, uses, run } = fields(step);
       return id ?? name ?? uses ?? run;
     };
-    const steps = changes(jobSteps(jobsBefore[job]), jobSteps(jobsAfter[job]));
+    const steps = changes(Array.isArray(stepsBefore) ? stepsBefore : [], Array.isArray(stepsAfter) ? stepsAfter : []);
     const removed = steps.removed.filter(step => {
       const label = identity(step);
       if (typeof label !== "string") return true;

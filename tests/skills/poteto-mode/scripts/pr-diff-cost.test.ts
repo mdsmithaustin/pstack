@@ -137,6 +137,30 @@ jobs:
   });
 });
 
+test("reports a matrix expansion for an existing workflow job", () => {
+  withRepo(({ put, commit, cost }) => {
+    const workflow = (versions: string) => `on: push
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [${versions}]
+    steps:
+      - run: python -m unittest
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo lint
+`;
+    put(".github/workflows/check.yml", workflow('"3.12"'));
+    commit("base");
+    put(".github/workflows/check.yml", workflow('"3.12", "3.13"'));
+    commit("change");
+    expect(cost("HEAD^")).toBe("CI: `.github/workflows/check.yml` workflow changed, job changed `verify`.\n");
+  });
+});
+
 test("prints nothing for a source-only diff", () => {
   withRepo(({ put, commit, cost }) => {
     put("readme.md", "base\n");
