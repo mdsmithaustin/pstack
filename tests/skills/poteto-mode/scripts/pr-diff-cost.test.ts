@@ -115,6 +115,28 @@ jobs:
   });
 });
 
+test("reports an edited workflow step with the same ID and name", () => {
+  withRepo(({ put, commit, cost }) => {
+    const workflow = (command: string) => `on: push
+jobs:
+  verify:
+    steps:
+      - id: smoke
+        name: Smoke tests
+        run: ${command}
+      - id: cleanup
+        run: echo cleanup
+`;
+    put(".github/workflows/check.yml", workflow("echo smoke"));
+    commit("base");
+    put(".github/workflows/check.yml", workflow("echo smoke && echo integration"));
+    commit("change");
+    const result = cost("HEAD^");
+    expect(result).toContain("job `verify` step changed `smoke`");
+    expect(result).not.toContain("cleanup");
+  });
+});
+
 test("prints nothing for a source-only diff", () => {
   withRepo(({ put, commit, cost }) => {
     put("readme.md", "base\n");

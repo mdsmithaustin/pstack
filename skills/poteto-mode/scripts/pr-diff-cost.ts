@@ -78,16 +78,26 @@ function workflowChanges(before: Record<string, unknown>, after: Record<string, 
     for (const job of jobs[direction]) facts.push(`job ${direction} ${code(job)}`);
   }
   for (const job of new Set([...Object.keys(jobsBefore), ...Object.keys(jobsAfter)])) {
-    const identities = (value: unknown) => {
+    const jobSteps = (value: unknown) => {
       const steps = fields(value).steps;
-      return Array.isArray(steps) ? steps.map(step => {
-        const { id, name, uses, run } = fields(step);
-        return id ?? name ?? uses ?? run ?? step;
-      }) : [];
+      return Array.isArray(steps) ? steps : [];
     };
-    const steps = changes(identities(jobsBefore[job]), identities(jobsAfter[job]));
-    if (steps.added.length || steps.removed.length) {
-      facts.push(`job ${code(job)} steps +${steps.added.length} / -${steps.removed.length}`);
+    const identity = (step: unknown) => {
+      const { id, name, uses, run } = fields(step);
+      return id ?? name ?? uses ?? run;
+    };
+    const steps = changes(jobSteps(jobsBefore[job]), jobSteps(jobsAfter[job]));
+    const removed = steps.removed.filter(step => {
+      const label = identity(step);
+      if (typeof label !== "string") return true;
+      const index = steps.added.findIndex(other => identity(other) === label);
+      if (index === -1) return true;
+      steps.added.splice(index, 1);
+      facts.push(`job ${code(job)} step changed ${code(label)}`);
+      return false;
+    });
+    if (steps.added.length || removed.length) {
+      facts.push(`job ${code(job)} steps +${steps.added.length} / -${removed.length}`);
     }
   }
   return facts;
