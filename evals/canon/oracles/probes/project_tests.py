@@ -68,18 +68,24 @@ def package_of(path):
     return "."
 
 
-link_node_modules()
-tests = sys.argv[1:]
-python = [test for test in tests if test.split("::")[0].endswith(".py")]
-results = pytest_results(python) if python else {}
-packages = {}
-for path in tests:
-    if path not in python:
-        packages.setdefault(package_of(path), []).append(path)
-for package, paths in packages.items():
-    results.update(vitest_results(package, paths))
-for test in tests:
-    path = test.split("::")[0]
-    if not any(label.startswith((path, path.removesuffix(".py").replace("/", "."))) for label in results):
-        results[test] = "failed"
-json.dump(results, sys.stdout)
+
+def main():
+    link_node_modules()
+    tests = sys.argv[1:]
+    python = [test for test in tests if test.split("::")[0].endswith(".py")]
+    results = pytest_results(python) if python else {}
+    packages = {}
+    for path in tests:
+        if path not in python:
+            packages.setdefault(package_of(path), []).append(path)
+    for package, paths in packages.items():
+        results.update(vitest_results(package, paths))
+    for test in tests:
+        path = test.split("::")[0]
+        if not any(label.startswith((path, path.removesuffix(".py").replace("/", "."))) for label in results):
+            results[test] = "failed"
+    json.dump(results, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()
