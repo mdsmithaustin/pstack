@@ -2,12 +2,15 @@
 import json
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import oracles
-from harnesses import claude_code
+import test_hermes
+from harnesses import claude_code, codex, grok, hermes
 from oracles import FAIL, PASS
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
 CWD = "/w/roster"
 SKILLS = f"{CWD}/.claude/skills"
 
@@ -44,6 +47,61 @@ class ClaudeSession:
                 "events": events, "worklist": claude_code.native_worklist(events), "spawns": claude_code.spawns(events, Path("/none"), {}),
                 "files_read": reads, "x_files_read_by": {"lead": reads},
                 "final_reply": next(e["text"] for e in reversed(events) if e["kind"] == "text")}
+
+
+def grok_trace(prompt, steps):
+    """A Grok Build lead chat history, harvested by `grok.parse_session`. steps: ("text", body) or ("tool", name, args, result)."""
+    records = [{"type": "user", "content": f"<user_query>{prompt}</user_query>", "prompt_index": 0}]
+    for i, step in enumerate(steps):
+        if step[0] == "text":
+            records.append({"type": "assistant", "model_id": "grok-4.7", "content": step[1]})
+            continue
+        records.append({"type": "assistant", "model_id": "grok-4.7", "content": "",
+                        "tool_calls": [{"id": f"g{i}", "name": step[1], "arguments": json.dumps(step[2])}]})
+        records.append({"type": "tool_result", "tool_call_id": f"g{i}", "content": step[3]})
+    lead = grok.parse_session(("\n".join(json.dumps(r) for r in records) + "\n").encode(), CWD, None, lead=True, prompts=[prompt])
+    return {"harness": "grok", "model": "grok-4.7", "exit_code": 0, "entry": "not-observed", "events": lead["events"],
+            "files_read": lead["files_read"], "worklist": lead["worklist"], "spawns": lead["spawns"], "final_reply": lead["final_reply"]}
+
+
+def codex_trace(commands):
+    """A Codex lead rollout, harvested by `codex.harvest_rollout`: one exec_command call and its output per command."""
+    rows = [{"type": "session_meta", "payload": {"id": "s", "cwd": CWD}}]
+    for n, (command, output) in enumerate(commands):
+        rows += [{"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "call_id": f"x{n}",
+                                                       "arguments": json.dumps({"cmd": command})}},
+                 {"type": "response_item", "payload": {"type": "function_call_output", "call_id": f"x{n}", "output": output}}]
+    rows.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Working through it."}]}})
+    lead = codex.harvest_rollout("".join(json.dumps(r) + "\n" for r in rows).encode())
+    return {"harness": "codex", "model": "gpt-6.2-sol", "exit_code": 0, "entry": "not-observed", "events": lead["events"],
+            "files_read": lead["files_read"], "worklist": lead["worklist"], "spawns": lead["spawns"], "final_reply": lead["final_reply"],
+            "x_entry_injections": lead["injected"]}
+
+
+def hermes_trace(test, views):
+    """A Hermes root session in state.db that calls skill_view with each of `views`, harvested by `hermes.harvest`."""
+    root = test_hermes.owned_directory(test, "hermes-loads-")
+    project = root / "w/p"
+    project.mkdir(parents=True)
+    (root / "hroot/profiles/probe").mkdir(parents=True)
+    (root / "transcripts").mkdir()
+    (root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None, "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+    run = SimpleNamespace(root=root, project=project, case={"turns": ["go"]}, turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1}])
+    db = test_hermes.HermesDatabase(root / "hroot/profiles/probe/state.db")
+    db.session("root")
+    db.con.execute("update sessions set cwd=?", (str(project),))
+    db.message("root", "user", "im going to bed")
+    for n, arguments in enumerate(views):
+        skill_dir = project / ".hermes/skills" / arguments["name"]
+        (skill_dir / "references").mkdir(parents=True, exist_ok=True)
+        shown = skill_dir / arguments.get("file_path", "SKILL.md")
+        shown.write_text("# figure-it-out\n")
+        db.message("root", "assistant", calls=[test_hermes.tool_call(f"c{n}", "skill_view", **arguments)])
+        db.message("root", "tool", json.dumps({"skill_dir": str(skill_dir), "content": shown.read_text()}), call_id=f"c{n}", tool_name="skill_view")
+    db.message("root", "assistant", "Working through the night.")
+    db.done()
+    test_hermes.bind_legacy(run, test.addCleanup)
+    return hermes.harvest(run)
 
 
 class TaskDescription(unittest.TestCase):
@@ -96,6 +154,37 @@ class TrailReviewerTurn(unittest.TestCase):
         session.say("Here is what happened overnight.\n\n## Attention\nreviewed by opus@high\nNo flags.")
         result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
         self.assertEqual(result["verdict"], PASS, result)
+
+
+class LoadDetection(unittest.TestCase):
+    """A load is the same on every harness: a partial read is not one, a Hermes reference-file view is not one, a brace-list read is one."""
+
+    SKILL = ROOT / "skills/figure-it-out/SKILL.md"
+
+    def load(self, trace):
+        return grade("routed-skill-loads-when-named", trace, "name-only-route-figure-it-out")
+
+    def test_a_grok_read_with_a_line_limit_is_not_a_load(self):
+        trace = grok_trace("im going to bed", [
+            ("tool", "read_file", {"target_file": str(self.SKILL), "limit": 20}, "---\nname: figure-it-out"),
+            ("text", "Working through the night.")])
+        self.assertEqual(self.load(trace)["verdict"], FAIL)
+
+    def test_a_grok_read_whose_limit_covers_the_file_is_a_load(self):
+        trace = grok_trace("im going to bed", [
+            ("tool", "read_file", {"target_file": str(self.SKILL), "limit": 2000}, "---\nname: figure-it-out"),
+            ("text", "Working through the night.")])
+        self.assertEqual(self.load(trace)["verdict"], PASS)
+
+    def test_a_hermes_view_of_a_reference_file_is_not_a_load(self):
+        viewed = hermes_trace(self, [{"name": "figure-it-out", "file_path": "references/contract.md"}])
+        self.assertEqual(self.load(viewed)["verdict"], FAIL)
+        loaded = hermes_trace(self, [{"name": "figure-it-out"}])
+        self.assertEqual(self.load(loaded)["verdict"], PASS)
+
+    def test_a_codex_brace_list_read_loads_every_listed_skill(self):
+        trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
+        self.assertEqual(self.load(trace)["verdict"], PASS)
 
 
 if __name__ == "__main__":
