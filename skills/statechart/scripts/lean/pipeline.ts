@@ -31,7 +31,7 @@ function hasMarkInBlock(block: Drawn, mark: "open" | "sorry" | "error" | "restsO
 }
 
 export function compileLean(facts: Facts, options: LeanCompileOptions = {}): CompileOutput {
-  const { view, tactics = false } = options;
+  const { view, tactics = false, source = { kind: "lean" } } = options;
 
   const contracted = contract(facts);
   checkAxioms({ facts, graph: contracted });
@@ -121,6 +121,7 @@ export function compileLean(facts: Facts, options: LeanCompileOptions = {}): Com
 
   const report = buildReport({
     facts,
+    source,
     graph: reduced,
     budgetedLemmas,
     trust,

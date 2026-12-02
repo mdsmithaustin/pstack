@@ -289,9 +289,15 @@ export type LemmaViewApplied = {
   hiddenCount: number;
 };
 
+export type FactsSource =
+  | { kind: "lean" }
+  | { kind: "replay"; file: string }
+  | { kind: "command"; command: string };
+
 export type LeanCompileOptions = {
   view?: CheckedLeanView;
   tactics?: boolean;
+  source?: FactsSource;
 };
 
 export type FlowShape = "box" | "round" | "hexagon" | "circle" | "stub";
