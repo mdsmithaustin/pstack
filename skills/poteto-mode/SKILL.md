@@ -48,7 +48,7 @@ The endpoint the user or host states governs. Without one, the plan prints the d
 - **Shipping.** The half after Babysit. Independently verifying a green stack, then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available. `playbooks/shipping.md`.
 - **Opening a PR.** Use when the matched playbook produces a PR. `playbooks/opening-a-pr.md`.
 
-For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Worktree and simulator cleanup.
+For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Multi-phase or multi-PR plan, Worktree and simulator cleanup.
 
 Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 

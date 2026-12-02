@@ -285,7 +285,6 @@ def install_files(files: tuple[NativeFile, ...], destination: Destination) -> No
                 temporary.unlink(missing_ok=True)
 
 
-PRESERVE = 'python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/preserve.py" --since '
 CLEANUP = {
     "commit": "before every commit or amend",
     "push": "before each push, over every commit not yet pushed",
@@ -295,6 +294,7 @@ CLEANUP = {
 def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = read_rule_preamble(skills_root)
+    preserve = shlex.quote(str(skills_root / "pstack-harness/scripts/preserve.py"))
     lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
     lines += [f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred. "
              "Build what you can trace to the source or to the file a mark names. "
@@ -311,9 +311,9 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
         else:
             lines.append("The project has no repository trunk yet, so commit on its first branch.")
         lines.append("Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.")
-        lines.append(f"Before every commit, run `{PRESERVE}{shlex.quote(args.start_commit)}` and return its last output for each commit. "
+        lines.append(f"Before every commit, run `python3 {preserve} --since {shlex.quote(args.start_commit)}` and return its last output for each commit. "
                      "Fix each failure in code. Use `--reasons <file>` only where the playbook allows a waiver, and return the file.")
-        lines.append(f"Complete deslop's Before each commit check {CLEANUP[args.cleanup]}, and return one evidence reference for each checked scope.")
+        lines.append(f"Complete deslop's Before each commit check, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return one evidence reference for each checked scope.")
         if args.failing_test_first:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
         else:

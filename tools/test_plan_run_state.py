@@ -40,6 +40,10 @@ class RunState(unittest.TestCase):
 class HarnessNote(unittest.TestCase):
     NOTE = "plan.py: no --harness given"
 
+    def test_the_run_state_says_what_to_do_when_the_worktree_cannot_be_made(self):
+        text = run("bug-fix", *facts(), "--harness", "codex").stdout
+        self.assertIn("If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there.", text)
+
     def test_a_plan_without_a_harness_says_so_on_stderr_only(self):
         for args in (("investigation",), ("investigation", "--step", "1")):
             with self.subTest(args=args):
