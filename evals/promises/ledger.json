@@ -2702,6 +2702,24 @@
    ],
    "scenario": "open-pr-run"
   },
+  "opening-worklist-directs-work-to-worktree": {
+   "check": "static",
+   "claim": "The opening worklist item directs new work that commits to a git worktree off trunk.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/scripts/plan.py",
+     "quote": "New work that commits starts in a git"
+    },
+    {
+     "file": "skills/poteto-mode/scripts/plan.py",
+     "quote": "worktree off trunk, and a playbook that names a branch keeps it."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/poteto-mode/scripts/plan.py"
+   ]
+  },
   "overnight-contract-routes-to-figure-it-out": {
    "check": "live",
    "claim": "The overnight contract prompt routes through figure-it-out, keeps a decision log, and loops until the stated predicate.",
@@ -3476,7 +3494,7 @@
   },
   "router-diagram-routes-match-selector": {
    "check": "static",
-   "claim": "Every route label in the guide's routing diagram (code or history question, external evidence, defect, new behavior, structure only, someone else's PR, measured slowness, large work or no match) matches a selector entry in poteto-mode's Playbooks section, and the diagram's first step (read the Principles section) is a poteto-mode non-negotiable.",
+   "claim": "Every route label in the guide's routing diagram (code or history question, external evidence, defect, new behavior, structure only, someone else's PR, measured slowness, program-scale execution or no match) matches a selector entry in poteto-mode's Playbooks section, and the diagram's first step (read the Principles section) is a poteto-mode non-negotiable.",
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md"
@@ -3840,6 +3858,24 @@
    "harness_sensitive": false,
    "owners": [
     "skills/sharpen/SKILL.md"
+   ]
+  },
+  "shipping-checks-merge-queue-before-verifiers": {
+   "check": "static",
+   "claim": "On GitHub, Shipping checks the bottom PR's merge-queue gate before spawning verifiers and asks for the user's override decision if the gate fails.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/playbooks/shipping.md",
+     "quote": "On GitHub, first run `scripts/watch-pr/merge-gate --pr <pr> --check` on the bottom PR and read only its `merge-queue` gate."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/shipping.md",
+     "quote": "A failed `merge-queue` gate needs the user's override decision, so report it before you spawn a verifier."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/poteto-mode/playbooks/shipping.md"
    ]
   },
   "shipping-fresh-verifier-per-pr-never-author": {
@@ -4729,7 +4765,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "152986b4c540"
+    "3750dc9ac10b"
    ],
    "promise": "router-diagram-routes-match-selector",
    "sources": [
@@ -5318,15 +5354,6 @@
    ],
    "text": "It keeps wins and reverts everything else."
   },
-  "152986b4c540": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "router-diagram-routes-match-selector",
-   "sources": [
-    "port"
-   ],
-   "text": "```mermaid\nflowchart TD\n    A[Your prompt] --> B[poteto-mode]\n    B --> C[Read the Principles section]\n    C --> D{Match the task}\n    D -->|Code or history question| E[Investigation]\n    D -->|External or domain evidence| R[Research]\n    D -->|Defect| F[Bug fix]\n    D -->|New behavior| G[Feature]\n    D -->|Structure only| H[Refactoring]\n    D -->|Someone else's PR or diff| CR[Code review]\n    D -->|Measured slowness| I[Perf issue]\n    D -->|Large work or no match| J[figure-it-out]\n    E --> K[Verify and report]\n    R --> K\n    F --> K\n    G --> K\n    H --> K\n    CR --> K\n    I --> K\n    J --> K\n```"
-  },
   "1545f64209bd": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -5643,6 +5670,9 @@
    "text": "A small, finished change you're unsure about needs `/interrogate` alone."
   },
   "1b2df25de2d3": {
+   "also": [
+    "shipping-verifies-each-pr-independently"
+   ],
    "class": "promise",
    "file": "06-verify-and-ship.md",
    "promise": "shipping-fresh-verifier-per-pr-never-author",
@@ -6133,6 +6163,14 @@
    ],
    "text": "When agents keep writing throwaway scripts to click through the app, ask for a small control CLI that the skill calls instead."
   },
+  "273982f43283": {
+   "class": "context",
+   "file": "02-poteto-mode.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Name a base or location when it matters to your task."
+  },
   "2772e3c7e6e1": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -6141,6 +6179,15 @@
     "port"
    ],
    "text": "**Taking the first design.** One attempt locks in the first shape the model thought of. Ask for prototypes or `/architect` and pick from evidence."
+  },
+  "2795376a4b1a": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "shipping-checks-merge-queue-before-verifiers",
+   "sources": [
+    "port"
+   ],
+   "text": "If the merge-queue check fails, the lead asks for your override decision before spawning a verifier."
   },
   "287873fa68f4": {
    "class": "context",
@@ -6773,6 +6820,23 @@
     "upstream"
    ],
    "text": "[Autopilot-stack](../../skills/poteto-mode/playbooks/autopilot-stack.md) is Autopilot-full without the merge."
+  },
+  "36d651a2e0c1": {
+   "class": "context",
+   "file": "02-poteto-mode.md",
+   "sources": [
+    "port"
+   ],
+   "text": "See the [playbook triggers](../../skills/poteto-mode/SKILL.md#playbooks) for plan-only requests and PR queues."
+  },
+  "3750dc9ac10b": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "router-diagram-routes-match-selector",
+   "sources": [
+    "port"
+   ],
+   "text": "```mermaid\nflowchart TD\n    A[Your prompt] --> B[poteto-mode]\n    B --> C[Read the Principles section]\n    C --> D{Match the task}\n    D -->|Code or history question| E[Investigation]\n    D -->|External or domain evidence| R[Research]\n    D -->|Defect| F[Bug fix]\n    D -->|New behavior| G[Feature]\n    D -->|Structure only| H[Refactoring]\n    D -->|Someone else's PR or diff| CR[Code review]\n    D -->|Measured slowness| I[Perf issue]\n    D -->|Program-scale execution or no match| J[figure-it-out]\n    E --> K[Verify and report]\n    R --> K\n    F --> K\n    G --> K\n    H --> K\n    CR --> K\n    I --> K\n    J --> K\n```"
   },
   "3835af2d4290": {
    "class": "promise",
@@ -8646,6 +8710,15 @@
    ],
    "text": "It records five risk facts with evidence, and a script maps them to a lightweight, standard, or intensive route."
   },
+  "6915ba94b3d7": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "merge-gate-refuses-until-gates-hold",
+   "sources": [
+    "port"
+   ],
+   "text": "Step 5 of the Shipping playbook lists the gates and explains why a merge queue requires an override."
+  },
   "6918480c3779": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -9310,6 +9383,15 @@
    ],
    "text": "Until then, including after an update from a version that gated those skills in their frontmatter, Claude Code shows their descriptions and can load them on its own."
   },
+  "7989df63475c": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "merge-gate-lists-every-failed-gate",
+   "sources": [
+    "port"
+   ],
+   "text": "Its refusal lists every failed gate."
+  },
   "79ade876d091": {
    "also": [
     "slash-skills-invocable"
@@ -9688,12 +9770,13 @@
    "text": "It never rebases or force-pushes."
   },
   "83099911a95a": {
-   "class": "promise",
+   "class": "substituted",
    "file": "06-verify-and-ship.md",
-   "promise": "shipping-verifies-each-pr-independently",
+   "ported_as": [
+    "1b2df25de2d3"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Shipping playbook](../../skills/poteto-mode/playbooks/shipping.md) verifies each PR independently before it arms anything."
   },
@@ -10285,15 +10368,6 @@
     "port"
    ],
    "text": "Error messages that say what to do instead."
-  },
-  "925332aad252": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "merge-gate-refuses-until-gates-hold",
-   "sources": [
-    "port"
-   ],
-   "text": "It also refuses when the base branch has a merge queue, because the queue would land the PR later without rechecking the verdict or the bot reviews."
   },
   "92f59e865bbb": {
    "class": "context",
@@ -11195,6 +11269,15 @@
    ],
    "text": "Hand that churn to the [Babysit playbook](../../skills/poteto-mode/playbooks/babysit.md):"
   },
+  "ac1e639b4b53": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "opening-a-pr-deslops-diff",
+   "sources": [
+    "port"
+   ],
+   "text": "See the [task triggers](../../skills/poteto-mode/references/task-triggers.md) for when Poteto runs deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit)."
+  },
   "ac8ea222eafa": {
    "class": "context",
    "file": "07-overnight.md",
@@ -11365,16 +11448,13 @@
    "text": "[Run a program from one coordinator chat](./07-overnight.md#run-a-program-from-one-coordinator-chat) has a prompt that does both across a whole repo."
   },
   "af316b7f55f7": {
-   "also": [
-    "figure-it-out-keeps-decision-log",
-    "in-conversation-run-skips-figure-it-out"
-   ],
-   "class": "promise",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
-   "promise": "step-away-routes-to-figure-it-out",
+   "ported_as": [
+    "f596761f8f75"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Work you'll review later routes through [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs the run's phases and keeps a [`/show-me-your-work`](../../skills/show-me-your-work/SKILL.md) decision log."
   },
@@ -11541,15 +11621,6 @@
    ],
    "text": "Did anything error or return wrong output?"
   },
-  "b3ac73f75c14": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "merge-gate-refuses-until-gates-hold",
-   "sources": [
-    "port"
-   ],
-   "text": "It refuses to merge until the verdict still matches the PR's patch, every check passed, and every bot review of the head whose body shows a finding with no thread is acknowledged."
-  },
   "b3e210fbbb8d": {
    "also": [
     "poteto-mode-triggers-architect-on-boundary-crossing"
@@ -11615,15 +11686,6 @@
     "port"
    ],
    "text": "\"if there's a cheap test path\" matters."
-  },
-  "b5f300cc4a32": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "merge-gate-lists-every-failed-gate",
-   "sources": [
-    "port"
-   ],
-   "text": "When it refuses, it lists every gate that failed."
   },
   "b6210260791a": {
    "class": "promise",
@@ -11746,6 +11808,18 @@
     "port"
    ],
    "text": "The skill also covers exposing the page on Tailscale."
+  },
+  "b895949103cb": {
+   "also": [
+    "opening-a-pr-works-from-worktree"
+   ],
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "opening-worklist-directs-work-to-worktree",
+   "sources": [
+    "port"
+   ],
+   "text": "The [opening worklist item](../../skills/poteto-mode/SKILL.md#playbooks) tells the agent to start new work that commits in a worktree off trunk."
   },
   "b8d3b34ed122": {
    "class": "context",
@@ -11942,12 +12016,14 @@
    "text": "[`/create-formal-verification-skill`](../../skills/create-formal-verification-skill/SKILL.md) picks the target from the code: a promise the code makes, where a break harms users and tests rarely reach the case that breaks it."
   },
   "be7859cebd16": {
-   "class": "promise",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
-   "promise": "opening-a-pr-works-from-worktree",
+   "ported_as": [
+    "b895949103cb",
+    "273982f43283"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) already works from a worktree for code changes, so mostly you only say this when a specific base or location matters."
   },
@@ -12193,7 +12269,7 @@
    "class": "substituted",
    "file": "05-build-and-clean.md",
    "ported_as": [
-    "ccfb658d0d1a",
+    "ac1e639b4b53",
     "81ad59cdd29c"
    ],
    "sources": [
@@ -12522,15 +12598,6 @@
    ],
    "text": "```text\nkeep going until done\n```"
   },
-  "ccfb658d0d1a": {
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "opening-a-pr-deslops-diff",
-   "sources": [
-    "port"
-   ],
-   "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) requires deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit) before each push, and before every commit or amend on the standard and intensive routes."
-  },
   "cd2f78a39f68": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -12745,14 +12812,6 @@
     "port"
    ],
    "text": "Next: [Route work through `/poteto-mode`](./02-poteto-mode.md)."
-  },
-  "d26bc95c4c38": {
-   "class": "context",
-   "file": "05-build-and-clean.md",
-   "sources": [
-    "port"
-   ],
-   "text": "That section owns the full-read and evidence requirements."
   },
   "d2eca2837ba1": {
    "class": "context",
@@ -13973,6 +14032,15 @@
    ],
    "text": "The shipped defaults write no effort on their flat lines except `routine`, which writes `medium`, and the `default` budget keeps what is written."
   },
+  "eef3d006a423": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "shipping-checks-merge-queue-before-verifiers",
+   "sources": [
+    "port"
+   ],
+   "text": "On GitHub, the [Shipping playbook](../../skills/poteto-mode/playbooks/shipping.md) checks whether the bottom PR targets a merge queue before starting independent verification."
+  },
   "ef13c835b6c5": {
    "class": "context",
    "file": "07-overnight.md",
@@ -14250,6 +14318,19 @@
     "upstream"
    ],
    "text": "**Accepting every review comment.** Bots and humans both file real catches and noise in one list. `/interrogate` keeps only the findings a rerun proves and lists what it dropped and why, and you can override either way."
+  },
+  "f596761f8f75": {
+   "also": [
+    "figure-it-out-keeps-decision-log",
+    "in-conversation-run-skips-figure-it-out"
+   ],
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "step-away-routes-to-figure-it-out",
+   "sources": [
+    "port"
+   ],
+   "text": "This migration routes through [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs the run's phases and keeps a [`/show-me-your-work`](../../skills/show-me-your-work/SKILL.md) decision log."
   },
   "f667f9ac96d2": {
    "class": "promise",
