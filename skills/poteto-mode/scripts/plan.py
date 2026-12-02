@@ -440,7 +440,7 @@ def build(args, manifest, endpoint=None):
                         "runs_pr": changes_code and bool(RUN_PR.search(text))})
 
     gates = route_gates(manifest, args.playbook, route)
-    scrutiny_step = entry.get("scrutiny_step")
+    scrutiny_step = entry.get("scrutiny_step") if changes_code else None
     return {
         "playbook": args.playbook, "file": display_path(path), "full_read": any(line.startswith(FULL_READ) for line in prose),
         "regime": regime(args.playbook, manifest),
@@ -468,6 +468,7 @@ def render(plan, harness):
         out += [f"Exit {PENDING_EXIT}: the plan is incomplete, with no route and no steps. Record the five risk facts, then rerun "
                 "this script with --consequence, --reach, --uncertainty, --complexity, and --reversibility before any edit.", ""]
     worklist = plan["lightweight_worklist"]
+    held = False
     tracked = [step for step in plan["steps"] if not worklist or any(step["name"] in item["covers"] for item in worklist)]
     upfront = list(dict.fromkeys(skill for step in tracked for skill in step["loads"])) if plan["changes_code"] else []
     if upfront:
@@ -504,6 +505,7 @@ def render(plan, harness):
                 out.append(KEEP_COMMITS)
             if plan["scrutiny_step"] in item["covers"]:
                 out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
+                held = True
         for step in plan["steps"]:
             if step["skipped"]:
                 out.append(f"   {step['name']}: `skipped: {step['skipped']}` only when that is true. Otherwise {raise_the_route(plan['route_source'])}.")
@@ -525,15 +527,16 @@ def render(plan, harness):
                            + f". Compare the options yourself and record them. {raise_the_route(plan['route_source']).capitalize()} when you cannot choose.")
             if step["name"] == plan["scrutiny_step"]:
                 out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
+                held = True
     if plan["route"] == "lightweight":
         out.append("Lightweight means direct work by the lead, no panel, and no investigation or implementation delegate.")
         out.append("If new evidence makes a fact material or unknown, rerun this script and expand the worklist before further edits.")
     out.append("")
     out.append("gates:")
     out += render_gates(plan["gates"], harness)
-    if plan["scrutiny"] and not plan["scrutiny_step"]:
+    if plan["scrutiny"] and not held:
         out.append("")
-        out.append("Item before the reply, independent scrutiny: " + plan["scrutiny"])
+        out.append("Item before the reply, independent scrutiny: " + plan["scrutiny"].replace("this item closes", "the reply"))
     if plan["reply"]:
         out.append("")
         out.append("Last item, the reply. " + plan["reply"])

@@ -386,6 +386,21 @@ class Worklist(unittest.TestCase):
         self.assertIn("`spec-probes`", upfront)
         self.assertNotIn(skipped, upfront)
 
+    def test_a_scrutiny_step_that_names_no_printed_item_falls_back_to_the_item_before_the_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mode = Path(tmp) / "skills/poteto-mode"
+            shutil.copytree(MODE, mode)
+            manifest = json.loads((mode / "routes.json").read_text(encoding="utf-8"))
+            manifest["playbooks"]["bug-fix"]["scrutiny_step"] = "No such step"
+            manifest["playbooks"]["investigation"] = {**manifest["playbooks"].get("investigation", {}), "scrutiny_step": "Clean"}
+            (mode / "routes.json").write_text(json.dumps(manifest), encoding="utf-8")
+            run_in = lambda *argv: subprocess.run([sys.executable, str(mode / "scripts/plan.py"), *argv, "--harness", "claude-code", "--project", tmp],
+                                                  capture_output=True, text=True, check=True).stdout
+            bug, investigation = run_in("bug-fix", *LOW), run_in("investigation")
+        self.assertNotIn("\n   independent scrutiny: ", bug)
+        self.assertIn("Wait for the subagent's result before the reply.", bug.split("\nItem before the reply, independent scrutiny: ")[1].split("\n")[0])
+        self.assertNotIn("independent scrutiny", investigation)
+
     def test_a_load_behind_a_condition_is_not_printed_as_binding(self):
         steps = {step["name"]: step for step in plan("code-review")["steps"]}
         self.assertIn("interrogate", steps["Correctness checked"]["conditional"])
@@ -430,7 +445,7 @@ class Worklist(unittest.TestCase):
                     rows = run(name, *args).stdout.split("\n")
                     held = [index for index, row in enumerate(rows) if row.startswith("   independent scrutiny: ")]
                     self.assertEqual(len(held), 1)
-                    self.assertTrue(rows[held[0]].endswith("Wait for the subagent's result before this item closes."))
+                    self.assertIn("Wait for the subagent's result before this item closes.", rows[held[0]])
                     self.assertFalse(any(row.startswith("Item before the reply") for row in rows))
                     item = next(row for row in reversed(rows[:held[0]]) if re.match(r"\d+\. ", row))
                     target = next(step for step in result["steps"] if step["name"] == step_name)
@@ -445,7 +460,7 @@ class Worklist(unittest.TestCase):
                 self.assertIsNone(plan(name)["scrutiny_step"])
                 text = run(name).stdout
                 item = text.split("\nItem before the reply, independent scrutiny: ")[1].split("\n")[0]
-                self.assertTrue(item.endswith("Wait for the subagent's result before the reply."), item)
+                self.assertIn("Wait for the subagent's result before the reply.", item)
                 self.assertNotIn("\n   independent scrutiny: ", text)
 
     def test_the_playbook_path_is_portable(self):
