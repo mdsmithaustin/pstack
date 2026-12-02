@@ -131,11 +131,13 @@ type Candidate = {
   depth: number;
 };
 
+const isClean = (node: Drawn): boolean => !hasSubtreeMark(node) && node.errorLabel === undefined;
+
 function collectCandidates(node: Drawn, depth: number, out: Candidate[]): void {
   for (let i = 0; i < node.into.length; i++) {
     const child = node.into[i];
     if (child.hidden !== undefined) continue;
-    if (!hasSubtreeMark(child) && child.errorLabel === undefined) {
+    if (isClean(child)) {
       const size = countBlocks(child);
       if (size > 1) {
         out.push({ parent: node, index: i, size, depth: depth + 1 });
@@ -143,6 +145,44 @@ function collectCandidates(node: Drawn, depth: number, out: Candidate[]): void {
     }
     collectCandidates(child, depth + 1, out);
   }
+}
+
+type SiblingRun = {
+  parent: Drawn;
+  start: number;
+  length: number;
+  depth: number;
+};
+
+function collectRuns(node: Drawn, depth: number, out: SiblingRun[]): void {
+  let start = 0;
+  for (let i = 0; i <= node.into.length; i++) {
+    if (i < node.into.length && isClean(node.into[i])) continue;
+    if (i - start > 1) out.push({ parent: node, start, length: i - start, depth: depth + 1 });
+    start = i + 1;
+  }
+  for (const child of node.into) collectRuns(child, depth + 1, out);
+}
+
+function summarizeRun(siblings: Drawn[]): Drawn {
+  let steps = 0;
+  let cases = 0;
+  for (const sibling of siblings) {
+    const sub = summarizeSubtree(sibling);
+    steps += sub.steps;
+    cases += sub.cases;
+  }
+  return {
+    ...siblings[0],
+    steps: [],
+    inlined: new Map(),
+    times: 1,
+    tags: siblings.flatMap((s) => s.tags),
+    differentGoals: false,
+    foldedEntries: [],
+    into: [],
+    hidden: { steps, cases },
+  };
 }
 
 export function budgetBlocks(input: { roots: RootDrawn[]; limit?: number }): BudgetedBlocks {
@@ -154,7 +194,22 @@ export function budgetBlocks(input: { roots: RootDrawn[]; limit?: number }): Bud
   while (shownBlocks > limit) {
     const candidates: Candidate[] = [];
     for (const r of roots) collectCandidates(r.block, 0, candidates);
-    if (candidates.length === 0) break;
+    if (candidates.length === 0) {
+      const runs: SiblingRun[] = [];
+      for (const r of roots) collectRuns(r.block, 0, runs);
+      if (runs.length === 0) break;
+      runs.sort((a, b) => b.length - a.length || b.depth - a.depth || b.start - a.start);
+      const run = runs[0];
+      const merged = Math.min(run.length, shownBlocks - limit + 1);
+      const from = run.start + run.length - merged;
+      run.parent.into.splice(
+        from,
+        merged,
+        summarizeRun(run.parent.into.slice(from, from + merged)),
+      );
+      shownBlocks -= merged - 1;
+      continue;
+    }
 
     candidates.sort((a, b) => b.size - a.size || b.depth - a.depth || b.index - a.index);
     const pick = candidates[0];
