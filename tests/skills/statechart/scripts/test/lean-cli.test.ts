@@ -99,6 +99,26 @@ test("POSIX launcher dispatches .lean files and writes default <short-name>-proo
   }
 });
 
+test("lean CLI says a replayed result came from saved facts, not a Lean run", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-replay-note-"));
+  try {
+    const leanPath = path.join(tmp, "Clean.lean");
+    fs.writeFileSync(leanPath, "theorem main : False := sorry\n");
+    const out = path.join(tmp, "out");
+    const r = runCli({
+      args: [leanPath, "main", "--out", out],
+      env: { STATECHART_LEAN_REPLAY: path.join(corpus, "Clean") },
+    });
+    assert.equal(r.stderr, "");
+    assert.equal(r.status, 0);
+    const note = /Replayed from saved facts .*STATECHART_LEAN_REPLAY.*Lean did not run/;
+    assert.match(r.stdout, note);
+    assert.match(read(path.join(out, "report.md")), note);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("lean CLI rejects bad arguments, TLA-only flags, and unsupported lean-toolchain pins with exit 2", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-err-"));
   try {
