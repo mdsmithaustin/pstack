@@ -30,6 +30,9 @@ Use --reason only with --raise-to. On a routed playbook, --raise-to requires
 a nonblank reason.
 Supply each risk fact, --user-route, --raise-to, --reason, --step, --route,
 --harness, and --project at most once. Arguments must be valid UTF-8.
+Without --harness, each load prints as a file read, and one line on stderr says so.
+The opening item also records the run state: attended or unattended, and for work that
+commits, where it starts and whether the repository is gated.
 On a usage error, the script writes one line to stderr and exits with status 2.
 """
 import argparse
@@ -81,6 +84,12 @@ ONLY_WHEN = "   only when its condition holds: "
 IN_ITEM_SCRUTINY = "   independent scrutiny: "
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
+NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "
+              "Claude Code, pass --harness.")
+RUN_STATE = ("   run state: attended or unattended, per references/unattended.md. New work that commits starts in a git "
+             "worktree off trunk, and a playbook that names a branch keeps it. Before the first commit, record whether the "
+             "repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or "
+             "`git remote get-url no-mistakes` succeeds. In a gated repository, read references/gated-publish.md in full first.")
 
 
 class PlanParser(argparse.ArgumentParser):
@@ -182,7 +191,7 @@ def render_step(args, manifest):
     joined = dict(read_playbook(path)[1])[args.step]
     out = [f"{args.playbook} step {args.step}, from {display_path(path)}", ""]
     if tiered and args.route == "lightweight":
-        out += ["Lightweight route: do this step's work yourself. Skip its sentences that delegate the work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists."]
+        out += ["Lightweight route: do this step's work yourself. Skip its sentences that delegate the work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists. Before a push, references/routes.md still requires the `deslop` trigger and the skills Opening a PR names."]
         if LOAD.search(joined):
             loads, conditional, _ = route_loads(joined, "lightweight", tiered, manifest)
             out.append("Loads this route keeps from this step: " + (", ".join(f"`{s}`" for s in loads) or "none") + ".")
@@ -249,8 +258,8 @@ def parse_fact(value):
         if not evidence:
             return "unknown", "recorded low with no evidence, so treated as unknown"
         text = evidence.lower().replace("\u2019", "'")
-        if (len(evidence.split()) < 2 or len(evidence) < 8 or NO_CHECK.search(text)
-                or all(word.isdigit() or word in THIN_WORDS for word in WORD.findall(text))):
+        named = [word for word in WORD.findall(text) if not word.isdigit() and word not in THIN_WORDS]
+        if len(evidence.split()) < 2 or len(evidence) < 8 or NO_CHECK.search(text) or len(named) < 2:
             return "unknown", f"recorded low, but {evidence!r} does not say what was checked, so treated as unknown"
     return level, evidence
 
@@ -484,6 +493,7 @@ def render(plan, harness):
     out.append(f"   route: {plan['route']} ({plan['route_source']})")
     out.append(f"   endpoint: the user's stated endpoint, else {plan['default_endpoint']} ({plan['default_endpoint_reason']})")
     out.append("   budget: what would make you change approach, such as two failed attempts on one premise")
+    out.append(RUN_STATE)
     if plan["route"] == "pending":
         out.append("Then: Record the five risk facts with evidence, as references/routes.md defines them. Change no file before this item closes.")
         out.append("Then: Rerun this script with the facts, and replace this item with the items it prints.")
@@ -574,7 +584,7 @@ def main(argv=None):
     parser.add_argument("--reason", action=Once, help="Why the lead raises the route")
     parser.add_argument("--step", type=int, metavar="N", action=Once, help="Print the full text of step N and the route's gates")
     parser.add_argument("--route", choices=ROUTES, action=Once, help="With --step on a routed playbook, the route the plan printed")
-    parser.add_argument("--harness", choices=("claude-code", "codex", "grok", "hermes", "other"), default="other", action=Once)
+    parser.add_argument("--harness", choices=("claude-code", "codex", "grok", "hermes", "other"), action=Once)
     parser.add_argument("--project", type=directory, action=Once, metavar="DIR", help="Directory to inspect for a repository and its remotes (default: the current directory)")
     parser.add_argument("--json", action="store_true")
     argv = sys.argv[1:] if argv is None else argv
@@ -583,6 +593,8 @@ def main(argv=None):
         print(f"plan.py: {undecodable!r} is not valid UTF-8.", file=sys.stderr)
         return 2
     args = parser.parse_args(argv)
+    harness_given = args.harness is not None
+    args.harness = args.harness or "other"
     if args.step is None and args.route:
         parser.error("--route goes with --step. The full plan takes the risk facts and chooses the route.")
     if args.step is not None:
@@ -599,15 +611,18 @@ def main(argv=None):
             parser.error("the current directory no longer exists, so pass --project.")
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
     try:
-        if args.step is not None:
-            print(render_step(args, manifest))
-            return 0
-        plan = build(args, manifest)
+        text = render_step(args, manifest) if args.step is not None else None
+        plan = build(args, manifest) if text is None else None
     except SystemExit as error:
         if isinstance(error.code, str):
             print(error.code, file=sys.stderr)
             return 2
         raise
+    if not harness_given and not args.json:
+        print(NO_HARNESS, file=sys.stderr)
+    if text is not None:
+        print(text)
+        return 0
     print(json.dumps(plan, indent=2) if args.json else render(plan, args.harness))
     return PENDING_EXIT if plan["route"] == "pending" else 0
 

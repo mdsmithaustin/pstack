@@ -1,9 +1,9 @@
 ### Opening a PR
 
-Use when the matched playbook produces a PR. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
+Use when the matched playbook produces a PR. When another playbook's step runs it, it needs no plan or worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 Read this playbook in full.
 
-Work from a git worktree off trunk, and keep unrelated work out of it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk. Rebase into small, landable commits. Before each push or published head, call the Skill tool with `deslop`. On the standard and intensive routes, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead. Complete its [Before each commit](../../deslop/SKILL.md#before-each-commit) check over that scope's commits and keep the evidence.
+Work from a git worktree off trunk, and keep unrelated work out of it. Put it under `.worktrees/<slug>` in the main checkout, and add `.worktrees/` to `.git/info/exclude` when the repository does not ignore it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk. Rebase into small, landable commits. Before each push or published head, call the Skill tool with `deslop`. On the standard and intensive routes, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead. Complete its [Before each commit](../../deslop/SKILL.md#before-each-commit) check over that scope's commits and keep the evidence. A machine-consumed playbook is one whose plan says to follow each step as written.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 

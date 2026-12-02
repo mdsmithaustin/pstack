@@ -57,6 +57,6 @@ With no stated endpoint, use the plan's default:
 
 ## Budget and stopping
 
-Write the budget in the opening item as the event that makes you change approach, such as two failed attempts on one premise or a repair that grows past the planned files. When it trips, change the approach and say so. Ask the user when the next step changes agreed scope, cost limits, or authority.
+Write the budget in the opening item as the event that makes you change approach, such as two failed attempts on one premise or a repair that grows past the planned files. When it trips, change the approach and say so. After two failed attempts on one premise, call the Skill tool with `principle-attack-the-premise` before the next attempt. Ask the user when the next step changes agreed scope, cost limits, or authority.
 
 Stop reviewing when the acceptance criteria hold and no material uncertainty remains. Reuse valid evidence for unchanged scope.
