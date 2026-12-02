@@ -15,6 +15,17 @@ const entryTs = path.join(here, "../../../../../skills/statechart/scripts/statec
 const launcher = path.join(here, "../../../../../skills/statechart/scripts/statechart");
 const read = (file: string) => fs.readFileSync(file, "utf8");
 
+function withoutReplayNote(report: string): string {
+  const lines = report.split("\n");
+  assert.match(
+    lines[2],
+    /^Replayed from saved facts in `.+facts\.json` \(STATECHART_LEAN_REPLAY\)\./,
+  );
+  assert.equal(lines[3], "");
+  lines.splice(2, 2);
+  return lines.join("\n");
+}
+
 function runCli(input: {
   args: string[];
   env?: NodeJS.ProcessEnv;
@@ -44,7 +55,10 @@ for (const name of fs.readdirSync(corpus).sort()) {
       const expectedExit = Number(read(path.join(dir, "expected.exit")).trim());
       assert.equal(r.stderr, "");
       assert.equal(r.status, expectedExit);
-      assert.equal(read(path.join(out, "report.md")), read(path.join(dir, "report.md")));
+      assert.equal(
+        withoutReplayNote(read(path.join(out, "report.md"))),
+        read(path.join(dir, "report.md")),
+      );
       assert.equal(read(path.join(out, "lemmas.mmd")), read(path.join(dir, "lemmas.mmd")));
       assert.equal(read(path.join(out, "facts.json")), read(path.join(dir, "facts.json")));
       const expectedProof = path.join(dir, "proof.mmd");
@@ -94,6 +108,51 @@ test("POSIX launcher dispatches .lean files and writes default <short-name>-proo
     });
     assert.equal(mismatch.status, 2);
     assert.match(mismatch.stderr, /do not match requested/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("lean CLI says a replayed result came from saved facts, not a Lean run", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-replay-note-"));
+  try {
+    const leanPath = path.join(tmp, "Clean.lean");
+    fs.writeFileSync(leanPath, "theorem main : False := sorry\n");
+    const out = path.join(tmp, "out");
+    const r = runCli({
+      args: [leanPath, "main", "--out", out],
+      env: { STATECHART_LEAN_REPLAY: path.join(corpus, "Clean") },
+    });
+    assert.equal(r.stderr, "");
+    assert.equal(r.status, 0);
+    const note = /Replayed from saved facts .*STATECHART_LEAN_REPLAY.*Lean did not run/;
+    assert.match(r.stdout, note);
+    assert.match(read(path.join(out, "report.md")), note);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("lean CLI says when facts came from STATECHART_LEAN_EXTRACT_CMD", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-lean-cmd-note-"));
+  try {
+    const leanPath = path.join(tmp, "Clean.lean");
+    fs.writeFileSync(leanPath, "theorem main : False := sorry\n");
+    const extractor = path.join(tmp, "extract.mjs");
+    fs.writeFileSync(
+      extractor,
+      `process.stdout.write(${JSON.stringify(read(path.join(corpus, "Clean", "facts.json")))});\n`,
+    );
+    const out = path.join(tmp, "out");
+    const r = runCli({
+      args: [leanPath, "main", "--out", out],
+      env: { STATECHART_LEAN_EXTRACT_CMD: extractor },
+    });
+    assert.equal(r.stderr, "");
+    assert.equal(r.status, 0);
+    const note = /Facts came from STATECHART_LEAN_EXTRACT_CMD .*not the bundled Lean extractor/;
+    assert.match(r.stdout, note);
+    assert.match(read(path.join(out, "report.md")), note);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

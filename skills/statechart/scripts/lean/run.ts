@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseFacts } from "./frontends/facts.ts";
-import { type Facts, shortName, SUPPORTED_LEAN } from "./ir.ts";
+import { type Facts, type FactsSource, shortName, SUPPORTED_LEAN } from "./ir.ts";
 import {
   assertSupportedLean,
   miseLeanTool,
@@ -373,18 +373,29 @@ export async function extractFactsBatch(input: {
   }
 }
 
+export function factsSource(): FactsSource {
+  const replay = process.env.STATECHART_LEAN_REPLAY;
+  if (replay) {
+    const file =
+      fs.existsSync(replay) && fs.statSync(replay).isDirectory()
+        ? path.join(replay, "facts.json")
+        : replay;
+    return { kind: "replay", file };
+  }
+  const command = process.env.STATECHART_LEAN_EXTRACT_CMD;
+  if (command) return { kind: "command", command };
+  return { kind: "lean" };
+}
+
 export async function extractFacts(input: {
   file: string;
   theorem: string;
   signal?: AbortSignal;
+  source?: FactsSource;
 }): Promise<Facts> {
-  const replay = process.env.STATECHART_LEAN_REPLAY;
-  if (replay) {
-    const replayFile =
-      fs.existsSync(replay) && fs.statSync(replay).isDirectory()
-        ? path.join(replay, "facts.json")
-        : replay;
-    const facts = parseFacts(fs.readFileSync(replayFile, "utf8"));
+  const { source = factsSource() } = input;
+  if (source.kind === "replay") {
+    const facts = parseFacts(fs.readFileSync(source.file, "utf8"));
     const targetMatches =
       facts.target === input.theorem ||
       facts.target.endsWith(`.${input.theorem}`) ||
@@ -407,11 +418,10 @@ export async function extractFacts(input: {
     : undefined;
   if (pinnedVersion) assertSupportedLean(pinnedVersion);
 
-  const customCmd = process.env.STATECHART_LEAN_EXTRACT_CMD;
-  if (customCmd) {
+  if (source.kind === "command") {
     const res = await runChild({
       file: process.execPath,
-      args: [customCmd, absFile, input.theorem],
+      args: [source.command, absFile, input.theorem],
       cwd: pkg.dir,
       env: process.env,
       signal: input.signal,

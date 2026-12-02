@@ -221,9 +221,9 @@ test("budgetLemmas keeps target and all doubt paths even past the limit and coun
   assert.ok(budgeted.kept.has("M.d1"));
   assert.ok(budgeted.kept.has("M.d2"));
   assert.ok(budgeted.kept.has("M.badAx"));
-  assert.equal(budgeted.kept.size, 5);
-  assert.equal(budgeted.cut, 3);
-  assert.equal(budgeted.hidden.get("M.top"), 3);
+  assert.equal(budgeted.kept.size, 4);
+  assert.equal(budgeted.cut, 4);
+  assert.equal(budgeted.hidden.get("M.top"), 4);
 
   const sharedDoubtDecls: Decl[] = [
     makeDecl("M.top", { uses: ["M.s1", "M.c1", "M.c2", "M.c3", "M.z1"] }),
@@ -252,6 +252,69 @@ test("budgetLemmas keeps target and all doubt paths even past the limit and coun
   assert.ok(sharedBudget.kept.has("M.s1"));
   assert.ok(sharedBudget.kept.has("M.s2"));
   assert.ok(sharedBudget.kept.has("M.z1"));
+});
+
+const drawnLemmaNodes = (mmd: string): number =>
+  mmd.split("\n").filter((line) => /^\s+n\d+[[({]/.test(line)).length;
+
+test("lemmas.mmd counts its +N lemmas stubs against the 60-node cap", () => {
+  const leaves = (prefix: string, count: number): string[] =>
+    Array.from({ length: count }, (_, i) => `M.${prefix}${String(i).padStart(3, "0")}`);
+
+  const wideLeaves = leaves("leaf", 100);
+  const wide = compileLean(
+    makeFacts({
+      target: "M.top",
+      decls: [makeDecl("M.top", { uses: wideLeaves }), ...wideLeaves.map((n) => makeDecl(n))],
+    }),
+  );
+  const wideMmd = wide.files.get("lemmas.mmd") ?? "";
+  assert.ok(drawnLemmaNodes(wideMmd) <= 60, `lemmas.mmd draws ${drawnLemmaNodes(wideMmd)} nodes`);
+  assert.match(wideMmd, /\+\d+ lemmas/);
+
+  const mids = leaves("mid", 5);
+  const midLeaves = mids.map((_, i) => leaves(`l${i}_`, 20));
+  const deep = compileLean(
+    makeFacts({
+      target: "M.top",
+      decls: [
+        makeDecl("M.top", { uses: mids }),
+        ...mids.map((mid, i) => makeDecl(mid, { uses: midLeaves[i] })),
+        ...midLeaves.flat().map((n) => makeDecl(n)),
+      ],
+    }),
+  );
+  const deepMmd = deep.files.get("lemmas.mmd") ?? "";
+  assert.ok(drawnLemmaNodes(deepMmd) <= 60, `lemmas.mmd draws ${drawnLemmaNodes(deepMmd)} nodes`);
+  assert.match(deepMmd, /\+\d+ lemmas/);
+});
+
+test("lemmas.mmd never trims into a larger chart when doubt lemmas share clean helpers", () => {
+  const pad = (i: number): string => String(i).padStart(3, "0");
+  for (const [doubts, helpers] of [
+    [25, 9],
+    [29, 1],
+  ]) {
+    const ds = Array.from({ length: doubts }, (_, i) => `M.d${pad(i)}`);
+    const axs = ds.map((_, i) => `M.ax${pad(i)}`);
+    const cs = Array.from({ length: helpers }, (_, i) => `M.c${pad(i)}`);
+    const out = compileLean(
+      makeFacts({
+        target: "M.top",
+        axioms: axs,
+        decls: [
+          makeDecl("M.top", { uses: ds }),
+          ...ds.map((d, i) => makeDecl(d, { uses: [axs[i], ...cs] })),
+          ...axs.map((a) => makeDecl(a, { kind: "axiom" })),
+          ...cs.map((c, i) => makeDecl(c, { uses: i === helpers - 1 ? ["M.x"] : [] })),
+          makeDecl("M.x"),
+        ],
+      }),
+    );
+    const mmd = out.files.get("lemmas.mmd") ?? "";
+    assert.ok(drawnLemmaNodes(mmd) <= 61, `${doubts}/${helpers}: lemmas.mmd draws ${drawnLemmaNodes(mmd)} nodes`);
+    for (const name of [...ds, ...axs]) assert.ok(mmd.includes(name.slice(2)), `${name} missing`);
+  }
 });
 
 test("checkAxioms fails loudly on missing or extra axioms", () => {

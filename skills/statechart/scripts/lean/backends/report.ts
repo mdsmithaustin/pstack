@@ -5,6 +5,7 @@ import {
   byText,
   type Drawn,
   type Facts,
+  type FactsSource,
   firstSentence,
   type FoldedEntry,
   formatDoubt,
@@ -68,8 +69,24 @@ function collectAllEntries(
   }
 }
 
+function factsNote(source: FactsSource, facts: Facts): string | undefined {
+  switch (source.kind) {
+    case "lean":
+      return undefined;
+    case "replay":
+      return `Replayed from saved facts in \`${source.file}\` (STATECHART_LEAN_REPLAY). Lean did not run, so this result does not check the current \`${facts.file}\`.`;
+    case "command":
+      return `Facts came from STATECHART_LEAN_EXTRACT_CMD (\`${source.command}\`), not the bundled Lean extractor.`;
+    default: {
+      const _exhaustive: never = source;
+      return _exhaustive;
+    }
+  }
+}
+
 export function buildReport(input: {
   facts: Facts;
+  source: FactsSource;
   graph: LemmaGraph;
   budgetedLemmas: BudgetedLemmas;
   trust: Trust;
@@ -82,6 +99,7 @@ export function buildReport(input: {
 }): string {
   const {
     facts,
+    source,
     graph,
     budgetedLemmas,
     trust,
@@ -96,6 +114,11 @@ export function buildReport(input: {
 
   lines.push(`# ${facts.target}`);
   lines.push("");
+  const note = factsNote(source, facts);
+  if (note !== undefined) {
+    lines.push(note);
+    lines.push("");
+  }
 
   const standardAxioms = facts.axioms.filter(isStandardAxiom).sort(byText);
   const targetMessages = facts.messages.filter((m) => spanContainsPlace(facts.targetSpan, m.at));
