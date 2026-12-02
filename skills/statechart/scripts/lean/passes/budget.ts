@@ -81,11 +81,20 @@ export function budgetLemmas(input: {
     frontier = sorted;
   }
 
+  const order = [...filled];
   let hidden = cutChildren(graph, kept);
+  let best = { drawn: kept.size + hidden.size, filled: filled.length };
   while (kept.size + hidden.size > limit) {
     const last = filled.pop();
     if (last === undefined) break;
     kept.delete(last);
+    hidden = cutChildren(graph, kept);
+    if (kept.size + hidden.size < best.drawn) {
+      best = { drawn: kept.size + hidden.size, filled: filled.length };
+    }
+  }
+  if (kept.size + hidden.size > limit && filled.length < best.filled) {
+    for (const node of order.slice(0, best.filled)) kept.add(node);
     hidden = cutChildren(graph, kept);
   }
 
@@ -217,6 +226,7 @@ export function budgetBlocks(input: { roots: RootDrawn[]; limit?: number }): Bud
       const run = runs[0];
       const merged = Math.min(run.length, shownBlocks - limit + 1);
       const from = run.start + run.length - merged;
+      for (const [i, child] of run.parent.into.entries()) child.slot ??= i;
       run.parent.into.splice(
         from,
         merged,

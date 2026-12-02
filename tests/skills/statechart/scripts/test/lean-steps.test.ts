@@ -22,6 +22,8 @@ import { inlineBlocks } from "../../../../../skills/statechart/scripts/lean/pass
 import { markBlocks } from "../../../../../skills/statechart/scripts/lean/passes/mark.ts";
 import { analyzeTrust } from "../../../../../skills/statechart/scripts/lean/passes/trust.ts";
 import { compileLean } from "../../../../../skills/statechart/scripts/lean/pipeline.ts";
+import { checkLeanView } from "../../../../../skills/statechart/scripts/lean/frontends/view.ts";
+import { inspect } from "node:util";
 
 const goal = (id: number, overrides: Partial<Goal> = {}): Goal => ({
   id,
@@ -534,6 +536,39 @@ test("the block cap keeps a marked sibling drawn among summarized one-step sibli
   assert.match(mmd, /Unproven gap \(sorry\)/);
   assert.match(out.report, /root\.19\b/);
   assert.equal(out.exit, 1);
+});
+
+test("a view sees the same block id as report.md after the cap merges siblings", () => {
+  const script = wideRootScript(45, 31);
+  const facts = baseFacts(script, {
+    axioms: ["sorryAx"],
+    decls: [
+      {
+        ...baseFacts(script).decls[0],
+        uses: ["sorryAx"],
+        sorries: [{ synthetic: false, at: undefined }],
+      },
+    ],
+    outside: [{ name: "sorryAx", kind: "axiom", home: "Init.Prelude", axioms: ["sorryAx"] }],
+  });
+  const seen: string[] = [];
+  const view = checkLeanView(
+    {
+      branch: (info: { id: string; status: string }) => {
+        if (info.status === "sorry") seen.push(info.id);
+        return info.id === "root.30" ? "LABEL-FOR-ROOT-30" : undefined;
+      },
+    },
+    inspect,
+  );
+  const out = compileLean(facts, { view });
+  const mmd = out.files.get("proof.mmd") ?? "";
+
+  assert.match(out.report, /\*\*root\.30 \(case_31\)\*\* \(sorry/);
+  assert.deepEqual(seen, ["root.30"]);
+  const labelled = mmd.split("\n").filter((line) => line.includes("LABEL-FOR-ROOT-30"));
+  assert.equal(labelled.length, 1);
+  assert.match(labelled[0], /Unproven gap \(sorry\)/);
 });
 
 test("errors outside targetSpan do not fail a clean theorem", () => {

@@ -202,6 +202,7 @@ export type Drawn = Omit<Block, "into"> & {
   differentGoals: boolean;
   foldedEntries: FoldedEntry[];
   hidden: { steps: number; cases: number } | undefined;
+  slot?: number;
 };
 
 export type RootDrawn = { root: Root; block: Drawn };

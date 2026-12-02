@@ -437,7 +437,7 @@ export function buildProofChart(input: {
     for (const [ci, child] of block.into.entries()) {
       emitBlock({
         block: child,
-        stableId: `${stableId}.${ci}`,
+        stableId: `${stableId}.${child.slot ?? ci}`,
         parentId: id,
         parentLastGoal: lastGoal ?? entryGoal,
         ancestorRawTags: nextAncestors,
