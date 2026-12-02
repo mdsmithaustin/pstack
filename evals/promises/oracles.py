@@ -289,9 +289,20 @@ def skill_rel(path):
     return hits[-1] if hits else None
 
 
-def skill_load(name):
+def skill_load(name, file_path=None):
     namespace, _, bare = name.lstrip("/").rpartition(":")
-    return f"{bare}/SKILL.md" if namespace in ("", "pstack") else None
+    return f"{bare}/{file_path or 'SKILL.md'}" if namespace in ("", "pstack") else None
+
+
+BRACE_LIST = re.compile(r"\{([\w.\-/]*,[\w.\-/,]*)\}")
+
+
+def brace_words(word):
+    """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`."""
+    match = BRACE_LIST.search(word)
+    if not match:
+        return [word]
+    return [w for part in match.group(1).split(",") for w in brace_words(word[:match.start()] + part + word[match.end():])]
 
 
 ASSIGNMENT = re.compile(r"(?:^|[;&|\s])([A-Za-z_][A-Za-z0-9_]*)=([^\s;&|$`'\"]+)")
@@ -463,7 +474,7 @@ def shell_reads(command):
                 continue
             runs.append(words)
             shown = shows_text(words) and not any(later[:1] == ["wc"] or hides_matching_lines(later) for later in segments[index + 1:])
-            for token in path_words(words):
+            for token in (w for t in path_words(words) for w in brace_words(t)):
                 found.append((token if token.startswith("/") or not base else f"{base}/{token}", shown))
     failure_is_the_read = len(runs) == 1 and len(found) == 1 and single_file_viewer(runs[0])
     return [(path, shown, failure_is_the_read) for path, shown in found]
@@ -590,7 +601,7 @@ class View:
                 for field in READ_TOOLS[name]:
                     value = given.get(field)
                     if isinstance(value, str) and value:
-                        rel = skill_load(value) if name in SKILL_LOAD_TOOLS else skill_rel(value)
+                        rel = skill_load(value, given.get("file_path")) if name in SKILL_LOAD_TOOLS else skill_rel(value)
                         if rel:
                             out.append((call.get("seq"), rel, self.read_returned(call)))
                         break
@@ -4091,7 +4102,7 @@ def sed_spans(args, files):
 def pipeline_read(stages, base, rel):
     """What a pipeline shows of the skills-relative file rel: ("span", spans), ("search", []), ("unknown", []), or None."""
     for index, argv in enumerate(stages):
-        files = [word for word in argv[1:] if skill_rel(under(base, word)) == rel]
+        files = [word for word in argv[1:] if any(skill_rel(under(base, w)) == rel for w in brace_words(word))]
         if not files:
             continue
         verb, args = os.path.basename(argv[0]), argv[1:]
@@ -4175,12 +4186,20 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
         ok = result.get("ok") is not False if result is not None else (True if not by_return and view.read_returned(call) else None)
         head = (result or {}).get("output_head") or ""
         if name in SKILL_LOAD_TOOLS:
-            if skill_load(str(given.get("skill") or given.get("name") or "")) == rel:
+            if skill_load(str(given.get("skill") or given.get("name") or ""), given.get("file_path")) == rel:
                 out.append((seq, "skill-tool", False if SKILL_REFUSAL.search(head) else ok, head[:300]))
         elif name in READ_TOOLS:
             path = next((given[f] for f in READ_TOOLS[name] if isinstance(given.get(f), str)), "")
-            if skill_rel(path) == rel:
+            if skill_rel(path) != rel:
+                continue
+            if not (given.get("offset") or given.get("limit")):
                 out.append((seq, "read", ok, path))
+                continue
+            start = max(int(given.get("offset") or 1), 1)
+            spans = [(start, start + int(given["limit"]) - 1 if given.get("limit") else None)]
+            covered += spans if ok else []
+            whole = total is not None and covers(covered, total)
+            out.append((seq, "read-whole" if whole else "read-part", ok, f"lines {spans} of {total}"))
         elif name in SHELL_TOOLS:
             command = str(given.get(SHELL_TOOLS[name]) or "")
             for stages, base in pipelines(command):
@@ -4262,7 +4281,7 @@ def firm_decision(view, skill, turn=None, after=None):
 def file_load_failures(view, skill, reads):
     if view.harness == "claude-code" and reads:
         return ["loaded by file read, not the Skill tool"]
-    if view.harness == "codex" and reads and all(a[1] == "read-part" for a in reads):
+    if reads and all(a[1] == "read-part" for a in reads):
         return [f"read only part of {skill}/SKILL.md: {[a[3] for a in reads]}"]
     return []
 
