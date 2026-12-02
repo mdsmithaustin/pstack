@@ -4055,7 +4055,11 @@
     "skills/statechart/scripts/lean/passes/mark.ts",
     "skills/statechart/scripts/lean/passes/check.ts",
     "skills/statechart/scripts/lean/passes/budget.ts",
-    "skills/statechart/scripts/lean/passes/view-lemmas.ts"
+    "skills/statechart/scripts/lean/passes/view-lemmas.ts",
+    "skills/statechart/scripts/lean/passes/contract.ts",
+    "skills/statechart/scripts/lean/passes/attribute.ts",
+    "skills/statechart/scripts/lean/passes/blocks.ts",
+    "skills/statechart/scripts/lean/backends/mermaid.ts"
    ]
   },
   "statechart-draws-user-view-from-tla-model": {
