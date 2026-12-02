@@ -64,7 +64,7 @@ class BriefClauses(unittest.TestCase):
 
     def test_a_start_commit_with_a_space_stays_one_argument(self):
         text = clauses("--source", "t.md", "--start-commit", "no commits")[1]
-        self.assertIn("preserve.py --since 'no commits'`", text)
+        self.assertIn(f"{shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since 'no commits'`", text)
 
     def test_a_bug_fix_delegate_lands_the_reproducer_first(self):
         text = clauses("--source", "t.md", "--failing-test-first")[1]
