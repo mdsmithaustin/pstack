@@ -5,9 +5,9 @@ Only routed playbooks accept risk facts. With no facts or override, their route
 is pending and the script exits 3, because that plan has no steps. With all five
 facts, the script applies the routing policy in references/routes.md. The same facts give the same route on every harness.
 Steps and their outcome sentences come from the playbook file, which owns them. Gates, panels,
-and the flags of code-changing playbooks come from routes.json beside the mode entry. Only a
-code-changing playbook lists its step loads before the first edit. Any other playbook prints
-each load under its step.
+the flags of code-changing playbooks, and the step that holds a playbook's independent scrutiny
+come from routes.json beside the mode entry. Only a code-changing playbook lists its step loads
+before the first edit. Any other playbook prints each load under its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
 to inspect another directory. DIR must exist and need not be in a Git repository.
@@ -66,7 +66,7 @@ PENDING_EXIT = 3
 DELEGATE_REVIEW = ("delegate review of the diff to a subagent through the `trail reviewer` role. Call the Skill tool with "
                    "`pstack-harness`, then follow its **Spawn a role** section: run its resolver for `trail reviewer` with "
                    "`--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints. "
-                   "Wait for the subagent's result before the reply.")
+                   "Wait for the subagent's result before {wait}.")
 SCRUTINY_REMOTE = ("Credit an existing independent review of the current revision. Or name human PR review as the scrutiny, "
                    "record the revision it must cover, and report delivery as pending review. Otherwise " + DELEGATE_REVIEW)
 SCRUTINY_LOCAL = ("No pull request opens by default, so no PR review exists to credit. " + DELEGATE_REVIEW[0].upper()
@@ -78,6 +78,7 @@ KEEP_COMMITS = "   still commit when the push or PR is skipped"
 SURROGATE = re.compile("[\udc80-\udcff]")
 WHEN_HOLDS = "   load only when the step's own condition holds: "
 ONLY_WHEN = "   only when its condition holds: "
+IN_ITEM_SCRUTINY = "   independent scrutiny: "
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
 
@@ -369,7 +370,7 @@ def pending(args, manifest, path, prose, endpoint):
         "route_source": "table", "route_reason": "no risk facts recorded yet", "tiered": True, "facts": {}, "warning": None,
         "opening": prose, "steps": [], "lightweight_worklist": None, "gates": route_gates(manifest, args.playbook, "lightweight"),
         "changes_code": manifest["playbooks"][args.playbook].get("changes_code", False),
-        "scrutiny": None, "reply": "", "reply_loads": [],
+        "scrutiny": None, "scrutiny_step": None, "reply": "", "reply_loads": [],
         "default_endpoint": endpoint[0], "default_endpoint_reason": endpoint[1],
     }
 
@@ -439,6 +440,7 @@ def build(args, manifest, endpoint=None):
                         "runs_pr": changes_code and bool(RUN_PR.search(text))})
 
     gates = route_gates(manifest, args.playbook, route)
+    scrutiny_step = entry.get("scrutiny_step")
     return {
         "playbook": args.playbook, "file": display_path(path), "full_read": any(line.startswith(FULL_READ) for line in prose),
         "regime": regime(args.playbook, manifest),
@@ -446,8 +448,9 @@ def build(args, manifest, endpoint=None):
         "facts": {name: {"level": level, "evidence": evidence} for name, (level, evidence) in facts.items()},
         "opening": prose, "steps": planned,
         "lightweight_worklist": entry.get("lightweight_worklist") if route == "lightweight" else None,
-        "gates": gates, "changes_code": changes_code,
-        "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL) if changes_code else None,
+        "gates": gates, "changes_code": changes_code, "scrutiny_step": scrutiny_step,
+        "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL).format(wait="this item closes" if scrutiny_step else "the reply")
+                    if changes_code else None,
         "reply": reply, "reply_loads": LOAD.findall(reply),
         "default_endpoint": shown[0], "default_endpoint_reason": shown[1],
     }
@@ -499,6 +502,8 @@ def render(plan, harness):
             out += [ONLY_WHEN + sentence for step in covered for sentence in step["conditions"]]
             if any(step["runs_pr"] for step in covered):
                 out.append(KEEP_COMMITS)
+            if plan["scrutiny_step"] in item["covers"]:
+                out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
         for step in plan["steps"]:
             if step["skipped"]:
                 out.append(f"   {step['name']}: `skipped: {step['skipped']}` only when that is true. Otherwise {raise_the_route(plan['route_source'])}.")
@@ -518,13 +523,15 @@ def render(plan, harness):
             if step["held_for_intensive"]:
                 out.append("   intensive only: " + ", ".join(step["held_for_intensive"])
                            + f". Compare the options yourself and record them. {raise_the_route(plan['route_source']).capitalize()} when you cannot choose.")
+            if step["name"] == plan["scrutiny_step"]:
+                out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
     if plan["route"] == "lightweight":
         out.append("Lightweight means direct work by the lead, no panel, and no investigation or implementation delegate.")
         out.append("If new evidence makes a fact material or unknown, rerun this script and expand the worklist before further edits.")
     out.append("")
     out.append("gates:")
     out += render_gates(plan["gates"], harness)
-    if plan["scrutiny"]:
+    if plan["scrutiny"] and not plan["scrutiny_step"]:
         out.append("")
         out.append("Item before the reply, independent scrutiny: " + plan["scrutiny"])
     if plan["reply"]:

@@ -405,20 +405,48 @@ class Worklist(unittest.TestCase):
     def test_local_work_briefs_a_reviewer_with_no_pending_exit(self):
         with tempfile.TemporaryDirectory() as root:
             text = run("feature", *LOW, cwd=root).stdout
-        item = text.split("Item before the reply, independent scrutiny: ")[1].split("\n")[0]
+        item = text.split("\n   independent scrutiny: ")[1].split("\n")[0]
         self.assertIn("through the `trail reviewer` role", item)
         self.assertNotIn("user's review of the branch", item)
-        self.assertLess(text.index("Item before the reply"), text.index("Last item, the reply."))
+        self.assertLess(text.index("\n   independent scrutiny: "), text.index("\n3. Deliver with review status"))
 
     def test_local_reviewer_names_the_role_and_the_resolver_on_every_harness(self):
         with tempfile.TemporaryDirectory() as root:
             for harness in ("claude-code", "codex"):
                 text = run("feature", *LOW, "--harness", harness, cwd=root).stdout
-                item = text.split("Item before the reply, independent scrutiny: ")[1].split("\n")[0]
+                item = text.split("\n   independent scrutiny: ")[1].split("\n")[0]
                 self.assertIn("Delegate review of the diff to a subagent through the `trail reviewer` role.", item)
                 self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints", item)
-                self.assertIn("Wait for the subagent's result before the reply.", item)
+                self.assertIn("Wait for the subagent's result before this item closes.", item)
         self.assertIn('means: read "${PSTACK_SKILLS_ROOT:?}/<name>/SKILL.md" in full', text)
+
+    def test_the_review_waits_in_the_item_of_the_step_that_briefs_the_reviewer(self):
+        scrutinized = {name: entry["scrutiny_step"] for name, entry in MANIFEST["playbooks"].items() if entry.get("scrutiny_step")}
+        self.assertEqual(set(scrutinized), {"feature", "bug-fix", "refactoring", "perf-issue"})
+        for name, step_name in scrutinized.items():
+            for args in (LOW, facts(reach="material:x"), facts(consequence="material:x", uncertainty="material:y")):
+                result = plan(name, *args)
+                with self.subTest(playbook=name, route=result["route"]):
+                    rows = run(name, *args).stdout.split("\n")
+                    held = [index for index, row in enumerate(rows) if row.startswith("   independent scrutiny: ")]
+                    self.assertEqual(len(held), 1)
+                    self.assertTrue(rows[held[0]].endswith("Wait for the subagent's result before this item closes."))
+                    self.assertFalse(any(row.startswith("Item before the reply") for row in rows))
+                    item = next(row for row in reversed(rows[:held[0]]) if re.match(r"\d+\. ", row))
+                    target = next(step for step in result["steps"] if step["name"] == step_name)
+                    self.assertIn(target["outcome"], item)
+                    self.assertEqual([step["name"] for step in result["steps"] if step["number"] > target["number"] and step["outcome"] in item], [])
+
+    def test_a_code_playbook_with_no_reviewer_step_keeps_the_review_before_the_reply(self):
+        unscrutinized = [name for name, entry in MANIFEST["playbooks"].items() if entry.get("changes_code") and not entry.get("scrutiny_step")]
+        self.assertIn("babysit", unscrutinized)
+        for name in unscrutinized:
+            with self.subTest(playbook=name):
+                self.assertIsNone(plan(name)["scrutiny_step"])
+                text = run(name).stdout
+                item = text.split("\nItem before the reply, independent scrutiny: ")[1].split("\n")[0]
+                self.assertTrue(item.endswith("Wait for the subagent's result before the reply."), item)
+                self.assertNotIn("\n   independent scrutiny: ", text)
 
     def test_the_playbook_path_is_portable(self):
         result = plan("feature", *LOW)
@@ -1101,6 +1129,20 @@ class Manifest(unittest.TestCase):
             named = [step for item in entry.get("lightweight_worklist", []) for step in item["covers"]] + list(entry.get("lightweight_skips", {}))
             for step in named:
                 self.assertIn(step, steps, f"{name}: {step}")
+
+    def test_the_scrutiny_step_is_the_step_that_briefs_the_independent_reviewer(self):
+        spec = importlib.util.spec_from_file_location("route_plan", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        for path in sorted((MODE / "playbooks").glob("*.md")):
+            entry = MANIFEST["playbooks"].get(path.stem, {})
+            briefs = [module.step_name(text) for _, text in module.read_playbook(path)[1] if "independent reviewer" in text]
+            with self.subTest(playbook=path.stem):
+                self.assertEqual(briefs, [entry["scrutiny_step"]] if "scrutiny_step" in entry else [])
+                if briefs:
+                    self.assertTrue(entry.get("changes_code"))
+                    covered = [name for item in entry.get("lightweight_worklist", []) for name in item["covers"]]
+                    self.assertTrue(not covered or entry["scrutiny_step"] in covered)
 
     def test_routed_playbooks_delegate_only_where_the_spawn_rule_calls_for_it(self):
         for name in ("bug-fix", "refactoring", "perf-issue"):

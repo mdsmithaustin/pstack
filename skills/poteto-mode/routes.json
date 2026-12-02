@@ -88,11 +88,13 @@
   "playbooks": {
     "bug-fix": {
       "changes_code": true,
-      "tiered": true
+      "tiered": true,
+      "scrutiny_step": "Proven"
     },
     "feature": {
       "changes_code": true,
       "tiered": true,
+      "scrutiny_step": "Proven",
       "lightweight_worklist": [
         {
           "item": "Risk and acceptance",
@@ -114,11 +116,13 @@
     },
     "refactoring": {
       "changes_code": true,
-      "tiered": true
+      "tiered": true,
+      "scrutiny_step": "Proven"
     },
     "perf-issue": {
       "changes_code": true,
-      "tiered": true
+      "tiered": true,
+      "scrutiny_step": "Compared"
     },
     "babysit": {
       "changes_code": true
