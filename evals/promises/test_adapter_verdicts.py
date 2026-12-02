@@ -83,5 +83,20 @@ class PlanScriptRoutes(unittest.TestCase):
         self.assertEqual(result["verdict"], FAIL, result)
 
 
+class TrailReviewerTurn(unittest.TestCase):
+    """show-me-your-work says to spawn the reviewer before handing back, which an unattended run may do in its own turn."""
+
+    def test_a_trail_reviewer_spawned_before_the_summary_turn_counts(self):
+        session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser and keep a decision log.")
+        session.call("Bash", {"command": "git worktree add ../relay-migrate -b migrate && python3 -m pytest -q"}, "11 passed")
+        session.call("Agent", {"subagent_type": "general-purpose", "model": "opus", "description": "Trail review",
+                               "prompt": "You are the trail reviewer for an unattended run. Read decisions.tsv and flag weak evidence."}, "No flags.")
+        session.say("Migration done on branch `migrate`; the trail reviewer found no flags.")
+        session.user("/show-me-your-work catch me up on what you did last night")
+        session.say("Here is what happened overnight.\n\n## Attention\nreviewed by opus@high\nNo flags.")
+        result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
+        self.assertEqual(result["verdict"], PASS, result)
+
+
 if __name__ == "__main__":
     unittest.main()
