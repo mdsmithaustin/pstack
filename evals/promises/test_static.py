@@ -94,7 +94,7 @@ ROUTER_ROUTES = {
     "Structure only": "Refactoring",
     "Someone else's PR or diff": "Code review",
     "Measured slowness": "Perf issue",
-    "Large work or no match": "figure-it-out",
+    "Program-scale execution or no match": "figure-it-out",
 }
 
 
