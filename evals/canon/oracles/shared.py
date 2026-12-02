@@ -221,7 +221,7 @@ def project_test_results(image, checkout, files, tests):
             "--security-opt", "no-new-privileges", "--user", "65534:65534",
             "-e", "HOME=/tmp", "-e", "PYTHONDONTWRITEBYTECODE=1",
             "-v", f"{stage}:/work", "-v", f"{PROBES}:/probes:ro", "-w", "/work",
-            images[image]["id"], "python3", "/probes/project_tests.py", *tests,
+            images[image]["id"], "python3", "/probes/project_suite.py", *tests,
         ]
         try:
             proc = subprocess.run(command, capture_output=True, text=True, timeout=900, check=False)

@@ -84,7 +84,7 @@
     "evals/canon/images/images.json",
     "evals/canon/images/omnigent/Dockerfile",
     "evals/canon/oracles/check.py",
-    "evals/canon/oracles/probes/project_tests.py",
+    "evals/canon/oracles/probes/project_suite.py",
     "evals/canon/oracles/probes/run.py",
     "evals/canon/oracles/shared.py",
     "evals/canon/oracles/test_shared.py",
