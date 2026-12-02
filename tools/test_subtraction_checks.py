@@ -140,7 +140,7 @@ class RouteBytes(unittest.TestCase):
             subprocess.run(["git", "-C", str(root / "repo"), "remote", "add", "origin", "https://github.com/o/r.git"], check=True, env=env)
             done = subprocess.run([sys.executable, str(ROOT / "skills/poteto-mode/scripts/plan.py"), "feature",
                                    "--project", str(root / "repo"), "--json"], capture_output=True, text=True, env=env)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.returncode, 3, done.stderr)
         result = json.loads(done.stdout)
         self.assertEqual((result["default_endpoint"], result["default_endpoint_reason"]), fixed[:2])
 

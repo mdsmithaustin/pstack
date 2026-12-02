@@ -68,16 +68,10 @@ class PlanCalls(unittest.TestCase):
                         argv += [flag, value or "unknown"]
                     out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
                     self.assertIn(f"route: {route} ", out)
-                    printed = {}
-                    for line in out.split("\ngates:")[0].splitlines():
-                        item = re.match(r"(\d+)\. ", line)
-                        if item:
-                            number = int(item.group(1))
-                        elif line.startswith("   load: "):
-                            printed.setdefault(number, []).extend(oracles.PLAN_LOAD.findall(line))
+                    block = out.split("Before your first edit, in order:\n")[1].split("\n\n")[0] if "Before your first edit" in out else ""
+                    printed = [skill for line in block.splitlines() for skill in oracles.PLAN_LOAD.findall(line)]
                     derived = oracles.plan_step_loads(SKILLS, playbook, route)
-                    self.assertEqual(sorted(skill for skills in printed.values() for skill in skills),
-                                     sorted(skill for skills in derived.values() for skill in skills))
+                    self.assertEqual(sorted(printed), sorted(dict.fromkeys(skill for skills in derived.values() for skill in skills)))
 
     def test_the_lightweight_feature_route_prints_the_two_kept_loads(self):
         self.assertEqual(oracles.plan_step_loads(SKILLS, "feature", "lightweight"), {4: ["spec-probes"], 7: ["principle-prove-it-works"]})

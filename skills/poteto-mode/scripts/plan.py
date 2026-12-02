@@ -2,8 +2,8 @@
 """Print the route, worklist, skill loads, and gates for one poteto-mode playbook.
 
 Only routed playbooks accept risk facts. With no facts or override, their route
-is pending. With all five facts, the script applies the routing policy in
-references/routes.md. The same facts give the same route on every harness.
+is pending and the script exits 3, because that plan has no steps. With all five
+facts, the script applies the routing policy in references/routes.md. The same facts give the same route on every harness.
 Steps and their outcome sentences come from the playbook file, which owns them. Gates, panels,
 and the flags of code-changing playbooks come from routes.json beside the mode entry.
 
@@ -60,16 +60,22 @@ NO_CHECK = re.compile(r"\b(?:not|never|\w+n't)\s+(?:yet\s+|been\s+|really\s+)?(?
 THIN_WORDS = frozenset("""ok okay fine none n/a na unknown low tbd yes no same trivial nothing not did didn't never check checked
 unchecked verified unverified evidence applicable trust me to it is and file files line lines loc change changes changed insertion
 insertions deletion deletions touched one two three four five six seven eight nine ten""".split())
+PENDING_EXIT = 3
+DELEGATE_REVIEW = ("delegate review of the diff to a subagent through the `trail reviewer` role. Call the Skill tool with "
+                   "`pstack-harness`, then follow its **Spawn a role** section: run its resolver for `trail reviewer` with "
+                   "`--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints. "
+                   "Wait for the subagent's result before the reply.")
 SCRUTINY_REMOTE = ("Credit an existing independent review of the current revision. Or name human PR review as the scrutiny, "
-                   "record the revision it must cover, and report delivery as pending review. Otherwise brief one `trail reviewer`.")
-SCRUTINY_LOCAL = ("No pull request opens by default, so no PR review exists to credit. Brief one `trail reviewer`, or report the "
-                  "user's review of the branch as pending. If the user asks for a PR, name human PR review as the scrutiny instead, "
-                  "and report delivery as pending review.")
+                   "record the revision it must cover, and report delivery as pending review. Otherwise " + DELEGATE_REVIEW)
+SCRUTINY_LOCAL = ("No pull request opens by default, so no PR review exists to credit. " + DELEGATE_REVIEW[0].upper()
+                  + DELEGATE_REVIEW[1:] + " If the user asks for a PR, name human PR review as the scrutiny instead, and "
+                  "report delivery as pending review.")
 SCP_REMOTE = re.compile(r"^(?:[^/:]+@)?([^@/:]+):")
 RUN_PR = re.compile(r"\bRun \*\*Opening a PR\*\*")
 KEEP_COMMITS = "   still commit when the push or PR is skipped"
 SURROGATE = re.compile("[\udc80-\udcff]")
 WHEN_HOLDS = "   load only when the step's own condition holds: "
+ONLY_WHEN = "   only when its condition holds: "
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
 
@@ -119,6 +125,12 @@ def step_loads(text):
         target.extend(LOAD.findall(sentence))
     always = list(dict.fromkeys(always))
     return always, [skill for skill in dict.fromkeys(conditional) if skill not in always]
+
+
+def condition_sentences(text, skills):
+    """The step's sentences that open with a condition and load one of `skills`, as the playbook words them."""
+    return [sentence.strip().lstrip("- ") for sentence in SENTENCE_END.split(text)
+            if OPENS_WITH_CONDITION.match(sentence) and set(LOAD.findall(sentence)) & set(skills)]
 
 
 def step_text(path, wanted):
@@ -420,7 +432,7 @@ def build(args, manifest, endpoint=None):
         named = [a or b for a, b in NAMED.findall(text)]
         uses = [] if route == "lightweight" else [s for s in dict.fromkeys(named) if s not in loads + conditional + held]
         planned.append({"number": number, "name": step_name(text), "outcome": outcome(text), "loads": loads,
-                        "conditional": conditional, "uses": uses, "held_for_intensive": held, "skipped": skips.get(step_name(text)),
+                        "conditional": conditional, "conditions": condition_sentences(text, conditional), "uses": uses, "held_for_intensive": held, "skipped": skips.get(step_name(text)),
                         "runs_pr": changes_code and bool(RUN_PR.search(text))})
 
     gates = route_gates(manifest, args.playbook, route)
@@ -445,7 +457,17 @@ def render(plan, harness):
     if plan["warning"]:
         out.append(f"warning: {plan['warning']}")
     out.append("")
-    out.append("This output is not the worklist. Create the worklist in your carrier now from the items below, in this order. Keep one in progress.")
+    if plan["route"] == "pending":
+        out += [f"Exit {PENDING_EXIT}: the plan is incomplete, with no route and no steps. Record the five risk facts, then rerun "
+                "this script with --consequence, --reach, --uncertainty, --complexity, and --reversibility before any edit.", ""]
+    upfront = list(dict.fromkeys(skill for step in plan["steps"] for skill in step["loads"]))
+    if upfront and plan["route"] != "pending":
+        out.append("Before your first edit, in order:")
+        out += [f"- {load_phrase(skill, harness)}" for skill in upfront]
+        out.append("")
+    harness_load = load_phrase("pstack-harness", harness)
+    out.append("This output is not the worklist. If pstack-harness is not in your context, " + harness_load[0].lower() + harness_load[1:]
+               + ". Then create these items in its carrier, in this order. Keep one in progress.")
     out.append(f"First item: `{plan['playbook']} playbook opening`. Record these fields in it:")
     out.append(f"   playbook: {plan['file']}")
     out.append("   start commit: the output of `git rev-parse HEAD`, or `no commits`")
@@ -468,12 +490,7 @@ def render(plan, harness):
             covered = [by_name[name] for name in item["covers"] if name in by_name]
             numbers = ", ".join(str(step["number"]) for step in covered)
             out.append(f"{index}. {item['item']} (steps {numbers}). Outcomes: " + " ".join(step["outcome"] for step in covered))
-            loads = [skill for step in covered for skill in step["loads"]]
-            if loads:
-                out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in loads))
-            maybe = [skill for step in covered for skill in step["conditional"]]
-            if maybe:
-                out.append(WHEN_HOLDS + ", ".join(maybe))
+            out += [ONLY_WHEN + sentence for step in covered for sentence in step["conditions"]]
             if any(step["runs_pr"] for step in covered):
                 out.append(KEEP_COMMITS)
         for step in plan["steps"]:
@@ -487,10 +504,7 @@ def render(plan, harness):
             out.append(f"{step['number']}. {step['outcome']}")
             if step["runs_pr"]:
                 out.append(KEEP_COMMITS)
-            if step["loads"]:
-                out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in step["loads"]))
-            if step["conditional"]:
-                out.append(WHEN_HOLDS + ", ".join(step["conditional"]))
+            out += [ONLY_WHEN + sentence for sentence in step["conditions"]]
             if step["uses"]:
                 out.append("   also uses, as the step's text says: " + ", ".join(step["uses"]))
             if step["held_for_intensive"]:
@@ -504,7 +518,7 @@ def render(plan, harness):
     out += render_gates(plan["gates"], harness)
     if plan["scrutiny"]:
         out.append("")
-        out.append("independent scrutiny: " + plan["scrutiny"])
+        out.append("Item before the reply, independent scrutiny: " + plan["scrutiny"])
     if plan["reply"]:
         out.append("")
         out.append("Last item, the reply. " + plan["reply"])
@@ -577,7 +591,7 @@ def main(argv=None):
             return 2
         raise
     print(json.dumps(plan, indent=2) if args.json else render(plan, args.harness))
-    return 0
+    return PENDING_EXIT if plan["route"] == "pending" else 0
 
 
 if __name__ == "__main__":
