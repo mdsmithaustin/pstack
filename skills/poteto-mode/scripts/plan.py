@@ -2,8 +2,12 @@
 """Print the route, worklist, skill loads, and gates for one poteto-mode playbook.
 
 Only routed playbooks accept risk facts. With no facts or override, their route
-is pending and the script exits 3, because that plan has no steps. With all five
-facts, the script applies the routing policy in references/routes.md. The same facts give the same route on every harness.
+is pending and the script exits 3. The pending text plan asks for the five risk
+facts in its opening item. With all five facts, the script applies the routing
+policy in references/routes.md. The same facts give the same route on every harness.
+The script treats low evidence as unknown if it says a check was skipped or
+never performed, has fewer than two whitespace-separated words, is shorter
+than eight characters, or contains fewer than two words other than filler and counts.
 Steps and their outcome sentences come from the playbook file, which owns them. Gates, panels,
 the flags of code-changing playbooks, and the step that holds a playbook's independent scrutiny
 come from routes.json beside the mode entry. Only a code-changing playbook lists its step loads
@@ -30,9 +34,11 @@ Use --reason only with --raise-to. On a routed playbook, --raise-to requires
 a nonblank reason.
 Supply each risk fact, --user-route, --raise-to, --reason, --step, --route,
 --harness, and --project at most once. Arguments must be valid UTF-8.
-Without --harness, each load prints as a file read, and one line on stderr says so.
-The opening item also records the run state: attended or unattended, and for work that
-commits, where it starts and whether the repository is gated.
+Without --harness, loads in text output print as file reads. Text plans and
+step output include a one-line notice on stderr. JSON output omits the notice.
+The opening item in a text plan asks whether the run is attended or unattended.
+For work that commits, the item also says where to start and when to check
+whether the repository is gated.
 On a usage error, the script writes one line to stderr and exits with status 2.
 """
 import argparse
