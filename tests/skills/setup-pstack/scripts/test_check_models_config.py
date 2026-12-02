@@ -971,8 +971,17 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
 
     def test_grok_never_steps_down_to_the_build_variant(self):
         user = "## grok\ntrail reviewer: grok-4.7@high\nswarm workers: grok-4.7-build-fast@medium\n"
-        arm = self.reviewer("grok", "grok-4.7@high", user=user)
-        self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("grok-4.7", "xhigh", "same-model"))
+        self.assertEqual(
+            self.reviewer("grok", "grok-4.7@high", user=user),
+            {
+                "role": "trail reviewer", "arm": 1, "model": "grok-4.7", "effort": "xhigh", "source": "user ## grok",
+                "notes": [
+                    "trail reviewer matched work model grok-4.7; "
+                    "the config allows no higher tier in its family, so this is a same-model review"
+                ],
+                "step": "same-model",
+            },
+        )
 
     def test_grok_build_variant_work_steps_up_to_grok_4_7(self):
         user = "## grok\ntrail reviewer: grok-4.7-build-fast@high\nswarm workers: grok-4.7@medium\n"
@@ -986,13 +995,16 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
             self.reviewer("claude-code", "opus@high", user=user),
             {
                 "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
-                "notes": [
-                    "trail reviewer matched work model opus; "
-                    "the config allows no higher tier in its family, so this is a same-model review"
-                ],
-                "step": "same-model",
+                "notes": [OPUS_SAME_MODEL], "step": "same-model",
             },
         )
+
+    def test_a_model_only_a_later_panel_arm_names_is_a_step_target(self):
+        user = "trail reviewer: opus@high\narchitect runners: opus@high, fable@medium, sonnet@high\n"
+        user += "arena runners, arena cross-judge pool, interrogate reviewers: opus@high, sonnet@high\n"
+        arm = self.reviewer("claude-code", "opus@high", user=user)
+        self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("fable", "high", "up"))
+        self.assertEqual(arm["notes"], ["trail reviewer matched work model opus; stepped up to fable (allowed by architect runners)"])
 
     def test_shipped_defaults_allow_fable_so_claude_steps_up(self):
         self.assertEqual(
@@ -1124,10 +1136,11 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
             with self.subTest(work_model=work_model):
                 arm = self.reviewer("claude-code", work_model, user=f"trail reviewer: {alias}@high\n")
                 self.assertEqual((arm["model"], arm["effort"], arm["step"]), expected)
-                if expected[2] == "up":
-                    self.assertEqual(
-                        arm["notes"][0], f"trail reviewer matched work model {alias}; stepped up to {expected[0]}",
-                    )
+                result = (
+                    f"stepped up to {expected[0]}" if expected[2] == "up"
+                    else "the config allows no higher tier in its family, so this is a same-model review"
+                )
+                self.assertEqual(arm["notes"][0], f"trail reviewer matched work model {alias}; {result}")
 
     def test_a_full_claude_model_id_maps_to_its_alias_on_codex(self):
         user = "## codex\ntrail reviewer: gpt-6-sol@high\nswarm workers: gpt-6-astra@high\n"
@@ -1518,10 +1531,10 @@ class TrailReviewerPin(ReviewerRunner, unittest.TestCase):
         self.assertEqual((arm["model"], arm["step"]), ("gpt-6-astra", "up"))
 
     def test_each_section_binds_its_own_harness(self):
-        for value, claude_step, codex_step in (("off", "same-model", "same-model"), ("on", "same-model", "up")):
+        for value, claude_step, codex_step in (("off", "same-model", "same-model"), ("on", "up", "up")):
             with self.subTest(value=value):
                 user = OPERATOR_FILE.replace(
-                    "trail reviewer: opus@xhigh", f"trail reviewer: opus@xhigh\ntrail reviewer step: {value}"
+                    "trail reviewer: opus@xhigh", f"trail reviewer: opus@xhigh\ntrail reviewer step: {value}\nroutine: fable"
                 ).replace(
                     "trail reviewer: gpt-6.1-sol@xhigh", f"trail reviewer: gpt-6.1-sol@xhigh\ntrail reviewer step: {value}"
                 )
