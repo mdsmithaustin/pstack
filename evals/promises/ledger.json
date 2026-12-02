@@ -2479,7 +2479,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "Before each push or published head, call the Skill tool with `deslop`. On the intensive route, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead."
+     "quote": "Before each push or published head, call the Skill tool with `deslop`. On the standard and intensive routes, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead."
     }
    ],
    "harness_sensitive": false,
@@ -7458,15 +7458,6 @@
    ],
    "text": "`/reflect` and `/correct` split the work."
   },
-  "4b41a62e3fb1": {
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "opening-a-pr-deslops-diff",
-   "sources": [
-    "port"
-   ],
-   "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) requires deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit) before each push, and before every commit or amend on the intensive route."
-  },
   "4b55110b98b6": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -12149,7 +12140,7 @@
    "class": "substituted",
    "file": "05-build-and-clean.md",
    "ported_as": [
-    "4b41a62e3fb1",
+    "ccfb658d0d1a",
     "81ad59cdd29c"
    ],
    "sources": [
@@ -12477,6 +12468,15 @@
     "port"
    ],
    "text": "```text\nkeep going until done\n```"
+  },
+  "ccfb658d0d1a": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "opening-a-pr-deslops-diff",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) requires deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit) before each push, and before every commit or amend on the standard and intensive routes."
   },
   "cd2f78a39f68": {
    "class": "context",

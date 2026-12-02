@@ -63,8 +63,8 @@ insertions deletion deletions touched one two three four five six seven eight ni
 PENDING_EXIT = 3
 DELEGATE_REVIEW = ("delegate review of the diff to a subagent through the `trail reviewer` role. Call the Skill tool with "
                    "`pstack-harness`, then follow its **Spawn a role** section: run its resolver for `trail reviewer` with "
-                   "`--work-model` set to your own model and effort, and spawn with what it prints. Wait for the subagent's "
-                   "result before the reply.")
+                   "`--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints. "
+                   "Wait for the subagent's result before the reply.")
 SCRUTINY_REMOTE = ("Credit an existing independent review of the current revision. Or name human PR review as the scrutiny, "
                    "record the revision it must cover, and report delivery as pending review. Otherwise " + DELEGATE_REVIEW)
 SCRUTINY_LOCAL = ("No pull request opens by default, so no PR review exists to credit. " + DELEGATE_REVIEW[0].upper()

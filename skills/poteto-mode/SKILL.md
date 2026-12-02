@@ -63,7 +63,7 @@ The Principles section below grounds every trigger. Name each principle that cha
 
 ## Principles
 
-Load each skill this suite names yourself when its step or trigger arrives, not up front, even when the listing shows only the name. For a design or scope decision outside a step, read [principles](references/principles.md) for each leaf's trigger. Before you apply a principle, call the Skill tool with its leaf skill's bare name.
+Load each skill this suite names yourself when the plan, its step, or a trigger names it, even when the listing shows only the name. For a design or scope decision outside a step, read [principles](references/principles.md) for each leaf's trigger. Before you apply a principle, call the Skill tool with its leaf skill's bare name.
 
 ## Autonomy
 

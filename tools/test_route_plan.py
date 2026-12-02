@@ -385,7 +385,7 @@ class Worklist(unittest.TestCase):
                 text = run("feature", *LOW, "--harness", harness, cwd=root).stdout
                 item = text.split("Item before the reply, independent scrutiny: ")[1].split("\n")[0]
                 self.assertIn("Delegate review of the diff to a subagent through the `trail reviewer` role.", item)
-                self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort, and spawn with what it prints", item)
+                self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints", item)
                 self.assertIn("Wait for the subagent's result before the reply.", item)
         self.assertIn('means: read "${PSTACK_SKILLS_ROOT:?}/<name>/SKILL.md" in full', text)
 

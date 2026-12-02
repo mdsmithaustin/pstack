@@ -64,7 +64,7 @@ In context, that's enough. [`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md#work
 
 ## Clean before you commit
 
-The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) requires deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit) before each push, and before every commit or amend on the intensive route. That section owns the full-read and evidence requirements. Poteto also applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. To request code cleanup in plain words, say `deslop it`.
+The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) requires deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit) before each push, and before every commit or amend on the standard and intensive routes. That section owns the full-read and evidence requirements. Poteto also applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. To request code cleanup in plain words, say `deslop it`.
 
 For prose, `/unslop` takes a target and any extra rules you have:
 
