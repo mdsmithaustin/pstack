@@ -77,6 +77,20 @@ class Sandbox(unittest.TestCase):
         return result.stdout
 
 
+class PlanPromises(Sandbox):
+    def test_opening_worklist_directs_work_to_worktree(self):
+        result = self.run_cmd(
+            [sys.executable, SKILLS / "poteto-mode/scripts/plan.py", "multi-phase-plan", "--harness", "codex"],
+            expect=0,
+        )
+        self.assertRegex(
+            result.stdout,
+            r"(?m)^First item: `multi-phase-plan playbook opening`[^\n]*\n"
+            r"(?: {3}[^\n]*\n)*"
+            r" {3}run state: [^\n]*New work that commits starts in a git worktree off trunk\b",
+        )
+
+
 class ResolverSandbox(Sandbox):
     def write_user(self, text: str) -> Path:
         path = self.home / ".agents" / "pstack-models.md"

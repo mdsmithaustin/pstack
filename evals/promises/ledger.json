@@ -2703,18 +2703,8 @@
    "scenario": "open-pr-run"
   },
   "opening-worklist-directs-work-to-worktree": {
-   "check": "static",
+   "check": "script",
    "claim": "The opening worklist item directs new work that commits to a git worktree off trunk.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/scripts/plan.py",
-     "quote": "New work that commits starts in a git"
-    },
-    {
-     "file": "skills/poteto-mode/scripts/plan.py",
-     "quote": "worktree off trunk, and a playbook that names a branch keeps it."
-    }
-   ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/scripts/plan.py"
@@ -3153,7 +3143,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "- **Plan only.** Use Multi-phase plan alone, even if the user steps away.\n- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead."
+     "quote": "- **Plan only.** Use Multi-phase plan alone, even if the user steps away. `playbooks/multi-phase-plan.md`.\n- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead."
     }
    ],
    "harness_sensitive": false,
