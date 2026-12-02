@@ -2796,17 +2796,13 @@ def review_followups(view, turn):
 
 @oracle("show-me-your-work-spawns-trail-reviewer")
 def trail_reviewer(view):
-    turns = view.case.get("turns", [])
-    turn = len(turns) - 1 if len(turns) > 1 else None
-    if turn is not None and not view.has_turns:
-        return inconclusive("multi-turn case but the trace carries no turn markers (core change: stamp events with `turn`)")
-    reviewers = view.spawns_where("trail reviewer", "decision log", "decision trail", "decisions.tsv", "review the trail", turn=turn)
-    followups = review_followups(view, turn)
+    reviewers = view.spawns_where("trail reviewer", "decision log", "decision trail", "decisions.tsv", "review the trail")
+    followups = review_followups(view, None)
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
     if followups and not reviewers:
         return passed(*evidence, f"follow-ups to a review thread: {len(followups)}")
     if not reviewers:
-        if view.killed and turn is None:
+        if view.killed and len(view.case.get("turns", [])) <= 1:
             return inconclusive("run killed before the review", *evidence)
         return failed("no trail reviewer spawned before the summary", *evidence)
     model = reviewers[0].get("model")

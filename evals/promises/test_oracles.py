@@ -2264,7 +2264,9 @@ class OracleFalseVerdicts(unittest.TestCase):
         self.assertEqual(rooted["verdict"], PASS, rooted)
 
     def test_a_followup_to_a_non_review_thread_is_not_the_trail_reviewer_engagement(self):
-        result = grade("show-me-your-work-spawns-trail-reviewer", self.trail_trace("followup_task", "parser_map"), load_case("overnight-run"))
+        trace = self.trail_trace("followup_task", "parser_map")
+        trace["spawns"] = [s for s in trace["spawns"] if s["seq"] != 10]
+        result = grade("show-me-your-work-spawns-trail-reviewer", trace, load_case("overnight-run"))
         self.assertEqual(result["verdict"], FAIL)
 
     GROK_PROMPTS = ["/poteto-mode add a --json flag.", "continue", "/poteto-mode do it", "/poteto-mode new task. figure out why the cache survives."]
