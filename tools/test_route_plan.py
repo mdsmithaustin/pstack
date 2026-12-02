@@ -355,6 +355,23 @@ class Worklist(unittest.TestCase):
         self.assertIn("Call the Skill tool with `spec-probes`", claude)
         self.assertIn('read "${PSTACK_SKILLS_ROOT:?}/spec-probes/SKILL.md" in full', codex)
 
+    def test_the_first_edit_list_leaves_out_loads_of_steps_the_lightweight_worklist_skips(self):
+        skipped = "principle-separate-before-serializing-shared-state"
+        with tempfile.TemporaryDirectory() as tmp:
+            mode = Path(tmp) / "skills/poteto-mode"
+            shutil.copytree(MODE, mode)
+            manifest = json.loads((mode / "routes.json").read_text(encoding="utf-8"))
+            manifest["lightweight_keeps"].append(skipped)
+            (mode / "routes.json").write_text(json.dumps(manifest), encoding="utf-8")
+            argv = [sys.executable, str(mode / "scripts/plan.py"), "feature", *LOW, "--harness", "claude-code", "--project", tmp]
+            result = json.loads(subprocess.run([*argv, "--json"], capture_output=True, text=True, check=True).stdout)
+            text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+        planned = next(step for step in result["steps"] if step["name"] == "Planned")
+        self.assertEqual((planned["loads"], planned["skipped"]), ([skipped], "no concurrent writes or independent streams"))
+        upfront = text.split("Before your first edit, in order:\n")[1].split("\n\n")[0]
+        self.assertIn("`spec-probes`", upfront)
+        self.assertNotIn(skipped, upfront)
+
     def test_a_load_behind_a_condition_is_not_printed_as_binding(self):
         steps = {step["name"]: step for step in plan("code-review")["steps"]}
         self.assertIn("interrogate", steps["Correctness checked"]["conditional"])

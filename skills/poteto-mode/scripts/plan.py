@@ -460,8 +460,10 @@ def render(plan, harness):
     if plan["route"] == "pending":
         out += [f"Exit {PENDING_EXIT}: the plan is incomplete, with no route and no steps. Record the five risk facts, then rerun "
                 "this script with --consequence, --reach, --uncertainty, --complexity, and --reversibility before any edit.", ""]
-    upfront = list(dict.fromkeys(skill for step in plan["steps"] for skill in step["loads"]))
-    if upfront and plan["route"] != "pending":
+    worklist = plan["lightweight_worklist"]
+    tracked = [step for step in plan["steps"] if not worklist or any(step["name"] in item["covers"] for item in worklist)]
+    upfront = list(dict.fromkeys(skill for step in tracked for skill in step["loads"]))
+    if upfront:
         out.append("Before your first edit, in order:")
         out += [f"- {load_phrase(skill, harness)}" for skill in upfront]
         out.append("")
