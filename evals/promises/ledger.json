@@ -3866,7 +3866,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/shipping.md",
-     "quote": "On GitHub, first run `scripts/watch-pr/merge-gate --pr <pr> --check` on the bottom PR and read only its `merge-queue` gate."
+     "quote": "On GitHub, when the bottom PR already targets trunk, first run `scripts/watch-pr/merge-gate --pr <pr> --check` on it and read only its `merge-queue` gate."
     },
     {
      "file": "skills/poteto-mode/playbooks/shipping.md",

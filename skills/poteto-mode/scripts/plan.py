@@ -197,7 +197,7 @@ def render_step(args, manifest):
     joined = dict(read_playbook(path)[1])[args.step]
     out = [f"{args.playbook} step {args.step}, from {display_path(path)}", ""]
     if tiered and args.route == "lightweight":
-        out += ["Lightweight route: do this step's work yourself. Skip its sentences that delegate the work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists. Before a push, references/routes.md still requires the `deslop` trigger and the skills Opening a PR names."]
+        out += ["Lightweight route: do this step's work yourself. Skip its sentences that delegate the work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists. Before a push, references/routes.md still requires the `deslop` trigger. For a PR, it also requires the skills Opening a PR names."]
         if LOAD.search(joined):
             loads, conditional, _ = route_loads(joined, "lightweight", tiered, manifest)
             out.append("Loads this route keeps from this step: " + (", ".join(f"`{s}`" for s in loads) or "none") + ".")

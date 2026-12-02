@@ -68,7 +68,7 @@ class LowEvidence(unittest.TestCase):
 class RouteText(unittest.TestCase):
     def test_the_lightweight_banner_names_what_routes_still_requires_before_a_push(self):
         text = run("feature", "--step", "9", "--route", "lightweight", "--harness", "claude-code").stdout
-        self.assertIn("references/routes.md still requires the `deslop` trigger and the skills Opening a PR names", text)
+        self.assertIn("references/routes.md still requires the `deslop` trigger. For a PR, it also requires the skills Opening a PR names", text)
 
     def test_bug_fix_loads_the_root_cause_principle_off_the_lightweight_route(self):
         self.assertIn("principle-fix-root-causes", steps("bug-fix", *facts(reach="material:12 callers"))[1]["loads"])
