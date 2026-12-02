@@ -469,6 +469,73 @@ test("budgetBlocks summarizes largest clean subtrees and preserves all marked bl
   assert.match(mmd, /sorry/);
 });
 
+const wideRootScript = (width: number, sorryAt?: number): Script => {
+  const children = Array.from({ length: width }, (_, i) => i + 1);
+  return {
+    bodyText: "by ...",
+    roots: [{ goal: 0, where: "body" }],
+    goals: [
+      goal(0),
+      ...children.map((id) =>
+        goal(id, { tag: `case_${id}`, closedBy: id === sorryAt ? "sorry" : "proof" }),
+      ),
+    ],
+    hyps: [],
+    steps: [
+      step(0, "split_root"),
+      ...children.map((id) => step(id, id === sorryAt ? "sorry" : `exact h_${id}`)),
+    ],
+    events: [
+      ev(0, {
+        before: [0],
+        after: children,
+        assigned: [0],
+        declared: children,
+        reach: [[0, children]],
+      }),
+      ...children.map((id) =>
+        ev(id, { before: [id], after: [], assigned: [id], reach: [[id, []]] }),
+      ),
+    ],
+  };
+};
+
+const drawnBlocks = (mmd: string): number =>
+  mmd.split("\n").filter((line) => /^\s+b\d+[[({]/.test(line)).length;
+
+test("proof.mmd holds the block cap when a root has more one-step children than the cap", () => {
+  const out = compileLean(baseFacts(wideRootScript(45)));
+  const mmd = out.files.get("proof.mmd") ?? "";
+
+  assert.ok(drawnBlocks(mmd) <= 40, `proof.mmd draws ${drawnBlocks(mmd)} blocks`);
+  assert.match(out.report, /Proof blocks: \d+ drawn of 46/);
+  assert.match(mmd, /all proven/);
+  for (let i = 0; i < 45; i++) assert.match(out.report, new RegExp(`root\\.${i}\\b`));
+  assert.equal(out.exit, 0);
+});
+
+test("the block cap keeps a marked sibling drawn among summarized one-step siblings", () => {
+  const script = wideRootScript(45, 20);
+  const facts = baseFacts(script, {
+    axioms: ["sorryAx"],
+    decls: [
+      {
+        ...baseFacts(script).decls[0],
+        uses: ["sorryAx"],
+        sorries: [{ synthetic: false, at: undefined }],
+      },
+    ],
+    outside: [{ name: "sorryAx", kind: "axiom", home: "Init.Prelude", axioms: ["sorryAx"] }],
+  });
+  const out = compileLean(facts);
+  const mmd = out.files.get("proof.mmd") ?? "";
+
+  assert.ok(drawnBlocks(mmd) <= 40, `proof.mmd draws ${drawnBlocks(mmd)} blocks`);
+  assert.match(mmd, /Unproven gap \(sorry\)/);
+  assert.match(out.report, /root\.19\b/);
+  assert.equal(out.exit, 1);
+});
+
 test("errors outside targetSpan do not fail a clean theorem", () => {
   const script: Script = {
     bodyText: "by rfl",
