@@ -1198,13 +1198,19 @@ def route_target(view):
 
 
 def first_route_read(view, skill):
+    """The lead's first routing event: a playbook read, a read of the target skill, or a plan.py <stem> call that returned
+    without error (#590)."""
+    planned = min(((call["seq"], name) for name in all_playbooks(view.skills_root) for call in plan_calls(view, name)
+                   if call["returned"] is not None and call["ok"] is not False), default=None)
+    read_at = {}
+    for seq, rel in view.event_reads():
+        read_at.setdefault(rel, seq)
     for rel in view.lead_reads():
         match = PLAYBOOK.match(rel)
-        if match:
-            return ("playbook", match.group(1))
-        if skill and rel == f"{skill}/SKILL.md":
-            return ("skill", skill)
-    return None
+        hit = ("playbook", match.group(1)) if match else ("skill", skill) if skill and rel == f"{skill}/SKILL.md" else None
+        if hit:
+            return ("playbook", planned[1]) if planned and planned[0] < read_at.get(rel, float("inf")) else hit
+    return ("playbook", planned[1]) if planned else None
 
 
 def route_verdict(view):
