@@ -23,7 +23,9 @@ class BriefClauses(unittest.TestCase):
         self.assertIn("This run is attended.", text)
         self.assertIn("Commit on branch feat/x, off trunk", text)
         self.assertIn("credential files such as `.env`", text)
-        self.assertIn('preserve.py" --since abc123', text)
+        self.assertIn(f"`python3 {shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since abc123`", text)
+        self.assertNotIn("PSTACK_SKILLS_ROOT", text)
+        self.assertIn(f"Complete deslop's Before each commit check, in `{SCRIPT.parents[2] / 'deslop/SKILL.md'}`, before every commit", text)
         self.assertIn("before every commit or amend", text)
         self.assertIn("nested delegates, replacement owners, and fix rounds", text)
 
@@ -62,7 +64,7 @@ class BriefClauses(unittest.TestCase):
 
     def test_a_start_commit_with_a_space_stays_one_argument(self):
         text = clauses("--source", "t.md", "--start-commit", "no commits")[1]
-        self.assertIn("preserve.py\" --since 'no commits'`", text)
+        self.assertIn(f"{shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since 'no commits'`", text)
 
     def test_a_bug_fix_delegate_lands_the_reproducer_first(self):
         text = clauses("--source", "t.md", "--failing-test-first")[1]

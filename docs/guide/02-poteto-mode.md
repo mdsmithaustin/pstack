@@ -124,7 +124,7 @@ If you run several agents against one repository, they will fight over the worki
 /poteto-mode new task. branch off <base> in a fresh worktree, then port the parser change there.
 ```
 
-Each task in its own branch and worktree means no agent stomps another's files. Worktrees cost disk and machine resources, so a laptop runs only a handful at once. The [opening worklist item](../../skills/poteto-mode/scripts/plan.py) tells the agent to start new work that commits in a worktree off trunk. Name a base or location when it matters to your task.
+Each task in its own branch and worktree means no agent stomps another's files. Worktrees cost disk and machine resources, so a laptop runs only a handful at once. Name a base or location when it matters to your task. See the [worktree rule and fallback in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md#opening-a-pr).
 
 Worktrees accumulate. When disk gets tight, ask:
 

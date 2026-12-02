@@ -94,7 +94,8 @@ LOOKUP_SECONDS = 5
 NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "
               "Claude Code, pass --harness.")
 RUN_STATE = ("   run state: attended or unattended, per references/unattended.md. New work that commits starts in a git "
-             "worktree off trunk, and a playbook that names a branch keeps it. Before the first commit, record whether the "
+             "worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout "
+             "holds no unrelated changes, branch off trunk there. Before the first commit, record whether the "
              "repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or "
              "`git remote get-url no-mistakes` succeeds. In a gated repository, read references/gated-publish.md in full first.")
 
