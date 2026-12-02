@@ -221,9 +221,9 @@ test("budgetLemmas keeps target and all doubt paths even past the limit and coun
   assert.ok(budgeted.kept.has("M.d1"));
   assert.ok(budgeted.kept.has("M.d2"));
   assert.ok(budgeted.kept.has("M.badAx"));
-  assert.equal(budgeted.kept.size, 5);
-  assert.equal(budgeted.cut, 3);
-  assert.equal(budgeted.hidden.get("M.top"), 3);
+  assert.equal(budgeted.kept.size, 4);
+  assert.equal(budgeted.cut, 4);
+  assert.equal(budgeted.hidden.get("M.top"), 4);
 
   const sharedDoubtDecls: Decl[] = [
     makeDecl("M.top", { uses: ["M.s1", "M.c1", "M.c2", "M.c3", "M.z1"] }),

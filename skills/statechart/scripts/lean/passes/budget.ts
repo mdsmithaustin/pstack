@@ -11,6 +11,20 @@ import {
   type Trust,
 } from "../ir.ts";
 
+function cutChildren(graph: LemmaGraph, kept: ReadonlySet<string>): Map<string, number> {
+  const hidden = new Map<string, number>();
+  for (const node of kept) {
+    const lemma = graph.lemmas.get(node);
+    if (!lemma) continue;
+    let cut = 0;
+    for (const edge of lemma.to) {
+      if (!kept.has(edge.name)) cut++;
+    }
+    if (cut > 0) hidden.set(node, cut);
+  }
+  return hidden;
+}
+
 export function budgetLemmas(input: {
   graph: LemmaGraph;
   trust: Trust;
@@ -44,6 +58,7 @@ export function budgetLemmas(input: {
     }
   }
 
+  const filled: string[] = [];
   let frontier = [graph.target];
   const visited = new Set<string>([graph.target]);
   while (frontier.length > 0 && kept.size < limit) {
@@ -58,20 +73,20 @@ export function budgetLemmas(input: {
     const sorted = [...nextLevel].sort(byText);
     for (const node of sorted) {
       visited.add(node);
-      if (kept.size < limit) kept.add(node);
+      if (kept.size < limit && !kept.has(node)) {
+        kept.add(node);
+        filled.push(node);
+      }
     }
     frontier = sorted;
   }
 
-  const hidden = new Map<string, number>();
-  for (const node of kept) {
-    const lemma = graph.lemmas.get(node);
-    if (!lemma) continue;
-    let cutChildren = 0;
-    for (const edge of lemma.to) {
-      if (!kept.has(edge.name)) cutChildren++;
-    }
-    if (cutChildren > 0) hidden.set(node, cutChildren);
+  let hidden = cutChildren(graph, kept);
+  while (kept.size + hidden.size > limit) {
+    const last = filled.pop();
+    if (last === undefined) break;
+    kept.delete(last);
+    hidden = cutChildren(graph, kept);
   }
 
   const total = graph.lemmas.size;
