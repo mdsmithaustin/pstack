@@ -1,0 +1,59 @@
+name: statechart-lean
+permissions:
+  contents: read
+on:
+  push:
+    branches: [main]
+    paths:
+      - "skills/statechart/**"
+      - "tests/skills/statechart/**"
+      - ".github/workflows/statechart-lean.yml"
+  pull_request:
+    paths:
+      - "skills/statechart/**"
+      - "tests/skills/statechart/**"
+      - ".github/workflows/statechart-lean.yml"
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.0"
+      - name: Download the Lean toolchain that toolchain.ts pins
+        run: |
+          set -euo pipefail
+          pin=$(node --disable-warning=ExperimentalWarning --input-type=module -e '
+            const { SUPPORTED_LEAN } = await import("./skills/statechart/scripts/lean/ir.ts");
+            const { SUPPORTED_RELEASES } = await import("./skills/statechart/scripts/lean/toolchain.ts");
+            const asset = SUPPORTED_RELEASES[SUPPORTED_LEAN].assets.linux_x86_64;
+            console.log(SUPPORTED_LEAN, asset.filename, asset.sha256);
+          ')
+          read -r version filename sha <<< "$pin"
+          zip="$RUNNER_TEMP/$filename"
+          curl --fail --silent --show-error --location --output "$zip" \
+            "https://github.com/leanprover/lean4/releases/download/${version}/${filename}"
+          echo "$sha  $zip" | sha256sum -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/lean"
+          lean=$(find "$RUNNER_TEMP/lean" -path '*/bin/lean' -type f)
+          [ -x "$lean" ]
+          sysroot=$(dirname "$(dirname "$lean")")
+          [ -x "$sysroot/bin/lake" ]
+          echo "LEAN_SYSROOT=$sysroot" >> "$GITHUB_ENV"
+      - name: Install statechart test dependencies
+        working-directory: tests/skills/statechart/scripts
+        run: bun install --frozen-lockfile
+      - name: live Lean tests, none skipped for lack of Lean
+        working-directory: tests/skills/statechart/scripts
+        run: |
+          set -euo pipefail
+          node --disable-warning=ExperimentalWarning --test --test-reporter=tap test/lean-live.test.ts | tee "$RUNNER_TEMP/tap.txt"
+          grep -Eq '^# tests [1-9]' "$RUNNER_TEMP/tap.txt"
+          grep -Eq '^# skipped 0$' "$RUNNER_TEMP/tap.txt"
