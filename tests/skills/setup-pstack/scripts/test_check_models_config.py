@@ -985,6 +985,21 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         arm = self.reviewer("grok", "grok-4.7-build-fast@xhigh", user=user)
         self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("grok-4.7", "high", "up"))
 
+    def test_a_reviewer_never_steps_down_below_the_work_tier(self):
+        user = "feature, refactoring, routine: sonnet@high\nbug-fix, hardest tasks: opus@high\ntrail reviewer: opus@high\n"
+        user += "arena runners, architect runners, arena cross-judge pool, interrogate reviewers: opus@high, sonnet@high\n"
+        self.assertEqual(
+            self.reviewer("claude-code", "opus@high", user=user),
+            {
+                "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+                "notes": [
+                    "trail reviewer matched work model opus; "
+                    "the config allows no higher tier in its family, so this is a same-model review"
+                ],
+                "step": "same-model",
+            },
+        )
+
     def test_shipped_defaults_allow_fable_so_claude_steps_up(self):
         self.assertEqual(
             self.reviewer("claude-code", "opus@xhigh", user=None),
