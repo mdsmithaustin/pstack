@@ -5042,8 +5042,9 @@ def route_manifest(skills_root):
 
 
 def plan_step_loads(skills_root, playbook, route):
-    """The unconditional skill loads the plan script prints before the first edit, keyed by the step that names them.
-    The oracle derives them because a trace keeps only the head of a command's output. A test pins this to the script."""
+    """The unconditional skill loads the plan script prints, keyed by the step that names them. A playbook that changes
+    code lists them before the first edit, and any other playbook prints them under their steps. The oracle derives them
+    because a trace keeps only the head of a command's output. A test pins this to the script."""
     manifest, shape = route_manifest(skills_root), playbook_shape(playbook, skills_root)
     if not manifest or not shape:
         return None

@@ -355,6 +355,20 @@ class Worklist(unittest.TestCase):
         self.assertIn("Call the Skill tool with `spec-probes`", claude)
         self.assertIn('read "${PSTACK_SKILLS_ROOT:?}/spec-probes/SKILL.md" in full', codex)
 
+    def test_only_a_playbook_that_changes_code_lists_its_loads_before_the_first_edit(self):
+        for path in sorted((MODE / "playbooks").glob("*.md")):
+            entry = MANIFEST["playbooks"].get(path.stem, {})
+            args = LOW if entry.get("tiered") else []
+            loads = any(step["loads"] for step in plan(path.stem, *args)["steps"])
+            steps = run(path.stem, *args).stdout.split("\ngates:")[0]
+            with self.subTest(playbook=path.stem):
+                self.assertEqual("Before your first edit, in order:" in steps, bool(entry.get("changes_code")) and loads)
+                self.assertEqual("\n   load: " in steps, not entry.get("changes_code") and loads)
+        self.assertIn("Before your first edit, in order:", run("feature", *LOW).stdout)
+        rows = run("code-review", "--harness", "claude-code").stdout.split("\n")
+        slop = next(index for index, row in enumerate(rows) if row.startswith("8. **Slop checked.**"))
+        self.assertEqual(rows[slop + 1], "   load: Call the Skill tool with `deslop`")
+
     def test_the_first_edit_list_leaves_out_loads_of_steps_the_lightweight_worklist_skips(self):
         skipped = "principle-separate-before-serializing-shared-state"
         with tempfile.TemporaryDirectory() as tmp:

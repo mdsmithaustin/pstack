@@ -5,7 +5,9 @@ Only routed playbooks accept risk facts. With no facts or override, their route
 is pending and the script exits 3, because that plan has no steps. With all five
 facts, the script applies the routing policy in references/routes.md. The same facts give the same route on every harness.
 Steps and their outcome sentences come from the playbook file, which owns them. Gates, panels,
-and the flags of code-changing playbooks come from routes.json beside the mode entry.
+and the flags of code-changing playbooks come from routes.json beside the mode entry. Only a
+code-changing playbook lists its step loads before the first edit. Any other playbook prints
+each load under its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
 to inspect another directory. DIR must exist and need not be in a Git repository.
@@ -366,6 +368,7 @@ def pending(args, manifest, path, prose, endpoint):
         "playbook": args.playbook, "file": display_path(path), "full_read": False, "route": "pending", "regime": None,
         "route_source": "table", "route_reason": "no risk facts recorded yet", "tiered": True, "facts": {}, "warning": None,
         "opening": prose, "steps": [], "lightweight_worklist": None, "gates": route_gates(manifest, args.playbook, "lightweight"),
+        "changes_code": manifest["playbooks"][args.playbook].get("changes_code", False),
         "scrutiny": None, "reply": "", "reply_loads": [],
         "default_endpoint": endpoint[0], "default_endpoint_reason": endpoint[1],
     }
@@ -443,7 +446,8 @@ def build(args, manifest, endpoint=None):
         "facts": {name: {"level": level, "evidence": evidence} for name, (level, evidence) in facts.items()},
         "opening": prose, "steps": planned,
         "lightweight_worklist": entry.get("lightweight_worklist") if route == "lightweight" else None,
-        "gates": gates, "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL) if changes_code else None,
+        "gates": gates, "changes_code": changes_code,
+        "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL) if changes_code else None,
         "reply": reply, "reply_loads": LOAD.findall(reply),
         "default_endpoint": shown[0], "default_endpoint_reason": shown[1],
     }
@@ -462,7 +466,7 @@ def render(plan, harness):
                 "this script with --consequence, --reach, --uncertainty, --complexity, and --reversibility before any edit.", ""]
     worklist = plan["lightweight_worklist"]
     tracked = [step for step in plan["steps"] if not worklist or any(step["name"] in item["covers"] for item in worklist)]
-    upfront = list(dict.fromkeys(skill for step in tracked for skill in step["loads"]))
+    upfront = list(dict.fromkeys(skill for step in tracked for skill in step["loads"])) if plan["changes_code"] else []
     if upfront:
         out.append("Before your first edit, in order:")
         out += [f"- {load_phrase(skill, harness)}" for skill in upfront]
@@ -506,6 +510,8 @@ def render(plan, harness):
             out.append(f"{step['number']}. {step['outcome']}")
             if step["runs_pr"]:
                 out.append(KEEP_COMMITS)
+            if step["loads"] and not plan["changes_code"]:
+                out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in step["loads"]))
             out += [ONLY_WHEN + sentence for sentence in step["conditions"]]
             if step["uses"]:
                 out.append("   also uses, as the step's text says: " + ", ".join(step["uses"]))

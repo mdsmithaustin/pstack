@@ -56,22 +56,38 @@ def trace(events, worklist=(), reply="Added --json on branch feat/json-flag. Rev
 
 
 class PlanCalls(unittest.TestCase):
-    def test_the_printed_loads_match_the_plan_script_on_every_routed_playbook_and_route(self):
+    def test_the_printed_loads_match_the_plan_script_on_every_playbook_and_route(self):
         manifest = json.loads((SKILLS / "poteto-mode" / "routes.json").read_text(encoding="utf-8"))
-        routed = [name for name, entry in manifest["playbooks"].items() if entry.get("tiered")]
-        self.assertIn("feature", routed)
-        for playbook in routed:
-            for route in manifest["routes"]:
+        playbooks = sorted(path.stem for path in (SKILLS / "poteto-mode" / "playbooks").glob("*.md"))
+        self.assertIn("code-review", playbooks)
+        for playbook in playbooks:
+            entry = manifest["playbooks"].get(playbook, {})
+            for route in manifest["routes"] if entry.get("tiered") else ["standard"]:
                 with self.subTest(playbook=playbook, route=route):
                     argv = [sys.executable, str(PLAN), playbook, "--harness", "claude-code", "--project", str(ROOT)]
-                    for flag, value in re.findall(r'(--\w+) (?:"([^"]+)"|\S+)', FACTS[route]):
+                    for flag, value in re.findall(r'(--\w+) (?:"([^"]+)"|\S+)', FACTS[route]) if entry.get("tiered") else []:
                         argv += [flag, value or "unknown"]
                     out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
                     self.assertIn(f"route: {route} ", out)
-                    block = out.split("Before your first edit, in order:\n")[1].split("\n\n")[0] if "Before your first edit" in out else ""
-                    printed = [skill for line in block.splitlines() for skill in oracles.PLAN_LOAD.findall(line)]
                     derived = oracles.plan_step_loads(SKILLS, playbook, route)
-                    self.assertEqual(sorted(printed), sorted(dict.fromkeys(skill for skills in derived.values() for skill in skills)))
+                    if entry.get("changes_code"):
+                        block = out.split("Before your first edit, in order:\n")[1].split("\n\n")[0] if "Before your first edit" in out else ""
+                        printed = [skill for line in block.splitlines() for skill in oracles.PLAN_LOAD.findall(line)]
+                        self.assertEqual(printed, list(dict.fromkeys(skill for skills in derived.values() for skill in skills)))
+                    else:
+                        self.assertNotIn("Before your first edit", out)
+                        self.assertEqual(self.loads_under_steps(out), derived)
+
+    @staticmethod
+    def loads_under_steps(out):
+        """Each step's `load:` row, keyed by its step number. A row under the reply belongs to no step."""
+        loads, step = {}, None
+        for line in out.split("\n"):
+            if not line.startswith(" "):
+                step = int(line.split(".")[0]) if re.match(r"\d+\. ", line) else None
+            elif step is not None and line.startswith("   load: "):
+                loads[step] = oracles.PLAN_LOAD.findall(line)
+        return loads
 
     def test_the_lightweight_feature_route_prints_the_two_kept_loads(self):
         self.assertEqual(oracles.plan_step_loads(SKILLS, "feature", "lightweight"), {4: ["spec-probes"], 7: ["principle-prove-it-works"]})
