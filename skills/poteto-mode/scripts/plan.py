@@ -34,8 +34,9 @@ Use --reason only with --raise-to. On a routed playbook, --raise-to requires
 a nonblank reason.
 Supply each risk fact, --user-route, --raise-to, --reason, --step, --route,
 --harness, and --project at most once. Arguments must be valid UTF-8.
-Without --harness, loads in text output print as file reads. Text plans and
-step output include a one-line notice on stderr. JSON output omits the notice.
+Without --harness, text output shows loads as file reads. The script writes a
+one-line notice to stderr only after rendering a text plan or step. A pending
+text plan includes the notice and exits with status 3.
 The opening item in a text plan asks whether the run is attended or unattended.
 For work that commits, the item also says where to start and when to check
 whether the repository is gated.
@@ -618,8 +619,13 @@ def main(argv=None):
             parser.error("the current directory no longer exists, so pass --project.")
     signal.signal(signal.SIGTERM, lambda signum, frame: sys.exit(128 + signum))
     try:
-        text = render_step(args, manifest) if args.step is not None else None
-        plan = build(args, manifest) if text is None else None
+        if args.step is not None:
+            text = render_step(args, manifest)
+            status = 0
+        else:
+            plan = build(args, manifest)
+            text = json.dumps(plan, indent=2) if args.json else render(plan, args.harness)
+            status = PENDING_EXIT if plan["route"] == "pending" else 0
     except SystemExit as error:
         if isinstance(error.code, str):
             print(error.code, file=sys.stderr)
@@ -627,11 +633,8 @@ def main(argv=None):
         raise
     if not harness_given and not args.json:
         print(NO_HARNESS, file=sys.stderr)
-    if text is not None:
-        print(text)
-        return 0
-    print(json.dumps(plan, indent=2) if args.json else render(plan, args.harness))
-    return PENDING_EXIT if plan["route"] == "pending" else 0
+    print(text)
+    return status
 
 
 if __name__ == "__main__":

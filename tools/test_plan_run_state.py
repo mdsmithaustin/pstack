@@ -1,6 +1,8 @@
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -50,6 +52,28 @@ class HarnessNote(unittest.TestCase):
         for args in (("investigation", "--harness", "other"), ("investigation", "--json"), ("nope",)):
             with self.subTest(args=args):
                 self.assertNotIn(self.NOTE, run(*args).stderr)
+
+    def test_a_full_plan_that_cannot_render_prints_no_harness_note(self):
+        mode = SCRIPT.parent.parent
+        with tempfile.TemporaryDirectory() as directory:
+            install = Path(directory)
+            script = install / "scripts" / "plan.py"
+            script.parent.mkdir()
+            shutil.copyfile(SCRIPT, script)
+            playbook = install / "playbooks" / "feature.md"
+            playbook.parent.mkdir()
+            shutil.copyfile(mode / "playbooks" / playbook.name, playbook)
+            manifest = json.loads((mode / "routes.json").read_text())
+            del manifest["playbooks"]["feature"]["lightweight_worklist"][0]["covers"]
+            (install / "routes.json").write_text(json.dumps(manifest))
+
+            done = subprocess.run(
+                [sys.executable, str(script), "feature", *facts()],
+                cwd=install, capture_output=True, text=True,
+            )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertNotIn(self.NOTE, done.stderr)
 
 
 class LowEvidence(unittest.TestCase):
