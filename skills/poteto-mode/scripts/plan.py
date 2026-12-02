@@ -474,7 +474,7 @@ def render(plan, harness):
         out.append(f"warning: {plan['warning']}")
     out.append("")
     if plan["route"] == "pending":
-        out += [f"Exit {PENDING_EXIT}: the plan is incomplete, with no route and no steps. Record the five risk facts, then rerun "
+        out += [f"Exit {PENDING_EXIT}: the plan is incomplete, with no route and no steps. In the opening item, record the five risk facts and rerun "
                 "this script with --consequence, --reach, --uncertainty, --complexity, and --reversibility before any edit.", ""]
     worklist = plan["lightweight_worklist"]
     held = False
@@ -495,8 +495,9 @@ def render(plan, harness):
     out.append("   budget: what would make you change approach, such as two failed attempts on one premise")
     out.append(RUN_STATE)
     if plan["route"] == "pending":
-        out.append("Then: Record the five risk facts with evidence, as references/routes.md defines them. Change no file before this item closes.")
-        out.append("Then: Rerun this script with the facts, and replace this item with the items it prints.")
+        out.append("   risk facts: Record the five risk facts with evidence, as references/routes.md defines them.")
+        out.append("   route selection: Rerun this script with those facts within this same item. Keep it in progress until the rerun "
+                   "prints a route and steps. Then replace the pending worklist with the items it prints. Change no file before this item closes.")
         out += ["", "gates, which bind before the facts are recorded, at the lightest route's times:", *render_gates(plan["gates"], harness)]
         return "\n".join(out)
     if plan["full_read"] and not plan["steps"]:

@@ -35,9 +35,8 @@ The endpoint the user or host states governs. Without one, the plan prints the d
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
 - Another review pass needs a named unresolved concern.
 
-Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
-
-- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead. A request for the plan alone is Multi-phase plan.
+- **Plan only.** Use Multi-phase plan alone, even if the user steps away.
+- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
 - **Investigation.** Read-only question about current code or its history: how does X work, why was Y built this way, are we sure about Z, should we do X or Y. A pull request review starts in Code review. `playbooks/investigation.md`.
 - **Code review.** Reviewing someone else's pull request, branch, or diff before it merges ("review this PR", "code review", "look over this diff"). `playbooks/code-review.md`.
 - **Bug fix.** A reported defect to reproduce, root-cause, and fix with runtime evidence. `playbooks/bug-fix.md`.
@@ -49,7 +48,9 @@ Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 - **Shipping.** The half after Babysit. Independently verifying a green stack, then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available. `playbooks/shipping.md`.
 - **Opening a PR.** Use when the matched playbook produces a PR. `playbooks/opening-a-pr.md`.
 
-For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Multi-phase or multi-PR plan, Worktree and simulator cleanup.
+For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Worktree and simulator cleanup.
+
+Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 
 ## Apply the mode
 
