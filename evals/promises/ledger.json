@@ -3149,11 +3149,11 @@
   },
   "program-scale-work-routes-to-figure-it-out": {
    "check": "static",
-   "claim": "A whole program, such as a migration across many packages, has no playbook of its own; /poteto-mode routes large or cross-cutting work to figure-it-out.",
+   "claim": "Program-scale execution such as a migration across many packages routes to figure-it-out, subject to the playbook list's plan-only and independent PR queue rules.",
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits."
+     "quote": "- **Plan only.** Use Multi-phase plan alone, even if the user steps away.\n- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead."
     }
    ],
    "harness_sensitive": false,
@@ -3862,7 +3862,7 @@
   },
   "shipping-checks-merge-queue-before-verifiers": {
    "check": "static",
-   "claim": "On GitHub, Shipping checks the bottom PR's merge-queue gate before spawning verifiers and asks for the user's override decision if the gate fails.",
+   "claim": "On GitHub, when the bottom PR already targets trunk, Shipping checks its merge-queue gate before spawning verifiers and asks for the user's override decision if the gate fails.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/shipping.md",
@@ -6180,15 +6180,6 @@
    ],
    "text": "**Taking the first design.** One attempt locks in the first shape the model thought of. Ask for prototypes or `/architect` and pick from evidence."
   },
-  "2795376a4b1a": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "shipping-checks-merge-queue-before-verifiers",
-   "sources": [
-    "port"
-   ],
-   "text": "If the merge-queue check fails, the lead asks for your override decision before spawning a verifier."
-  },
   "287873fa68f4": {
    "class": "context",
    "file": "01-setup.md",
@@ -7016,6 +7007,18 @@
     "port"
    ],
    "text": "Then [build the lever](../../skills/principle-build-the-lever/SKILL.md)."
+  },
+  "3bbb70d67496": {
+   "also": [
+    "opening-a-pr-works-from-worktree"
+   ],
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "opening-worklist-directs-work-to-worktree",
+   "sources": [
+    "port"
+   ],
+   "text": "The [opening worklist item](../../skills/poteto-mode/scripts/plan.py) tells the agent to start new work that commits in a worktree off trunk."
   },
   "3bbd750ced23": {
    "class": "cursor-only",
@@ -10591,11 +10594,12 @@
    "text": "\"don't change any code yet\" pins this one to Investigation."
   },
   "9a9bbe0b2f2e": {
-   "class": "promise",
+   "class": "substituted",
    "file": "07-overnight.md",
-   "promise": "program-scale-work-routes-to-figure-it-out",
+   "ported_as": [
+    "a35f14c15c80"
+   ],
    "sources": [
-    "port",
     "upstream"
    ],
    "text": "`/poteto-mode` routes large or cross-cutting work to [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs one rigorous run for it:"
@@ -10684,6 +10688,15 @@
     "port"
    ],
    "text": "\"if it repros on main\" lets the run stop early when the bug is already gone."
+  },
+  "9e2a1b9b6575": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "shipping-checks-merge-queue-before-verifiers",
+   "sources": [
+    "port"
+   ],
+   "text": "See [Shipping step 1](../../skills/poteto-mode/playbooks/shipping.md#shipping) for when a GitHub merge queue needs your override decision before verification."
   },
   "9e52d3d47e93": {
    "class": "context",
@@ -10872,6 +10885,15 @@
     "port"
    ],
    "text": "For a small diff you don't fully trust, [`/blast-radius`](../../skills/blast-radius/SKILL.md) finds what it could break elsewhere."
+  },
+  "a35f14c15c80": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "program-scale-work-routes-to-figure-it-out",
+   "sources": [
+    "port"
+   ],
+   "text": "For a migration across many packages, use the program-scale trigger in the [poteto-mode playbook list](../../skills/poteto-mode/SKILL.md#playbooks)."
   },
   "a44ee2d9a414": {
    "class": "context",
@@ -11809,18 +11831,6 @@
    ],
    "text": "The skill also covers exposing the page on Tailscale."
   },
-  "b895949103cb": {
-   "also": [
-    "opening-a-pr-works-from-worktree"
-   ],
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "opening-worklist-directs-work-to-worktree",
-   "sources": [
-    "port"
-   ],
-   "text": "The [opening worklist item](../../skills/poteto-mode/SKILL.md#playbooks) tells the agent to start new work that commits in a worktree off trunk."
-  },
   "b8d3b34ed122": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -12019,7 +12029,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "b895949103cb",
+    "3bbb70d67496",
     "273982f43283"
    ],
    "sources": [
@@ -12110,11 +12120,12 @@
    "text": "[Prove It Works](../../skills/principle-prove-it-works/SKILL.md) verifies the real artifact, not a proxy."
   },
   "c1cb21f0dd14": {
-   "class": "promise",
+   "class": "substituted",
    "file": "07-overnight.md",
-   "promise": "program-scale-work-routes-to-figure-it-out",
+   "ported_as": [
+    "a35f14c15c80"
+   ],
    "sources": [
-    "port",
     "upstream"
    ],
    "text": "A whole program, such as a migration across many packages, has no playbook of its own."
@@ -14031,15 +14042,6 @@
     "port"
    ],
    "text": "The shipped defaults write no effort on their flat lines except `routine`, which writes `medium`, and the `default` budget keeps what is written."
-  },
-  "eef3d006a423": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "shipping-checks-merge-queue-before-verifiers",
-   "sources": [
-    "port"
-   ],
-   "text": "On GitHub, the [Shipping playbook](../../skills/poteto-mode/playbooks/shipping.md) checks whether the bottom PR targets a merge queue before starting independent verification."
   },
   "ef13c835b6c5": {
    "class": "context",

@@ -185,7 +185,7 @@ Green is not the same as safe. When you're ready to land, say so:
 /poteto-mode land the stack.
 ```
 
-On GitHub, the [Shipping playbook](../../skills/poteto-mode/playbooks/shipping.md) checks whether the bottom PR targets a merge queue before starting independent verification. If the merge-queue check fails, the lead asks for your override decision before spawning a verifier.
+See [Shipping step 1](../../skills/poteto-mode/playbooks/shipping.md#shipping) for when a GitHub merge queue needs your override decision before verification.
 
 One fresh agent per PR proves the behavior live, and the agent that judges a change is never the one that wrote it. Then Shipping lands only the contiguous verified run from the bottom, one PR at a time through GitHub by default or Origin when its CLI is available, and reports the first PR that breaks the chain. A verified PR sitting above an unverified one waits, because merging it would pull the gap in underneath. On GitHub each merge goes through `merge-gate`. Its refusal lists every failed gate. The lead asks you before it overrides any refusal. Step 5 of the Shipping playbook lists the gates and explains why a merge queue requires an override.
 
