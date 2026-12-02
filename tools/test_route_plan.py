@@ -29,8 +29,11 @@ def run(*args, cwd=None):
 
 def plan(*args, cwd=None):
     done = run(*args, "--json", cwd=cwd)
-    assert done.returncode == 0, done.stderr
+    assert done.returncode in (0, PENDING_EXIT), done.stderr
     return json.loads(done.stdout)
+
+
+PENDING_EXIT = 3
 
 
 def alive(pid):
@@ -77,6 +80,18 @@ class RouteTable(unittest.TestCase):
         result = plan("feature")
         self.assertEqual(result["route"], "pending")
         self.assertIn("Record the five risk facts", run("feature").stdout)
+
+    def test_a_pending_plan_exits_nonzero_until_the_facts_are_recorded(self):
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                self.assertEqual(run("feature", *args).returncode, PENDING_EXIT)
+        first = run("feature").stdout.split("\n\n")[1]
+        self.assertTrue(first.startswith(f"Exit {PENDING_EXIT}: the plan is incomplete"), first)
+        self.assertIn("--consequence", first)
+        for routed in (LOW, (*LOW, "--user-route", "standard")):
+            with self.subTest(routed=routed[-1]):
+                self.assertEqual(run("feature", *routed).returncode, 0)
+        self.assertEqual(run("investigation").returncode, 0)
 
     def test_a_pending_plan_already_binds_the_lightest_gates(self):
         pending, lightest = plan("feature"), plan("feature", *LOW)
@@ -346,7 +361,7 @@ class Worklist(unittest.TestCase):
         self.assertNotIn("interrogate", steps["Correctness checked"]["loads"])
         self.assertIn("principle-boundary-discipline", steps["Boundaries checked"]["loads"])
         text = run("code-review").stdout
-        self.assertIn("load only when the step's own condition holds: interrogate", text)
+        self.assertIn("   only when its condition holds: For a large or contested change, also call the Skill tool with `interrogate`", text)
 
     def test_the_reply_line_and_its_loads_are_printed(self):
         feature = plan("feature", *LOW)
@@ -355,6 +370,24 @@ class Worklist(unittest.TestCase):
         autopilot = plan("autopilot-full")
         self.assertEqual(autopilot["reply_loads"], ["ketchup"])
         self.assertIn("Call the Skill tool with `ketchup`", run("autopilot-full", "--harness", "claude-code").stdout.split("Last item, the reply.")[1])
+
+    def test_local_work_briefs_a_reviewer_with_no_pending_exit(self):
+        with tempfile.TemporaryDirectory() as root:
+            text = run("feature", *LOW, cwd=root).stdout
+        item = text.split("Item before the reply, independent scrutiny: ")[1].split("\n")[0]
+        self.assertIn("through the `trail reviewer` role", item)
+        self.assertNotIn("user's review of the branch", item)
+        self.assertLess(text.index("Item before the reply"), text.index("Last item, the reply."))
+
+    def test_local_reviewer_names_the_role_and_the_resolver_on_every_harness(self):
+        with tempfile.TemporaryDirectory() as root:
+            for harness in ("claude-code", "codex"):
+                text = run("feature", *LOW, "--harness", harness, cwd=root).stdout
+                item = text.split("Item before the reply, independent scrutiny: ")[1].split("\n")[0]
+                self.assertIn("Delegate review of the diff to a subagent through the `trail reviewer` role.", item)
+                self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort, and spawn with what it prints", item)
+                self.assertIn("Wait for the subagent's result before the reply.", item)
+        self.assertIn('means: read "${PSTACK_SKILLS_ROOT:?}/<name>/SKILL.md" in full', text)
 
     def test_the_playbook_path_is_portable(self):
         result = plan("feature", *LOW)
@@ -469,7 +502,7 @@ class EntryPlanCommand(unittest.TestCase):
                       .replace("python3", f'"{sys.executable}"', 1))
             env = {name: value for name, value in os.environ.items() if not name.startswith("PSTACK_")}
             done = subprocess.run(filled, shell=True, capture_output=True, text=True, cwd=elsewhere, env=env)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(done.returncode, PENDING_EXIT, done.stderr)
         self.assertTrue(done.stdout.startswith("playbook: feature"), done.stdout)
         self.assertIn("route: pending", done.stdout)
 
@@ -517,7 +550,7 @@ class OneStep(unittest.TestCase):
         intensive = run("feature", "--step", "6", "--route", "intensive", "--harness", "claude-code").stdout
         for gate in ("- preserve: run", "- documentation: Call the Skill tool with `documentation-impact`", "- comments: Call the Skill tool with `no-comments`"):
             self.assertIn(gate, standard)
-        self.assertIn("- cleanup: Call the Skill tool with `deslop`, before each push or published head.", standard)
+        self.assertIn("- cleanup: Call the Skill tool with `deslop`, before every commit or amend.", standard)
         self.assertIn("- cleanup: Call the Skill tool with `deslop`, before every commit or amend.", intensive)
         investigation = run("investigation", "--step", "1").stdout
         self.assertIn("- preserve: run", investigation)
@@ -586,7 +619,7 @@ class StepRecovery(unittest.TestCase):
         for name, entry in MANIFEST["playbooks"].items():
             if not entry.get("tiered"):
                 continue
-            full = [row[len(label):].split(", ") for row in run(name, *LOW).stdout.split("\n") if row.startswith(label)]
+            full = [row for row in run(name, *LOW).stdout.split("\n") if row.startswith("   only when its condition holds: ")]
             for step in plan(name, *LOW)["steps"]:
                 checked += len(step["conditional"])
                 with self.subTest(playbook=name, step=step["number"]):
@@ -594,7 +627,7 @@ class StepRecovery(unittest.TestCase):
                     rows = [row for row in printed.split("\n") if row.startswith(label)]
                     self.assertEqual(rows, [label + ", ".join(step["conditional"])] if step["conditional"] else [])
                     for skill in step["conditional"]:
-                        self.assertTrue(any(skill in names for names in full), skill)
+                        self.assertTrue(any(f"`{skill}`" in row for row in full), skill)
         self.assertGreater(checked, 0)
         self.assertIn(f"{self.KEPT} none.\n{label}poteto-tdd\n", run("bug-fix", "--step", "5", "--route", "lightweight").stdout)
 
@@ -653,11 +686,11 @@ class BindingRegime(unittest.TestCase):
 
 
 class GatesAndEndpoint(unittest.TestCase):
-    def test_cleanup_runs_per_published_head_except_on_intensive(self):
+    def test_cleanup_runs_per_commit_on_standard_and_intensive(self):
         light = {gate["id"]: gate["when"] for gate in plan("feature", *LOW)["gates"]}
         standard = {gate["id"]: gate["when"] for gate in plan("feature", *facts(reach="material:shared caller"))["gates"]}
         heavy = {gate["id"]: gate["when"] for gate in plan("feature", *facts(consequence="material:x", uncertainty="unknown"))["gates"]}
-        self.assertEqual(standard["cleanup"], "before each push or published head")
+        self.assertEqual(standard["cleanup"], "before every commit or amend")
         self.assertEqual(heavy["cleanup"], "before every commit or amend")
         self.assertEqual(light["preserve"], "before every commit")
 
@@ -768,7 +801,7 @@ class RepositoryEndpoint(unittest.TestCase):
 
     def assert_no_pr_scrutiny(self, scrutiny):
         self.assertTrue(scrutiny.startswith("No pull request opens by default"), scrutiny)
-        self.assertIn("Brief one `trail reviewer`", scrutiny)
+        self.assertIn("through the `trail reviewer` role", scrutiny)
         offers = [sentence for sentence in re.split(r"(?<=\.)\s+", scrutiny) if "human PR review" in sentence]
         self.assertTrue(offers and all(sentence.startswith("If the user asks for a PR") for sentence in offers), scrutiny)
 
@@ -803,6 +836,8 @@ class RepositoryEndpoint(unittest.TestCase):
                 endpoint, scrutiny = self.endpoint(self.repo(url))
                 self.assertEqual(endpoint, "reviewable PR")
                 self.assertIn("human PR review", scrutiny)
+                self.assertIn("Otherwise delegate review of the diff to a subagent through the `trail reviewer` role.", scrutiny)
+                self.assertIn("`--work-model` set to your own model and effort", scrutiny)
         self.assertEqual(self.endpoint(self.repo("https://[broken/o/r.git"))[0], self.PUSHED)
 
     def test_other_hosts_take_a_pushed_branch_even_with_gh(self):

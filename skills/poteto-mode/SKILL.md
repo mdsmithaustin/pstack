@@ -9,6 +9,8 @@ color: yellow
 
 Once this whole entry is in your context, do not read its file again, except to recover.
 
+Call the Skill tool with `pstack-harness` before running plan.py. It names the carrier your worklist goes in.
+
 Before finishing a code change, worklist or not, run `python3 "<this skill's base directory>/../pstack-harness/scripts/preserve.py" --since <start commit>`. Fix failures or give the playbook's allowed reason, per [preservation modes](references/delegation.md#preservation-modes).
 
 ## Recover after compaction or truncation
@@ -23,9 +25,9 @@ Match the task to a playbook below. Before task-specific work, print its plan:
 python3 "<this skill's base directory>/scripts/plan.py" <file-stem> --harness <claude-code|codex|grok|hermes|other>
 ```
 
-Bug fix, Feature, Refactoring, and Perf issue also need the five risk facts in [routes](references/routes.md). Read it before their first plan.
+Bug fix, Feature, Refactoring, and Perf issue also need the five risk facts in [routes](references/routes.md). Read it and record the facts before their first plan, and pass all five in that command. Without them the plan has no steps.
 
-The plan is not the worklist. Call the Skill tool with `pstack-harness` to choose the carrier, then create the worklist from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the route, the endpoint, and the budget. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
+The plan is not the worklist. Create the worklist in pstack-harness's carrier from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the route, the endpoint, and the budget. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
 - Mark a step `completed` only when its outcome holds, with the evidence in the item. If the script cannot run, copy the playbook's opening prose and then its steps as the worklist items, and use the standard route.
 
 The endpoint the user or host states governs. Without one, the plan prints the default.
