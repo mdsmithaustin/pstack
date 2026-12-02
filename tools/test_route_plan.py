@@ -686,12 +686,14 @@ class BindingRegime(unittest.TestCase):
 
 
 class GatesAndEndpoint(unittest.TestCase):
-    def test_cleanup_runs_per_commit_on_standard_and_intensive(self):
+    def test_cleanup_and_its_comment_prose_run_per_commit_on_standard_and_intensive(self):
         light = {gate["id"]: gate["when"] for gate in plan("feature", *LOW)["gates"]}
         standard = {gate["id"]: gate["when"] for gate in plan("feature", *facts(reach="material:shared caller"))["gates"]}
         heavy = {gate["id"]: gate["when"] for gate in plan("feature", *facts(consequence="material:x", uncertainty="unknown"))["gates"]}
-        self.assertEqual(standard["cleanup"], "before every commit or amend")
-        self.assertEqual(heavy["cleanup"], "before every commit or amend")
+        for gates in (standard, heavy):
+            self.assertEqual((gates["cleanup"], gates["comment-prose"]), ("before every commit or amend",) * 2)
+        timing = {gate["id"]: gate["when"] for gate in MANIFEST["gates"]}
+        self.assertEqual(timing["comment-prose"], timing["cleanup"], "task-triggers.md runs unslop over comments right after deslop")
         self.assertEqual(light["preserve"], "before every commit")
 
     def test_the_lightweight_route_binds_only_its_listed_gates(self):

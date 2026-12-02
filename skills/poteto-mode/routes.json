@@ -40,7 +40,7 @@
       "applies": "code",
       "when": {
         "lightweight": "before each push or published head",
-        "standard": "before each push or published head",
+        "standard": "before every commit or amend",
         "intensive": "before every commit or amend"
       }
     },
