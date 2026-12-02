@@ -12,7 +12,7 @@ When in doubt, delete. Keep only prose that changes a decision. Match tone to sc
 
 1. Author the `SKILL.md` per the [agentskills.io](https://agentskills.io) format: YAML frontmatter with `name` (kebab-case, matching the directory) and a `description` that names the concrete triggers — the words a user or task would actually contain — not generic keywords; then a body that opens with when-to-use, keeps steps imperative, and pushes bulk detail into `references/` files read on demand. Place project skills in `.agents/skills/<name>/`, personal ones in `~/.agents/skills/<name>/`, then link each project skill into whatever directories the CLIs in use discover skills from (what `npx skills` maintains on install) so every CLI finds it.
    Write each step for an agent to execute. Call the Skill tool with `technical-writing`, then follow its STE layer.
-2. Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words.
+2. Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words. Where the repository has its own skill checks, such as `tools/gate-check.sh lint` in pstack, run them here.
 3. Test cases if structural. Skip if subjective.
 4. Run **Opening a PR**.
 

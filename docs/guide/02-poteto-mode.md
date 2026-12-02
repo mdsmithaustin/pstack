@@ -18,7 +18,7 @@ flowchart TD
     D -->|Structure only| H[Refactoring]
     D -->|Someone else's PR or diff| CR[Code review]
     D -->|Measured slowness| I[Perf issue]
-    D -->|Large work or no match| J[figure-it-out]
+    D -->|Program-scale execution or no match| J[figure-it-out]
     E --> K[Verify and report]
     R --> K
     F --> K
@@ -124,7 +124,7 @@ If you run several agents against one repository, they will fight over the worki
 /poteto-mode new task. branch off <base> in a fresh worktree, then port the parser change there.
 ```
 
-Each task in its own branch and worktree means no agent stomps another's files. Worktrees cost disk and machine resources, so a laptop runs only a handful at once. The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) already works from a worktree for code changes, so mostly you only say this when a specific base or location matters.
+Each task in its own branch and worktree means no agent stomps another's files. Worktrees cost disk and machine resources, so a laptop runs only a handful at once. The [opening worklist item](../../skills/poteto-mode/scripts/plan.py) tells the agent to start new work that commits in a worktree off trunk. Name a base or location when it matters to your task.
 
 Worktrees accumulate. When disk gets tight, ask:
 
@@ -142,7 +142,7 @@ When you step away, say what done means and go:
 /poteto-mode im stepping away. keep going until the migration check reports zero old callers. log your decisions.
 ```
 
-Work you'll review later routes through [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs the run's phases and keeps a [`/show-me-your-work`](../../skills/show-me-your-work/SKILL.md) decision log. [Run work while you sleep](./07-overnight.md) covers the full overnight contract.
+This migration routes through [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs the run's phases and keeps a [`/show-me-your-work`](../../skills/show-me-your-work/SKILL.md) decision log. See the [playbook triggers](../../skills/poteto-mode/SKILL.md#playbooks) for plan-only requests and PR queues. [Run work while you sleep](./07-overnight.md) covers the full overnight contract.
 
 **Pitfall:** don't enumerate skills in your prompt ("use /how, then /architect, then /arena..."). The playbook already sequences them, and a hand-written sequence usually reorders or drops steps the playbook would have kept. Name a skill only when you want to override a specific choice.
 

@@ -9,7 +9,7 @@ When the task matches no playbook, design one. The deliverable before any code i
 
 ## Start
 
-Open a worklist whose first item is to read the Principles section of the **poteto-mode** skill. Then add the phases below as items.
+Open a worklist whose first item is to read the Principles section of the **poteto-mode** skill. Record the start commit, the endpoint, the budget, and the run state in that item, as the poteto-mode opening item does. Then add the phases below as items.
 
 ## Phase A: Frame
 
@@ -43,7 +43,7 @@ Call the Skill tool with `principle-sequence-verifiable-units`. Verify each unit
 
 ## Phase D: Keep the audit trail
 
-Call the Skill tool with `show-me-your-work` to log the run.
+Call the Skill tool with `show-me-your-work` to log the run. Give its trail reviewer the diff too, so one independent review covers the change and the trail.
 
 ## Phase E: Verify and hand back
 

@@ -79,7 +79,11 @@ class RouteTable(unittest.TestCase):
     def test_no_facts_gives_a_pending_plan_that_opens_the_worklist(self):
         result = plan("feature")
         self.assertEqual(result["route"], "pending")
-        self.assertIn("Record the five risk facts", run("feature").stdout)
+        output = run("feature").stdout
+        opening = re.search(r"^First item: `feature playbook opening`.*\n((?:   [^\n]*\n)+)", output, re.MULTILINE)
+        self.assertIsNotNone(opening, output)
+        self.assertIn("Record the five risk facts", opening[1])
+        self.assertIn("Rerun this script with those facts", opening[1])
 
     def test_a_pending_plan_exits_nonzero_until_the_facts_are_recorded(self):
         for args in ((), ("--json",)):

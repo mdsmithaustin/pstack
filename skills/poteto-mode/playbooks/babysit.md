@@ -4,7 +4,7 @@
 
 Merge-ready means forge readiness plus a current author result from the **documentation-impact** skill, plus a current independent review verdict of `pass` when that result requires one.
 
-1. **Declare the mode in your first line, before any poll.** Modes: `drive` loops to merge-ready, `threads-only` touches only review threads, `check` is one status pass and a report. In `threads-only`, a fix push refreshes the PR recap only where [task triggers](../references/task-triggers.md) call for one.
+1. **Declare the mode in your first line, before any poll.** Modes: `drive` loops to merge-ready, `threads-only` touches only review threads, `check` is one status pass and a report. Pick `check` for a status question, `threads-only` for a request to answer reviews, and `drive` otherwise. In `threads-only`, a fix push refreshes the PR recap only where [task triggers](../references/task-triggers.md) call for one.
 2. **Use `gh` by default, or `origin pr` when Origin's CLI resolves the repository. Never require Graphite (`gt`).**
    - On GitHub, status comes from `../scripts/watch-pr/watch-pr`. It emits JSON, or text with `--pretty`. In `check` and `threads-only` pass `--status-only`. In `drive`, the bare command polls to a terminal verdict. Hand it to a child per [hand a watch to a child](../../pstack-harness/references/shell-and-processes.md#hand-a-pr-watch-to-a-child). The watcher covers GitHub only.
    - On Origin, use `origin pr view <pr> --checks`, once in `check` and `threads-only`. In `drive`, also run `origin pr checks <pr> --watch` and re-read the PR each time it returns.

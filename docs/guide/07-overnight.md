@@ -89,7 +89,7 @@ On Claude Code, check your permission mode before you leave. Interactive session
 /poteto-mode autopilot these five changes, but don't merge. i'll land them in the morning.
 ```
 
-A whole program, such as a migration across many packages, has no playbook of its own. `/poteto-mode` routes large or cross-cutting work to [`/figure-it-out`](../../skills/figure-it-out/SKILL.md), which designs one rigorous run for it:
+For a migration across many packages, use the program-scale trigger in the [poteto-mode playbook list](../../skills/poteto-mode/SKILL.md#playbooks).
 
 ```text
 /poteto-mode migrate every package to the new store. own it until each one is converted and merged. i'll check in twice a day.

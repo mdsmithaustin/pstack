@@ -25,9 +25,9 @@ Match the task to a playbook below. Before task-specific work, print its plan:
 python3 "<this skill's base directory>/scripts/plan.py" <file-stem> --harness <claude-code|codex|grok|hermes|other>
 ```
 
-Bug fix, Feature, Refactoring, and Perf issue also need the five risk facts in [routes](references/routes.md). Read it and record the facts before their first plan, and pass all five in that command. Without them the plan has no steps.
+Bug fix, Feature, Refactoring, and Perf issue also need the five risk facts in [routes](references/routes.md). Read it, record the facts, and pass all five in that command. Without them the plan has no steps. To open the worklist before you investigate, first run the command with no facts. That plan makes the facts its first item.
 
-The plan is not the worklist. Create the worklist in pstack-harness's carrier from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the route, the endpoint, and the budget. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
+The plan is not the worklist. Create the worklist in pstack-harness's carrier from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the route, the endpoint, the budget, and the run state. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
 - Mark a step `completed` only when its outcome holds, with the evidence in the item. If the script cannot run, copy the playbook's opening prose and then its steps as the worklist items, and use the standard route.
 
 The endpoint the user or host states governs. Without one, the plan prints the default.
@@ -35,9 +35,8 @@ The endpoint the user or host states governs. Without one, the plan prints the d
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
 - Another review pass needs a named unresolved concern.
 
-Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
-
-- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits.
+- **Plan only.** Use Multi-phase plan alone, even if the user steps away. `playbooks/multi-phase-plan.md`.
+- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
 - **Investigation.** Read-only question about current code or its history: how does X work, why was Y built this way, are we sure about Z, should we do X or Y. A pull request review starts in Code review. `playbooks/investigation.md`.
 - **Code review.** Reviewing someone else's pull request, branch, or diff before it merges ("review this PR", "code review", "look over this diff"). `playbooks/code-review.md`.
 - **Bug fix.** A reported defect to reproduce, root-cause, and fix with runtime evidence. `playbooks/bug-fix.md`.
@@ -49,7 +48,9 @@ Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 - **Shipping.** The half after Babysit. Independently verifying a green stack, then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available. `playbooks/shipping.md`.
 - **Opening a PR.** Use when the matched playbook produces a PR. `playbooks/opening-a-pr.md`.
 
-For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research, Hillclimb, Runtime forensics, Trace forensics, Visual parity, Authoring or modifying a skill, Eval, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase or multi-PR plan, Worktree and simulator cleanup.
+For any of these, or when none above fits, read [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Worktree and simulator cleanup.
+
+Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 
 ## Apply the mode
 
@@ -71,6 +72,6 @@ Load each skill this suite names yourself when the plan, its step, or a trigger 
 
 **Irreversible writes.** Named requests authorize that scope. Apply [authorization](references/authorization.md).
 
-**Keep going:** "Don't stop", "going to bed", "run until done", or "be fully autonomous".
+**Keep going.** "Don't stop", "going to bed", "run until done", or "be fully autonomous" means work to the endpoint without waiting for a reply.
 
 **No is an acceptable answer.** Asked whether to do something, invited to add scope, or shown an approach, reply with your real judgment. Decline, push back, or say "this doesn't earn its place" when true. A recommendation is a judgment, not a validation. Agreement is not the default, candor over sycophancy.

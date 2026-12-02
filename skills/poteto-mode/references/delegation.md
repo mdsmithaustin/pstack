@@ -1,6 +1,6 @@
 # Delegate a playbook unit
 
-The lightweight route spawns no investigation or implementation delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
+**Spawn rule.** Spawn a delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do the work yourself. The lightweight route spawns no investigation or implementation delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
 Before each spawn, read [unattended runs](unattended.md) and carry the run's attended or unattended state into the brief. The delegate takes that state from its brief, not its own tools.
 
@@ -24,6 +24,8 @@ You own every subagent's work. Review the diff and write your own summary. A sec
 ## Preservation modes
 
 The preserve script needs `python3` 3.9 or newer. When the script cannot start for that reason, run the project's own test command, confirm with `git diff --stat <start commit>` that no earlier test file changed, and say in the reply that the preserve gate did not run and why. Never report the gate as passed.
+
+When the script reports no Python test files, run the start commit's test files unedited with the project's own runner, and report that run as the gate.
 
 A repository task that requires its own selection or execution setup uses `--command <argv...>`. The selected command must pass before a commit.
 
