@@ -60,7 +60,7 @@
     {"skill":"reframe","example_request":"Teach me the expert words for what I'm building with /reframe.","description_contains":["expert words"],"implicit_allowed":false},
     {"skill":"show-me-your-work","example_request":"Keep a decision trail.","description_contains":["reviewable decision trail"],"implicit_allowed":false},
     {"skill":"spec-probes","example_request":"Review this spec.","description_contains":["reviewing a spec"],"implicit_allowed":true},
-    {"skill":"statechart","example_request":"Show this bug as a path through states.","description_contains":["Mermaid statechart"],"implicit_allowed":false},
+    {"skill":"statechart","example_request":"Show this bug as a path through states.","description_contains":["draw it as Mermaid","shows shortest bug paths","Lean 4 proof"],"implicit_allowed":false},
     {"skill":"swarm","example_request":"Run parallel workers.","description_contains":["Fan out N"],"implicit_allowed":false},
     {"skill":"technical-writing","example_request":"Edit this README.","description_contains":["technical-writing standard"],"implicit_allowed":false},
     {"skill":"typescript-best-practices","example_request":"Review this TypeScript file.","description_contains":["TypeScript best practices"],"implicit_allowed":false},

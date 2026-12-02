@@ -4019,21 +4019,51 @@
    ],
    "scenario": "autopilot-stack-run"
   },
+  "statechart-compiles-lean-proofs": {
+   "check": "static",
+   "claim": "/statechart compiles a Lean 4 proof into a lemma dependency flowchart and a proof tree, and flags unproven gaps, failing steps, native code, and custom axioms.",
+   "evidence": [
+    {
+     "file": "skills/statechart/SKILL.md",
+     "quote": "For Lean 4, draws lemma dependencies and proof trees in plain English, flagging unproven gaps, failing steps, native code, and custom axioms."
+    },
+    {
+     "file": "skills/statechart/SKILL.md",
+     "quote": "`lemmas.mmd`: Angle 1 theorem dependency flowchart (`flowchart TD`), capped at 60 nodes."
+    },
+    {
+     "file": "skills/statechart/SKILL.md",
+     "quote": "`proof.mmd`: Angle 2 proof tree (`flowchart TD`), written when the theorem has tactic steps and capped at 40 blocks."
+    },
+    {
+     "file": "skills/statechart/SKILL.md",
+     "quote": "Exit `1`: audit finding (`sorry`, failing step in the target theorem, open goal, unchecked native code such as `native_decide` or `Lean.ofReduceBool`, or a custom axiom)."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/statechart/SKILL.md",
+    "skills/statechart/scripts/lean/pipeline.ts",
+    "skills/statechart/scripts/lean/backends/lemma-chart.ts",
+    "skills/statechart/scripts/lean/backends/proof-chart.ts",
+    "skills/statechart/scripts/lean/passes/trust.ts"
+   ]
+  },
   "statechart-draws-user-view-from-tla-model": {
    "check": "static",
    "claim": "/statechart draws what the user sees as a Mermaid statechart generated from a TLA+ model.",
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Check a TLA+ model of a system that moves between states, such as a product flow, a protocol, or a service, and draw it as a Mermaid statechart."
+     "quote": "The chart shows how a TLA+ system moves between states or how a Lean 4 theorem is proved, in the words of the operator who must decide whether the behavior or proof is right."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Label each state with what the reader can see or cares about, such as \"Paying\" or \"Lease held, write pending\"."
+     "quote": "Label each state with what the operator can see or cares about, such as \"Paying\" or \"Lease held, write pending\"."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "To show the reader's words, the view exports `state(vars)`."
+     "quote": "To show the operator's words, the view exports `state(vars)`."
     }
    ],
    "harness_sensitive": false,
@@ -4047,7 +4077,7 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "The report gives the shortest path to each state that breaks a rule."
+     "quote": "For TLA+, checks rules with TLC and shows shortest bug paths."
     },
     {
      "file": "skills/statechart/SKILL.md",
@@ -4059,7 +4089,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each step label as the user sees it happen"
+     "quote": "Write each step label as the operator sees it happen"
     }
    ],
    "harness_sensitive": false,
@@ -4075,7 +4105,7 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each rule that the reader agrees to as an INVARIANT."
+     "quote": "Write each rule that the operator agrees to as an INVARIANT."
     },
     {
      "file": "skills/statechart/SKILL.md",
@@ -4093,11 +4123,11 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "When the model describes code, replay each bug path against the real code, as a test or a live repro, one step for each action."
+     "quote": "When a TLA+ model describes code, replay each bug path against the real code, as a test or a live repro, one step for each action."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "If a bug does not occur, think that the model is wrong until you show that it is not."
+     "quote": "If a bug does not occur, treat the model as wrong until you show that it is not."
     }
    ],
    "harness_sensitive": false,
@@ -11216,6 +11246,16 @@
     "port"
    ],
    "text": "The [Pause safely playbook](../../skills/poteto-mode/playbooks/pause-safely.md) finishes or backs out of the current step, commits a work-in-progress checkpoint, and writes a resume note."
+  },
+  "ad2421ad55ee": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "statechart-compiles-lean-proofs",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "It also compiles a Lean 4 proof into a lemma dependency flowchart and proof tree, flagging unproven gaps, failing steps, native code, and custom axioms."
   },
   "ad8042391c17": {
    "class": "promise",
