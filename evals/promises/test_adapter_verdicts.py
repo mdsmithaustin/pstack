@@ -150,13 +150,13 @@ class TaskDescription(unittest.TestCase):
 
 
 class PlanScriptRoutes(unittest.TestCase):
-    """A plan.py <stem> call that returned without error is a routing event, as the 2026-11-25 screen's filed rule defines one."""
+    """A plan.py <stem> call routes when its returned output contains that plan's header."""
 
-    def routed(self, error, prefix="", suffix="", output=None):
+    def routed(self, error, prefix="", suffix="", output=None, interpreter="python3"):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         if output is None:
             output = "Traceback: no such playbook" if error else f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard"
-        invocation = f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
+        invocation = f"{interpreter} {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
         session.call("Bash", {"command": prefix + invocation + suffix}, output, error=error)
         session.call("Edit", {"file_path": f"{CWD}/tally/__main__.py", "old_string": "a", "new_string": "b"})
         session.say("Added the --json flag.")
@@ -170,13 +170,25 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=True)
         self.assertEqual(result["verdict"], FAIL, result)
 
-    def test_a_compound_command_with_plan_output_routes(self):
-        result = self.routed(error=False, prefix="true && ")
+    def test_a_compound_command_with_plan_header_routes(self):
+        result = self.routed(error=False, prefix="true && ", output="ready\nplaybook: feature")
         self.assertEqual(result["verdict"], PASS, result)
 
-    def test_a_direct_plan_call_with_redirected_output_routes(self):
+    def test_a_direct_plan_call_with_redirected_output_does_not_route(self):
         result = self.routed(error=False, suffix=" >/dev/null", output="")
+        self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_pending_plan_with_a_header_routes(self):
+        result = self.routed(error=True, output=f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: pending")
         self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_json_plan_with_its_playbook_field_routes(self):
+        result = self.routed(error=False, prefix="true && ", suffix=" --json", output='{\n  "playbook": "feature",\n')
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_route_line_with_the_wrong_playbook_header_does_not_route(self):
+        result = self.routed(error=False, output=f"playbook: bug-fix ({SKILLS}/poteto-mode/playbooks/bug-fix.md)\nroute: standard")
+        self.assertEqual(result["verdict"], FAIL, result)
 
     def test_printing_a_plan_command_does_not_route(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
@@ -187,10 +199,18 @@ class PlanScriptRoutes(unittest.TestCase):
         self.assertEqual(result["verdict"], FAIL, result)
 
     def test_successful_shell_results_without_a_plan_do_not_route(self):
-        help_result = self.routed(error=False, suffix=" --help", output="usage: plan.py [-h] playbook")
-        self.assertEqual(help_result["verdict"], FAIL, help_result)
+        for option in ("--help", "-h"):
+            with self.subTest(option=option):
+                result = self.routed(error=False, suffix=f" {option}", output="usage: plan.py [-h] playbook")
+                self.assertEqual(result["verdict"], FAIL, result)
         skipped_result = self.routed(error=False, prefix="true || ", output="")
         self.assertEqual(skipped_result["verdict"], FAIL, skipped_result)
+
+    def test_interpreter_information_requests_do_not_run_the_plan(self):
+        for option, output in (("-V", "Python 3.14.7"), ("--help", "usage: python3 [option] ...")):
+            with self.subTest(option=option):
+                result = self.routed(error=False, interpreter=f"python3 {option}", output=output)
+                self.assertEqual(result["verdict"], FAIL, result)
 
 
 class TrailReviewerTurn(unittest.TestCase):
