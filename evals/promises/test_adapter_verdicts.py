@@ -134,6 +134,15 @@ class TaskDescription(unittest.TestCase):
         result = grade("worklist-opens-with-playbook-steps", session.trace(), "feature-run")
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_tool_call_whose_input_is_not_an_object_leaves_the_worklist_readable(self):
+        for given in (None, "", [], "**/*.py"):
+            with self.subTest(given=given):
+                session = ClaudeSession("/poteto-mode add a --json flag to tally")
+                session.call("TaskCreate", {"subject": "Build and prove"}, "Task #1 created successfully: Build and prove")
+                session.call("Glob", given, "ok")
+                session.say("Added the --json flag.")
+                self.assertEqual(session.trace()["worklist"][-1]["items"], [{"text": "Build and prove", "description": "", "state": "pending"}])
+
     def test_description_only_update_is_recorded_in_the_later_snapshot(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         subject = "feature playbook opening"
@@ -276,6 +285,11 @@ class PlanScriptRoutes(unittest.TestCase):
             with self.subTest(prefix=prefix[:12]):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_command_nested_too_deep_for_any_reading_grades_without_error(self):
+        result = self.routed(error=False, prefix="".join(f"bash <<'A{i}'\n" for i in range(1000)),
+                             suffix="\n" + "".join(f"A{i}\n" for i in reversed(range(1000))))
+        self.assertEqual(result["verdict"], FAIL, result)
 
     def test_line_continuations_preserve_plan_arguments(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
