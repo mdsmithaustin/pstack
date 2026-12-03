@@ -134,7 +134,9 @@ The [2026-11-01 comparison](results/2026-11-01-feature-edge-pass.md) owns the sk
 
 `feature-plan-route-run` checks whether a lead follows the plan script on a routed playbook. It reuses the `tally` fixture and the `feature-run` turn, and its repository has no remote. Four new oracles grade plan compliance and delivery from the trace and the delivered repository, with no judge. The case also runs the existing `worklist-opens-with-playbook-steps` and `worklist-in-native-task-tool` checks.
 
-The routing oracles credit a `plan.py <stem>` invocation that returned without error alongside playbook and target-skill reads. The opening-worklist check reads opening fields from both the Claude Code task subject and its description. Step matching uses the subject. A description-only `TaskUpdate` changes later snapshots.
+The routing oracles count playbook reads, target-skill reads, and `plan.py <stem>` calls that return a matching plan header in the first 400 characters of output. The header is a `playbook:` line in text or the opening `playbook` field in JSON. A pending plan counts, and the header still counts if the shell call fails. Help requests and `--step` calls are excluded. Redirected output earns credit only when the trace captures the matching header.
+
+The opening-worklist check reads opening fields from both the Claude Code task subject and its description. Step matching uses the subject. A description-only `TaskUpdate` changes later snapshots.
 
 `feature-compact-benchmark` sends the same task without the timing ask, then asks for a timing comparison in a second turn. Its auto-compact limit is intended to cause compaction during the first turn. It checks `trigger-skill-loads-after-compaction` for the skill named in the trigger timing rules below, which no Feature step prints, and also checks `mode-recovers-after-compaction`. The separate `feature-compact-midrun` and `feature-compact-wide` cases check `mode-recovers-after-compaction` with the same standard-route prompt and `tally` fixture. Their configured thresholds are in their respective `case.json` files. The midrun case also checks `plan-step-loads-arrive-with-step`.
 
