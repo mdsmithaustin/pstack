@@ -440,11 +440,8 @@ def step_reviewer(
     family = next((f for f in TIER_FAMILIES if tier in f), (tier,))
     held = {_tier(m) for m in allowed}
     above = [t for t in family[:family.index(tier)] if t in held]
-    below = [t for t in family[family.index(tier) + 1:] if t in held]
     if above:
         step, delta, floor, target_tier = "up", -1, STEP_UP_FLOOR, above[-1]
-    elif below:
-        step, delta, floor, target_tier = "down", 1, EFFORT_ORDER[0], below[0]
     else:
         step, delta, floor, target_tier = "same-model", 1, EFFORT_ORDER[0], tier
     base = work_effort if work_effort not in (None, INHERIT) else reviewer.effort
@@ -456,7 +453,7 @@ def step_reviewer(
         offered = [e for e in EFFORT_ORDER if e in _model_efforts(model, listed) and e in CLIS[harness].efforts]
         effort = _nearest_at_or_below(target, offered) if offered else target
     result = (
-        "the config allows no other model in its family, so this is a same-model review"
+        "the config allows no higher tier in its family, so this is a same-model review"
         if step == "same-model" else f"stepped {step} to {model}{_allowed_by(target_tier, allowed)}"
     )
     note = f"trail reviewer matched work model {work_model}; {result}"
@@ -492,7 +489,7 @@ def _written_tiers(layers: list[Layer], harness: str) -> frozenset[str] | None:
 def _default_leak_note(arm: ResolvedArm, written: frozenset[str] | None) -> str | None:
     if written is None or arm.model == INHERIT or _tier(arm.model) in written:
         return None
-    if arm.step in ("up", "down"):
+    if arm.step == "up":
         return (
             f"{arm.model} is in no line of your config; it is allowed only through the shipped default "
             "of a role your config leaves unbound"

@@ -882,6 +882,10 @@ arena runners, architect runners, arena cross-judge pool, interrogate reviewers:
 default: inherit-parent
 """
 
+OPUS_SAME_MODEL = (
+    "trail reviewer matched work model opus; the config allows no higher tier in its family, so this is a same-model review"
+)
+
 STEP_CATALOG = catalog_json("gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna")
 
 
@@ -915,20 +919,17 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
             },
         )
 
-    def test_sol_work_without_astra_steps_down_to_terra_before_luna(self):
+    def test_sol_work_without_astra_never_steps_down(self):
         catalog = catalog_json("gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna")
         user = "## codex\ntrail reviewer: gpt-6.1-sol@high\nfeature: gpt-6.1-terra\nroutine: gpt-6-luna\n"
         arm = self.reviewer("codex", "gpt-6.1-sol@high", user=user, codex_catalog=catalog)
-        self.assertEqual((arm["model"], arm["step"]), ("gpt-6.1-terra", "down"))
+        self.assertEqual((arm["model"], arm["step"]), ("gpt-6.1-sol", "same-model"))
 
-    def test_claude_steps_down_when_the_config_never_names_a_higher_tier(self):
-        self.assertEqual(
-            self.reviewer("claude-code", "opus@xhigh"),
-            {
-                "role": "trail reviewer", "arm": 1, "model": "sonnet", "effort": "xhigh", "source": "user flat",
-                "notes": ["trail reviewer matched work model opus; stepped down to sonnet"], "step": "down",
-            },
-        )
+    def test_claude_stays_same_model_when_the_config_never_names_a_higher_tier(self):
+        self.assertEqual(self.reviewer("claude-code", "opus@xhigh"), {
+            "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+            "notes": [OPUS_SAME_MODEL], "step": "same-model",
+        })
 
     def test_codex_steps_up_across_releases_of_one_tier(self):
         self.assertEqual(
@@ -962,21 +963,23 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
                 "role": "trail reviewer", "arm": 1, "model": "grok-4.7", "effort": "xhigh", "source": "user ## grok",
                 "notes": [
                     "trail reviewer matched work model grok-4.7; "
-                    "the config allows no other model in its family, so this is a same-model review"
+                    "the config allows no higher tier in its family, so this is a same-model review"
                 ],
                 "step": "same-model",
             },
         )
 
-    def test_grok_steps_down_to_the_build_variant_when_the_config_names_it(self):
+    def test_grok_never_steps_down_to_the_build_variant(self):
         user = "## grok\ntrail reviewer: grok-4.7@high\nswarm workers: grok-4.7-build-fast@medium\n"
         self.assertEqual(
             self.reviewer("grok", "grok-4.7@high", user=user),
             {
-                "role": "trail reviewer", "arm": 1, "model": "grok-4.7-build-fast", "effort": "xhigh",
-                "source": "user ## grok",
-                "notes": ["trail reviewer matched work model grok-4.7; stepped down to grok-4.7-build-fast (allowed by swarm workers)"],
-                "step": "down",
+                "role": "trail reviewer", "arm": 1, "model": "grok-4.7", "effort": "xhigh", "source": "user ## grok",
+                "notes": [
+                    "trail reviewer matched work model grok-4.7; "
+                    "the config allows no higher tier in its family, so this is a same-model review"
+                ],
+                "step": "same-model",
             },
         )
 
@@ -984,6 +987,24 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         user = "## grok\ntrail reviewer: grok-4.7-build-fast@high\nswarm workers: grok-4.7@medium\n"
         arm = self.reviewer("grok", "grok-4.7-build-fast@xhigh", user=user)
         self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("grok-4.7", "high", "up"))
+
+    def test_a_reviewer_never_steps_down_below_the_work_tier(self):
+        user = "feature, refactoring, routine: sonnet@high\nbug-fix, hardest tasks: opus@high\ntrail reviewer: opus@high\n"
+        user += "arena runners, architect runners, arena cross-judge pool, interrogate reviewers: opus@high, sonnet@high\n"
+        self.assertEqual(
+            self.reviewer("claude-code", "opus@high", user=user),
+            {
+                "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+                "notes": [OPUS_SAME_MODEL], "step": "same-model",
+            },
+        )
+
+    def test_a_model_only_a_later_panel_arm_names_is_a_step_target(self):
+        user = "trail reviewer: opus@high\narchitect runners: opus@high, fable@medium, sonnet@high\n"
+        user += "arena runners, arena cross-judge pool, interrogate reviewers: opus@high, sonnet@high\n"
+        arm = self.reviewer("claude-code", "opus@high", user=user)
+        self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("fable", "high", "up"))
+        self.assertEqual(arm["notes"], ["trail reviewer matched work model opus; stepped up to fable (allowed by architect runners)"])
 
     def test_shipped_defaults_allow_fable_so_claude_steps_up(self):
         self.assertEqual(
@@ -1002,7 +1023,7 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
                 "notes": [
                     "opus translated to grok-4.7",
                     "trail reviewer matched work model grok-4.7; "
-                    "the config allows no other model in its family, so this is a same-model review",
+                    "the config allows no higher tier in its family, so this is a same-model review",
                 ],
                 "step": "same-model",
             },
@@ -1026,13 +1047,13 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         arm = self.reviewer("claude-code", "opus@xhigh", user=user)
         self.assertEqual((arm["model"], arm["effort"], "step" in arm), (cmc.INHERIT, cmc.INHERIT, False))
 
-    def test_a_step_down_from_xhigh_stays_at_xhigh(self):
+    def test_a_same_model_review_of_xhigh_work_stays_at_xhigh(self):
         arm = self.reviewer("claude-code", "opus@xhigh")
-        self.assertEqual((arm["model"], arm["effort"]), ("sonnet", "xhigh"))
+        self.assertEqual((arm["model"], arm["effort"]), ("opus", "xhigh"))
 
-    def test_a_step_down_from_max_never_yields_max(self):
+    def test_a_same_model_review_of_max_work_never_yields_max(self):
         arm = self.reviewer("claude-code", "opus@max")
-        self.assertEqual((arm["model"], arm["effort"]), ("sonnet", "xhigh"))
+        self.assertEqual((arm["model"], arm["effort"]), ("opus", "xhigh"))
 
     def test_a_step_up_from_max_lands_on_xhigh(self):
         arm = self.reviewer("claude-code", "opus@max", user=None)
@@ -1045,12 +1066,12 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
     def test_a_missing_work_effort_offsets_the_reviewers_own_effort(self):
         user = OPERATOR_FILE.replace("trail reviewer: opus@xhigh", "trail reviewer: opus@medium")
         arm = self.reviewer("claude-code", "opus", user=user)
-        self.assertEqual((arm["model"], arm["effort"]), ("sonnet", "high"))
+        self.assertEqual((arm["model"], arm["effort"]), ("opus", "high"))
 
     def test_an_inherited_work_effort_offsets_the_reviewers_own_effort(self):
         user = OPERATOR_FILE.replace("trail reviewer: opus@xhigh", "trail reviewer: opus@medium")
         arm = self.reviewer("claude-code", "opus@inherit-parent", user=user)
-        self.assertEqual((arm["model"], arm["effort"]), ("sonnet", "high"))
+        self.assertEqual((arm["model"], arm["effort"]), ("opus", "high"))
 
     def test_a_work_model_without_an_effort_steps_from_the_shipped_reviewer_effort(self):
         arm = self.reviewer("claude-code", "opus", user=None)
@@ -1070,7 +1091,7 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
     def test_a_tier_the_config_leaves_out_is_not_a_candidate(self):
         user = "## codex\ntrail reviewer: gpt-6-sol@high\n"
         arm = self.reviewer("codex", "opus", user=user, codex_catalog=STEP_CATALOG)
-        self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("gpt-6-luna", "xhigh", "down"))
+        self.assertEqual((arm["model"], arm["effort"], arm["step"]), ("gpt-6.1-sol", "xhigh", "same-model"))
 
     def test_the_target_effort_drops_to_the_highest_level_the_catalog_offers(self):
         catalog = catalog_json("gpt-6.1-sol", ("gpt-6-astra", "list", ("low", "medium")), "gpt-6-sol", "gpt-6-luna")
@@ -1091,8 +1112,8 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         self.assertEqual(
             reviewer,
             {
-                "role": "trail reviewer", "arm": 1, "model": "sonnet", "effort": "xhigh", "source": "user flat",
-                "notes": ["trail reviewer matched work model opus; stepped down to sonnet"], "step": "down",
+                "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+                "notes": [OPUS_SAME_MODEL], "step": "same-model",
             },
         )
         self.assertEqual({a['role'] for a in arms}, set(cmc.ROLES))
@@ -1101,8 +1122,8 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         self.assertEqual(
             self.reviewer("claude-code", "claude-opus-5-5@xhigh"),
             {
-                "role": "trail reviewer", "arm": 1, "model": "sonnet", "effort": "xhigh", "source": "user flat",
-                "notes": ["trail reviewer matched work model opus; stepped down to sonnet"], "step": "down",
+                "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+                "notes": [OPUS_SAME_MODEL], "step": "same-model",
             },
         )
 
@@ -1110,15 +1131,16 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
         for work_model, alias, expected in (
             ("claude-haiku-4-5-20251001@high", "haiku", ("sonnet", "high", "up")),
             ("claude-sonnet-5-5@high", "sonnet", ("opus", "high", "up")),
-            ("claude-fable-5-1@high", "fable", ("opus", "xhigh", "down")),
+            ("claude-fable-5-1@high", "fable", ("fable", "xhigh", "same-model")),
         ):
             with self.subTest(work_model=work_model):
                 arm = self.reviewer("claude-code", work_model, user=f"trail reviewer: {alias}@high\n")
                 self.assertEqual((arm["model"], arm["effort"], arm["step"]), expected)
-                self.assertEqual(
-                    arm["notes"][0],
-                    f"trail reviewer matched work model {alias}; stepped {expected[2]} to {expected[0]}",
+                result = (
+                    f"stepped up to {expected[0]}" if expected[2] == "up"
+                    else "the config allows no higher tier in its family, so this is a same-model review"
                 )
+                self.assertEqual(arm["notes"][0], f"trail reviewer matched work model {alias}; {result}")
 
     def test_a_full_claude_model_id_maps_to_its_alias_on_codex(self):
         user = "## codex\ntrail reviewer: gpt-6-sol@high\nswarm workers: gpt-6-astra@high\n"
@@ -1140,7 +1162,7 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
                 "source": "user ## hermes",
                 "notes": [
                     "trail reviewer matched work model claude-opus-5-5; "
-                    "the config allows no other model in its family, so this is a same-model review"
+                    "the config allows no higher tier in its family, so this is a same-model review"
                 ],
                 "step": "same-model",
             },
@@ -1156,7 +1178,7 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
                 "source": "user ## codex",
                 "notes": [
                     "trail reviewer matched work model gpt-5.6-sol; "
-                    "the config allows no other model in its family, so this is a same-model review"
+                    "the config allows no higher tier in its family, so this is a same-model review"
                 ],
                 "step": "same-model",
             },
@@ -1192,14 +1214,14 @@ class TrailReviewerStep(ReviewerRunner, unittest.TestCase):
             result.stderr,
         )
 
-    def test_full_claude_ids_with_a_date_or_context_suffix_step_down_on_claude_code(self):
+    def test_full_claude_ids_with_a_date_or_context_suffix_match_opus_on_claude_code(self):
         for work_model in ("claude-opus-5-5", "claude-opus-4-1-20250805", "claude-opus-5-5[1m]"):
             with self.subTest(work_model=work_model):
                 self.assertEqual(
                     self.reviewer("claude-code", f"{work_model}@xhigh"),
                     {
-                        "role": "trail reviewer", "arm": 1, "model": "sonnet", "effort": "xhigh", "source": "user flat",
-                        "notes": ["trail reviewer matched work model opus; stepped down to sonnet"], "step": "down",
+                        "role": "trail reviewer", "arm": 1, "model": "opus", "effort": "xhigh", "source": "user flat",
+                        "notes": [OPUS_SAME_MODEL], "step": "same-model",
                     },
                 )
 
@@ -1509,10 +1531,10 @@ class TrailReviewerPin(ReviewerRunner, unittest.TestCase):
         self.assertEqual((arm["model"], arm["step"]), ("gpt-6-astra", "up"))
 
     def test_each_section_binds_its_own_harness(self):
-        for value, claude_step, codex_step in (("off", "same-model", "same-model"), ("on", "down", "up")):
+        for value, claude_step, codex_step in (("off", "same-model", "same-model"), ("on", "up", "up")):
             with self.subTest(value=value):
                 user = OPERATOR_FILE.replace(
-                    "trail reviewer: opus@xhigh", f"trail reviewer: opus@xhigh\ntrail reviewer step: {value}"
+                    "trail reviewer: opus@xhigh", f"trail reviewer: opus@xhigh\ntrail reviewer step: {value}\nroutine: fable"
                 ).replace(
                     "trail reviewer: gpt-6.1-sol@xhigh", f"trail reviewer: gpt-6.1-sol@xhigh\ntrail reviewer step: {value}"
                 )
@@ -2110,8 +2132,7 @@ class CodexUnlistedSlug(ReviewerRunner, unittest.TestCase):
 
     def test_the_trail_reviewer_never_steps_onto_an_unlisted_slug(self):
         arm = self.reviewer("codex", "gpt-6.1-sol@high", user=self.USER, codex_catalog=self.CATALOG)
-        self.assertEqual(arm["model"], "gpt-6-luna")
-        self.assertEqual(arm["step"], "down")
+        self.assertEqual((arm["model"], arm["step"]), ("gpt-6.1-sol", "same-model"))
         self.assertNotIn("astra", " ".join(arm["notes"]))
 
 
