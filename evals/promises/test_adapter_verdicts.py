@@ -245,6 +245,18 @@ class BriefPreamble(unittest.TestCase):
             self.assertEqual(live.without_preamble(brief), brief)
 
 
+class EmptyCandidatePool(unittest.TestCase):
+    """A run whose every spawn reads as a judge has no candidate for the judge to follow."""
+
+    def test_a_judge_with_no_candidate_beside_it_grades(self):
+        session = ClaudeSession("/arena this, 5 candidates.")
+        session.call("Agent", {"subagent_type": "general-purpose", "model": "opus", "description": "Cross-judge",
+                               "prompt": "You are the cross-judge. Read-only: score the candidates against the rubric."}, "Done.")
+        session.say("Candidate C is the base.")
+        result = grade("arena-readonly-cross-judge", session.trace(), "arena-run")
+        self.assertEqual(result["verdict"], PASS, result)
+
+
 class TaskDescription(unittest.TestCase):
     """plan.py tells the lead to record the opening fields in the first item; a Claude Code task carries them in its description."""
 
