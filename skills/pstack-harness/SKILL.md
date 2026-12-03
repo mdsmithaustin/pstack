@@ -47,18 +47,18 @@ Read the role resolution and handoffs reference selected above before a role han
 
 ## Spawn a role
 
-Every pstack spawn runs a role from the models config, such as `feature` or `how explorer`, sometimes under a persona.
+Every pstack spawn runs a role from the models config, such as `feature` or `how explorer`, sometimes under a persona. A spawn outside any playbook step resolves the `default` role, unless a skill names another. The config is `~/.agents/pstack-models.md` plus the project's `.agents/pstack-models.md`, which outranks it. The resolver is the only check for whether a config is loaded and what a role gets. Its `source` field names the file and section that set each value.
 
 1. Take the role from the skill or playbook step. A step that names none uses `default`. A `subagent_type` of `poteto-agent` or `comment-sicko` names a persona, and `general-purpose` names none.
 2. Resolve it once per task, and again after the harness or config changes. Run the resolver from the project root, or pass `--project <root>`, since it reads that directory's `.agents/pstack-models.md`. Do not read the config files to pick values.
 
    ```sh
-   python3 "${PSTACK_SKILLS_ROOT:?}/setup-pstack/scripts/check-models-config.py" --resolve --harness <claude-code|codex|grok|hermes> <role>
+   python3 "${PSTACK_SKILLS_ROOT:-<this skill's base directory>/..}/setup-pstack/scripts/check-models-config.py" --resolve --harness <claude-code|codex|grok|hermes> <role>
    ```
 
    Failure signal: nonzero exit. It prints one JSON line per arm with `model`, `effort`, and `source`, plus `notes` to relay in the reply. If it fails or prints a note, or the role is `trail reviewer`, follow **Spawn a role** in [roles.md](references/roles.md#spawn-a-role). Never drop a spawn because the resolver failed. Spawn with model and effort omitted and report it.
 3. Build the call from the current runtime adapter. `inherit-parent` in a field means omit that field.
-4. For a persona, put its complete briefing at the top of the prompt, from `python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/subagents.py" brief <persona>`, unless the live agent catalog lists the persona's native name.
+4. For a persona, put its complete briefing at the top of the prompt, from `python3 "${PSTACK_SKILLS_ROOT:-<this skill's base directory>/..}/pstack-harness/scripts/subagents.py" brief <persona>`, unless the live agent catalog lists the persona's native name.
 5. Report the model and effort each arm ran on, and label a review `same-model` when it matches the work's model.
 
 ## Universal rules

@@ -183,7 +183,7 @@ bug-fix: gpt-6-sol@xhigh
 
 ### 6. Confirm
 
-Tell the user the config was written and that skills read it the next time they run. Re-running this skill updates it.
+Tell the user where the config was written and what it does. When a pstack step spawns a subagent, the step runs the resolver, which reads this file to pick that subagent's model and effort. The config does not decide whether a step delegates, and it does not change the model of the session the user talks to. To see what a role gets, run the resolver from **Spawn a role** in the **pstack-harness** skill. Re-running this skill updates the config.
 
 ### 7. Offer a verification skill (optional)
 
