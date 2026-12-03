@@ -237,6 +237,20 @@ class ClausesFirstBriefs(unittest.TestCase):
                 spawn = self.trace(harness, "go", [("Status column", brief, False)], "done")["spawns"][0]
                 self.assertTrue(spawn["prompt_head"].startswith(scope), spawn["prompt_head"])
 
+    def test_a_brief_that_is_only_the_clauses_keeps_its_head(self):
+        for harness in ("claude-code", "grok", "codex", "hermes"):
+            with self.subTest(harness=harness):
+                spawn = self.trace(harness, "go", [("Status column", CLAUSES, False)], "done")["spawns"][0]
+                self.assertEqual(spawn["prompt_head"].strip(), CLAUSES[:300].strip())
+
+    def test_a_spawn_whose_prompt_is_not_text_is_harvested(self):
+        session = ClaudeSession("go")
+        session.call("Agent", {"subagent_type": "general-purpose", "description": "Add a flag", "prompt": ["Add a flag."]}, "Done.")
+        session.say("done")
+        self.assertEqual(session.trace()["spawns"][0]["prompt_head"], ["Add a flag."])
+        trace = grok_trace("go", [("tool", "spawn_subagent", {"description": "Add a flag", "prompt": ["Add a flag."]}, "Done."), ("text", "done")])
+        self.assertEqual(trace["spawns"][0]["prompt_head"], ["Add a flag."])
+
 
 class BriefPreamble(unittest.TestCase):
     """The preamble is whatever `subagents.py` prints now, so a reworded clause still comes off."""
