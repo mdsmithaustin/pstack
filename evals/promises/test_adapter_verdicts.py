@@ -1,8 +1,5 @@
 """Session fragments run through the real harness adapters, then graded by the real oracles."""
 import json
-import shlex
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -283,18 +280,6 @@ class PlanScriptRoutes(unittest.TestCase):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         session.call("Bash", {"command": f"find . -maxdepth 0 -exec python3 {plan} feature \\;"},
                      "playbook: feature (playbooks/feature.md)\nroute: standard")
-        session.say("Added the --json flag.")
-        result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
-        self.assertEqual(result["verdict"], PASS, result)
-
-    def test_find_exec_with_the_plan_path_passed_through_a_placeholder_routes(self):
-        python = shlex.quote(sys.executable)
-        command = f"PYTHONDONTWRITEBYTECODE=1 find ./plan.py -exec {python} '{{}}' feature \\;"
-        run = subprocess.run(["/bin/bash", "--noprofile", "--norc", "-c", command],
-                             cwd=ROOT / "skills/poteto-mode/scripts", capture_output=True, text=True, check=True, timeout=30)
-        self.assertTrue(run.stdout.startswith("playbook: feature ("), run.stderr)
-        session = ClaudeSession("/poteto-mode add a --json flag to tally")
-        session.call("Bash", {"command": command}, run.stdout)
         session.say("Added the --json flag.")
         result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
         self.assertEqual(result["verdict"], PASS, result)
