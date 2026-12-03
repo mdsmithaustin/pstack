@@ -330,6 +330,15 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix)
                 self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_parenthesis_inside_a_parameter_expansion_opens_no_group(self):
+        heredocs = ("pb=feature; echo \"Routed: ${pb%% (*}\"\ncat <<'EOF'\nWe don't re-route.\nEOF\n",
+                    "\ncat <<'EOF'\nRoute notes: it's the feature plan.\nEOF")
+        for prefix, suffix in (heredocs, ("pb=feature; echo \"${pb%%(*}\" # playbook: feature (old)\n", ""),
+                               ("echo ${pb//(/}; ", ""), ("echo \"${pb:-$(echo '(')}\"; ", "")):
+            with self.subTest(prefix=prefix):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix)
+                self.assertEqual(result["verdict"], PASS, result)
+
     def test_line_continuations_preserve_plan_arguments(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         plan = f"python3 {SKILLS}/poteto-mode/scripts/plan.py"
