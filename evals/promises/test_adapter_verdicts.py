@@ -258,6 +258,13 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=f"cat {opener}\nplaybook: feature\n{marker}\n")
                 self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_a_command_nested_too_deep_for_the_plan_reading_grades_without_error(self):
+        heredocs = "".join(f"bash <<'A{i}'\n" for i in range(600)), "\n" + "".join(f"A{i}\n" for i in reversed(range(600)))
+        for prefix, suffix in (("(" * 1000, ")" * 1000), ("{ " * 1000, "; }" * 1000), ("(" * 1000 + "true" + ")" * 1000 + "; ", ""), heredocs):
+            with self.subTest(prefix=prefix[:12]):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix)
+                self.assertEqual(result["verdict"], FAIL, result)
+
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
