@@ -4120,7 +4120,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "A state gets `breaks` when every model state behind it breaks a rule, and `mayBreak` when only some do."
+     "quote": "A state gets `breaks` when every model state behind it breaks the same rule"
     },
     {
      "file": "skills/statechart/SKILL.md",
