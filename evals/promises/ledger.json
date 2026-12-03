@@ -4112,7 +4112,7 @@
   },
   "statechart-marks-states-and-numbers-bug-paths": {
    "check": "static",
-   "claim": "The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words.",
+   "claim": "The chart marks TLA+ states according to the chart shape, and the report gives numbered shortest bug paths in the reader's words.",
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
@@ -4120,7 +4120,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "A state gets `breaks` when every model state behind it breaks the same rule"
+     "quote": "In a flat chart, a state gets `breaks` when every model state behind it breaks the same rule, and `mayBreak` when some break a rule but no one rule breaks in all of them."
     },
     {
      "file": "skills/statechart/SKILL.md",
@@ -11662,6 +11662,15 @@
    ],
    "text": "This is the payoff for everything before it."
   },
+  "b4e791a76f7b": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "statechart-marks-states-and-numbers-bug-paths",
+   "sources": [
+    "port"
+   ],
+   "text": "The report gives the shortest bug paths in the reader's words, and the skill explains the [chart's marking rules](../../skills/statechart/SKILL.md#read-the-tla-report)."
+  },
   "b599dd5aad9a": {
    "also": [
     "comment-sicko-keep-list"
@@ -13780,12 +13789,13 @@
    "text": "That's the guide."
   },
   "e96967fa8e02": {
-   "class": "promise",
+   "class": "substituted",
    "file": "06-verify-and-ship.md",
-   "promise": "statechart-marks-states-and-numbers-bug-paths",
+   "ported_as": [
+    "b4e791a76f7b"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words."
   },
