@@ -5355,6 +5355,8 @@ def plan_invocation(argv):
     for word in words:
         if word in PLAN_HELP_FLAGS:
             return None
+        if not word.strip():
+            continue
         if not word.startswith("-"):
             playbook = playbook or word
         elif "=" not in word and word != "--json":
@@ -5374,14 +5376,27 @@ def plan_headers(text):
 def shell_output_fields(name, given, output):
     """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
     command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
-    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, simple_commands(command, plan=True))) else {}
+    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+
+
+def plan_reading(command, printing=False):
+    """The argvs of command under the plan reading. A command nested deeper than that reading can follow gets the
+    line-based reading every other oracle uses, and none of its commands counts as printing."""
+    try:
+        return list(simple_commands(command, printing, True))
+    except RecursionError:
+        return [] if printing else list(simple_commands(command))
 
 
 def echoes_plan_header(command):
-    """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header."""
-    return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
-                for header, body in heredoc_bodies(*shell_text(command)))
-            or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command, plan=True) if not plan_invocation(argv)))
+    """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header.
+    A command nested too deep to read counts as one that could."""
+    try:
+        return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
+                    for header, body in heredoc_bodies(*shell_text(command)))
+                or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command, plan=True) if not plan_invocation(argv)))
+    except RecursionError:
+        return True
 
 
 def plan_calls(view, playbook):
@@ -5392,7 +5407,7 @@ def plan_calls(view, playbook):
         if name not in SHELL_TOOLS:
             continue
         command = str((call.get("input") or {}).get(SHELL_TOOLS[name]) or "")
-        found = [hit for argv in simple_commands(command, plan=True) if (hit := plan_invocation(argv)) and hit[0] == playbook]
+        found = [hit for argv in plan_reading(command) if (hit := plan_invocation(argv)) and hit[0] == playbook]
         if not found:
             continue
         result = view.results_for(call) or {}
@@ -5403,7 +5418,7 @@ def plan_calls(view, playbook):
         prints = sum(step is None for _, step in found)
         steps = [step for _, step in found if step is not None]
         route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
-        printing = any(plan_invocation(argv) == (playbook, None) for argv in simple_commands(command, printing=True))
+        printing = any(plan_invocation(argv) == (playbook, None) for argv in plan_reading(command, printing=True))
         credited = printing and not echoes_plan_header(command)
         recorded = result.get("plan_headers")
         if recorded is None:

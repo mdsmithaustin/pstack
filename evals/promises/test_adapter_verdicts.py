@@ -265,6 +265,14 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_a_line_continuation_before_the_playbook_name_still_routes(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("Bash", {"command": f"python3 {SKILLS}/poteto-mode/scripts/plan.py \\\n  feature --harness claude-code"},
+                     f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard")
+        session.say("Added the --json flag.")
+        result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+        self.assertEqual(result["verdict"], PASS, result)
+
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
