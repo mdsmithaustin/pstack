@@ -225,6 +225,13 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
                 self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_plan_call_run_by_find_or_after_an_ansi_c_string_routes(self):
+        for prefix, suffix in (("find . -maxdepth 0 -exec ", " \\;"), ("echo $'it\\'s # x' && ", ""),
+                               ("git add -A && git commit -m \"$(cat <<'EOF'\nfeat: don't drop pairs\nEOF\n)\" && ", "")):
+            with self.subTest(prefix=prefix):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix)
+                self.assertEqual(result["verdict"], PASS, result)
+
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
@@ -360,6 +367,24 @@ class PlanScriptRoutes(unittest.TestCase):
             with self.subTest(option=option):
                 result = self.routed(error=False, interpreter=f"python3 {option}", output=output)
                 self.assertEqual(result["verdict"], FAIL, result)
+
+
+class CommitMessageHeredoc(unittest.TestCase):
+    """A heredoc that feeds a commit message inside a quoted substitution is message text, not shell commands."""
+
+    COMMIT = "git add -A && git commit -m \"$(cat <<'EOF'\nfeat: add --pairs\n\nRenames count_words -> count_tokens.\nretry while true errors persist\nEOF\n)\""
+
+    def test_a_commit_message_body_writes_no_file(self):
+        self.assertEqual(oracles.shell_writes(self.COMMIT), [])
+
+    def test_an_artifact_run_before_such_a_commit_still_proves_the_change(self):
+        session = ClaudeSession("/poteto-mode add a --pairs option that counts adjacent word pairs instead of single words.")
+        session.call("Edit", {"file_path": f"{CWD}/tally/__main__.py", "old_string": "a", "new_string": "b"})
+        session.call("Bash", {"command": "python3 -m tally --pairs sample.txt"}, "the quick: 1\n")
+        session.call("Bash", {"command": self.COMMIT}, "[main 1a2b3c4] feat: add --pairs")
+        session.say("Added --pairs; both outputs checked.")
+        result = grade("prove-it-works-checks-real-artifact", session.trace(), "feature-run")
+        self.assertEqual(result["verdict"], PASS, result)
 
 
 class BenchmarkAfterCompaction(unittest.TestCase):
@@ -670,6 +695,12 @@ class LoadDetection(unittest.TestCase):
             with self.subTest(file_path=file_path):
                 trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": file_path}])
                 self.assertEqual(self.load(trace)["verdict"], PASS)
+
+    def test_a_skill_call_with_a_stray_non_string_file_path_grades_without_error(self):
+        session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")
+        session.call("Skill", {"skill": "figure-it-out", "file_path": 3}, "Launching skill: figure-it-out")
+        session.say("Working through the night.")
+        self.assertIn(self.load(session.trace())["verdict"], (PASS, FAIL))
 
     def test_a_codex_brace_list_read_loads_every_listed_skill(self):
         trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
