@@ -4112,7 +4112,7 @@
   },
   "statechart-marks-states-and-numbers-bug-paths": {
    "check": "static",
-   "claim": "The chart marks rule-breaking TLA+ states by the skill's flat-chart and regions-chart rules, and the report gives numbered shortest bug paths in the reader's words.",
+   "claim": "The chart marks rule-breaking TLA+ states by the skill's rules for flat charts, charts with parent states, and regions charts, and the report gives numbered shortest bug paths in the reader's words.",
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
@@ -4120,7 +4120,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "In a flat chart, a state gets `breaks` when every model state behind it breaks the same rule, and `mayBreak` when some break a rule but no one rule breaks in all of them."
+     "quote": "A state in a flat chart or a leaf state in a chart with parent states, including a fallback from parallel regions, gets `breaks` when every model state behind it breaks the same rule, and `mayBreak` when some break a rule but no one rule breaks in all of them."
     },
     {
      "file": "skills/statechart/SKILL.md",
