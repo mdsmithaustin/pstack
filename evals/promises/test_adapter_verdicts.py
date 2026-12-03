@@ -249,6 +249,13 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], expected, result)
 
+    def test_conditional_exec_redirect_does_not_credit_a_header_printed_by_cat(self):
+        for redirect in (">&3", "1>&3"):
+            with self.subTest(redirect=redirect):
+                result = self.routed(error=False, prefix="test -f present && exec 3>fd.txt; ",
+                                     suffix=f" {redirect}; cat fd.txt")
+                self.assertEqual(result["verdict"], FAIL, result)
+
     def test_a_pending_plan_with_a_header_routes(self):
         result = self.routed(error=True, output=f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: pending")
         self.assertEqual(result["verdict"], PASS, result)

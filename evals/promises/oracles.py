@@ -4079,7 +4079,7 @@ def redirected_descriptors(masked, text, start, end, inherited):
         a, b = redirect.span(3)
         target = text[start + a:start + b].strip("'\"")
         if operator == ">&" and target.isdecimal():
-            redirected = file_backed.get(target, False)
+            redirected = file_backed.get(target, target not in ("1", "2"))
         else:
             redirected = target not in STD_STREAMS
         if descriptor == "&" or (descriptor is None and operator == ">&" and not target.isdecimal() and target != "-"):
