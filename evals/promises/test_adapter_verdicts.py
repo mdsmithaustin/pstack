@@ -211,6 +211,20 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, prefix="python3 <<'EOF'\nprint(1)\nEOF\n")
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_plan_call_main_credited_still_routes_however_it_is_launched(self):
+        plan = f"{SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
+        for command in (f"stdbuf -o L python3 {plan}", f"timeout -s KILL 60 python3 {plan}", f"sudo -u root python3 {plan}",
+                        f"env -u FOO python3 {plan}", f"mise exec -- python3 {plan}", f"arch -arm64 python3 {plan}",
+                        f"$(command -v python3) {plan}", f"`which python3` {plan}", f"PY=python3; $PY -X dev {plan}",
+                        f"# Let's print the plan first\npython3 {plan}", f'# the "route line\npython3 {plan}',
+                        f"# expect playbook: feature on top\npython3 {plan}"):
+            with self.subTest(command=command):
+                session = ClaudeSession("/poteto-mode add a --json flag to tally")
+                session.call("Bash", {"command": command}, f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard")
+                session.say("Added the --json flag.")
+                result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+                self.assertEqual(result["verdict"], PASS, result)
+
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
@@ -618,6 +632,12 @@ class LoadDetection(unittest.TestCase):
         self.assertEqual(self.load(viewed)["verdict"], FAIL)
         loaded = hermes_trace(self, [{"name": "figure-it-out"}])
         self.assertEqual(self.load(loaded)["verdict"], PASS)
+
+    def test_a_hermes_view_that_spells_skill_md_another_way_is_a_load(self):
+        for file_path in ("./SKILL.md", ".//SKILL.md"):
+            with self.subTest(file_path=file_path):
+                trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": file_path}])
+                self.assertEqual(self.load(trace)["verdict"], PASS)
 
     def test_a_codex_brace_list_read_loads_every_listed_skill(self):
         trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
