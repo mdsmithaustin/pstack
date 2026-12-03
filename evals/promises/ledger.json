@@ -1459,7 +1459,7 @@
   },
   "feature-risk-route-instructions": {
    "check": "static",
-   "claim": "Feature instructs an understood low-risk change to use the lightweight route's short plan and direct implementation while retaining preservation, real-surface proof and independent scrutiny. Material uncertainty, consequential failures or contested design require the full route. These citations establish instructions only; route choice and retained obligations need separate runtime evidence.",
+   "claim": "Feature instructs an understood low-risk change to use the lightweight route's short plan and direct work, with implementation delegated unless the spawn rule keeps it with the lead, while retaining preservation, real-surface proof and independent scrutiny. Material uncertainty, consequential failures or contested design require the full route. These citations establish instructions only; route choice and retained obligations need separate runtime evidence.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
@@ -1471,7 +1471,7 @@
     },
     {
      "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Spawn no investigation or implementation delegate and no panel."
+     "quote": "Spawn no investigation delegate and no panel."
     }
    ],
    "harness_sensitive": false,
@@ -2104,11 +2104,11 @@
   },
   "lightweight-route-works-directly": {
    "check": "static",
-   "claim": "On the lightweight route the lead works directly, with no investigation or implementation delegate and no panel, and keeps preservation, real-surface proof, and independent scrutiny.",
+   "claim": "On the lightweight route the lead works directly, with no investigation delegate and no panel, hands implementation to a delegate unless the spawn rule keeps it with the lead, and keeps preservation, real-surface proof, and independent scrutiny.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Work directly. Spawn no investigation or implementation delegate and no panel."
+     "quote": "Work directly, except that implementation goes to a delegate unless the [delegation](delegation.md) spawn rule keeps it with you. Spawn no investigation delegate and no panel."
     },
     {
      "file": "skills/poteto-mode/references/routes.md",
@@ -7007,6 +7007,18 @@
    ],
    "text": "It starts one read-only subagent that explores the code and writes the explanation."
   },
+  "3bfcf167932f": {
+   "also": [
+    "lightweight-route-works-directly"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "user-sets-route-either-direction",
+   "sources": [
+    "port"
+   ],
+   "text": "Say `keep this lightweight` for a small change you understand. `/poteto-mode` then works directly, with no design panel, and it hands implementation to a delegate unless the edit is trivial. A review that a rule requires still runs."
+  },
   "3c254e22a554": {
    "class": "promise",
    "file": "03-understand.md",
@@ -8884,15 +8896,6 @@
    ],
    "text": "```text\n/poteto-mode take over this branch. read the decision log, figure out what's done, and continue from there. don't redo finished work.\n```"
   },
-  "6d6ad9ef7af2": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "lightweight-route-works-directly",
-   "sources": [
-    "port"
-   ],
-   "text": "Lightweight work is done directly, with no design panel and no delegate for the work, though a review that a rule requires still runs."
-  },
   "6d7fdb4a0edf": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -9395,18 +9398,6 @@
    ],
    "text": "One attempt at a hard design locks in the first shape the model thought of."
   },
-  "7a60ba864430": {
-   "also": [
-    "lightweight-route-works-directly"
-   ],
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "user-sets-route-either-direction",
-   "sources": [
-    "port"
-   ],
-   "text": "Say `keep this lightweight` for a small change you understand. `/poteto-mode` then works directly, with no design panel and no delegate for the work. A review that a rule requires still runs."
-  },
   "7a704c1352d8": {
    "also": [
     "merge-gate-refuses-until-gates-hold"
@@ -9880,6 +9871,15 @@
     "port"
    ],
    "text": "When you correct agents for the same mistake again and again, the fix belongs in the repo, not in your next prompt."
+  },
+  "853d9b8a7915": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "lightweight-route-works-directly",
+   "sources": [
+    "port"
+   ],
+   "text": "Lightweight work is done directly, with no design panel, and implementation goes to a delegate unless the edit is trivial, though a review that a rule requires still runs."
   },
   "85ed866dd49b": {
    "class": "promise",

@@ -1,6 +1,10 @@
 # Delegate a playbook unit
 
-**Spawn rule.** Spawn a delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do the work yourself. The lightweight route spawns no investigation or implementation delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
+**Spawn rule.** On every route, delegate implementation by default. Two exceptions keep it with you, and you record which one applies:
+- Work tied to a live environment: driving a UI, restarting a service, or debugging a live process.
+- A trivial edit, meaning one edit to one file with no new logic to work through, such as a one-line change whose test you already wrote.
+
+Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself. The models config picks a delegate's model and effort. It never decides whether to delegate. The lightweight route spawns no investigation delegate and no panel. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
 Before each spawn, read [unattended runs](unattended.md) and carry the run's attended or unattended state into the brief. The delegate takes that state from its brief, not its own tools.
 

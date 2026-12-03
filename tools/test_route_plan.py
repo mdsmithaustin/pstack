@@ -1163,10 +1163,10 @@ class Manifest(unittest.TestCase):
                     covered = [name for item in entry.get("lightweight_worklist", []) for name in item["covers"]]
                     self.assertTrue(not covered or entry["scrutiny_step"] in covered)
 
-    def test_routed_playbooks_delegate_only_where_the_spawn_rule_calls_for_it(self):
+    def test_routed_playbooks_delegate_unless_the_spawn_rule_keeps_the_work(self):
         for name in ("bug-fix", "refactoring", "perf-issue"):
             text = (MODE / "playbooks" / f"{name}.md").read_text(encoding="utf-8")
-            self.assertIn("(../references/delegation.md)'s spawn rule calls for one", text, name)
+            self.assertRegex(text, r"unless \[delegation\]\(\.\./references/delegation\.md\)'s spawn rule keeps (it|them) with you", name)
 
     def test_the_panel_limit_names_the_four_routed_playbooks(self):
         triggers = (MODE / "references/task-triggers.md").read_text(encoding="utf-8")
