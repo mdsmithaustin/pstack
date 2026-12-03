@@ -234,6 +234,17 @@ class PlanScriptRoutes(unittest.TestCase):
         skipped_result = self.routed(error=False, prefix="true || ", output="")
         self.assertEqual(skipped_result["verdict"], FAIL, skipped_result)
 
+    def test_a_header_the_plan_call_could_not_print_does_not_route(self):
+        for prefix, suffix, header in (("", " > /tmp/p.txt; echo 'playbook: feature (notes)'", "playbook: feature (notes)"),
+                                       ("false && ", "; echo 'playbook: feature (copied)'", "playbook: feature (copied)"),
+                                       ("true || ", "; printf 'playbook: feature (x)\\n'", "playbook: feature (x)"),
+                                       ("", " > /tmp/p.txt; cat /tmp/old.txt", "playbook: feature (old)"),
+                                       ("false && ", "; cat /tmp/old.txt", "playbook: feature (old)"),
+                                       ("true || ", "; cat /tmp/old.txt", "playbook: feature (old)")):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix, output=header + "\n")
+                self.assertEqual(result["verdict"], FAIL, result)
+
     def test_interpreter_information_requests_do_not_run_the_plan(self):
         for option, output in (("-V", "Python 3.14.7"), ("--help", "usage: python3 [option] ...")):
             with self.subTest(option=option):
