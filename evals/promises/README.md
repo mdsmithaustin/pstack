@@ -134,7 +134,7 @@ The [2026-11-01 comparison](results/2026-11-01-feature-edge-pass.md) owns the sk
 
 `feature-plan-route-run` checks whether a lead follows the plan script on a routed playbook. It reuses the `tally` fixture and the `feature-run` turn, and its repository has no remote. Four new oracles grade plan compliance and delivery from the trace and the delivered repository, with no judge. The case also runs the existing `worklist-opens-with-playbook-steps` and `worklist-in-native-task-tool` checks.
 
-The routing oracles count playbook reads, target-skill reads, and `plan.py <stem>` calls that return a matching plan header in the first 400 characters of output. The header is a `playbook:` line in text or the opening `playbook` field in JSON. A pending plan counts, and the header still counts if the shell call fails. Help requests and `--step` calls are excluded. Redirected output earns credit only when the trace captures the matching header.
+The routing oracles count playbook reads, target-skill reads, and `plan.py <stem>` calls that return a matching plan header in the first 400 characters of output. The header is a `playbook:` line in text or the opening `playbook` field in JSON. If one shell call returns matching headers for multiple playbooks, the first header in the captured output determines which playbook the call counts for. A pending plan counts, and the header still counts if the shell call fails. Help requests and `--step` calls are excluded. Redirected output earns credit only when the trace captures the matching header.
 
 The opening-worklist check reads opening fields from both the Claude Code task subject and its description. Step matching uses the subject. A description-only `TaskUpdate` changes later snapshots.
 
