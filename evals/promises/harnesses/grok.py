@@ -544,8 +544,12 @@ def harvest(run):
             "event_count": len(child["events"]), "final_reply": child["final_reply"], "chat": str(chat)})
     by_description = list(metas.values())
     for spawn in lead["spawns"]:
+        call_prompt = lead["events"][spawn["seq"]]["input"].get("prompt") or ""
         for i, meta in enumerate(by_description):
-            if meta.get("description") == spawn["x_description"] and live.without_preamble(meta.get("prompt") or "")[:live.BRIEF_HEAD] == spawn["prompt_head"]:
+            meta_prompt = meta.get("prompt") or ""
+            if (meta.get("description") == spawn["x_description"]
+                    and meta_prompt[:live.BRIEF_HEAD] == call_prompt[:live.BRIEF_HEAD]
+                    and live.without_preamble(meta_prompt)[:live.BRIEF_HEAD] == spawn["prompt_head"]):
                 spawn["model"] = spawn["model"] or meta.get("effective_model_id")
                 spawn["x_child_session_id"] = meta.get("child_session_id")
                 by_description.pop(i)
