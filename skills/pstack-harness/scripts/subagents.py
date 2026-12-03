@@ -102,6 +102,7 @@ HARNESS_SKILL_READ_RULE = (
     "A cut-off read is no read. A return that is shortened, warns that it was cut, or that you capped with "
     "`head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act."
 )
+CLAUSES_CLOSING = "Return a thin report: what changed, the evidence for each claim, and what is still open."
 
 
 def read_rule_preamble(skills_root: Path) -> list[str]:
@@ -320,7 +321,7 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
             lines.append("Commit the tests with the code that passes them.")
     lines.append("Push a branch or open a PR only when a later line of this brief says to.")
     lines.append("Carry every line above into nested delegates, replacement owners, and fix rounds.")
-    lines.append("Return a thin report: what changed, the evidence for each claim, and what is still open.")
+    lines.append(CLAUSES_CLOSING)
     return "\n".join(f"- {line}" for line in lines) + "\n"
 
 

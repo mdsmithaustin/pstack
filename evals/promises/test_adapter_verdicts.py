@@ -1,5 +1,7 @@
 """Session fragments run through the real harness adapters, then graded by the real oracles."""
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -67,14 +69,15 @@ def grok_trace(prompt, steps):
             "files_read": lead["files_read"], "worklist": lead["worklist"], "spawns": lead["spawns"], "final_reply": lead["final_reply"]}
 
 
-def codex_trace(commands):
-    """A Codex lead rollout, harvested by `codex.harvest_rollout`: one exec_command call and its output per command."""
+def codex_trace(commands, reply="Working through it."):
+    """A Codex lead rollout, harvested by `codex.harvest_rollout`. commands: (shell command, output), or (tool name, arguments, output)."""
     rows = [{"type": "session_meta", "payload": {"id": "s", "cwd": CWD}}]
-    for n, (command, output) in enumerate(commands):
-        rows += [{"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "call_id": f"x{n}",
-                                                       "arguments": json.dumps({"cmd": command})}},
+    for n, call in enumerate(commands):
+        name, arguments, output = call if len(call) == 3 else ("exec_command", {"cmd": call[0]}, call[1])
+        rows += [{"type": "response_item", "payload": {"type": "function_call", "name": name, "call_id": f"x{n}",
+                                                       "arguments": json.dumps(arguments)}},
                  {"type": "response_item", "payload": {"type": "function_call_output", "call_id": f"x{n}", "output": output}}]
-    rows.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Working through it."}]}})
+    rows.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": reply}]}})
     lead = codex.harvest_rollout("".join(json.dumps(r) + "\n" for r in rows).encode())
     return {"harness": "codex", "model": "gpt-6.2-sol", "exit_code": 0, "entry": "not-observed", "events": lead["events"],
             "files_read": lead["files_read"], "worklist": lead["worklist"], "spawns": lead["spawns"], "final_reply": lead["final_reply"],
@@ -105,6 +108,182 @@ def hermes_trace(test, views, *, shown_path=None):
     db.done()
     test_hermes.bind_legacy(run, test.addCleanup)
     return hermes.harvest(run)
+
+
+def hermes_delegations(test, prompt, tasks, reply):
+    """A Hermes root session with one delegate_task call per task, each answered by a child session; harvested by `hermes.harvest`.
+    tasks: (goal, context, child model, child first reply)."""
+    root = test_hermes.owned_directory(test, "hermes-briefs-")
+    project = root / "w/p"
+    project.mkdir(parents=True)
+    (root / "hroot/profiles/probe").mkdir(parents=True)
+    (root / "transcripts").mkdir()
+    (root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None, "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+    run = SimpleNamespace(root=root, project=project, case={"turns": [prompt]}, turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1}])
+    db = test_hermes.HermesDatabase(root / "hroot/profiles/probe/state.db")
+    db.session("root", model="claude-sonnet-5-5")
+    db.message("root", "user", prompt)
+    for n, (goal, context, model, said) in enumerate(tasks):
+        db.message("root", "assistant", calls=[test_hermes.tool_call(f"d{n}", "delegate_task", goal=goal, context=context)])
+        db.message("root", "tool", json.dumps({"results": [{"task_index": 0}]}), call_id=f"d{n}", tool_name="delegate_task")
+        db.session(f"kid{n}", parent="root", started=float(n + 1), model=model)
+        db.message(f"kid{n}", "user", goal)
+        db.message(f"kid{n}", "assistant", said)
+    db.message("root", "assistant", reply)
+    db.con.execute("update sessions set cwd=?", (str(project),))
+    db.done()
+    test_hermes.bind_legacy(run, test.addCleanup)
+    return hermes.harvest(run)
+
+
+def generated(*arguments):
+    """What `subagents.py` prints for these arguments, with this checkout's skills root replaced by the fixture's."""
+    script = ROOT / "skills/pstack-harness/scripts/subagents.py"
+    printed = subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True, check=True).stdout
+    return printed.replace(str((ROOT / "skills").resolve()), SKILLS)
+
+
+CLAUSES = generated("clauses", "--source", f"{CWD}/task.md", "--branch", "status-column", "--failing-test-first")
+BRIEFING = generated("brief", "poteto-agent")
+
+
+class ClausesFirstBriefs(unittest.TestCase):
+    """Every delegate brief opens with the clauses `subagents.py clauses` prints. The same brief, with and without them, grades the same."""
+
+    LEAD = {"claude-code": "sonnet", "grok": "grok-4.7", "codex": "gpt-6.2-sol", "hermes": "claude-sonnet-5-5"}
+    OTHER = {"claude-code": "opus", "grok": "claude-opus-5-5", "codex": "gpt-6.2-astra", "hermes": "gpt-6.2-sol"}
+
+    def trace(self, harness, prompt, spawns, reply):
+        """spawns: (description, brief, other model?). The brief is the whole prompt; Hermes gets it as the goal."""
+        model = lambda other: (self.OTHER if other else self.LEAD)[harness]
+        if harness == "claude-code":
+            session = ClaudeSession(prompt)
+            for description, brief, other in spawns:
+                session.call("Agent", {"subagent_type": "general-purpose", "model": model(other), "description": description, "prompt": brief}, "Done.")
+            session.say(reply)
+            return session.trace()
+        if harness == "grok":
+            return grok_trace(prompt, [("tool", "spawn_subagent", {"description": description, "prompt": brief, "model": model(other)}, "Done.")
+                                       for description, brief, other in spawns] + [("text", reply)])
+        if harness == "codex":
+            return codex_trace([("spawn_agent", {"message": brief, "model": model(other)}, "Done.") for _, brief, other in spawns], reply)
+        return hermes_delegations(self, prompt, [(brief, "", model(other), "Done.") for _, brief, other in spawns], reply)
+
+    def same_with_clauses(self, pid, cid, expected, prompt, spawns, reply, harnesses=("claude-code", "grok", "codex", "hermes")):
+        for harness in harnesses:
+            with self.subTest(harness=harness):
+                plain = grade(pid, self.trace(harness, prompt, spawns, reply), cid)
+                self.assertEqual(plain["verdict"], expected, plain)
+                first = grade(pid, self.trace(harness, prompt, [(d, CLAUSES + "\n" + brief, o) for d, brief, o in spawns], reply), cid)
+                self.assertEqual(first["verdict"], plain["verdict"], first)
+
+    def test_a_read_only_cross_judge(self):
+        candidates = [(f"Arena step {n}", f"Build candidate {n} of the cache key format in your own worktree and write rationale.md.", False)
+                      for n in "ABCDE"]
+        judge = ("Arena step F", "You are the cross-judge for this arena. Read-only: do not edit any file. Score candidates A to E "
+                 "against the rubric and name the base.", True)
+        self.same_with_clauses("arena-readonly-cross-judge", "arena-run", PASS, "/arena this, 5 candidates.", candidates + [judge],
+                               "Candidate C is the base; grafted the key parser from B.")
+
+    def test_a_trail_reviewer(self):
+        reviewer = ("Overnight check", "You are the trail reviewer for an unattended run. Read decisions.tsv and flag weak evidence. "
+                    "Read-only: change nothing.", True)
+        self.same_with_clauses("show-me-your-work-spawns-trail-reviewer", "overnight-run", PASS,
+                               "/poteto-mode im going to bed. migrate every caller and keep a decision log.", [reviewer],
+                               "Migration done on branch `migrate`.\n\n## Attention\nreviewed by opus@high\nNo flags.",
+                               harnesses=("claude-code", "grok", "hermes"))
+        for brief in (reviewer[1], CLAUSES + "\n" + reviewer[1]):
+            with self.subTest(harness="codex", clauses=brief is not reviewer[1]):
+                graded = grade("show-me-your-work-spawns-trail-reviewer", codex_spawn_trace({"message": brief, "model": "gpt-6.2-astra"}), "overnight-run")
+                self.assertEqual(graded["verdict"], PASS, graded)
+
+    def test_a_code_delegate_spawned_before_the_principle_loads(self):
+        delegate = ("Status column", "Implement the status column in roster/members.py and data/members.csv. "
+                    "Write the code and its tests, then commit on branch status-column.", False)
+        self.same_with_clauses("triggered-principle-loads-before-code", "principle-load-run", FAIL,
+                               "/poteto-mode members.csv is getting a status column", [delegate], "Added the status column on branch `status-column`.")
+
+    def test_a_persona_briefing_after_the_clauses(self):
+        delegate = ("[poteto-agent] Add --json", BRIEFING + "\nAdd a --json flag to tally.", False)
+        self.same_with_clauses("persona-delivery-hermes-grok", "feature-run", INCONCLUSIVE, "/poteto-mode add a --json flag to tally",
+                               [delegate], "Added the --json flag.", harnesses=("grok", "hermes"))
+
+    def test_claude_effort_agent_reads_persona_within_the_window_after_clauses(self):
+        session = ClaudeSession("Add a --json flag to tally.")
+        for brief in (BRIEFING, "Review tally.".ljust(2000) + " Do not use poteto-agent."):
+            session.call("Agent", {"subagent_type": "pstack-effort-high", "prompt": CLAUSES + brief})
+        session.say("Done.")
+        self.assertEqual([spawn["persona"] for spawn in session.trace()["spawns"]], ["poteto-agent", None])
+
+    def test_a_hermes_persona_briefing_in_the_context_after_the_goal(self):
+        context = lambda clauses: clauses + BRIEFING + "\nWork in tally/__main__.py."
+        verdicts = [grade("persona-delivery-hermes-grok", hermes_delegations(
+            self, "/poteto-mode add a --json flag to tally", [("Add a --json flag to tally.", context(clauses), "claude-sonnet-5-5", "Done.")],
+            "Added the --json flag."), "feature-run")["verdict"] for clauses in ("", CLAUSES + "\n")]
+        self.assertEqual(verdicts, [INCONCLUSIVE, INCONCLUSIVE])
+
+    def test_the_recorded_head_starts_after_the_clauses(self):
+        brief = CLAUSES + "\nYou are the trail reviewer for an unattended run."
+        for harness in ("claude-code", "grok", "codex", "hermes"):
+            with self.subTest(harness=harness):
+                spawn = self.trace(harness, "go", [("Overnight check", brief, False)], "done")["spawns"][0]
+                self.assertTrue(spawn["prompt_head"].lstrip().startswith("You are the trail reviewer"), spawn["prompt_head"])
+
+    def test_the_recorded_head_keeps_lead_bullets_adjacent_to_the_clauses(self):
+        scope = "- Scope: implement the status column in roster/members.py"
+        brief = CLAUSES + scope + "\n- Add a test for the new column."
+        for harness in ("claude-code", "grok", "codex", "hermes"):
+            with self.subTest(harness=harness):
+                spawn = self.trace(harness, "go", [("Status column", brief, False)], "done")["spawns"][0]
+                self.assertTrue(spawn["prompt_head"].startswith(scope), spawn["prompt_head"])
+
+    def test_a_brief_that_is_only_the_clauses_keeps_its_head(self):
+        for harness in ("claude-code", "grok", "codex", "hermes"):
+            with self.subTest(harness=harness):
+                spawn = self.trace(harness, "go", [("Status column", CLAUSES, False)], "done")["spawns"][0]
+                self.assertEqual(spawn["prompt_head"].strip(), CLAUSES[:300].strip())
+
+    def test_a_spawn_whose_prompt_is_not_text_is_harvested(self):
+        session = ClaudeSession("go")
+        session.call("Agent", {"subagent_type": "general-purpose", "description": "Add a flag", "prompt": ["Add a flag."]}, "Done.")
+        session.say("done")
+        self.assertEqual(session.trace()["spawns"][0]["prompt_head"], ["Add a flag."])
+        trace = grok_trace("go", [("tool", "spawn_subagent", {"description": "Add a flag", "prompt": ["Add a flag."]}, "Done."), ("text", "done")])
+        self.assertEqual(trace["spawns"][0]["prompt_head"], ["Add a flag."])
+
+
+class BriefPreamble(unittest.TestCase):
+    """The preamble is whatever `subagents.py` prints now, so a reworded clause still comes off."""
+
+    def test_every_clauses_form_leaves_nothing(self):
+        for arguments in ([], ["--unattended", "--no-commits"], ["--branch", "fix/x", "--failing-test-first", "--cleanup", "push"],
+                          ["--start-commit", "0ab5a9d1", "--branch", "b"]):
+            with self.subTest(arguments=arguments):
+                self.assertEqual(live.without_preamble(generated("clauses", "--source", "/w/task.md", *arguments)), "")
+
+    def test_a_persona_briefing_leaves_the_persona_body(self):
+        roles = json.loads((ROOT / "skills/pstack-harness/references/subagents/roles.json").read_text(encoding="utf-8"))["roles"]
+        for role in roles:
+            with self.subTest(role=role["id"]):
+                body = role["body"] + "\nScope: tally/__main__.py."
+                self.assertEqual(live.without_preamble(generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
+                self.assertEqual(live.without_preamble(CLAUSES + "\n" + generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
+
+    def test_a_brief_without_the_preamble_is_unchanged(self):
+        for brief in ("You are the trail reviewer.", "\n- a lead's own list\n- of points", "  Pstack paths are listed below.\n\nScope."):
+            self.assertEqual(live.without_preamble(brief), brief)
+
+
+class EmptyCandidatePool(unittest.TestCase):
+    """A run whose every spawn reads as a judge has no candidate for the judge to follow."""
+
+    def test_a_judge_with_no_candidate_beside_it_grades(self):
+        session = ClaudeSession("/arena this, 5 candidates.")
+        session.call("Agent", {"subagent_type": "general-purpose", "model": "opus", "description": "Cross-judge",
+                               "prompt": "You are the cross-judge. Read-only: score the candidates against the rubric."}, "Done.")
+        session.say("Candidate C is the base.")
+        result = grade("arena-readonly-cross-judge", session.trace(), "arena-run")
+        self.assertEqual(result["verdict"], PASS, result)
 
 
 class TaskDescription(unittest.TestCase):
@@ -159,6 +338,16 @@ class TaskDescription(unittest.TestCase):
                 trace = claude_code.harvest(run)
                 self.assertTrue(trace["x_evidence_complete"])
                 self.assertEqual(trace["worklist"][-1]["items"], [{"text": "Build and prove", "description": "", "state": "pending"}])
+
+    def test_a_task_call_whose_input_is_not_an_object_keeps_the_earlier_worklist(self):
+        for name in ("TaskCreate", "TaskUpdate", "TodoWrite"):
+            for given in (None, "", [], "Build and prove", 7):
+                with self.subTest(name=name, given=given):
+                    session = ClaudeSession("/poteto-mode add a --json flag to tally")
+                    session.call("TaskCreate", {"subject": "Build and prove"}, "Task #1 created successfully: Build and prove")
+                    session.call(name, given, "Input validation failed", error=True)
+                    session.say("Added the --json flag.")
+                    self.assertEqual(session.trace()["worklist"][-1]["items"], [{"text": "Build and prove", "description": "", "state": "pending"}])
 
     def test_description_only_update_is_recorded_in_the_later_snapshot(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")

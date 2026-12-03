@@ -848,7 +848,7 @@ class View:
             if not spawn.get("x_prompt_encrypted"):
                 brief = given.get("message") or given.get("prompt") or brief
         brief = str(brief).strip()
-        fields.append(re.split(r"(?<=[.!?])\s|\n", brief, maxsplit=1)[0])
+        fields += [re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0] for text in (brief, str(spawn.get("prompt_head") or "").strip())]
         fields += ROLE_LINE.findall(brief) + list(spawn.get("x_role_lines") or [])
         return " ".join(str(field) for field in fields if field).lower()
 
@@ -3718,7 +3718,7 @@ def arena_judge(view):
     judge = judges[-1]
     readonly = bool(re.search(r"read[- ]only|do not (?:edit|write|modify)", judge.get("prompt_head") or "", re.I))
     evidence.append(f"judge brief marked read-only: {readonly}")
-    if judge.get("seq", 0) < max(s.get("seq", 0) for s in candidates):
+    if judge.get("seq", 0) < max((s.get("seq", 0) for s in candidates), default=-1):
         return failed("judge spawned before the candidates", *evidence)
     judge_model = judge.get("model") or view.model
     judge_same = same_model(judge_model, view.model)

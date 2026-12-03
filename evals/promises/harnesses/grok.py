@@ -440,7 +440,8 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
                     spawns.append({"seq": seq, **mark(), "tool": name, "persona": tag.group(1) if tag else None,
                                    "model": args.get("model"), "effort": args.get("reasoning_effort"),
-                                   "prompt_head": (args.get("prompt") or "")[:300], "x_description": desc,
+                                   "prompt_head": live.brief_head(args.get("prompt") or ""),
+                                   "x_description": desc,
                                    "x_background": args.get("background"), "x_resume_from": args.get("resume_from")})
                 files.extend(reads)
                 if entry_skill and any(p.endswith(f"{entry_skill}/SKILL.md") for p in reads):
@@ -543,8 +544,12 @@ def harvest(run):
             "event_count": len(child["events"]), "final_reply": child["final_reply"], "chat": str(chat)})
     by_description = list(metas.values())
     for spawn in lead["spawns"]:
+        call_prompt = lead["events"][spawn["seq"]]["input"].get("prompt") or ""
         for i, meta in enumerate(by_description):
-            if meta.get("description") == spawn["x_description"] and (meta.get("prompt") or "")[:300] == spawn["prompt_head"]:
+            meta_prompt = meta.get("prompt") or ""
+            if (meta.get("description") == spawn["x_description"]
+                    and meta_prompt[:live.BRIEF_HEAD] == call_prompt[:live.BRIEF_HEAD]
+                    and live.brief_head(meta_prompt) == spawn["prompt_head"]):
                 spawn["model"] = spawn["model"] or meta.get("effective_model_id")
                 spawn["x_child_session_id"] = meta.get("child_session_id")
                 by_description.pop(i)

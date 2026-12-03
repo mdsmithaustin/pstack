@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import live
 import oracles
 from grade_boundary import GradeRefused
 from harnesses import grok
@@ -198,6 +199,26 @@ class HarvestCaptures(unittest.TestCase):
         self.outside_kid_chat.write_text(json.dumps({"type": "assistant", "content": "outside kid reply"}) + "\n")
         self.outside_meta = self.tmp / "outside-meta.json"
         self.outside_meta.write_text(json.dumps({"child_session_id": "kid", "description": "outside kid"}))
+
+    def test_child_metadata_distinguishes_spawns_with_the_same_brief_after_the_clauses(self):
+        generator = live.ROOT / "skills/pstack-harness/scripts/subagents.py"
+        brief = "You are the cross-judge. Read-only: score the candidates against the rubric."
+        clauses = subprocess.check_output(
+            [sys.executable, str(generator), "clauses", "--source", "/w/task.md"], text=True,
+        )
+        calls = []
+        children = [("kid", "claude-opus-5-5"), ("another-kid", "grok-4.7")]
+        for (child, model), prompt in zip(children, (clauses + brief, brief)):
+            parameters = {"description": "Independent check", "prompt": prompt}
+            calls.append({"id": child, "name": "spawn_subagent", "arguments": json.dumps(parameters)})
+            meta = self.lead / "subagents" / child / "meta.json"
+            meta.parent.mkdir(exist_ok=True)
+            meta.write_text(json.dumps({**parameters, "child_session_id": child, "effective_model_id": model}))
+        self.chat.write_text(json.dumps({"type": "assistant", "model_id": "grok-4.7", "tool_calls": calls}) + "\n")
+
+        spawns = grok.harvest(self.run_)["spawns"]
+        self.assertEqual([(s["x_child_session_id"], s["model"]) for s in spawns], children)
+        self.assertEqual([s["prompt_head"] for s in spawns], [brief, brief])
 
     def test_harvest_parses_the_copies_when_native_files_become_links(self):
         copy = grok.copy_session

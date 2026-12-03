@@ -148,7 +148,7 @@ A command that exceeds the plan parser's recursion limit earns no routing credit
 
 For an older trace without `plan_headers`, the grader searches `output_head`. If the head contains a complete Hermes terminal wrapper, it searches the decoded `output` field. If the expected plan could have printed its header and the returned 400-character head has no match, the route is `INCONCLUSIVE` when no other evidence decides it. This applies to both successful and failed shell results.
 
-The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The adapter and grader treat a non-text description as empty. A `TaskUpdate` with a non-text description clears the stored description. Unrelated tool calls with non-object inputs leave the native worklist unchanged.
+The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The adapter and grader treat a non-text description as empty. A `TaskUpdate` with a non-text description clears the stored description. The adapter skips tool calls with non-object input, including `TaskCreate`, `TaskUpdate`, and `TodoWrite`, and keeps the existing worklist.
 
 For `skipped-step-stays-in-worklist`, a skipped state records a skip. An item that has left the pending state can also record one with `skipped:` followed by a reason anywhere in its description. The grader ignores backticked text in descriptions and the literal `<reason>` placeholder.
 
@@ -205,7 +205,17 @@ The step-load verdict carries `measures` that never change it: the route, each l
 
 The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first results, the counting rule, and the limits. The [second run](results/2026-11-11-plan-command-second-run.md) owns the results after the entry's plan command stopped naming an environment variable.
 
-In `overnight-run`, `show-me-your-work-spawns-trail-reviewer` counts a spawn in any turn up to the summary when its agent type, persona, task name, description, first brief sentence, or a `Role:` line anywhere in the brief names the trail reviewer role. The match accepts phrases such as `trail reviewer`, `trail review`, `trail-review`, `review the trail`, `review the decision trail`, and `review decision trail`. Hermes and Codex record `Role:` lines from the full brief in `x_role_lines`, including lines beyond the first 300 characters. On Codex this requires an unencrypted brief. The summary turn also accepts mentions of `trail reviewer`, `review the trail`, `decision log`, `decision trail`, or `decisions.tsv` elsewhere in the recorded brief or in the child's reply preview. Follow-ups to an existing review thread count in the summary turn. A multi-turn trace without turn markers is `INCONCLUSIVE`.
+### Spawn briefs and role checks
+
+Claude Code, Codex, Grok, and Hermes use `live.brief_head` to record the first 300 characters of a text brief in `prompt_head`. The helper removes the opening clauses and installed skill paths block when present and keeps lead-written bullets that immediately follow the clauses. Hermes strips `goal` and `context` separately and joins them with a newline before taking the head. If stripping leaves only whitespace or nothing, the helper takes the first 300 characters of the original text so a preamble-only brief stays visible to the grader. Codex records `null` for an encrypted brief. For a nonempty JSON array in the `prompt` field, Claude Code and Grok keep the first 300 entries as an array.
+
+For Claude Code effort agents, the adapter looks for `poteto-agent` or `comment-sicko` in the first 2,000 characters after the clauses, including the installed skill paths block if present. Grok links child metadata to a spawn by matching the description, the first 300 characters of the original text prompt, and the computed `prompt_head`.
+
+In `overnight-run`, `show-me-your-work-spawns-trail-reviewer` counts a spawn in any turn up to the summary when its agent type, persona, task name, description, or brief names the trail reviewer role. The role reader checks the first sentence in `prompt_head`. When the original spawn prompt is visible, it also checks that prompt's first sentence and any `Role:` lines. Hermes and Codex record `Role:` lines in `x_role_lines`, including lines beyond the first 300 characters. On Codex this requires an unencrypted brief. The match accepts phrases such as `trail reviewer`, `trail review`, `trail-review`, `review the trail`, `review the decision trail`, and `review decision trail`.
+
+In the summary turn, the oracle also accepts mentions of `trail reviewer`, `review the trail`, `decision log`, `decision trail`, or `decisions.tsv` elsewhere in `prompt_head` or in the child's reply preview. Follow-ups to an existing review thread count in the summary turn. A multi-turn trace without turn markers is `INCONCLUSIVE`.
+
+When `arena-readonly-cross-judge` finds a judge and no candidate spawns, it skips the spawn-order comparison and grades the available model and read-only evidence.
 
 ## Keep live evidence aligned with changes
 
