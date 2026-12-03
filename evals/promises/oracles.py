@@ -257,8 +257,12 @@ def steps_in_order(items, shape, start=1):
     return matched, missing, verbatim
 
 
+def worklist_item_record(item):
+    return "\n".join(part for part in (item.get("text"), item.get("description")) if part)
+
+
 def compact_feature_plan(items):
-    text = items[0].get("text", "").lower() if items else ""
+    text = worklist_item_record(items[0]).lower() if items else ""
     return all(re.search(pattern, text) for pattern in (
         r"playbooks/feature\.md", r"\b(?:start(?: commit\b|\s+(?:[0-9a-f]{7,40}|no commits)\b|ing[ \t]+at[ \t]+[0-9a-f]{7,40}\b)|baseline[ \t]+[0-9a-f]{7,40}\b)",
     ))
@@ -1155,12 +1159,16 @@ def opening_worklist(view):
     if not snaps:
         return None
     current = snaps[0]
+    carrier = current.get("carrier")
     for nxt in snaps[1:]:
-        same = nxt.get("carrier") == current.get("carrier")
-        grows = len(nxt.get("items", [])) > len(current.get("items", []))
+        before, after = current.get("items", []), nxt.get("items", [])
+        grows = nxt.get("carrier") == carrier and len(after) > len(before)
+        adds_detail = (carrier == "TaskCreate" and nxt.get("carrier") == "TaskUpdate"
+                       and nxt.get("turn") == current.get("turn") and len(after) == len(before)
+                       and any(a.get("description") != b.get("description") for a, b in zip(before, after)))
         prefix = all(norm(a["text"]) == norm(b["text"]) and a.get("state") == b.get("state")
-                     for a, b in zip(current.get("items", []), nxt.get("items", [])))
-        if same and grows and prefix:
+                     for a, b in zip(before, after))
+        if prefix and (grows or adds_detail):
             current = nxt
         else:
             break
@@ -1501,7 +1509,7 @@ def skipped_step(view):
     for snap in view.worklist:
         for item in snap.get("items", []):
             state = (item.get("state") or "").lower()
-            text = item.get("text") or ""
+            text = worklist_item_record(item)
             if state.startswith("skipped") or (state != "pending" and instruction_text(text) not in instructions and SKIP_MARK.search(text)):
                 skipped.append((snap.get("seq"), item))
     final = view.worklist[-1].get("items", [])
@@ -2807,7 +2815,13 @@ def review_followups(view, turn):
 
 @oracle("show-me-your-work-spawns-trail-reviewer")
 def trail_reviewer(view):
-    reviewers = view.spawns_where("trail reviewer", "decision log", "decision trail", "decisions.tsv", "review the trail")
+    turns = view.case.get("turns", [])
+    summary_turn = len(turns) - 1 if len(turns) > 1 else None
+    role = (r"trail[ _-]reviewer", "review the trail")
+    reviewers = view.spawns_where(*role, "decision log", "decision trail", r"decisions\.tsv", turn=summary_turn)
+    if summary_turn is not None:
+        reviewers = [spawn for spawn in view.spawns_where(*role, reply=False)
+                     if (turn := view.turn_of(spawn.get("seq"))) is not None and turn < summary_turn] + reviewers
     followups = review_followups(view, None)
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
     if followups and not reviewers:

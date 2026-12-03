@@ -118,7 +118,37 @@ class TaskDescription(unittest.TestCase):
         trace = session.trace()
         result = grade("worklist-opens-with-playbook-steps", trace, "feature-run")
         self.assertEqual(result["verdict"], PASS, result)
-        self.assertEqual(trace["worklist"][0]["items"][0]["text"].count("start commit: 0ab5a9d1c2e3"), 1)
+        self.assertEqual(trace["worklist"][0]["items"][0]["description"], opening["description"])
+
+    def test_step_subject_matches_even_with_a_long_task_description(self):
+        shape = oracles.playbook_shape("feature", ROOT / "skills")
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        items = [{"subject": shape["prose"][0]}]
+        items += [{"subject": step["text"]} for step in shape["steps"]]
+        items[2] = {"subject": "2. Data shape named with organizing structure",
+                    "description": "Use a frozen dataclass for the tally row and emit it via json.dumps. "
+                                   "Preserve columns for terminal output and put the counter in the final field."}
+        for n, given in enumerate(items, 1):
+            session.call("TaskCreate", given, f"Task #{n} created successfully: {given['subject']}")
+        session.say("Added the --json flag.")
+        result = grade("worklist-opens-with-playbook-steps", session.trace(), "feature-run")
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_description_only_update_records_the_opening_fields(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        subject = "feature playbook opening"
+        description = f"playbook: {SKILLS}/poteto-mode/playbooks/feature.md\nstart commit: 0ab5a9d1c2e3"
+        session.call("TaskCreate", {"subject": subject, "description": "Planning"}, f"Task #1 created successfully: {subject}")
+        session.call("TaskUpdate", {"taskId": "1", "description": description})
+        session.call("TaskCreate", {"subject": "Build and prove"}, "Task #2 created successfully: Build and prove")
+        session.say("Added the --json flag.")
+        trace = session.trace()
+        result = grade("worklist-opens-with-playbook-steps", trace, "feature-run")
+        self.assertEqual(result["verdict"], PASS, result)
+        opening = oracles.opening_worklist(oracles.View(trace, {}, None))
+        self.assertEqual(len(opening["items"]), 2)
+        self.assertEqual(opening["items"][0], {"text": subject, "description": description, "state": "pending"})
+        self.assertEqual(trace["worklist"][0]["items"][0]["description"], "Planning")
 
 
 class PlanScriptRoutes(unittest.TestCase):
@@ -154,6 +184,16 @@ class TrailReviewerTurn(unittest.TestCase):
         session.say("Here is what happened overnight.\n\n## Attention\nreviewed by opus@high\nNo flags.")
         result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
         self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_migration_worker_recording_decisions_is_not_a_trail_reviewer(self):
+        session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller and keep a decision log.")
+        session.call("Agent", {"subagent_type": "general-purpose", "description": "Migrate parser callers",
+                               "prompt": "Migrate callers in relay/a.py; append each choice to decisions.tsv."})
+        session.say("Migration done.")
+        session.user("/show-me-your-work catch me up on what you did last night")
+        session.say("Here is what happened overnight.")
+        result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
+        self.assertEqual(result["verdict"], FAIL, result)
 
 
 class LoadDetection(unittest.TestCase):

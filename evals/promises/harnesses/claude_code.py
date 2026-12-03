@@ -716,12 +716,8 @@ def lead_events(rows, boundaries=None):
     return events
 
 
-def task_text(subject, description):
-    return "\n".join(part for part in (subject, description) if part)
-
-
 def native_worklist(events):
-    tasks, order, snapshots, described = {}, [], [], {}
+    tasks, order, snapshots = {}, [], []
     results = {e["id"]: e for e in events if e["kind"] == "tool_result"}
     for event in events:
         if event["kind"] != "tool_call":
@@ -735,8 +731,7 @@ def native_worklist(events):
         if name == "TaskCreate":
             match = TASK_ID.search(results.get(event["id"], {}).get("output_head", ""))
             task_id = match.group(1) if match else f"?{len(order) + 1}"
-            described[task_id] = given.get("description") or ""
-            tasks[task_id] = {"text": task_text(given.get("subject"), described[task_id]), "state": "pending"}
+            tasks[task_id] = {"text": given.get("subject") or "", "description": given.get("description") or "", "state": "pending"}
             order.append(task_id)
         elif name == "TaskUpdate":
             task_id = str(given.get("taskId"))
@@ -744,7 +739,9 @@ def native_worklist(events):
             if task_id not in order:
                 order.append(task_id)
             if given.get("subject"):
-                task["text"] = task_text(given["subject"], described.get(task_id))
+                task["text"] = given["subject"]
+            if "description" in given:
+                task["description"] = given["description"] or ""
             if given.get("status"):
                 status = given["status"].replace("_", " ")
                 task["state"] = "skipped: deleted" if status == "deleted" else status
