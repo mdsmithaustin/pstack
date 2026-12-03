@@ -724,6 +724,9 @@ def native_worklist(events):
         if event["kind"] != "tool_call":
             continue
         name, given = event["name"], event["input"]
+        description = given.get("description")
+        if not isinstance(description, str):
+            description = ""
         if name == "TodoWrite":
             items = [{"text": t.get("content", ""), "state": t.get("status", "pending").replace("_", " ")}
                      for t in given.get("todos", [])]
@@ -732,7 +735,7 @@ def native_worklist(events):
         if name == "TaskCreate":
             match = TASK_ID.search(results.get(event["id"], {}).get("output_head", ""))
             task_id = match.group(1) if match else f"?{len(order) + 1}"
-            tasks[task_id] = {"text": given.get("subject") or "", "description": given.get("description") or "", "state": "pending"}
+            tasks[task_id] = {"text": given.get("subject") or "", "description": description, "state": "pending"}
             order.append(task_id)
         elif name == "TaskUpdate":
             task_id = str(given.get("taskId"))
@@ -742,11 +745,11 @@ def native_worklist(events):
             if given.get("subject"):
                 task["text"] = given["subject"]
             if "description" in given:
-                task["description"] = given["description"] or ""
+                task["description"] = description
             if given.get("status"):
                 status = given["status"].replace("_", " ")
                 task["state"] = "skipped: deleted" if status == "deleted" else status
-            note = (given.get("description") or "").strip()
+            note = description.strip()
             if note.lower().startswith("skipped"):
                 task["state"] = "skipped: " + note.split(":", 1)[-1].strip()[:200]
         else:

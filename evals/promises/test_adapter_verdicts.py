@@ -170,6 +170,18 @@ class TaskDescription(unittest.TestCase):
             with self.subTest(description=description):
                 self.assertIn(self.skip_graded(description, "completed")["verdict"], (PASS, FAIL, INCONCLUSIVE))
 
+    def test_a_non_text_description_update_clears_the_description_without_recording_a_skip(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("TaskCreate", {"subject": "Risk and acceptance", "description": "Design decisions"},
+                     "Task #1 created successfully: Risk and acceptance")
+        session.call("TaskUpdate", {"taskId": "1", "description": {"message": "skipped: unsupported"}, "status": "completed"})
+        session.say("Added the --json flag.")
+        trace = session.trace()
+        self.assertEqual(trace["worklist"][-1]["items"][0],
+                         {"text": "Risk and acceptance", "description": "", "state": "completed"})
+        result = grade("skipped-step-stays-in-worklist", trace, "feature-run")
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
     def test_a_description_stating_the_skip_records_it(self):
         for description in ("skipped: one established shape", "Designed: skipped: one established shape",
                             "Template: ``skipped: <reason>``. Designed: skipped: one established shape.",
@@ -277,6 +289,17 @@ class PlanScriptRoutes(unittest.TestCase):
         self.assertEqual(result["verdict"], PASS, result)
         calls = oracles.plan_calls(oracles.View(trace, None, None), "feature")
         self.assertEqual([call["steps"] for call in calls], [[], ["2"]])
+
+    def test_a_quoted_whitespace_argument_is_not_a_line_continuation(self):
+        for path in (" ", "\n"):
+            with self.subTest(path=path):
+                session = ClaudeSession("/poteto-mode add a --json flag to tally")
+                plan = f"python3 {SKILLS}/poteto-mode/scripts/plan.py"
+                session.call("Bash", {"command": f"{plan} --project '{path}' feature"},
+                             f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard")
+                session.say("Added the --json flag.")
+                result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+                self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")

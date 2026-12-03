@@ -146,7 +146,7 @@ A plan invocation can still earn credit when a redirect follows an `if`, loop, o
 
 For an older trace without `plan_headers`, the grader searches `output_head`. If the head contains a complete Hermes terminal wrapper, it searches the decoded `output` field. If the expected plan could have printed its header and the returned 400-character head has no match, the route is `INCONCLUSIVE` when no other evidence decides it. This applies to both successful and failed shell results.
 
-The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The grader treats a non-text description as empty.
+The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The adapter and grader treat a non-text description as empty. A `TaskUpdate` with a non-text description clears the stored description.
 
 For `skipped-step-stays-in-worklist`, a skipped state records a skip. An item that has left the pending state can also record one with `skipped:` followed by a reason anywhere in its description. The grader ignores backticked text in descriptions and the literal `<reason>` placeholder.
 
@@ -311,6 +311,8 @@ For lead reads, including playbook routing, the grader infers whether a shell co
 When the grader looks for plan invocations, it blanks shell comments before it checks arguments and redirects. Quotes, heredoc markers, and plan headers inside a comment have no effect. The plan parser recognizes escaped heredoc delimiters such as `<<\EOF` and delimiters containing a hyphen, dot, or plus, such as `<<'END-PLAN'`. Quotes in a heredoc body have no effect on the parsing of the surrounding command. A `#` inside a `$'...'` string starts no comment, and `printf $'playbook: feature (x)\n'` in the same shell call still counts as a competing header. The other shell readers find heredoc bodies line by line, so a heredoc that feeds a commit message inside `"$(cat <<'EOF' ... )"` is message text.
 
 A heredoc body is input to the command that opens it. If that command is a shell, the grader can parse commands in the body. Paths are resolved against any earlier `cd`, so `cd skills/poteto-mode && sh <<'EOF'` followed by a body containing `cat playbooks/feature.md` earns read credit.
+
+For plan invocations, an unquoted backslash followed by a newline at a word boundary preserves the next argument. This includes the playbook name and values for options such as `--harness` and `--step`. Quoted whitespace remains part of the argument.
 
 A search can earn credit when it prints matching lines. Count, filename-only, and quiet options suppress credit, including when a viewer pipes its output into that search. Piping a viewer into `wc` also suppresses credit. The grader interprets options for each search command. For example, `rg -L` follows symlinks and can show matching lines, while `grep -L` prints filenames. In `grep -e -c feature.md` and `grep -- -c feature.md`, `-c` is the pattern. The first command takes it as the value of `-e`, and the second ends option parsing at `--`.
 

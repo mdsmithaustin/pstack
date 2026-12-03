@@ -4214,6 +4214,9 @@ def shell_text(command):
         if char == "\\" and top != "'":
             if top == "$'":
                 out[i:i + 2] = "_" * len(command[i:i + 2])
+            elif top != '"' and command.startswith("\\\n", i) and (i == 0 or command[i - 1] in " \t\n;&|("):
+                # A continuation at a word boundary does not supply an argument to the plan.
+                out[i:i + 2] = "  "
             i += 2
         elif top in ("'", "$'"):
             if char == "'":
@@ -5351,8 +5354,7 @@ def plan_invocation(argv):
     at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
     if at is None or os.path.basename(argv[0]) in ARGUMENT_READERS:
         return None
-    playbook, step = None, None
-    words = (word for word in argv[at + 1:] if word.strip())
+    playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
         if word in PLAN_HELP_FLAGS:
             return None
