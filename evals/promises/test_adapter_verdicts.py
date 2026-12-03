@@ -1,9 +1,12 @@
 """Session fragments run through the real harness adapters, then graded by the real oracles."""
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
+import live
 import oracles
 import test_hermes
 from harnesses import claude_code, codex, grok, hermes
@@ -135,13 +138,27 @@ class TaskDescription(unittest.TestCase):
         self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_tool_call_whose_input_is_not_an_object_leaves_the_worklist_readable(self):
-        for given in (None, "", [], "**/*.py"):
-            with self.subTest(given=given):
+        for given in (None, "", [], "**/*.py", 7):
+            with self.subTest(given=given), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                case = live.load_case("feature-run")
+                run = live.Run(root, "claude-code", case, "0" * 40, 60)
+                run.project.mkdir(parents=True)
+                session_id = str(uuid4())
+                run.turns = [{"session_id": session_id, "argv": ["claude"], "exit_code": 0,
+                              "timed_out": False, "duration_s": 1.0}]
+                transcripts = root / "transcripts" / "lead"
+                transcripts.mkdir(parents=True)
                 session = ClaudeSession("/poteto-mode add a --json flag to tally")
                 session.call("TaskCreate", {"subject": "Build and prove"}, "Task #1 created successfully: Build and prove")
-                session.call("Glob", given, "ok")
+                session.call("Glob", given, "Input validation failed", error=True)
                 session.say("Added the --json flag.")
-                self.assertEqual(session.trace()["worklist"][-1]["items"], [{"text": "Build and prove", "description": "", "state": "pending"}])
+                (transcripts / f"{session_id}.jsonl").write_text("\n".join(map(json.dumps, session.rows)) + "\n",
+                                                               encoding="utf-8")
+                (root / "stream-0.jsonl").write_text('{"type":"result","subtype":"success"}\n', encoding="utf-8")
+                trace = claude_code.harvest(run)
+                self.assertTrue(trace["x_evidence_complete"])
+                self.assertEqual(trace["worklist"][-1]["items"], [{"text": "Build and prove", "description": "", "state": "pending"}])
 
     def test_description_only_update_is_recorded_in_the_later_snapshot(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")

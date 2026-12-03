@@ -970,5 +970,6 @@ def harvest(run):
         "x_evidence_complete": bool(turns) and all(not t["timed_out"] and t["exit_code"] == 0 for t in turns)
             and all(r.get("subtype") == "success" for r in results)
             and all(s["observed"] is not None for s in spawn_rows)
-            and not any(e["kind"] == "tool_call" and e["input"].get("run_in_background") for e in events),
+            and not any(e["kind"] == "tool_call" and isinstance(e["input"], dict)
+                        and e["input"].get("run_in_background") for e in events),
     }
