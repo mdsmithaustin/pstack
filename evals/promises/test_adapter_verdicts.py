@@ -742,6 +742,14 @@ class LoadDetection(unittest.TestCase):
                 session.say("Working through the night.")
                 self.assertEqual(self.load(session.trace())["verdict"], FAIL)
 
+    def test_a_returned_read_with_a_falsy_malformed_range_does_not_load_the_skill(self):
+        for extra in ({"offset": []}, {"limit": {}}, {"offset": False}, {"limit": 0.0}):
+            with self.subTest(extra=extra):
+                trace = grok_trace("im going to bed", [
+                    ("tool", "read_file", {"target_file": str(self.SKILL)} | extra, "---\nname: figure-it-out"),
+                    ("text", "Working through the night.")])
+                self.assertEqual(self.load(trace)["verdict"], FAIL)
+
     def test_a_word_with_many_brace_lists_grades_without_error(self):
         trace = codex_trace([("cat " + "{a,b}" * 1000, "cat: no such file")])
         self.assertEqual(self.load(trace)["verdict"], FAIL)

@@ -321,11 +321,16 @@ BRACE_LISTS_EXPANDED = 6
 
 def line_count(value):
     """A read's offset or limit as a whole number, 0 when absent, None when it is anything else."""
-    if value in (None, "", 0):
+    if value is None or value == "":
         return 0
     if isinstance(value, int) and not isinstance(value, bool):
         return value
-    return int(value) if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*", value) else None
+    if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*", value):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
 
 
 def brace_words(word):
@@ -4505,12 +4510,12 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
             path = next((given[f] for f in READ_TOOLS[name] if isinstance(given.get(f), str)), "")
             if skill_rel(path) != rel:
                 continue
-            if not (given.get("offset") or given.get("limit")):
-                out.append((seq, "read", ok, path))
-                continue
             offset, limit = (line_count(given.get(field)) for field in ("offset", "limit"))
             if None in (offset, limit):
                 out.append((seq, "read-part", ok, "lines unknown: offset or limit is not a whole number"))
+                continue
+            if not (given.get("offset") or given.get("limit")):
+                out.append((seq, "read", ok, path))
                 continue
             start = max(offset or 1, 1)
             spans = [(start, start + limit - 1 if limit else None)]
