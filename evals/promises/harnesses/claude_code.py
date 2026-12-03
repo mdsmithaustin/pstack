@@ -721,10 +721,10 @@ def native_worklist(events):
     tasks, order, snapshots = {}, [], []
     results = {e["id"]: e for e in events if e["kind"] == "tool_result"}
     for event in events:
-        if event["kind"] != "tool_call":
+        if event["kind"] != "tool_call" or not isinstance(event["input"], dict):
             continue
         name, given = event["name"], event["input"]
-        description = given.get("description") if isinstance(given, dict) else None
+        description = given.get("description")
         if not isinstance(description, str):
             description = ""
         if name == "TodoWrite":
