@@ -1221,8 +1221,8 @@ def route_target(view):
 
 def first_route_read(view, skill):
     """The lead's first routing event: a playbook read, a read of the target skill, or a returned plan header (#590)."""
-    planned = min(((call["seq"], name) for name in all_playbooks(view.skills_root) for call in plan_calls(view, name)
-                   if call["printed_header"]), default=None)
+    planned = min(((call["seq"], call["header_at"], name) for name in all_playbooks(view.skills_root)
+                   for call in plan_calls(view, name) if call["printed_header"]), default=None)
     read_at = {}
     for seq, rel in view.event_reads():
         read_at.setdefault(rel, seq)
@@ -1230,8 +1230,8 @@ def first_route_read(view, skill):
         match = PLAYBOOK.match(rel)
         hit = ("playbook", match.group(1)) if match else ("skill", skill) if skill and rel == f"{skill}/SKILL.md" else None
         if hit:
-            return ("playbook", planned[1]) if planned and planned[0] < read_at.get(rel, float("inf")) else hit
-    return ("playbook", planned[1]) if planned else None
+            return ("playbook", planned[2]) if planned and planned[0] < read_at.get(rel, float("inf")) else hit
+    return ("playbook", planned[2]) if planned else None
 
 
 def route_verdict(view):
@@ -5071,12 +5071,12 @@ def plan_calls(view, playbook):
         steps = [step for _, step in found if step is not None]
         route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
         stem = re.escape(playbook)
-        printed_header = prints > 0 and re.search(
+        header = prints > 0 and re.search(
             rf'^playbook: {stem}(?: \(|[ \t]*$)|^\{{\s*"playbook"\s*:\s*"{stem}"\s*[,}}]', head, re.M
-        ) is not None
+        )
         out.append({"seq": call.get("seq"), "returned": (result or {}).get("seq"), "ok": (result or {}).get("ok"),
                     "steps": steps, "prints_plan": prints > 0, "route": route,
-                    "printed_header": printed_header})
+                    "printed_header": bool(header), "header_at": header.start() if header else None})
     return out
 
 
