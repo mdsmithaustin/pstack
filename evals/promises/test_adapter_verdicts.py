@@ -165,6 +165,11 @@ class TaskDescription(unittest.TestCase):
                                           "in_progress")
                 self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
+    def test_a_task_whose_description_is_not_text_grades_without_error(self):
+        for description in (7, ["skipped: x"], {"note": "x"}):
+            with self.subTest(description=description):
+                self.assertIn(self.skip_graded(description, "completed")["verdict"], (PASS, FAIL, INCONCLUSIVE))
+
     def test_a_description_stating_the_skip_records_it(self):
         for description in ("skipped: one established shape", "Designed: skipped: one established shape",
                             "Template: ``skipped: <reason>``. Designed: skipped: one established shape.",
@@ -231,6 +236,18 @@ class PlanScriptRoutes(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_plan_call_launched_through_git_routes(self):
+        for prefix in ("git bisect run ", "git submodule foreach "):
+            with self.subTest(prefix=prefix):
+                result = self.routed(error=False, prefix=prefix)
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_heredoc_with_an_escaped_or_hyphenated_marker_that_carries_a_header_does_not_route(self):
+        for opener, marker in (("<<\\EOF", "EOF"), ("<<'END-PLAN'", "END-PLAN")):
+            with self.subTest(opener=opener):
+                result = self.routed(error=False, prefix=f"cat {opener}\nplaybook: feature\n{marker}\n")
+                self.assertEqual(result["verdict"], FAIL, result)
 
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
@@ -703,6 +720,12 @@ class LoadDetection(unittest.TestCase):
     def test_a_skill_call_with_a_stray_non_string_file_path_grades_without_error(self):
         session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")
         session.call("Skill", {"skill": "figure-it-out", "file_path": 3}, "Launching skill: figure-it-out")
+        session.say("Working through the night.")
+        self.assertEqual(self.load(session.trace())["verdict"], PASS)
+
+    def test_a_claude_skill_call_with_a_stray_file_path_is_still_a_load(self):
+        session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")
+        session.call("Skill", {"skill": "figure-it-out", "file_path": "references/contract.md"}, "Launching skill: figure-it-out")
         session.say("Working through the night.")
         self.assertEqual(self.load(session.trace())["verdict"], PASS)
 
