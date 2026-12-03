@@ -200,6 +200,27 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False)
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_plan_call_behind_a_wrapper_or_an_interpreter_variable_routes(self):
+        for prefix, interpreter in (("nice ", "python3"), ("nice -n 10 ", "python3"), ("stdbuf -oL ", "python3"),
+                                    ("PY=python3; ", "$PY"), ("", "python3 -m runpy")):
+            with self.subTest(prefix=prefix, interpreter=interpreter):
+                result = self.routed(error=False, prefix=prefix, interpreter=interpreter)
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_trailing_comment_is_not_a_redirect(self):
+        result = self.routed(error=False, suffix="  # route -> steps")
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_command_that_only_names_the_plan_script_routes_nowhere(self):
+        for command in ("rg -n route {plan}", "ls -l {plan}", "printf '%s\\n' {plan} feature"):
+            with self.subTest(command=command):
+                session = ClaudeSession("/poteto-mode add a --json flag to tally")
+                session.call("Bash", {"command": command.format(plan=f"{SKILLS}/poteto-mode/scripts/plan.py")},
+                             f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard")
+                session.say("Added the --json flag.")
+                result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+                self.assertEqual(result["verdict"], FAIL, result)
+
     def test_a_plan_call_that_errored_routes_nowhere(self):
         result = self.routed(error=True)
         self.assertEqual(result["verdict"], FAIL, result)
@@ -322,6 +343,49 @@ def hermes_terminal_trace(test, command, content):
     db.done()
     test_hermes.bind_legacy(run, test.addCleanup)
     return hermes.harvest(run)
+
+
+OVERNIGHT = ["/poteto-mode im going to bed. migrate every caller to the new parser and keep a decision log.",
+             "/show-me-your-work catch me up on what you did last night"]
+
+
+def hermes_delegate_trace(test, task):
+    """A two-turn Hermes root session whose first turn delegates `task`, harvested by `hermes.harvest`."""
+    root = test_hermes.owned_directory(test, "hermes-delegate-")
+    project = root / "w/p"
+    project.mkdir(parents=True)
+    (root / "hroot/profiles/probe").mkdir(parents=True)
+    (root / "transcripts").mkdir()
+    (root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None, "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+    run = SimpleNamespace(root=root, project=project, case={"turns": OVERNIGHT},
+                          turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1} for _ in OVERNIGHT])
+    db = test_hermes.HermesDatabase(root / "hroot/profiles/probe/state.db")
+    db.session("root")
+    db.con.execute("update sessions set cwd=?", (str(project),))
+    db.message("root", "user", OVERNIGHT[0])
+    db.message("root", "assistant", calls=[test_hermes.tool_call("c0", "delegate_task", **task)])
+    db.message("root", "tool", json.dumps({"results": [{"task_index": 0, "summary": "Done."}]}), call_id="c0", tool_name="delegate_task")
+    db.message("root", "assistant", "Migration done.")
+    db.message("root", "user", OVERNIGHT[1])
+    db.message("root", "assistant", "Here is what happened overnight.")
+    db.done()
+    test_hermes.bind_legacy(run, test.addCleanup)
+    return hermes.harvest(run)
+
+
+def codex_spawn_trace(arguments):
+    """A two-turn Codex lead rollout whose first turn calls spawn_agent with `arguments`, harvested by `codex.harvest_rollout`."""
+    def said(role, kind, text):
+        return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": kind, "text": text}]}}
+    rows = [{"type": "session_meta", "payload": {"id": "s", "cwd": CWD}}, said("user", "input_text", OVERNIGHT[0]),
+            {"type": "response_item", "payload": {"type": "function_call", "name": "spawn_agent", "call_id": "x0", "arguments": json.dumps(arguments)}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "x0", "output": '{"agent_id":"a"}'}},
+            said("assistant", "output_text", "Migration done."), said("user", "input_text", OVERNIGHT[1]),
+            said("assistant", "output_text", "Here is what happened overnight.")]
+    lead = codex.harvest_rollout("".join(json.dumps(r) + "\n" for r in rows).encode(), OVERNIGHT)
+    return {"harness": "codex", "model": "gpt-6.2-sol", "exit_code": 0, "entry": "not-observed", "events": lead["events"],
+            "files_read": lead["files_read"], "worklist": lead["worklist"], "spawns": lead["spawns"], "final_reply": lead["final_reply"],
+            "x_entry_injections": lead["injected"]}
 
 
 class PlanHeaderPastOutputHead(unittest.TestCase):
@@ -486,6 +550,17 @@ class TrailReviewerTurn(unittest.TestCase):
                               + "\nRole: trail reviewer.\nRead-only."}
         result = self.overnight(early=[reviewer])
         self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_role_line_below_a_long_preamble_counts_where_the_adapter_keeps_only_a_brief_head(self):
+        brief = "- A cut-off read is no read. Read the missing part before you act.\n" * 6 + "\nRole: trail reviewer.\nRead decisions.tsv."
+        self.assertGreater(brief.index("Role:"), 300)
+        traces = {"hermes": hermes_delegate_trace(self, {"goal": "Independent check.", "context": brief}),
+                  "codex items": codex_spawn_trace({"agent_type": "default", "task_name": "check", "fork_turns": "none",
+                                                    "items": [{"type": "text", "text": brief}]})}
+        for harness, trace in traces.items():
+            with self.subTest(harness=harness):
+                result = grade("show-me-your-work-spawns-trail-reviewer", trace, "overnight-run")
+                self.assertEqual(result["verdict"], PASS, result)
 
     def test_an_early_worker_told_another_agents_role_is_not_the_trail_reviewer(self):
         worker = {"subagent_type": "general-purpose", "description": "Migrate parser callers",
