@@ -1000,7 +1000,8 @@ class View:
         return _IO.worktrees(paths) if _IO else paths
 
 
-def legacy_strip_heredocs(command):
+def strip_heredocs(command):
+    """command without its heredoc bodies, read line by line. Every oracle but plan routing uses this reading."""
     out, end = [], None
     for line in command.split("\n"):
         if end is not None:
@@ -1014,7 +1015,7 @@ def legacy_strip_heredocs(command):
     return "\n".join(out)
 
 
-def legacy_heredoc_bodies(command):
+def heredoc_bodies(command):
     bodies, end, header, body = [], None, "", []
     for line in command.split("\n"):
         if end is not None:
@@ -1030,10 +1031,8 @@ def legacy_heredoc_bodies(command):
     return bodies
 
 
-def strip_heredocs(command, spans=None):
-    """command without its heredoc bodies. Without spans this is the line-based reading every oracle but plan routing uses."""
-    if spans is None:
-        return legacy_strip_heredocs(command)
+def without_spans(command, spans):
+    """command without the heredoc bodies `shell_text` found."""
     out, offset = [], 0
     for _, start, _, end in spans:
         out.append(command[offset:start])
@@ -1041,9 +1040,7 @@ def strip_heredocs(command, spans=None):
     return "".join(out) + command[offset:]
 
 
-def heredoc_bodies(command, spans=None):
-    if spans is None:
-        return legacy_heredoc_bodies(command)
+def span_bodies(command, spans):
     return [(command[command.rfind("\n", 0, marker) + 1:command.find("\n", marker)],
              command[start:terminator].removesuffix("\n"))
             for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
@@ -4066,7 +4063,7 @@ def simple_commands(command, printing=False, plan=False):
         command, spans = shell_text(command)
     if printing:
         command = printing_text(command, spans)
-    outer, inner = split_substitutions(strip_heredocs(command, spans))
+    outer, inner = split_substitutions(strip_heredocs(command) if spans is None else without_spans(command, spans))
     for text in inner:
         yield from simple_commands(text, printing, plan)
     for segment, masked, _ in walk_segments(outer, plan=plan or printing):
@@ -4076,8 +4073,8 @@ def simple_commands(command, printing=False, plan=False):
             piece = command_position(segment[start:end], masked[start:end])
             yield from with_nested(bare_command(argv_of(piece)), printing, plan)
             start = cut.end() if cut else end
-    for header, body in heredoc_bodies(command, spans):
-        if shell_reads_heredoc(header):
+    for header, body in heredoc_bodies(command) if spans is None else span_bodies(command, spans):
+        if any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header)):
             yield from simple_commands(body, printing, plan)
 
 
@@ -4206,7 +4203,8 @@ def silence(masked, text, start, end, dead, file_backed):
 def shell_text(command):
     """The command with comments blanked and syntax characters in `$'...'` strings masked, and each heredoc's
     marker, body start, terminator, and end offsets.
-    Text is shell code outside quotes and inside `$( )`, including a `$( )` that sits in double quotes."""
+    Text is shell code outside quotes and inside `$( )`, including a `$( )` that sits in double quotes.
+    A `#` inside backticks or `${ }` starts no comment."""
     out, stack, i = list(command), [], 0
     spans, pending = [], []
     while i < len(command):
@@ -4230,6 +4228,20 @@ def shell_text(command):
             elif command.startswith("$(", i):
                 stack.append("(")
                 i += 1
+            elif command.startswith("${", i):
+                stack.append("${")
+                i += 1
+            elif char == "`":
+                stack.append("`")
+            i += 1
+        elif char == "`":
+            stack.pop() if top == "`" else stack.append("`")
+            i += 1
+        elif command.startswith("${", i):
+            stack.append("${")
+            i += 2
+        elif char == "}" and top == "${":
+            stack.pop()
             i += 1
         elif command.startswith("$'", i):
             stack.append("$'")
@@ -4244,7 +4256,7 @@ def shell_text(command):
         elif char == ")" and top == "(":
             stack.pop()
             i += 1
-        elif char == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+        elif char == "#" and (i == 0 or command[i - 1] in " \t\n;&|(") and "`" not in stack and "${" not in stack:
             end = command.find("\n", i)
             end = len(command) if end < 0 else end
             blank(out, i, end)
@@ -5399,7 +5411,7 @@ def echoes_plan_header(command):
     A command nested too deep to read counts as one that could."""
     try:
         return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
-                    for header, body in heredoc_bodies(*shell_text(command)))
+                    for header, body in span_bodies(*shell_text(command)))
                 or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command, plan=True) if not plan_invocation(argv)))
     except RecursionError:
         return True
