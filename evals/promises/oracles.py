@@ -299,14 +299,21 @@ def skill_load(name, file_path=None):
 
 
 BRACE_LIST = re.compile(r"\{([\w.\-/]*,[\w.\-/,]*)\}")
+SHELL_LITERAL = r'''\\.|'[^']*'|"(?:[^"\\]|\\.)*"'''
+SHELL_WORD = re.compile(rf"""(?:{SHELL_LITERAL}|[^\s"'\\|;&<>])+""")
 
 
 def brace_words(word):
     """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`."""
-    match = BRACE_LIST.search(word)
+    unquoted = re.sub(SHELL_LITERAL, lambda literal: "\0" * len(literal[0]), word)
+    match = BRACE_LIST.search(unquoted)
     if not match:
         return [word]
     return [w for part in match.group(1).split(",") for w in brace_words(word[:match.start()] + part + word[match.end():])]
+
+
+def expand_brace_lists(command):
+    return SHELL_WORD.sub(lambda word: " ".join(brace_words(word[0])), command)
 
 
 ASSIGNMENT = re.compile(r"(?:^|[;&|\s])([A-Za-z_][A-Za-z0-9_]*)=([^\s;&|$`'\"]+)")
@@ -465,7 +472,7 @@ def fold_heredocs(command):
 def shell_reads(command):
     base, runs, found = "", [], []
     for pipeline in SHELL_PIPELINE.split(expand_assignments(fold_heredocs(command))):
-        segments = [shell_words(segment) for segment in SHELL_SEGMENT.split(pipeline)]
+        segments = [shell_words(expand_brace_lists(segment)) for segment in SHELL_SEGMENT.split(pipeline)]
         for index, words in enumerate(segments):
             if not words:
                 continue
@@ -478,7 +485,7 @@ def shell_reads(command):
                 continue
             runs.append(words)
             shown = shows_text(words) and not any(later[:1] == ["wc"] or hides_matching_lines(later) for later in segments[index + 1:])
-            for token in (w for t in path_words(words) for w in brace_words(t)):
+            for token in path_words(words):
                 found.append((token if token.startswith("/") or not base else f"{base}/{token}", shown))
     failure_is_the_read = len(runs) == 1 and len(found) == 1 and single_file_viewer(runs[0])
     return [(path, shown, failure_is_the_read) for path, shown in found]
@@ -4062,7 +4069,8 @@ def pipelines(command):
         stages, start = [], 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
-            argv = bare_command(argv_of(command_position(segment[start:end], masked[start:end])))
+            piece = command_position(segment[start:end], masked[start:end])
+            argv = bare_command(argv_of(expand_brace_lists(piece)))
             if argv:
                 stages.append(argv)
             start = cut.end() if cut else end
@@ -4114,7 +4122,7 @@ def sed_spans(args, files):
 def pipeline_read(stages, base, rel):
     """What a pipeline shows of the skills-relative file rel: ("span", spans), ("search", []), ("unknown", []), or None."""
     for index, argv in enumerate(stages):
-        files = [word for word in argv[1:] if any(skill_rel(under(base, w)) == rel for w in brace_words(word))]
+        files = [word for word in argv[1:] if skill_rel(under(base, word)) == rel]
         if not files:
             continue
         verb, args = os.path.basename(argv[0]), argv[1:]
@@ -5026,9 +5034,10 @@ REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
 def plan_invocation(argv):
     """(playbook, step) when argv runs the plan script, else None. Every flag but --json takes a value."""
-    at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
-    if at is None:
+    script = python_run(argv)
+    if not script or script[0] != "script" or os.path.basename(script[1]) != "plan.py":
         return None
+    at = argv.index(script[1])
     playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
         if not word.startswith("-"):

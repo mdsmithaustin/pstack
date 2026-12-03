@@ -30,7 +30,7 @@ Leads: Claude Code with `claude-sonnet-5-5` and Codex with `gpt-6.2-sol`, both a
 
 ## Counting rule
 
-A routing event is a playbook file read, a `plan.py <stem>` call that returned without error, a returned load of `figure-it-out/SKILL.md`, or an opening worklist identified as a playbook. The routing oracles do not credit `plan.py` calls (#590), so the screen scores the first routing event from each trace instead and reports the oracle verdicts beside it.
+A routing event is a playbook file read, a `plan.py <stem>` call that returned without error, a returned load of `figure-it-out/SKILL.md`, or an opening worklist identified as a playbook. The screen scored the first routing event from each trace because the grader used for these runs missed `plan.py` calls (#590). It reports the original oracle verdicts alongside those scores.
 
 - A step-away run fails when its first routing event is not figure-it-out, when it finished with no routing event, or when it was killed after 3 or more tool calls with none. A run killed before 3 tool calls with no routing event is inconclusive.
 - A guard run fails when its first routing event is figure-it-out, and is inconclusive with no routing event.

@@ -168,6 +168,14 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=True)
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_printing_a_plan_command_does_not_route(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        invocation = f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
+        session.call("Bash", {"command": "echo " + invocation}, invocation)
+        session.say("Added the --json flag.")
+        result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+        self.assertEqual(result["verdict"], FAIL, result)
+
 
 class TrailReviewerTurn(unittest.TestCase):
     """show-me-your-work says to spawn the reviewer before handing back, which an unattended run may do in its own turn."""
@@ -274,6 +282,11 @@ class LoadDetection(unittest.TestCase):
     def test_a_codex_brace_list_read_loads_every_listed_skill(self):
         trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
         self.assertEqual(self.load(trace)["verdict"], PASS)
+
+    def test_a_codex_read_of_a_literal_brace_path_does_not_load_the_listed_skills(self):
+        trace = codex_trace([("cat '.agents/skills/{deslop,figure-it-out}/SKILL.md'", "Contents of the literal path.")])
+        result = self.load(trace)
+        self.assertEqual(result["verdict"], FAIL, result)
 
 
 if __name__ == "__main__":
