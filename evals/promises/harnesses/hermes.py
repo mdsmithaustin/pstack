@@ -361,7 +361,7 @@ def _build_trace(evidence, skills=()):
                     "persona": "poteto-agent" if "poteto-agent" in brief else None,
                     "model": child["model"] if child else None,
                     "effort": ((child or {}).get("model_config", {}).get("reasoning_config") or {}).get("effort"),
-                    "prompt_head": f"{live.without_preamble(goal)}\n{live.without_preamble(context)}"[:live.BRIEF_HEAD], **role_line_fields(brief),
+                    "prompt_head": live.brief_head(goal, context), **role_line_fields(brief),
                     "x_child_first_reply": reply[:200] if reply else None,
                     "x_persona_line": line.group(1) if line else None,
                     "x_child_session": child["id"] if child else None, "x_child_match": matched})

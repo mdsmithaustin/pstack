@@ -808,7 +808,7 @@ def spawns(events, session_dir, evidence):
         line = PERSONA_LINE.search(reply or "")
         found.append({"seq": event["seq"], "turn": event["turn"], "tool": event["name"], "subagent_type": agent_type, "persona": persona,
                       "model": given.get("model") or meta.get("model"), "effort": effort, "x_effort_carrier": carrier,
-                      "prompt_head": live.without_preamble(prompt)[:live.BRIEF_HEAD],
+                      "prompt_head": live.brief_head(prompt),
                       "transcript": str(transcript) if transcript else None,
                       "observed": observed(child) if child else None,
                       "x_child_first_reply": reply[:200] if reply else None,

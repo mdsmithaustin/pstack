@@ -162,6 +162,8 @@ BRIEF_HEAD = 300
 
 
 def without_clauses(brief):
+    if not isinstance(brief, str):
+        return brief
     text = brief.lstrip()
     match = CLAUSE_BLOCK.match(text)
     return text[match.end():] if match else brief
@@ -176,6 +178,15 @@ def without_preamble(brief):
     if text.startswith(SKILL_PATHS_OPENING):
         return without_preamble(text[len(SKILL_PATHS_OPENING):].partition("\n\n")[2])
     return brief
+
+
+def brief_head(*parts):
+    """What an adapter records as prompt_head: the start of the brief after its preamble, or of the brief as written when
+    it is not text or holds nothing but the preamble. An empty head would read as a hidden brief."""
+    if not all(isinstance(part, str) for part in parts):
+        return parts[0][:BRIEF_HEAD]
+    stripped = "\n".join(map(without_preamble, parts))
+    return (stripped if stripped.strip() else "\n".join(parts))[:BRIEF_HEAD]
 
 
 def timeout_for(case, harness):

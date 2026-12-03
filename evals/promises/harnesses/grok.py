@@ -440,7 +440,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
                     spawns.append({"seq": seq, **mark(), "tool": name, "persona": tag.group(1) if tag else None,
                                    "model": args.get("model"), "effort": args.get("reasoning_effort"),
-                                   "prompt_head": live.without_preamble(args.get("prompt") or "")[:live.BRIEF_HEAD],
+                                   "prompt_head": live.brief_head(args.get("prompt") or ""),
                                    "x_description": desc,
                                    "x_background": args.get("background"), "x_resume_from": args.get("resume_from")})
                 files.extend(reads)
@@ -549,7 +549,7 @@ def harvest(run):
             meta_prompt = meta.get("prompt") or ""
             if (meta.get("description") == spawn["x_description"]
                     and meta_prompt[:live.BRIEF_HEAD] == call_prompt[:live.BRIEF_HEAD]
-                    and live.without_preamble(meta_prompt)[:live.BRIEF_HEAD] == spawn["prompt_head"]):
+                    and live.brief_head(meta_prompt) == spawn["prompt_head"]):
                 spawn["model"] = spawn["model"] or meta.get("effective_model_id")
                 spawn["x_child_session_id"] = meta.get("child_session_id")
                 by_description.pop(i)

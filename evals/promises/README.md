@@ -207,7 +207,7 @@ The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first
 
 ### Spawn briefs and role checks
 
-Claude Code, Codex, Grok, and Hermes record the first 300 characters of the spawn brief in `prompt_head` after removing the opening clauses and installed skill paths block when present. `live.py` recognizes those blocks from `subagents.py` and keeps lead-written bullets that immediately follow the clauses. Hermes strips the opening from `goal` and `context` separately before joining them with a newline and taking the first 300 characters. Codex records `null` for an encrypted brief.
+Claude Code, Codex, Grok, and Hermes record the first 300 characters of the spawn brief in `prompt_head` after removing the opening clauses and installed skill paths block when present. `live.py` recognizes those blocks from `subagents.py` and keeps lead-written bullets that immediately follow the clauses. Hermes strips the opening from `goal` and `context` separately before joining them with a newline and taking the first 300 characters. Codex records `null` for an encrypted brief. A brief that holds nothing but those opening blocks, or a prompt that is not text, is recorded from its start as written, because an empty `prompt_head` reads as a hidden brief.
 
 For Claude Code effort agents, the adapter looks for `poteto-agent` or `comment-sicko` in the first 2,000 characters after the clauses, including the installed skill paths block if present. Grok links child metadata to a spawn by matching its description and the first 300 characters of the prompt both before and after removing the opening blocks.
 
