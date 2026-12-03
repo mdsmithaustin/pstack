@@ -803,6 +803,16 @@ class View:
                         + [said[:REPLY_HEAD] if reply else ""]).lower()
         return LEAD_ROLE.sub("", text)
 
+    def spawn_role(self, spawn):
+        """What the lead names a spawn as: its agent type, persona, task name, description, and the first sentence of its brief."""
+        call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
+        given = (call or {}).get("input") or {}
+        fields = [spawn.get(k) for k in ("persona", "subagent_type", "x_agent_type", "description", "x_description", "task_name", "role")]
+        if isinstance(given, dict):
+            fields += [given.get(k) for k in ("subagent_type", "agent_type", "description", "task_name", "name")]
+        fields.append(re.split(r"(?<=[.!?])\s|\n", str(spawn.get("prompt_head") or "").strip(), maxsplit=1)[0])
+        return " ".join(str(field) for field in fields if field).lower()
+
     def spawn_brief(self, spawn):
         call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
         given = (call or {}).get("input") or {}
@@ -2815,17 +2825,20 @@ def review_followups(view, turn):
             and str((c.get("input") or {}).get("target") or "").rsplit("/", 1)[-1] in threads]
 
 
+TRAIL_REVIEWER_ROLE = re.compile(r"(?<![a-z0-9])(?:trail[ _-]review(?:er)?s?|review (?:the (?:decision )?|decision )trail)(?![a-z0-9])")
+
+
 @oracle("show-me-your-work-spawns-trail-reviewer")
 def trail_reviewer(view):
     if gate := need_turns(view):
         return gate
     turns = view.case.get("turns", [])
     summary_turn = len(turns) - 1 if len(turns) > 1 else None
-    reviewers = view.spawns_where("trail reviewer", "review the trail", "decision log", "decision trail", "decisions.tsv",
-                                  turn=summary_turn)
-    if summary_turn is not None:
-        reviewers = [spawn for spawn in view.spawns_where(r"trail[ _]reviewer", "review the trail", "trail review", reply=False)
-                     if (turn := view.turn_of(spawn.get("seq"))) is not None and turn < summary_turn] + reviewers
+    loose = view.spawns_where("trail reviewer", "review the trail", "decision log", "decision trail", "decisions.tsv",
+                              turn=summary_turn)
+    named = [spawn for spawn in view.spawns if TRAIL_REVIEWER_ROLE.search(view.spawn_role(spawn))
+             and (summary_turn is None or ((turn := view.turn_of(spawn.get("seq"))) is not None and turn <= summary_turn))]
+    reviewers = [spawn for spawn in view.spawns if any(spawn is found for found in named + loose)]
     followups = review_followups(view, summary_turn)
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
     if followups and not reviewers:
