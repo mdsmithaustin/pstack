@@ -306,6 +306,8 @@ def skill_load(name, file_path=None):
     shown = os.path.normpath(file_path) if isinstance(file_path, str) and file_path else "SKILL.md"
     if os.path.isabs(shown):
         shown = shown.rpartition(f"/{bare}/")[2]
+    if shown.casefold() == "skill.md":
+        shown = "SKILL.md"
     return f"{bare}/{shown}" if namespace in ("", "pstack") else None
 
 
@@ -314,11 +316,24 @@ SHELL_LITERAL = r'''\\.|'[^']*'|"(?:[^"\\]|\\.)*"'''
 SHELL_WORD = re.compile(rf"""(?:{SHELL_LITERAL}|[^\s"'\\|;&<>])+""")
 
 
+BRACE_LISTS_EXPANDED = 6
+
+
+def line_count(value):
+    """A read's offset or limit as a whole number, 0 when absent, None when it is anything else."""
+    if value in (None, "", 0):
+        return 0
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return int(value) if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*", value) else None
+
+
 def brace_words(word):
-    """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`."""
+    """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`. A word with more than
+    BRACE_LISTS_EXPANDED lists stays as written, since each list multiplies the words."""
     unquoted = re.sub(SHELL_LITERAL, lambda literal: "\0" * len(literal[0]), word)
     match = BRACE_LIST.search(unquoted)
-    if not match:
+    if not match or len(BRACE_LIST.findall(unquoted)) > BRACE_LISTS_EXPANDED:
         return [word]
     return [w for part in match.group(1).split(",") for w in brace_words(word[:match.start()] + part + word[match.end():])]
 
@@ -4493,8 +4508,12 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
             if not (given.get("offset") or given.get("limit")):
                 out.append((seq, "read", ok, path))
                 continue
-            start = max(int(given.get("offset") or 1), 1)
-            spans = [(start, start + int(given["limit"]) - 1 if given.get("limit") else None)]
+            offset, limit = (line_count(given.get(field)) for field in ("offset", "limit"))
+            if None in (offset, limit):
+                out.append((seq, "read-part", ok, "lines unknown: offset or limit is not a whole number"))
+                continue
+            start = max(offset or 1, 1)
+            spans = [(start, start + limit - 1 if limit else None)]
             covered += spans if ok else []
             whole = total is not None and covers(covered, total)
             out.append((seq, "read-whole" if whole else "read-part", ok, f"lines {spans} of {total}"))
