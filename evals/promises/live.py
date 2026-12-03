@@ -27,6 +27,10 @@ ROOT = HERE.parents[1]
 _listing_spec = importlib.util.spec_from_file_location("skill_listing", ROOT / "skills/setup-pstack/scripts/skill-listing.py")
 skill_listing = importlib.util.module_from_spec(_listing_spec)
 _listing_spec.loader.exec_module(skill_listing)
+_subagents_spec = importlib.util.spec_from_file_location("pstack_subagents", ROOT / "skills/pstack-harness/scripts/subagents.py")
+subagents = importlib.util.module_from_spec(_subagents_spec)
+sys.modules[_subagents_spec.name] = subagents
+_subagents_spec.loader.exec_module(subagents)
 CASES = HERE / "cases"
 FIXTURES = HERE / "fixtures"
 HISTORIES = HERE / "histories"
@@ -145,6 +149,24 @@ LISTED_SKILL = re.compile(r"^- ([A-Za-z0-9_.:-]+)(?:: (.*?))?(?: \(file: [^)]*\)
 def listed_skills(text):
     """{name: description shown, or "" for a bare name} for each `- name` line of the skill listing a harness gives an agent."""
     return {m.group(1): m.group(2) or "" for m in map(LISTED_SKILL.match, text.splitlines()) if m}
+
+
+# A delegate brief opens with the clauses `subagents.py clauses` prints, and a persona brief with the installed skill paths
+# block `subagents.py brief` prints. Both are known from the generator's own output, not a copy of today's wording.
+CLAUSES_OPENING = f"- {subagents.HARNESS_SKILL_READ_RULE}"
+CLAUSE_LINES = re.compile(r"(?:- [^\n]*(?:\n|$))+")
+SKILL_PATHS_OPENING = subagents.render_brief(subagents.load_roles(ROOT / "skills/pstack-harness")[0], ROOT / "skills").partition("\n\n")[0] + "\n\n"
+BRIEF_HEAD = 300
+
+
+def without_preamble(brief):
+    """The brief after the clauses and the installed skill paths block at its top, in either order. Otherwise the brief."""
+    text = brief.lstrip()
+    if text.startswith(CLAUSES_OPENING):
+        return without_preamble(text[CLAUSE_LINES.match(text).end():])
+    if text.startswith(SKILL_PATHS_OPENING):
+        return without_preamble(text[len(SKILL_PATHS_OPENING):].partition("\n\n")[2])
+    return brief
 
 
 def timeout_for(case, harness):

@@ -848,7 +848,7 @@ class View:
             if not spawn.get("x_prompt_encrypted"):
                 brief = given.get("message") or given.get("prompt") or brief
         brief = str(brief).strip()
-        fields.append(re.split(r"(?<=[.!?])\s|\n", brief, maxsplit=1)[0])
+        fields += [re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0] for text in (brief, str(spawn.get("prompt_head") or "").strip())]
         fields += ROLE_LINE.findall(brief) + list(spawn.get("x_role_lines") or [])
         return " ".join(str(field) for field in fields if field).lower()
 

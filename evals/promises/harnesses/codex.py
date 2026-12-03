@@ -547,7 +547,8 @@ def harvest_rollout(data, prompts=None):
                     spawn_by_call[payload.get("call_id")] = len(spawns)
                     spawns.append({"seq": seq, "turn": events[seq].get("turn"), "tool": name, "persona": persona, "model": tool_input.get("model"),
                                    "effort": tool_input.get("reasoning_effort"), "fork_turns": tool_input.get("fork_turns"),
-                                   "prompt_head": None if encrypted else (message or "")[:300], **role_line_fields(None if encrypted else message), "x_prompt_encrypted": encrypted,
+                                   "prompt_head": None if encrypted else live.without_preamble(message or "")[:live.BRIEF_HEAD],
+                                   **role_line_fields(None if encrypted else message), "x_prompt_encrypted": encrypted,
                                    "x_namespace": payload.get("namespace"), "x_agent_type": tool_input.get("agent_type"),
                                    "x_output": None,
                                    "x_arguments_read": argument_object(payload.get("arguments")) is not None,
