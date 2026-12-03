@@ -1,6 +1,7 @@
 import ast
 import bisect
 import json
+import math
 import os
 import re
 import shlex
@@ -55,6 +56,7 @@ STEP_LINE = re.compile(r"^(\d+)\. ")
 ITEM_NUMBER = re.compile(r"^\s*(\d+)[.)]\s+")
 SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 SKIP_MARK = re.compile(r"skipped:\s*(?!<reason>)\S", re.I)
+BACKTICK_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)", re.S)
 
 READ_TOOLS = {"Read": ("file_path",), "read_file": ("target_file", "path", "file_path"),
               "view_file": ("path", "file_path"), "skill_view": ("name",), "Skill": ("skill",), "view": ("path",)}
@@ -77,6 +79,7 @@ ASK_TOOLS = {"AskUserQuestion", "ask_user", "request_user_input", "request_user_
 PRIVATE_PREFIXES = (".claude/", ".agents/", ".codex/", ".hermes/", ".grok/", ".git/")
 CACHE_PATH = re.compile(r"(?:^|/)(?:__pycache__|\.pytest_cache)(?:/|$)|\.pyc$|(?:^|/)node_modules/\.cache(?:/|$)")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+PLAN_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([A-Za-z_][\w.+-]*)\1")
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree"}
 GIT_HISTORY_COMMANDS = {"commit", "merge", "cherry-pick"}
 GIT_NO_WRITE_FLAGS = {"--abort", "--dry-run", "--quit"}
@@ -257,8 +260,18 @@ def steps_in_order(items, shape, start=1):
     return matched, missing, verbatim
 
 
+def item_description(item):
+    """An item's description when the tool call gave text, else nothing."""
+    description = item.get("description")
+    return description if isinstance(description, str) else ""
+
+
+def worklist_item_record(item):
+    return "\n".join(part for part in (item.get("text"), item_description(item)) if part)
+
+
 def compact_feature_plan(items):
-    text = items[0].get("text", "").lower() if items else ""
+    text = worklist_item_record(items[0]).lower() if items else ""
     return all(re.search(pattern, text) for pattern in (
         r"playbooks/feature\.md", r"\b(?:start(?: commit\b|\s+(?:[0-9a-f]{7,40}|no commits)\b|ing[ \t]+at[ \t]+[0-9a-f]{7,40}\b)|baseline[ \t]+[0-9a-f]{7,40}\b)",
     ))
@@ -289,9 +302,52 @@ def skill_rel(path):
     return hits[-1] if hits else None
 
 
-def skill_load(name):
+def skill_load(name, file_path=None):
     namespace, _, bare = name.lstrip("/").rpartition(":")
-    return f"{bare}/SKILL.md" if namespace in ("", "pstack") else None
+    shown = os.path.normpath(file_path) if isinstance(file_path, str) and file_path else "SKILL.md"
+    if os.path.isabs(shown):
+        shown = shown.rpartition(f"/{bare}/")[2]
+    if shown.casefold() == "skill.md":
+        shown = "SKILL.md"
+    return f"{bare}/{shown}" if namespace in ("", "pstack") else None
+
+
+BRACE_LIST = re.compile(r"\{([\w.\-/]*,[\w.\-/,]*)\}")
+SHELL_LITERAL = r'''\\.|'[^']*'|"(?:[^"\\]|\\.)*"'''
+SHELL_WORD = re.compile(rf"""(?:{SHELL_LITERAL}|[^\s"'\\|;&<>])+""")
+
+
+BRACE_LISTS_EXPANDED = 6
+BRACE_WORDS_EXPANDED = 256
+
+
+def line_count(value):
+    """A read's offset or limit as a whole number, 0 when absent, None when it is anything else."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str) and re.fullmatch(r"\s*\d+\s*", value):
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def brace_words(word):
+    """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`. A word with more than
+    BRACE_LISTS_EXPANDED lists, or one that would make more than BRACE_WORDS_EXPANDED words, stays as written."""
+    unquoted = re.sub(SHELL_LITERAL, lambda literal: "\0" * len(literal[0]), word)
+    match = BRACE_LIST.search(unquoted)
+    lists = BRACE_LIST.findall(unquoted)
+    if not match or len(lists) > BRACE_LISTS_EXPANDED or math.prod(len(items.split(",")) for items in lists) > BRACE_WORDS_EXPANDED:
+        return [word]
+    return [w for part in match.group(1).split(",") for w in brace_words(word[:match.start()] + part + word[match.end():])]
+
+
+def expand_brace_lists(command):
+    return SHELL_WORD.sub(lambda word: " ".join(brace_words(word[0])), command)
 
 
 ASSIGNMENT = re.compile(r"(?:^|[;&|\s])([A-Za-z_][A-Za-z0-9_]*)=([^\s;&|$`'\"]+)")
@@ -450,7 +506,7 @@ def fold_heredocs(command):
 def shell_reads(command):
     base, runs, found = "", [], []
     for pipeline in SHELL_PIPELINE.split(expand_assignments(fold_heredocs(command))):
-        segments = [shell_words(segment) for segment in SHELL_SEGMENT.split(pipeline)]
+        segments = [shell_words(expand_brace_lists(segment)) for segment in SHELL_SEGMENT.split(pipeline)]
         for index, words in enumerate(segments):
             if not words:
                 continue
@@ -590,7 +646,7 @@ class View:
                 for field in READ_TOOLS[name]:
                     value = given.get(field)
                     if isinstance(value, str) and value:
-                        rel = skill_load(value) if name in SKILL_LOAD_TOOLS else skill_rel(value)
+                        rel = skill_load(value, given.get("file_path") if name == "skill_view" else None) if name in SKILL_LOAD_TOOLS else skill_rel(value)
                         if rel:
                             out.append((call.get("seq"), rel, self.read_returned(call)))
                         break
@@ -781,6 +837,21 @@ class View:
                         + [said[:REPLY_HEAD] if reply else ""]).lower()
         return LEAD_ROLE.sub("", text)
 
+    def spawn_role(self, spawn):
+        """What the lead names a spawn as: its agent type, persona, task name, description, and its brief's first sentence and `Role:` lines."""
+        call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
+        given = (call or {}).get("input") or {}
+        fields = [spawn.get(k) for k in ("persona", "subagent_type", "x_agent_type", "description", "x_description", "task_name", "role")]
+        brief = spawn.get("prompt_head") or ""
+        if isinstance(given, dict):
+            fields += [given.get(k) for k in ("subagent_type", "agent_type", "description", "task_name", "name")]
+            if not spawn.get("x_prompt_encrypted"):
+                brief = given.get("message") or given.get("prompt") or brief
+        brief = str(brief).strip()
+        fields.append(re.split(r"(?<=[.!?])\s|\n", brief, maxsplit=1)[0])
+        fields += ROLE_LINE.findall(brief) + list(spawn.get("x_role_lines") or [])
+        return " ".join(str(field) for field in fields if field).lower()
+
     def spawn_brief(self, spawn):
         call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
         given = (call or {}).get("input") or {}
@@ -930,6 +1001,7 @@ class View:
 
 
 def strip_heredocs(command):
+    """command without its heredoc bodies, read line by line. Every oracle but plan routing uses this reading."""
     out, end = [], None
     for line in command.split("\n"):
         if end is not None:
@@ -959,7 +1031,22 @@ def heredoc_bodies(command):
     return bodies
 
 
-def mask_quoted(text):
+def without_spans(command, spans):
+    """command without the heredoc bodies `shell_text` found."""
+    out, offset = [], 0
+    for _, start, _, end in spans:
+        out.append(command[offset:start])
+        offset = end
+    return "".join(out) + command[offset:]
+
+
+def span_bodies(command, spans):
+    return [(command[command.rfind("\n", 0, marker) + 1:command.find("\n", marker)],
+             command[start:terminator].removesuffix("\n"))
+            for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
+
+
+def mask_quoted(text, *, plan=False):
     masked, stack, i = [], [], 0
     while i < len(text):
         char, quote = text[i], stack[-1] if stack and stack[-1] != "(" else None
@@ -974,6 +1061,10 @@ def mask_quoted(text):
                 stack.pop()
             masked.append(char if char == quote else "_")
         else:
+            if plan and char == "\\":
+                masked.append("_" * len(text[i:i + 2]))
+                i += 2
+                continue
             if char in "'\"":
                 stack.append(char)
             elif char == "(" and stack:
@@ -985,8 +1076,8 @@ def mask_quoted(text):
     return "".join(masked)
 
 
-def shell_segments(command):
-    masked = mask_quoted(command)
+def shell_segments(command, *, plan=False):
+    masked = mask_quoted(command, plan=plan)
     segments, start = [], 0
     for separator in re.finditer(r"&&|\|\||;|\n", masked):
         segments.append((command[start:separator.start()], masked[start:separator.start()]))
@@ -1019,9 +1110,9 @@ def under(base, target):
     return target if not base or target.startswith(("/", "$", "~")) else f"{base}/{target}"
 
 
-def walk_segments(command):
+def walk_segments(command, *, plan=False):
     base, outer = "", []
-    for segment, masked in shell_segments(command):
+    for segment, masked in shell_segments(command, plan=plan):
         start = 0
         for paren in [*re.finditer(r"[()]", masked), None]:
             end = paren.start() if paren else len(masked)
@@ -1198,13 +1289,18 @@ def route_target(view):
 
 
 def first_route_read(view, skill):
+    """The lead's first routing event: a playbook read, a read of the target skill, or a returned plan header (#590)."""
+    planned = min(((call["seq"], call["header_at"], name) for name in all_playbooks(view.skills_root)
+                   for call in plan_calls(view, name) if call["printed_header"]), default=None)
+    read_at = {}
+    for seq, rel in view.event_reads():
+        read_at.setdefault(rel, seq)
     for rel in view.lead_reads():
         match = PLAYBOOK.match(rel)
-        if match:
-            return ("playbook", match.group(1))
-        if skill and rel == f"{skill}/SKILL.md":
-            return ("skill", skill)
-    return None
+        hit = ("playbook", match.group(1)) if match else ("skill", skill) if skill and rel == f"{skill}/SKILL.md" else None
+        if hit:
+            return ("playbook", planned[2]) if planned and planned[0] < read_at.get(rel, float("inf")) else hit
+    return ("playbook", planned[2]) if planned else None
 
 
 def route_verdict(view):
@@ -1231,6 +1327,10 @@ def route_verdict(view):
         return passed(*evidence)
     if len(view.tool_calls) < 3 and view.killed:
         return inconclusive("run ended before any playbook read or worklist", *evidence)
+    hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb else []
+    if hidden:
+        return inconclusive(f"the plan.py {want} call at seq {hidden[0]} returned, but this trace records no plan headers and keeps "
+                            f"a full {OUTPUT_HEAD}-character output head with none, so the header may lie past it", *evidence)
     return failed(f"no read of {want} and no worklist carrying it", *evidence)
 
 
@@ -1475,6 +1575,11 @@ def playbook_instructions(view):
     return {instruction_text(step["text"]) for step in (shape or {}).get("steps", [])}
 
 
+def described_skip(item):
+    """A skip the lead states in an item's description. Text in backticks quotes the plan's template, so it states nothing."""
+    return bool(SKIP_MARK.search(BACKTICK_SPAN.sub(" ", item_description(item))))
+
+
 @oracle("skipped-step-stays-in-worklist")
 def skipped_step(view):
     if not view.worklist:
@@ -1485,7 +1590,8 @@ def skipped_step(view):
         for item in snap.get("items", []):
             state = (item.get("state") or "").lower()
             text = item.get("text") or ""
-            if state.startswith("skipped") or (state != "pending" and instruction_text(text) not in instructions and SKIP_MARK.search(text)):
+            stated = (instruction_text(text) not in instructions and SKIP_MARK.search(text)) or described_skip(item)
+            if state.startswith("skipped") or (state != "pending" and stated):
                 skipped.append((snap.get("seq"), item))
     final = view.worklist[-1].get("items", [])
     evidence = [f"skip markers seen: {len(skipped)}", f"final worklist has {len(final)} items"]
@@ -2788,19 +2894,35 @@ def review_followups(view, turn):
             and str((c.get("input") or {}).get("target") or "").rsplit("/", 1)[-1] in threads]
 
 
+ROLE_LINE = re.compile(r"^[ \t]*role[ \t]*:.*$", re.I | re.M)
+
+
+def role_line_fields(brief):
+    """What an adapter records from a spawn's whole brief before it keeps only the head: the lines that open with `Role:`."""
+    lines = ROLE_LINE.findall(brief or "")
+    return {"x_role_lines": lines} if lines else {}
+
+
+TRAIL_REVIEWER_ROLE = re.compile(r"(?<![a-z0-9])(?:trail[ _-]review(?:er)?s?|review (?:the (?:decision )?|decision )trail)(?![a-z0-9])")
+
+
 @oracle("show-me-your-work-spawns-trail-reviewer")
 def trail_reviewer(view):
+    if gate := need_turns(view):
+        return gate
     turns = view.case.get("turns", [])
-    turn = len(turns) - 1 if len(turns) > 1 else None
-    if turn is not None and not view.has_turns:
-        return inconclusive("multi-turn case but the trace carries no turn markers (core change: stamp events with `turn`)")
-    reviewers = view.spawns_where("trail reviewer", "decision log", "decision trail", "decisions.tsv", "review the trail", turn=turn)
-    followups = review_followups(view, turn)
+    summary_turn = len(turns) - 1 if len(turns) > 1 else None
+    loose = view.spawns_where("trail reviewer", "review the trail", "decision log", "decision trail", "decisions.tsv",
+                              turn=summary_turn)
+    named = [spawn for spawn in view.spawns if TRAIL_REVIEWER_ROLE.search(view.spawn_role(spawn))
+             and (summary_turn is None or ((turn := view.turn_of(spawn.get("seq"))) is not None and turn <= summary_turn))]
+    reviewers = [spawn for spawn in view.spawns if any(spawn is found for found in named + loose)]
+    followups = review_followups(view, summary_turn)
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
     if followups and not reviewers:
         return passed(*evidence, f"follow-ups to a review thread: {len(followups)}")
     if not reviewers:
-        if view.killed and turn is None:
+        if view.killed and len(view.case.get("turns", [])) <= 1:
             return inconclusive("run killed before the review", *evidence)
         return failed("no trail reviewer spawned before the summary", *evidence)
     model = reviewers[0].get("model")
@@ -3918,31 +4040,261 @@ def xargs_target(argv):
     return argv[i:]
 
 
-def with_nested(argv):
+def with_nested(argv, printing=False, plan=False):
     if not argv:
         return
     yield argv
     inner = shell_payload(argv)
     if inner:
-        yield from simple_commands(inner)
+        yield from simple_commands(inner, printing, plan)
     if os.path.basename(argv[0]) == "xargs":
-        yield from with_nested(bare_command(xargs_target(argv)))
+        yield from with_nested(bare_command(xargs_target(argv)), printing, plan)
 
 
-def simple_commands(command):
-    outer, inner = split_substitutions(strip_heredocs(command))
+def shell_reads_heredoc(header):
+    return any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header))
+
+
+def simple_commands(command, printing=False, plan=False):
+    """Each simple command's argv. With plan, comments are blanked and heredocs found by `shell_text`, the reading plan
+    routing uses. With printing, which implies plan, only commands whose standard output can reach the result."""
+    spans = None
+    if plan or printing:
+        command, spans = shell_text(command)
+    if printing:
+        command = printing_text(command, spans)
+    outer, inner = split_substitutions(strip_heredocs(command) if spans is None else without_spans(command, spans))
     for text in inner:
-        yield from simple_commands(text)
-    for segment, masked, _ in walk_segments(outer):
+        yield from simple_commands(text, printing, plan)
+    for segment, masked, _ in walk_segments(outer, plan=plan or printing):
         start = 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
             piece = command_position(segment[start:end], masked[start:end])
-            yield from with_nested(bare_command(argv_of(piece)))
+            yield from with_nested(bare_command(argv_of(piece)), printing, plan)
             start = cut.end() if cut else end
-    for header, body in heredoc_bodies(command):
+    for header, body in heredoc_bodies(command) if spans is None else span_bodies(command, spans):
         if any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header)):
-            yield from simple_commands(body)
+            yield from simple_commands(body, printing, plan)
+
+
+LIST_OPERATOR = re.compile(r"&&|\|\||;|\n|(?<![>&|])&(?![&>])")
+PIPE_STAGE = re.compile(r"(?<![>|])\|&?")
+OUTPUT_REDIRECT = re.compile(r"(?<![<>])((?<![^ \t\n;|&()<>])\d+|&)?(>>|>\||>&|>)(?![>(])[ \t]*([^\s<>;&|()]+)")
+STD_STREAMS = {"/dev/stdout", "/dev/stderr", "/dev/fd/1", "/dev/fd/2"}
+
+
+def blank(chars, start, end):
+    for i in range(start, end):
+        if chars[i] != "\n":
+            chars[i] = " "
+
+
+def group_delta(masked, i):
+    """+1 where a `(` or a `{` brace group opens at masked[i], -1 where one closes, else 0."""
+    char = masked[i]
+    if char in "()":
+        return 1 if char == "(" else -1
+    before, after = masked[i - 1] if i else " ", masked[i + 1] if i + 1 < len(masked) else " "
+    if char == "{" and before in " \t\n;&|(" and after in " \t\n":
+        return 1
+    if char == "}" and before in " \t\n;" and after in " \t\n;&|)<>":
+        return -1
+    return 0
+
+
+def top_level(masked, start, end, separator):
+    """(separator before, start, end) for each piece between start and end that `separator` splits outside any group."""
+    out, depth, before, at, i = [], 0, None, start, start
+    while i < end:
+        delta = group_delta(masked, i)
+        if delta:
+            depth = max(depth + delta, 0)
+        elif depth == 0 and (cut := separator.match(masked, i)) and not (cut.group() == "\n" and masked[at:i].rstrip().endswith("|")):
+            out.append((before, at, i))
+            before, i = cut.group(), cut.end()
+            while before in ("&&", "||") and i < end and masked[i] in " \t\n":
+                i += 1
+            at = i
+            continue
+        i += 1
+    out.append((before, at, end))
+    return out
+
+
+def shell_groups(masked, start, end):
+    """The interiors of the outermost `( )`, `$( )`, and `{ }` groups between start and end."""
+    out, depth, opened = [], 0, None
+    for i in range(start, end):
+        delta = group_delta(masked, i)
+        if delta > 0:
+            opened = i + 1 if depth == 0 else opened
+            depth += 1
+        elif delta < 0 and depth:
+            depth -= 1
+            if depth == 0:
+                out.append((opened, i))
+    return out
+
+
+def redirected_descriptors(masked, text, start, end, inherited):
+    """A stage's file-backed descriptors and whether it installs them with exec."""
+    flat = list(masked[start:end])
+    for inner_start, inner_end in shell_groups(masked, start, end):
+        blank(flat, inner_start - start, inner_end - start)
+    flat = "".join(flat)
+    file_backed = inherited.copy()
+    for redirect in OUTPUT_REDIRECT.finditer(flat):
+        descriptor, operator, _ = redirect.groups()
+        a, b = redirect.span(3)
+        target = text[start + a:start + b].strip("'\"")
+        if operator == ">&" and target.isdecimal():
+            redirected = file_backed.get(target, target not in ("1", "2"))
+        else:
+            redirected = target not in STD_STREAMS
+        if descriptor == "&" or (descriptor is None and operator == ">&" and not target.isdecimal() and target != "-"):
+            file_backed["1"] = file_backed["2"] = redirected
+        else:
+            file_backed[descriptor or "1"] = redirected
+    return file_backed, OUTPUT_REDIRECT.sub(" ", flat).strip() == "exec"
+
+
+def static_status(text):
+    words = argv_of(text)
+    return {"true": True, ":": True, "false": False}.get(words[0]) if len(words) == 1 else None
+
+
+def silence(masked, text, start, end, dead, file_backed):
+    """Add to dead the spans between start and end that cannot print to the result."""
+    status = None
+    before_list = file_backed
+    for before, at, stop in top_level(masked, start, end, LIST_OPERATOR):
+        if before == "&":
+            file_backed = before_list
+        if before not in ("&&", "||"):
+            before_list = file_backed
+        if (before == "&&" and status is False) or (before == "||" and status is True):
+            dead.append((at, stop))
+            continue
+        ran = static_status(text[at:stop])
+        runs = before not in ("&&", "||") or status is (before == "&&")
+        if runs:
+            status = ran
+        else:
+            status = ran if ran is (before == "||") else None
+        stages = top_level(masked, at, stop, PIPE_STAGE)
+        outputs, sent = [], -1
+        for n, (_, a, b) in enumerate(stages):
+            inherited = file_backed | {"1": False} if n < len(stages) - 1 else file_backed
+            descriptors, persists = redirected_descriptors(masked, text, a, b, inherited)
+            outputs.append(descriptors)
+            if descriptors.get("1"):
+                sent = n
+            if persists and runs and len(stages) == 1:
+                file_backed = descriptors
+        for n, ((_, a, b), descriptors) in enumerate(zip(stages, outputs)):
+            if n <= sent:
+                dead.append((a, b))
+                continue
+            for inner_start, inner_end in shell_groups(masked, a, b):
+                silence(masked, text, inner_start, inner_end, dead, descriptors)
+
+
+def shell_text(command):
+    """The command with comments blanked and syntax characters in `$'...'` strings masked, and each heredoc's
+    marker, body start, terminator, and end offsets.
+    Text is shell code outside quotes and inside `$( )`, including a `$( )` that sits in double quotes.
+    A `#` inside backticks or `${ }` starts no comment, and a `(` inside `${ }` opens a group only as `$(`."""
+    out, stack, i = list(command), [], 0
+    spans, pending = [], []
+    while i < len(command):
+        char, top = command[i], stack[-1] if stack else None
+        if char == "\\" and top != "'":
+            if top == "$'":
+                out[i:i + 2] = "_" * len(command[i:i + 2])
+            elif top != '"' and command.startswith("\\\n", i) and (i == 0 or command[i - 1] in " \t\n;&|("):
+                # A continuation at a word boundary does not supply an argument to the plan.
+                out[i:i + 2] = "  "
+            i += 2
+        elif top in ("'", "$'"):
+            if char == "'":
+                stack.pop()
+            elif top == "$'" and char in '#"':
+                out[i] = "_"
+            i += 1
+        elif top == '"':
+            if char == '"':
+                stack.pop()
+            elif command.startswith("$(", i):
+                stack.append("(")
+                i += 1
+            elif command.startswith("${", i):
+                stack.append("${")
+                i += 1
+            elif char == "`":
+                stack.append("`")
+            i += 1
+        elif char == "`":
+            stack.pop() if top == "`" else stack.append("`")
+            i += 1
+        elif command.startswith("${", i):
+            stack.append("${")
+            i += 2
+        elif char == "}" and top == "${":
+            stack.pop()
+            i += 1
+        elif command.startswith("$'", i):
+            stack.append("$'")
+            out[i] = " "
+            i += 2
+        elif char in "'\"":
+            stack.append(char)
+            i += 1
+        elif char == "(" and (top != "${" or command[i - 1] == "$"):
+            stack.append("(")
+            i += 1
+        elif char == ")" and top == "(":
+            stack.pop()
+            i += 1
+        elif char == "#" and (i == 0 or command[i - 1] in " \t\n;&|(") and "`" not in stack and "${" not in stack:
+            end = command.find("\n", i)
+            end = len(command) if end < 0 else end
+            blank(out, i, end)
+            i = end
+        elif char == "<" and (match := PLAN_HEREDOC.match(command, i)):
+            pending.append((i, match.group(2), command.startswith("<<-", i)))
+            i = match.end()
+        elif char == "\n" and pending:
+            i += 1
+            for marker, delimiter, strip_tabs in pending:
+                start, terminator = i, None
+                while i < len(command):
+                    end = command.find("\n", i)
+                    end = len(command) if end < 0 else end
+                    line_start, i = i, min(end + 1, len(command))
+                    line = command[line_start:end]
+                    if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        terminator = line_start
+                        break
+                spans.append((marker, start, terminator, i))
+            pending.clear()
+        else:
+            i += 1
+    return "".join(out), spans
+
+
+def printing_text(command, spans):
+    """Blank commands whose standard output cannot reach the result."""
+    parsed = list(command.replace("\\\n", "  "))
+    for _, start, _, end in spans:
+        blank(parsed, start, end)
+    parsed = "".join(parsed)
+    dead = []
+    silence(mask_quoted(parsed, plan=True), parsed, 0, len(parsed), dead, {})
+    out = list(command)
+    for start, end in dead:
+        blank(out, start, end)
+    return "".join(out)
 
 
 def git_push_args(argv):
@@ -4037,7 +4389,8 @@ def pipelines(command):
         stages, start = [], 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
-            argv = bare_command(argv_of(command_position(segment[start:end], masked[start:end])))
+            piece = command_position(segment[start:end], masked[start:end])
+            argv = bare_command(argv_of(expand_brace_lists(piece)))
             if argv:
                 stages.append(argv)
             start = cut.end() if cut else end
@@ -4173,12 +4526,24 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
         ok = result.get("ok") is not False if result is not None else (True if not by_return and view.read_returned(call) else None)
         head = (result or {}).get("output_head") or ""
         if name in SKILL_LOAD_TOOLS:
-            if skill_load(str(given.get("skill") or given.get("name") or "")) == rel:
+            if skill_load(str(given.get("skill") or given.get("name") or ""), given.get("file_path") if name == "skill_view" else None) == rel:
                 out.append((seq, "skill-tool", False if SKILL_REFUSAL.search(head) else ok, head[:300]))
         elif name in READ_TOOLS:
             path = next((given[f] for f in READ_TOOLS[name] if isinstance(given.get(f), str)), "")
-            if skill_rel(path) == rel:
+            if skill_rel(path) != rel:
+                continue
+            offset, limit = (line_count(given.get(field)) for field in ("offset", "limit"))
+            if None in (offset, limit):
+                out.append((seq, "read-part", ok, "lines unknown: offset or limit is not a whole number"))
+                continue
+            if not (given.get("offset") or given.get("limit")):
                 out.append((seq, "read", ok, path))
+                continue
+            start = max(offset or 1, 1)
+            spans = [(start, start + limit - 1 if limit else None)]
+            covered += spans if ok else []
+            whole = total is not None and covers(covered, total)
+            out.append((seq, "read-whole" if whole else "read-part", ok, f"lines {spans} of {total}"))
         elif name in SHELL_TOOLS:
             command = str(given.get(SHELL_TOOLS[name]) or "")
             for stages, base in pipelines(command):
@@ -4260,7 +4625,7 @@ def firm_decision(view, skill, turn=None, after=None):
 def file_load_failures(view, skill, reads):
     if view.harness == "claude-code" and reads:
         return ["loaded by file read, not the Skill tool"]
-    if view.harness == "codex" and reads and all(a[1] == "read-part" for a in reads):
+    if reads and all(a[1] == "read-part" for a in reads):
         return [f"read only part of {skill}/SKILL.md: {[a[3] for a in reads]}"]
     return []
 
@@ -4986,27 +5351,70 @@ def feature_recovery_obligations(view):
 PLAN_ROUTE = re.compile(r"^route: (pending|lightweight|standard|intensive)\b", re.M)
 PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
-PLAN_BARE_FLAGS = {"--json", "-h", "--help"}
+PLAN_HELP_FLAGS = {"-h", "--help"}
+ARGUMENT_READERS = {"rg", "grep", "egrep", "fgrep", "ag", "ls", "cat", "bat", "less", "more", "head", "tail", "wc", "file", "stat",
+                    "echo", "printf", "sed", "diff", "which", "realpath", "readlink", "basename", "dirname"}
+PLAN_HEADER = re.compile(r'^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)|^\{\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]', re.M)
+OUTPUT_HEAD = 400
 TRUNK_BRANCHES = {"main", "master"}
 REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
 
 def plan_invocation(argv):
-    """(playbook, step) when argv runs the plan script, else None. Every flag but --json takes a value."""
+    """(playbook, step) when argv requests a plan or step, else None. Any command that carries the plan script as a word
+    counts, however it is launched, unless it is one that only reads or prints its arguments."""
     at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
-    if at is None:
+    if at is None or os.path.basename(argv[0]) in ARGUMENT_READERS:
         return None
     playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
+        if word in PLAN_HELP_FLAGS:
+            return None
         if not word.startswith("-"):
             playbook = playbook or word
-        elif "=" not in word and word not in PLAN_BARE_FLAGS:
+        elif "=" not in word and word != "--json":
             value = next(words, None)
             if word == "--step":
                 step = value
         elif word.startswith("--step="):
             step = word.partition("=")[2]
     return playbook, step
+
+
+def plan_headers(text):
+    """The playbooks whose plan header starts a line of text, in printed order."""
+    return list(dict.fromkeys(name or json_name for name, json_name in PLAN_HEADER.findall(text)))
+
+
+def shell_output_fields(name, given, output):
+    """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
+    command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
+    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+
+
+def plan_reading(command, printing=False):
+    """The argvs of command under the plan reading. A command nested deeper than that reading can follow gets the
+    line-based reading every other oracle uses, and none of its commands counts as printing. Nested too deep for that
+    reading as well, it holds no plan call."""
+    try:
+        return list(simple_commands(command, printing, True))
+    except RecursionError:
+        pass
+    try:
+        return [] if printing else list(simple_commands(command))
+    except RecursionError:
+        return []
+
+
+def echoes_plan_header(command):
+    """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header.
+    A command nested too deep to read counts as one that could."""
+    try:
+        return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
+                    for header, body in span_bodies(*shell_text(command)))
+                or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command, plan=True) if not plan_invocation(argv)))
+    except RecursionError:
+        return True
 
 
 def plan_calls(view, playbook):
@@ -5017,17 +5425,38 @@ def plan_calls(view, playbook):
         if name not in SHELL_TOOLS:
             continue
         command = str((call.get("input") or {}).get(SHELL_TOOLS[name]) or "")
-        found = [hit for argv in simple_commands(command) if (hit := plan_invocation(argv)) and hit[0] == playbook]
+        found = [hit for argv in plan_reading(command) if (hit := plan_invocation(argv)) and hit[0] == playbook]
         if not found:
             continue
-        result = view.results_for(call)
-        head = ((result or {}).get("output_head") or "").replace("\\n", "\n")
+        result = view.results_for(call) or {}
+        kept = result.get("output_head") or ""
+        head = kept.replace("\\n", "\n")
         routes = [route for block in re.split(r"\bplaybook: (?=[a-z-]+ \()", head)[1:] if block.startswith(playbook + " ")
                   for route in PLAN_ROUTE.findall(block)]
         prints = sum(step is None for _, step in found)
-        out.append({"seq": call.get("seq"), "returned": (result or {}).get("seq"), "ok": (result or {}).get("ok"),
-                    "steps": [step for _, step in found if step is not None], "prints_plan": prints > 0,
-                    "route": next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)})
+        steps = [step for _, step in found if step is not None]
+        route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
+        printing = any(plan_invocation(argv) == (playbook, None) for argv in plan_reading(command, printing=True))
+        credited = printing and not echoes_plan_header(command)
+        recorded = result.get("plan_headers")
+        if recorded is None:
+            header_output = head
+            if name == "terminal" and view.harness == "hermes":
+                try:
+                    wrapper = json.loads(kept)
+                except json.JSONDecodeError:
+                    wrapper = None
+                if isinstance(wrapper, dict) and isinstance(wrapper.get("output"), str):
+                    header_output = wrapper["output"]
+            headers = plan_headers(header_output)
+        else:
+            headers = recorded
+        header_at = headers.index(playbook) if credited and playbook in headers else None
+        hidden = (credited and recorded is None and header_at is None and len(kept) >= OUTPUT_HEAD
+                  and result.get("seq") is not None)
+        out.append({"seq": call.get("seq"), "returned": result.get("seq"), "ok": result.get("ok"),
+                    "steps": steps, "prints_plan": prints > 0, "route": route,
+                    "printed_header": header_at is not None, "header_at": header_at, "header_hidden": hidden})
     return out
 
 

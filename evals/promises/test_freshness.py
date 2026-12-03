@@ -403,5 +403,29 @@ class Committed(unittest.TestCase):
         self.assertTrue(out.getvalue().startswith("live promise cells: "))
 
 
+class GraderDigest(unittest.TestCase):
+    """A receipt graded by an earlier grader says nothing about what the current grader would decide."""
+
+    def check(self, graders):
+        book = freshness.load_receipts()
+        entries = [e for by_harness in book["receipts"].values() for by_case in by_harness.values() for e in by_case.values()]
+        for entry, grader in zip(entries, graders(len(entries))):
+            entry["grader"] = grader
+        with tempfile.TemporaryDirectory(prefix="pstack-grader-") as tmp:
+            path = Path(tmp) / "receipts.json"
+            freshness.save_receipts(book, path)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = freshness.main(["--receipts", str(path), "check", "--require-current-grader"])
+        return code, out.getvalue()
+
+    def test_a_receipt_from_an_earlier_grader_fails_the_grader_check(self):
+        current = freshness.grader_digest()
+        code, out = self.check(lambda n: [current] * (n - 1) + ["0" * 64])
+        self.assertEqual(code, 1, out)
+        self.assertIn("graded by 000000000000", out)
+        code, out = self.check(lambda n: [current] * n)
+        self.assertEqual(code, 0, out)
+
+
 if __name__ == "__main__":
     unittest.main()

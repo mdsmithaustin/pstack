@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import live
+from oracles import shell_output_fields
 from grade_boundary import GradeRefused, copy_file
 from harnesses.login import Login, LoginRequired
 
@@ -368,7 +369,7 @@ def todo_snapshot(args, previous):
 
 
 def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
-    events, files, worklist, spawns, names = [], [], [], [], {}
+    events, files, worklist, spawns, names, inputs = [], [], [], [], {}, {}
     model = effort = final = first_reply = None
     turn, turn_skills = 0, []
     injected = False
@@ -421,7 +422,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
                 except json.JSONDecodeError:
                     args = {"_raw": call.get("arguments")}
                 name = call.get("name")
-                names[call.get("id")] = name
+                names[call.get("id")], inputs[call.get("id")] = name, args
                 seq = add({"kind": "tool_call", "name": name, "input": args, "id": call.get("id")})
                 reads = []
                 if name == "read_file" and args.get("target_file"):
@@ -447,8 +448,9 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
         elif kind == "tool_result":
             content = text_of(rec.get("content"))
             ok = not re.match(r"\s*(error|Error:|failed|Tool execution failed)", content or "")
-            add({"kind": "tool_result", "name": names.get(rec.get("tool_call_id")), "ok": ok,
-                 "output_head": (content or "")[:400], "id": rec.get("tool_call_id")})
+            name = names.get(rec.get("tool_call_id"))
+            add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (content or "")[:400],
+                 **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""), "id": rec.get("tool_call_id")})
     return {"events": events, "files_read": list(dict.fromkeys(files)), "worklist": worklist, "spawns": spawns,
             "final_reply": final, "model": model, "effort": effort, "injected": injected, "read_entry": read_entry,
             "first_reply": first_reply, "turn_skills": turn_skills, "compactions": compactions}

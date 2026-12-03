@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import live
+from oracles import role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -477,7 +478,7 @@ def harvest_rollout(data, prompts=None):
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
     cwd = Path(meta.get("cwd") or ".")
-    names, plan_calls, spawn_by_call = {}, [], {}
+    names, inputs, plan_calls, spawn_by_call = {}, {}, [], {}
     turn, upcoming, started = 0, list(enumerate(prompts or [])), -1
     window_tokens = None
 
@@ -527,6 +528,7 @@ def harvest_rollout(data, prompts=None):
                 name = payload.get("name")
                 names[payload.get("call_id")] = name
                 tool_input = {"code": payload.get("input")} if ptype == "custom_tool_call" else parse_arguments(payload.get("arguments"))
+                inputs[payload.get("call_id")] = tool_input
                 seq = add({"kind": "tool_call", "name": name, "input": tool_input, "id": payload.get("call_id")})
                 if name == "update_plan":
                     worklist.append({"seq": seq, "carrier": name, "items": plan_items(tool_input)})
@@ -545,7 +547,7 @@ def harvest_rollout(data, prompts=None):
                     spawn_by_call[payload.get("call_id")] = len(spawns)
                     spawns.append({"seq": seq, "turn": events[seq].get("turn"), "tool": name, "persona": persona, "model": tool_input.get("model"),
                                    "effort": tool_input.get("reasoning_effort"), "fork_turns": tool_input.get("fork_turns"),
-                                   "prompt_head": None if encrypted else (message or "")[:300], "x_prompt_encrypted": encrypted,
+                                   "prompt_head": None if encrypted else (message or "")[:300], **role_line_fields(None if encrypted else message), "x_prompt_encrypted": encrypted,
                                    "x_namespace": payload.get("namespace"), "x_agent_type": tool_input.get("agent_type"),
                                    "x_output": None,
                                    "x_arguments_read": argument_object(payload.get("arguments")) is not None,
@@ -554,8 +556,9 @@ def harvest_rollout(data, prompts=None):
                 output = payload.get("output")
                 body = text_of(output) if isinstance(output, list) else (output if isinstance(output, str) else json.dumps(output))
                 ok = not re.search(r"^(Script failed|Error|error:)", body or "", re.M)
-                add({"kind": "tool_result", "name": names.get(payload.get("call_id")), "ok": ok, "output_head": (body or "")[:400],
-                     "id": payload.get("call_id")})
+                name = names.get(payload.get("call_id"))
+                add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
+                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""), "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
                     spawns[spawn_by_call[payload["call_id"]]]["x_output"] = body if isinstance(output, (str, list)) else None
         if kind == "event_msg" and payload.get("type") == "item_completed":
@@ -565,8 +568,9 @@ def harvest_rollout(data, prompts=None):
                 script = shell_script(item.get("command"))
                 item_cwd = Path(str(item.get("cwd", cwd)).removeprefix("file://"))
                 add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": item.get("id")})
+                output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": str(item.get("stdout") or item.get("aggregated_output") or "")[:400], "id": item.get("id")})
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output), "id": item.get("id")})
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
                 files += [str((item_cwd / r).resolve()) for r in read if r] + paths_read(script, item_cwd)
             elif itype == "SubAgentActivity" and item.get("kind") == "started" and item.get("id") in spawn_by_call:

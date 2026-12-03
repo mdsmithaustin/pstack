@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import live
+from oracles import shell_output_fields
 from harnesses.login import Login, LoginRequired, check_status
 
 SKILLS_DIR = ".claude/skills"
@@ -687,7 +688,7 @@ def tag_turns(rows):
 
 def lead_events(rows, boundaries=None):
     events = []
-    names = {}
+    names, inputs = {}, {}
 
     def add(turn, event):
         events.append({"seq": len(events), "turn": turn, **event})
@@ -705,12 +706,12 @@ def lead_events(rows, boundaries=None):
             continue
         for block in blocks(entry):
             if block.get("type") == "tool_use":
-                names[block["id"]] = block["name"]
+                names[block["id"]], inputs[block["id"]] = block["name"], block.get("input", {})
                 add(turn, {"kind": "tool_call", "name": block["name"], "input": block.get("input", {}), "id": block["id"]})
             elif block.get("type") == "tool_result":
-                add(turn, {"kind": "tool_result", "name": names.get(block.get("tool_use_id"), "?"),
-                           "ok": not block.get("is_error", False), "output_head": result_text(block)[:400],
-                           "id": block.get("tool_use_id")})
+                name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
+                add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
+                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
     return events
@@ -723,6 +724,9 @@ def native_worklist(events):
         if event["kind"] != "tool_call":
             continue
         name, given = event["name"], event["input"]
+        description = given.get("description") if isinstance(given, dict) else None
+        if not isinstance(description, str):
+            description = ""
         if name == "TodoWrite":
             items = [{"text": t.get("content", ""), "state": t.get("status", "pending").replace("_", " ")}
                      for t in given.get("todos", [])]
@@ -731,7 +735,7 @@ def native_worklist(events):
         if name == "TaskCreate":
             match = TASK_ID.search(results.get(event["id"], {}).get("output_head", ""))
             task_id = match.group(1) if match else f"?{len(order) + 1}"
-            tasks[task_id] = {"text": given.get("subject") or given.get("description", ""), "state": "pending"}
+            tasks[task_id] = {"text": given.get("subject") or "", "description": description, "state": "pending"}
             order.append(task_id)
         elif name == "TaskUpdate":
             task_id = str(given.get("taskId"))
@@ -740,10 +744,12 @@ def native_worklist(events):
                 order.append(task_id)
             if given.get("subject"):
                 task["text"] = given["subject"]
+            if "description" in given:
+                task["description"] = description
             if given.get("status"):
                 status = given["status"].replace("_", " ")
                 task["state"] = "skipped: deleted" if status == "deleted" else status
-            note = (given.get("description") or "").strip()
+            note = description.strip()
             if note.lower().startswith("skipped"):
                 task["state"] = "skipped: " + note.split(":", 1)[-1].strip()[:200]
         else:
@@ -964,5 +970,6 @@ def harvest(run):
         "x_evidence_complete": bool(turns) and all(not t["timed_out"] and t["exit_code"] == 0 for t in turns)
             and all(r.get("subtype") == "success" for r in results)
             and all(s["observed"] is not None for s in spawn_rows)
-            and not any(e["kind"] == "tool_call" and e["input"].get("run_in_background") for e in events),
+            and not any(e["kind"] == "tool_call" and isinstance(e["input"], dict)
+                        and e["input"].get("run_in_background") for e in events),
     }

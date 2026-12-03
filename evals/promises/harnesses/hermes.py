@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 import live
+from oracles import role_line_fields, shell_output_fields
 from harnesses.hermes_evidence import (HermesEvidence, RunBinding, NativeSetup, NativeTurn,
     IncompleteEvidence, thaw, TOOLSETS, USER_HERMES)
 
@@ -145,7 +146,8 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
         directory = classify_path(result["skill_dir"], cwd, fixture)
         evidence.append(directory)
         if directory["disposition"] != "unavailable":
-            classify(args.get("file_path") or "SKILL.md", directory["spelling"])
+            file_path = args.get("file_path")
+            classify(file_path if isinstance(file_path, str) and file_path else "SKILL.md", directory["spelling"])
     elif name == "terminal" and args.get("command"):
         base = args.get("workdir") or cwd
         for segment in re.split(r"&&|\|\||;|\||\n", args["command"]):
@@ -236,8 +238,10 @@ def walk(messages, session, fixture, path_evidence):
             name, args, single = pending.get(m["tool_call_id"], (m["tool_name"] or "unknown", {}, False))
             content = m["content"] or ""
             result = parse_json(content)
+            output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **({"id": m["tool_call_id"]} if single else {})}, tool_reads(name, args, result, cwd, fixture, path_evidence), result)
+                    **shell_output_fields(name, args, output), **({"id": m["tool_call_id"]} if single else {})},
+                   tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
 
 def first_user_text(messages, session):
@@ -356,7 +360,7 @@ def _build_trace(evidence, skills=()):
                     "persona": "poteto-agent" if "poteto-agent" in brief else None,
                     "model": child["model"] if child else None,
                     "effort": ((child or {}).get("model_config", {}).get("reasoning_config") or {}).get("effort"),
-                    "prompt_head": brief[:300], "x_child_first_reply": reply[:200] if reply else None,
+                    "prompt_head": brief[:300], **role_line_fields(brief), "x_child_first_reply": reply[:200] if reply else None,
                     "x_persona_line": line.group(1) if line else None,
                     "x_child_session": child["id"] if child else None, "x_child_match": matched})
         for child in children:

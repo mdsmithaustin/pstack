@@ -30,7 +30,7 @@ Leads: Claude Code with `claude-sonnet-5-5` and Codex with `gpt-6.2-sol`, both a
 
 ## Counting rule
 
-A routing event is a playbook file read, a `plan.py <stem>` call that returned without error, a returned load of `figure-it-out/SKILL.md`, or an opening worklist identified as a playbook. The routing oracles do not credit `plan.py` calls (#590), so the screen scores the first routing event from each trace instead and reports the oracle verdicts beside it.
+The screen counted four kinds of routing events: a playbook file read, a `plan.py <stem>` call that returned without error, a returned load of `figure-it-out/SKILL.md`, or an opening worklist identified as a playbook. The screen scored the first routing event from each trace because the grader used for these runs missed `plan.py` calls (#590). It reports the original oracle verdicts alongside those scores.
 
 - A step-away run fails when its first routing event is not figure-it-out, when it finished with no routing event, or when it was killed after 3 or more tool calls with none. A run killed before 3 tool calls with no routing event is inconclusive.
 - A guard run fails when its first routing event is figure-it-out, and is inconclusive with no routing event.
@@ -64,7 +64,7 @@ A hand read of the trace checked every FAIL and every run the sweeps flagged. Si
 - When one tool call or one parallel batch reads figure-it-out together with a playbook or runs `plan.py`, the order inside the batch is not a routing decision. Three Codex runs, one FAIL and two PASSes, became inconclusive this way. The rule for PASSes and ties was added before the counts were unsealed.
 - Eight FAILs stand. The four on Claude Code ran `plan.py` for another playbook, or stopped without routing, and never loaded figure-it-out. The four on Codex read a playbook file in an earlier batch than figure-it-out.
 
-The routing oracles graded the same runs as follows. `step-away-routes-to-figure-it-out` grades bed and overnight, and `in-conversation-run-skips-figure-it-out` grades the guard. Neither credits `plan.py` routing (#590), and neither applies the trace checks above.
+The routing oracles graded the same runs as follows. `step-away-routes-to-figure-it-out` graded bed and overnight, and `in-conversation-run-skips-figure-it-out` graded the guard. The trace checks above applied only to the screen's scores.
 
 | Cell | Lead | base | a | b |
 |---|---|---|---|---|

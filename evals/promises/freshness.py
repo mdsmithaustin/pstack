@@ -255,9 +255,14 @@ def touched(rows, changed, cases, here=HERE, root=ROOT):
     return [row for row in rows if hit(row)]
 
 
+def old_graders(receipts, grader):
+    """(promise, harness, case, grader) for each receipt that a grader other than `grader` graded."""
+    return [(pid, harness, case_id, entry["grader"]) for pid, by_harness in sorted(receipts["receipts"].items())
+            for harness, by_case in sorted(by_harness.items()) for case_id, entry in sorted(by_case.items()) if entry["grader"] != grader]
+
+
 def stale_grader(receipts, grader):
-    return sum(1 for by_harness in receipts["receipts"].values() for by_case in by_harness.values()
-               for entry in by_case.values() if entry["grader"] != grader)
+    return len(old_graders(receipts, grader))
 
 
 def render_check(rows, blocking, regrade, quiet=False):
@@ -349,6 +354,8 @@ def main(argv=None):
         if name == "check":
             c.add_argument("--strict", action="store_true", help="exit 1 when a blocking promise lacks fresh evidence")
             c.add_argument("--quiet", action="store_true", help="print the counts and the blocking debt only")
+            c.add_argument("--require-current-grader", action="store_true",
+                           help="exit 1 when a stored receipt was graded by a grader other than the tree's")
         else:
             c.add_argument("--budget-s", type=int, help="stop picking when the summed time limits would pass this")
     s = sub.add_parser("audit-sample", help="name PASS receipts for a person to read against their traces")
@@ -386,10 +393,17 @@ def main(argv=None):
     if args.cmd == "plan":
         print(json.dumps(plan(rows, cases, args.budget_s), indent=1))
         return 0
-    blocking = set(policy["blocking"])
-    print("\n".join(render_check(rows, blocking, stale_grader(receipts, grader_digest()), args.quiet)))
+    blocking, current = set(policy["blocking"]), grader_digest()
+    print("\n".join(render_check(rows, blocking, stale_grader(receipts, current), args.quiet)))
     blocked = [row for row in rows if row["state"] in DEBT and row["promise"] in blocking]
-    return 1 if args.strict and blocked else 0
+    if args.strict and blocked:
+        return 1
+    if not args.require_current_grader:
+        return 0
+    old = old_graders(receipts, current)
+    for pid, harness, case_id, grader in old:
+        print(f"old grader {harness:<11} {pid} {case_id}: graded by {grader[:12]}, the tree's grader is {current[:12]}")
+    return 1 if old else 0
 
 
 if __name__ == "__main__":
