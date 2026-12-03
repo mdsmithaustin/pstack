@@ -253,6 +253,73 @@ class PlanScriptRoutes(unittest.TestCase):
                 self.assertEqual(result["verdict"], FAIL, result)
 
 
+def hermes_terminal_trace(test, command, content):
+    """A Hermes root session in state.db with one terminal call whose stored result is `content`, harvested by `hermes.harvest`."""
+    root = test_hermes.owned_directory(test, "hermes-terminal-")
+    project = root / "w/p"
+    project.mkdir(parents=True)
+    (root / "hroot/profiles/probe").mkdir(parents=True)
+    (root / "transcripts").mkdir()
+    (root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None, "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+    run = SimpleNamespace(root=root, project=project, case={"turns": ["go"]}, turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1}])
+    db = test_hermes.HermesDatabase(root / "hroot/profiles/probe/state.db")
+    db.session("root")
+    db.con.execute("update sessions set cwd=?", (str(project),))
+    db.message("root", "user", "/poteto-mode add a --json flag to tally")
+    db.message("root", "assistant", calls=[test_hermes.tool_call("c0", "terminal", command=command)])
+    db.message("root", "tool", content, call_id="c0", tool_name="terminal")
+    db.message("root", "assistant", "Added the --json flag.")
+    db.done()
+    test_hermes.bind_legacy(run, test.addCleanup)
+    return hermes.harvest(run)
+
+
+class PlanHeaderPastOutputHead(unittest.TestCase):
+    """Each adapter finds plan headers in a shell result's whole output, not only in the head the trace keeps."""
+
+    PLAN = f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature"
+    COMMAND = f"git log --format='%H %s' -8; {PLAN} --harness claude-code"
+    NOISE = "".join(f"{i:040x} commit message number {i}\n" for i in range(8))
+    HEADER = f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard\n"
+
+    def claude(self, output):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("Bash", {"command": self.COMMAND}, output)
+        session.say("Added the --json flag.")
+        return session.trace()
+
+    def route(self, trace):
+        return grade("feature-prompt-routes-to-feature", trace, "route-feature")
+
+    def test_every_adapter_routes_on_a_header_past_the_output_head(self):
+        output = self.NOISE + self.HEADER
+        traces = {"claude-code": self.claude(output),
+                  "codex": codex_trace([(self.COMMAND, output)]),
+                  "grok": grok_trace("add a --json flag to tally", [("tool", "run_terminal_command", {"command": self.COMMAND}, output),
+                                                                   ("text", "Added the --json flag.")]),
+                  "hermes": hermes_terminal_trace(self, self.COMMAND, json.dumps({"output": output, "exit_code": 0, "error": None}))}
+        for harness, trace in traces.items():
+            with self.subTest(harness=harness):
+                result = self.route(trace)
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_hermes_routes_on_its_json_wrapped_plan_output(self):
+        for suffix, output in (("", self.HEADER), (" --json", '{\n  "playbook": "feature",\n  "route": "standard"\n}')):
+            with self.subTest(suffix=suffix):
+                content = json.dumps({"output": output, "exit_code": 0, "error": None})
+                result = self.route(hermes_terminal_trace(self, f"{self.PLAN} --harness hermes{suffix}", content))
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_trace_recorded_without_header_detection_is_inconclusive_when_its_head_is_full(self):
+        for output, expected in ((self.NOISE + self.HEADER, INCONCLUSIVE), ("a\nb\n", FAIL)):
+            with self.subTest(expected=expected):
+                trace = self.claude(output)
+                for event in trace["events"]:
+                    event.pop("plan_headers", None)
+                result = self.route(trace)
+                self.assertEqual(result["verdict"], expected, result)
+
+
 class TrailReviewerTurn(unittest.TestCase):
     """show-me-your-work says to spawn the reviewer before handing back, which an unattended run may do in its own turn."""
 
