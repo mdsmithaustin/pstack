@@ -754,6 +754,10 @@ class LoadDetection(unittest.TestCase):
         trace = codex_trace([("cat " + "{a,b}" * 1000, "cat: no such file")])
         self.assertEqual(self.load(trace)["verdict"], FAIL)
 
+    def test_a_word_whose_brace_lists_multiply_into_many_words_stays_as_written(self):
+        word = "".join("{" + ",".join(f"{letter}{n}" for n in range(30)) + "}" for letter in "abcdef")
+        self.assertEqual(oracles.brace_words(word), [word])
+
     def test_a_hermes_view_of_skill_md_in_another_letter_case_is_a_load(self):
         trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": "skill.md"}])
         self.assertEqual(self.load(trace)["verdict"], PASS)
