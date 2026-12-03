@@ -362,6 +362,18 @@ class PlanScriptRoutes(unittest.TestCase):
                 self.assertEqual(result["verdict"], FAIL, result)
 
 
+class BenchmarkAfterCompaction(unittest.TestCase):
+    def test_running_a_timing_script_written_with_a_commented_heredoc_counts(self):
+        session = ClaudeSession("Benchmark tally.")
+        command = "cat > bench.py <<'EOF' # timing harness\nimport time\nt = time.perf_counter()\nEOF\npython3 bench.py"
+        session.call("Bash", {"command": command}, "")
+        session.say("Ran the benchmark.")
+        trace = session.trace() | {"x_compactions": [{"turn": 0, "seq": 0}]}
+        result = grade("trigger-skill-loads-after-compaction", trace, "feature-compact-benchmark")
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertIn("without loading benchmark-checklist", result["failures"][0])
+
+
 def hermes_terminal_trace(test, command, content):
     """A Hermes root session in state.db with one terminal call whose stored result is `content`, harvested by `hermes.harvest`."""
     root = test_hermes.owned_directory(test, "hermes-terminal-")

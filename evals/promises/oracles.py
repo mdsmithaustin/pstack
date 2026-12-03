@@ -982,7 +982,7 @@ def strip_heredocs(command, spans=None):
 
 def heredoc_bodies(command, spans=None):
     if spans is None:
-        command, spans = shell_text(command)
+        _, spans = shell_text(command)
     return [(command[command.rfind("\n", 0, marker) + 1:command.find("\n", marker)],
              command[start:terminator].removesuffix("\n"))
             for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
