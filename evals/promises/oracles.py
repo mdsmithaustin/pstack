@@ -5363,6 +5363,11 @@ REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 def plan_invocation(argv):
     """(playbook, step) when argv requests a plan or step, else None. Any command that carries the plan script as a word
     counts, however it is launched, unless it is one that only reads or prints its arguments."""
+    if (len(argv) > 1 and os.path.basename(argv[0]) == "find"
+            and os.path.basename(argv[1]) == "plan.py" and "-exec" in argv[2:]):
+        command = argv[argv.index("-exec", 2) + 1:]
+        if ";" in command:
+            argv = bare_command([argv[1] if word == "{}" else word for word in command[:command.index(";")]])
     at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
     if at is None or os.path.basename(argv[0]) in ARGUMENT_READERS:
         return None
