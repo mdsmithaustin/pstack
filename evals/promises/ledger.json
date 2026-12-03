@@ -4661,6 +4661,18 @@
    ],
    "text": "You get an answer, a prompt to send, and a link to the source."
   },
+  "012a61f1d81a": {
+   "also": [
+    "lightweight-route-works-directly"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "user-sets-route-either-direction",
+   "sources": [
+    "port"
+   ],
+   "text": "Say `keep this lightweight` for a small change you understand. `/poteto-mode` skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment. A review that a rule requires still runs."
+  },
   "013d0b134d5b": {
    "class": "promise",
    "file": "01-setup.md",
@@ -7007,18 +7019,6 @@
    ],
    "text": "It starts one read-only subagent that explores the code and writes the explanation."
   },
-  "3bfcf167932f": {
-   "also": [
-    "lightweight-route-works-directly"
-   ],
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "user-sets-route-either-direction",
-   "sources": [
-    "port"
-   ],
-   "text": "Say `keep this lightweight` for a small change you understand. `/poteto-mode` then works directly, with no design panel, and it hands implementation to a delegate unless the edit is trivial. A review that a rule requires still runs."
-  },
   "3c254e22a554": {
    "class": "promise",
    "file": "03-understand.md",
@@ -8971,6 +8971,15 @@
    ],
    "text": "[Understand the code](./03-understand.md). A read-only investigation, then `/how`, `/why`, `/poteto-teach`, and `/recall` before you edit anything."
   },
+  "6e77bbbf7c5b": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "lightweight-route-works-directly",
+   "sources": [
+    "port"
+   ],
+   "text": "The lightweight route skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment, with any required review still in place."
+  },
   "6ee2d4c769e4": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -9871,15 +9880,6 @@
     "port"
    ],
    "text": "When you correct agents for the same mistake again and again, the fix belongs in the repo, not in your next prompt."
-  },
-  "853d9b8a7915": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "lightweight-route-works-directly",
-   "sources": [
-    "port"
-   ],
-   "text": "Lightweight work is done directly, with no design panel, and implementation goes to a delegate unless the edit is trivial, though a review that a rule requires still runs."
   },
   "85ed866dd49b": {
    "class": "promise",
@@ -11836,6 +11836,18 @@
    ],
    "text": "A refactoring prompt pins behavior before structure moves:"
   },
+  "b90699e49d67": {
+   "also": [
+    "feature-recovery-obligations"
+   ],
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "feature-risk-route-instructions",
+   "sources": [
+    "port"
+   ],
+   "text": "For understood, low-risk work, [Feature](../../skills/poteto-mode/playbooks/feature.md) uses the lightweight route with a short plan and no design panel, delegates implementation unless the edit is trivial or the work is tied to a live environment, and keeps preservation, verification, and independent scrutiny."
+  },
   "b98aee70b8a2": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -13404,18 +13416,6 @@
     "upstream"
    ],
    "text": "The coordinator doesn't write code."
-  },
-  "e1fed99b4f2d": {
-   "also": [
-    "feature-recovery-obligations"
-   ],
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "feature-risk-route-instructions",
-   "sources": [
-    "port"
-   ],
-   "text": "For understood, low-risk work, [Feature](../../skills/poteto-mode/playbooks/feature.md) uses the lightweight route: a short plan and direct implementation that keep preservation, verification, and independent scrutiny."
   },
   "e2140cf33f68": {
    "class": "context",

@@ -609,6 +609,19 @@ class OneStep(unittest.TestCase):
         self.assertIn("Lightweight route: do this step's work yourself.", run("bug-fix", "--step", "3", "--route", "lightweight").stdout)
         self.assertNotIn("Lightweight route", run("bug-fix", "--step", "3", "--route", "intensive").stdout)
 
+    def test_lightweight_plans_and_steps_keep_implementation_delegation(self):
+        for name, step in (("bug-fix", "3"), ("feature", "6"), ("refactoring", "5"), ("perf-issue", "3")):
+            for args, prefix, delegation in (
+                (LOW, "Lightweight means ", "Implementation goes to a delegate"),
+                (("--step", step, "--route", "lightweight"), "Lightweight route: ",
+                 "implementation, which goes to a delegate"),
+            ):
+                with self.subTest(playbook=name, output=prefix):
+                    done = run(name, *args)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    banner = next((line for line in done.stdout.splitlines() if line.startswith(prefix)), "")
+                    self.assertIn(f"{delegation} unless the spawn rule in references/delegation.md keeps it with you.", banner)
+
     def test_the_lightweight_banner_keeps_the_independent_scrutiny_step(self):
         banner = run("feature", "--step", "7", "--route", "lightweight")
         self.assertEqual(banner.returncode, 0, banner.stderr)
@@ -1162,11 +1175,6 @@ class Manifest(unittest.TestCase):
                     self.assertTrue(entry.get("changes_code"))
                     covered = [name for item in entry.get("lightweight_worklist", []) for name in item["covers"]]
                     self.assertTrue(not covered or entry["scrutiny_step"] in covered)
-
-    def test_routed_playbooks_delegate_unless_the_spawn_rule_keeps_the_work(self):
-        for name in ("bug-fix", "refactoring", "perf-issue"):
-            text = (MODE / "playbooks" / f"{name}.md").read_text(encoding="utf-8")
-            self.assertRegex(text, r"unless \[delegation\]\(\.\./references/delegation\.md\)'s spawn rule keeps (it|them) with you", name)
 
     def test_the_panel_limit_names_the_four_routed_playbooks(self):
         triggers = (MODE / "references/task-triggers.md").read_text(encoding="utf-8")

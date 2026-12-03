@@ -55,7 +55,7 @@ pstack spends extra tokens on subagents and review panels. That's the price of t
 - Rerun `/setup-pstack` and pick a smaller reasoning budget or cheaper models. A strong model in the main chat with cheaper, faster models in the code roles is a good split.
 - Set a role to `auto` or `inherit-parent` so it runs on the chat's own model.
 - Shorten a panel list. Each entry runs one subagent, unless the model resolver marks a design comparison as running only on your chat's own model, which pstack then skips.
-- Say `keep this lightweight` for a small change you understand. `/poteto-mode` then works directly, with no design panel, and it hands implementation to a delegate unless the edit is trivial. A review that a rule requires still runs.
+- Say `keep this lightweight` for a small change you understand. `/poteto-mode` skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment. A review that a rule requires still runs.
 - Save `/poteto-mode` for work that needs rigor. A small, obvious edit doesn't.
 
 ## Run your first task
