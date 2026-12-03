@@ -77,7 +77,8 @@ FOLLOWUP_TOOLS = {"followup_task", "send_message"}
 ASK_TOOLS = {"AskUserQuestion", "ask_user", "request_user_input", "request_user_input_async", "ask_user_question", "AskQuestion", "ask_question"}
 PRIVATE_PREFIXES = (".claude/", ".agents/", ".codex/", ".hermes/", ".grok/", ".git/")
 CACHE_PATH = re.compile(r"(?:^|/)(?:__pycache__|\.pytest_cache)(?:/|$)|\.pyc$|(?:^|/)node_modules/\.cache(?:/|$)")
-HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+PLAN_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree"}
 GIT_HISTORY_COMMANDS = {"commit", "merge", "cherry-pick"}
 GIT_NO_WRITE_FLAGS = {"--abort", "--dry-run", "--quit"}
@@ -296,7 +297,7 @@ def skill_rel(path):
 
 def skill_load(name, file_path=None):
     namespace, _, bare = name.lstrip("/").rpartition(":")
-    shown = os.path.normpath(file_path or "SKILL.md")
+    shown = os.path.normpath(file_path) if isinstance(file_path, str) and file_path else "SKILL.md"
     if os.path.isabs(shown):
         shown = shown.rpartition(f"/{bare}/")[2]
     return f"{bare}/{shown}" if namespace in ("", "pstack") else None
@@ -970,9 +971,40 @@ class View:
         return _IO.worktrees(paths) if _IO else paths
 
 
+def legacy_strip_heredocs(command):
+    out, end = [], None
+    for line in command.split("\n"):
+        if end is not None:
+            if line.strip() == end:
+                end = None
+            continue
+        out.append(line)
+        match = HEREDOC.search(line)
+        if match:
+            end = match.group(2)
+    return "\n".join(out)
+
+
+def legacy_heredoc_bodies(command):
+    bodies, end, header, body = [], None, "", []
+    for line in command.split("\n"):
+        if end is not None:
+            if line.strip() == end:
+                bodies.append((header, "\n".join(body)))
+                end, body = None, []
+            else:
+                body.append(line)
+            continue
+        match = HEREDOC.search(line)
+        if match:
+            end, header = match.group(2), line
+    return bodies
+
+
 def strip_heredocs(command, spans=None):
+    """command without its heredoc bodies. Without spans this is the line-based reading every oracle but plan routing uses."""
     if spans is None:
-        _, spans = shell_text(command)
+        return legacy_strip_heredocs(command)
     out, offset = [], 0
     for _, start, _, end in spans:
         out.append(command[offset:start])
@@ -982,7 +1014,7 @@ def strip_heredocs(command, spans=None):
 
 def heredoc_bodies(command, spans=None):
     if spans is None:
-        _, spans = shell_text(command)
+        return legacy_heredoc_bodies(command)
     return [(command[command.rfind("\n", 0, marker) + 1:command.find("\n", marker)],
              command[start:terminator].removesuffix("\n"))
             for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
@@ -3978,39 +4010,42 @@ def xargs_target(argv):
     return argv[i:]
 
 
-def with_nested(argv, printing=False):
+def with_nested(argv, printing=False, plan=False):
     if not argv:
         return
     yield argv
     inner = shell_payload(argv)
     if inner:
-        yield from simple_commands(inner, printing)
+        yield from simple_commands(inner, printing, plan)
     if os.path.basename(argv[0]) == "xargs":
-        yield from with_nested(bare_command(xargs_target(argv)), printing)
+        yield from with_nested(bare_command(xargs_target(argv)), printing, plan)
 
 
 def shell_reads_heredoc(header):
     return any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header))
 
 
-def simple_commands(command, printing=False):
-    """Each simple command's argv. With printing, only those whose standard output can reach the result (`printing_text`)."""
-    command, spans = shell_text(command)
+def simple_commands(command, printing=False, plan=False):
+    """Each simple command's argv. With plan, comments are blanked and heredocs found by `shell_text`, the reading plan
+    routing uses. With printing, which implies plan, only commands whose standard output can reach the result."""
+    spans = None
+    if plan or printing:
+        command, spans = shell_text(command)
     if printing:
         command = printing_text(command, spans)
     outer, inner = split_substitutions(strip_heredocs(command, spans))
     for text in inner:
-        yield from simple_commands(text, printing)
+        yield from simple_commands(text, printing, plan)
     for segment, masked, _ in walk_segments(outer):
         start = 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
             piece = command_position(segment[start:end], masked[start:end])
-            yield from with_nested(bare_command(argv_of(piece)), printing)
+            yield from with_nested(bare_command(argv_of(piece)), printing, plan)
             start = cut.end() if cut else end
     for header, body in heredoc_bodies(command, spans):
         if shell_reads_heredoc(header):
-            yield from simple_commands(body, printing)
+            yield from simple_commands(body, printing, plan)
 
 
 LIST_OPERATOR = re.compile(r"&&|\|\||;|\n|(?<![>&|])&(?![&>])")
@@ -4136,28 +4171,51 @@ def silence(masked, text, start, end, dead, file_backed):
 
 
 def shell_text(command):
-    """The command with comments blanked and each heredoc's marker, body start, terminator, and end offsets."""
-    out, quote, i = list(command), None, 0
+    """The command with comments blanked and the text of each `$'...'` string masked, so the quote-unaware parsers
+    after it read one plain quoted word, and each heredoc's marker, body start, terminator, and end offsets.
+    Text is shell code outside quotes and inside `$( )`, including a `$( )` that sits in double quotes."""
+    out, stack, i = list(command), [], 0
     spans, pending = [], []
     while i < len(command):
-        char = command[i]
-        if char == "\\" and quote != "'":
+        char, top = command[i], stack[-1] if stack else None
+        if char == "\\" and top != "'":
+            if top == "$'":
+                out[i:i + 2] = "_" * len(command[i:i + 2])
             i += 2
-            continue
-        if quote:
-            quote = None if char == quote else quote
+        elif top in ("'", "$'"):
+            if char == "'":
+                stack.pop()
+            elif top == "$'" and char != "\n":
+                out[i] = "_"
+            i += 1
+        elif top == '"':
+            if char == '"':
+                stack.pop()
+            elif command.startswith("$(", i):
+                stack.append("(")
+                i += 1
+            i += 1
+        elif command.startswith("$'", i):
+            stack.append("$'")
+            out[i] = " "
+            i += 2
         elif char in "'\"":
-            quote = char
+            stack.append(char)
+            i += 1
+        elif char == "(":
+            stack.append("(")
+            i += 1
+        elif char == ")" and top == "(":
+            stack.pop()
+            i += 1
         elif char == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
             end = command.find("\n", i)
             end = len(command) if end < 0 else end
             blank(out, i, end)
             i = end
-            continue
-        elif char == "<" and (match := HEREDOC.match(command, i)):
+        elif char == "<" and (match := PLAN_HEREDOC.match(command, i)):
             pending.append((i, match.group(2), command.startswith("<<-", i)))
             i = match.end()
-            continue
         elif char == "\n" and pending:
             i += 1
             for marker, delimiter, strip_tabs in pending:
@@ -4172,8 +4230,8 @@ def shell_text(command):
                         break
                 spans.append((marker, start, terminator, i))
             pending.clear()
-            continue
-        i += 1
+        else:
+            i += 1
     return "".join(out), spans
 
 
@@ -5243,7 +5301,7 @@ PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
 PLAN_HELP_FLAGS = {"-h", "--help"}
 ARGUMENT_READERS = {"rg", "grep", "egrep", "fgrep", "ag", "ls", "cat", "bat", "less", "more", "head", "tail", "wc", "file", "stat",
-                    "test", "[", "find", "fd", "echo", "printf", "sed", "awk", "git", "diff", "cp", "mv", "rm", "chmod", "touch",
+                    "test", "[", "echo", "printf", "sed", "awk", "git", "diff", "cp", "mv", "rm", "chmod", "touch",
                     "which", "open", "code", "vim", "nano", "realpath", "readlink", "basename", "dirname", "sha256sum", "shasum"}
 PLAN_HEADER = re.compile(r'^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)|^\{\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]', re.M)
 OUTPUT_HEAD = 400
@@ -5280,14 +5338,14 @@ def plan_headers(text):
 def shell_output_fields(name, given, output):
     """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
     command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
-    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, simple_commands(command))) else {}
+    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, simple_commands(command, plan=True))) else {}
 
 
 def echoes_plan_header(command):
     """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header."""
     return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
-                for header, body in heredoc_bodies(command))
-            or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command) if not plan_invocation(argv)))
+                for header, body in heredoc_bodies(*shell_text(command)))
+            or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command, plan=True) if not plan_invocation(argv)))
 
 
 def plan_calls(view, playbook):
@@ -5298,7 +5356,7 @@ def plan_calls(view, playbook):
         if name not in SHELL_TOOLS:
             continue
         command = str((call.get("input") or {}).get(SHELL_TOOLS[name]) or "")
-        found = [hit for argv in simple_commands(command) if (hit := plan_invocation(argv)) and hit[0] == playbook]
+        found = [hit for argv in simple_commands(command, plan=True) if (hit := plan_invocation(argv)) and hit[0] == playbook]
         if not found:
             continue
         result = view.results_for(call) or {}

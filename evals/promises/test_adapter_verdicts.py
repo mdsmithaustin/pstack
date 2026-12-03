@@ -700,7 +700,7 @@ class LoadDetection(unittest.TestCase):
         session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")
         session.call("Skill", {"skill": "figure-it-out", "file_path": 3}, "Launching skill: figure-it-out")
         session.say("Working through the night.")
-        self.assertIn(self.load(session.trace())["verdict"], (PASS, FAIL))
+        self.assertEqual(self.load(session.trace())["verdict"], PASS)
 
     def test_a_codex_brace_list_read_loads_every_listed_skill(self):
         trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
