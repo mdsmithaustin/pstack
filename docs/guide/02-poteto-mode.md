@@ -108,13 +108,13 @@ Short works because the mode is sticky and the playbook holds the structure. You
 
 ## Switch tasks with "new task"
 
-A long chat accumulates context from the last task. When you change subjects, say so:
+To switch subjects while a playbook is still in progress, say so:
 
 ```text
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. Without those two phrases, a mode mid-Feature tends to treat your question as the next feature step.
+"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. For new code requests, see [how the mode handles follow-ups](../../README.md#usage).
 
 ## Give parallel work its own worktree
 

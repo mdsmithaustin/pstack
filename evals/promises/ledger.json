@@ -6081,6 +6081,18 @@
    ],
    "text": "[Type System Discipline](../../skills/principle-type-system-discipline/SKILL.md) makes illegal states unrepresentable."
   },
+  "24a0ae0c3a38": {
+   "also": [
+    "resolver-resolves-roles"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "config-read-at-next-run",
+   "sources": [
+    "port"
+   ],
+   "text": "Config changes apply the next time pstack resolves a role for a spawn."
+  },
   "24bbfd39402f": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -7095,6 +7107,14 @@
    ],
    "text": "A UI change walks the changed flow in the running app. When it must match a reference pixel for pixel, the [Visual parity playbook](../../skills/poteto-mode/playbooks/visual-parity.md) diffs screenshots against a frozen baseline instead of judging by eye."
   },
+  "3d7b11246f9f": {
+   "class": "context",
+   "file": "02-poteto-mode.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For new code requests, see [how the mode handles follow-ups](../../README.md#usage)."
+  },
   "3e15e32b25a3": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -7467,7 +7487,8 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "aab498a41986"
+    "f69fd159318b",
+    "24a0ae0c3a38"
    ],
    "promise": "setup-writes-models-config",
    "sources": [
@@ -8013,11 +8034,13 @@
    "text": "A bug prompt states the symptom and asks for a reproduction first:"
   },
   "58de94a7a6c2": {
-   "class": "context",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
+   "ported_as": [
+    "3d7b11246f9f"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Without those two phrases, a mode mid-Feature tends to treat your question as the next feature step."
   },
@@ -9476,15 +9499,6 @@
    ],
    "text": "```text\n/poteto-mode refactor this repo so its architecture is more agent friendly. use /correct and /architect on past commits and review comments to find the mistakes agents make most here. use /recall for context from past chats. answer open questions with prototypes instead of asking me. come back with a plan backed by real data. once i approve it, run it with autopilot-stack or autopilot-full, and ask me which.\n```"
   },
-  "7c4e17a6287a": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "config-read-at-next-run",
-   "sources": [
-    "port"
-   ],
-   "text": "Skills read the model configuration when they next run."
-  },
   "7ca833ffe63f": {
    "class": "promise",
    "file": "01-setup.md",
@@ -10046,11 +10060,13 @@
    "text": "`clean` means full coverage and nothing to ship."
   },
   "899bb892d7ce": {
-   "class": "context",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
+   "ported_as": [
+    "a255739315bc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "When you change subjects, say so:"
   },
@@ -10435,14 +10451,6 @@
    ],
    "text": "The agent needs a scripted way to drive your app."
   },
-  "95dc29a1ab4a": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Read the file after the rerun to see what it holds."
-  },
   "962664149230": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -10782,7 +10790,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "7c4e17a6287a"
+    "24a0ae0c3a38"
    ],
    "promise": "config-read-at-next-run",
    "sources": [
@@ -10835,6 +10843,14 @@
     "port"
    ],
    "text": "It pushes nothing else except work-in-progress snapshots under `refs/pstack/wip/`, or under the agent ref convention the repository names."
+  },
+  "a255739315bc": {
+   "class": "context",
+   "file": "02-poteto-mode.md",
+   "sources": [
+    "port"
+   ],
+   "text": "To switch subjects while a playbook is still in progress, say so:"
   },
   "a2ddaf682313": {
    "class": "promise",
@@ -11032,11 +11048,13 @@
    "text": "The installer delivers the skills and bundled personas."
   },
   "a7fc15a55734": {
-   "class": "context",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
+   "ported_as": [
+    "a255739315bc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "A long chat accumulates context from the last task."
   },
@@ -11194,18 +11212,6 @@
     "port"
    ],
    "text": "When required, a different agent reviews the artifact without editing it, and completion waits for a current verdict of `pass`."
-  },
-  "aab498a41986": {
-   "also": [
-    "resolver-resolves-roles"
-   ],
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-writes-models-config",
-   "sources": [
-    "port"
-   ],
-   "text": "It writes `~/.agents/pstack-models.md`, a small file that every pstack spawn reads through `check-models-config.py --resolve`."
   },
   "aabe071fae02": {
    "class": "context",
@@ -13048,7 +13054,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "7c4e17a6287a"
+    "24a0ae0c3a38"
    ],
    "promise": "config-read-at-next-run",
    "sources": [
@@ -13858,6 +13864,14 @@
    ],
    "text": "An agent that can check its own work keeps going until the check passes."
   },
+  "ea43e9413a56": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Check the resolved role using [Spawn a role](../../skills/pstack-harness/SKILL.md#spawn-a-role)."
+  },
   "ea58255dcfc5": {
    "class": "cursor-only",
    "file": "02-poteto-mode.md",
@@ -14362,6 +14376,15 @@
     "port"
    ],
    "text": "Each iteration makes a change, checks it, and records the result under the [logging rules](../../skills/show-me-your-work/SKILL.md#logging-a-row)."
+  },
+  "f69fd159318b": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-writes-models-config",
+   "sources": [
+    "port"
+   ],
+   "text": "It writes `~/.agents/pstack-models.md`."
   },
   "f6c7ea9e9a43": {
    "class": "promise",

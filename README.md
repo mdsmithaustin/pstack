@@ -122,7 +122,9 @@ when invoked it:
 
 the lead must run the [preservation check](./skills/poteto-mode/SKILL.md) before every commit and before finishing a code change, even without a worklist. see [preservation modes](./skills/poteto-mode/references/delegation.md#preservation-modes) for when to use the project's test runner. the task runs to the endpoint you state. if you leave it open, the plan shows the [default endpoint](./skills/poteto-mode/references/routes.md#endpoint) for your repository and available tools. the mode is designed to work with a mid-tier model in the lead, such as Sonnet 5.5, GPT-6.1 Sol, or Grok 4.7 at medium effort. that target is a design goal that no evaluation here has verified yet, as the [evaluation contract](./evals/framework.md#lead-model-floor-and-subtraction) records. the full rules and playbooks live in [`skills/poteto-mode/SKILL.md`](./skills/poteto-mode/SKILL.md).
 
-[`/poteto-mode`](./skills/poteto-mode/SKILL.md) is also a sticky mode: once entered it stays on across turns, applying itself when a playbook matches or the task needs rigor and staying out of the way otherwise. opt out any time by saying so. after known compaction or truncation, the agent follows the mode's [recovery rule](./skills/poteto-mode/SKILL.md#recover-after-compaction-or-truncation) to continue the current task. runtime retention varies; see the [dated evidence](./skills/pstack-harness/references/skill-retention.md). if the mode stops applying, type `/poteto-mode` again.
+[`/poteto-mode`](./skills/poteto-mode/SKILL.md) stays on for the conversation until you opt out. each new code-changing request gets its own playbook and worklist, even when you phrase it as a follow-up. implementation goes to a delegate by default on every route. see the [spawn rule](./skills/poteto-mode/references/delegation.md#delegate-a-playbook-unit) for when the lead handles it.
+
+after known compaction or truncation, the agent follows the mode's [recovery rule](./skills/poteto-mode/references/recovery.md). it resumes an open worklist or starts a new one for the next task after a completed worklist. [runtime retention varies](./skills/pstack-harness/references/skill-retention.md). if the mode stops applying, type `/poteto-mode` again.
 
 [`/poteto-mode`](./skills/poteto-mode/SKILL.md) works extremely well with a loop mechanism (claude code's `/loop`, or any re-invoking heartbeat). you can make your agent work for many hours without sacrificing rigor.
 
@@ -302,7 +304,7 @@ your CLI already has a plan mode which works great with pstack. but personally, 
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
 
-models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it detects the models you have access to and writes a small config file that maps each role (code, judgment, the review panels) to a model. you override only what you want, and every other role keeps its shipped default.
+models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it detects the models you have access to and writes a config file that selects the model and effort for each subagent role. the playbook or skill decides when to delegate. you override only what you want, and every other role keeps its shipped default. use the [role resolver](./skills/pstack-harness/SKILL.md#spawn-a-role) to check which configuration supplies a role's values.
 
 ```
 # ~/.agents/pstack-models.md
