@@ -296,7 +296,10 @@ def skill_rel(path):
 
 def skill_load(name, file_path=None):
     namespace, _, bare = name.lstrip("/").rpartition(":")
-    return f"{bare}/{file_path or 'SKILL.md'}" if namespace in ("", "pstack") else None
+    shown = os.path.normpath(file_path or "SKILL.md")
+    if os.path.isabs(shown):
+        shown = shown.rpartition(f"/{bare}/")[2]
+    return f"{bare}/{shown}" if namespace in ("", "pstack") else None
 
 
 BRACE_LIST = re.compile(r"\{([\w.\-/]*,[\w.\-/,]*)\}")
@@ -3903,9 +3906,9 @@ def bare_command(argv):
         head = os.path.basename(argv[0])
         if ENV_ASSIGN.match(argv[0]):
             argv = argv[1:]
-        elif head in ("env", "command", "exec", "time", "nohup", "sudo", "timeout", "nice", "stdbuf"):
+        elif head in ("env", "command", "exec", "time", "nohup", "sudo", "timeout"):
             argv = argv[1:]
-            while argv and (argv[0].startswith("-") or ENV_ASSIGN.match(argv[0]) or (head in ("timeout", "nice") and re.fullmatch(r"[\d.]+[smhd]?", argv[0]))):
+            while argv and (argv[0].startswith("-") or ENV_ASSIGN.match(argv[0]) or (head == "timeout" and re.fullmatch(r"[\d.]+[smhd]?", argv[0]))):
                 argv = argv[1:]
         else:
             break
@@ -4000,6 +4003,7 @@ def with_nested(argv, printing=False):
 
 def simple_commands(command, printing=False):
     """Each simple command's argv. With printing, only those whose standard output can reach the result (`printing_text`)."""
+    command = without_comments(command)
     if printing:
         command = printing_text(command)
     outer, inner = split_substitutions(strip_heredocs(command))
@@ -4155,6 +4159,28 @@ def heredoc_spans(command):
     return spans
 
 
+def without_comments(command):
+    """command with each shell comment blanked. A quote inside a comment opens nothing."""
+    out, quote, i = list(command), None, 0
+    while i < len(command):
+        char = command[i]
+        if char == "\\" and quote != "'":
+            i += 2
+            continue
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (i == 0 or command[i - 1] in " \t\n;&|("):
+            end = command.find("\n", i)
+            end = len(command) if end < 0 else end
+            blank(out, i, end)
+            i = end
+            continue
+        i += 1
+    return "".join(out)
+
+
 def printing_text(command):
     """command with each part blanked whose standard output cannot reach the result, and any heredoc that part reads:
     an and-or list member that `false &&` or `true ||` skips, and a pipeline that a redirect sends to a file."""
@@ -4162,10 +4188,6 @@ def printing_text(command):
     parsed = list(command.replace("\\\n", "  "))
     for _, start, end in bodies:
         blank(parsed, start, end)
-    parsed = "".join(parsed)
-    parsed = list(parsed)
-    for comment in re.finditer(r"(?<![^\s;&|(])#[^\n]*", mask_quoted("".join(parsed))):
-        blank(parsed, *comment.span())
     parsed = "".join(parsed)
     dead = []
     silence(mask_quoted(parsed), parsed, 0, len(parsed), dead, {})
@@ -5229,6 +5251,9 @@ PLAN_ROUTE = re.compile(r"^route: (pending|lightweight|standard|intensive)\b", r
 PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
 PLAN_HELP_FLAGS = {"-h", "--help"}
+ARGUMENT_READERS = {"rg", "grep", "egrep", "fgrep", "ag", "ls", "cat", "bat", "less", "more", "head", "tail", "wc", "file", "stat",
+                    "test", "[", "find", "fd", "echo", "printf", "sed", "awk", "git", "diff", "cp", "mv", "rm", "chmod", "touch",
+                    "which", "open", "code", "vim", "nano", "realpath", "readlink", "basename", "dirname", "sha256sum", "shasum"}
 PLAN_HEADER = re.compile(r'^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)|^\{\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]', re.M)
 OUTPUT_HEAD = 400
 TRUNK_BRANCHES = {"main", "master"}
@@ -5236,15 +5261,10 @@ REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
 
 def plan_invocation(argv):
-    """(playbook, step) when argv requests a plan or step, else None."""
-    run = python_run(argv)
-    if run and run[0] == "script":
-        at = argv.index(run[1]) if run[1] in argv else 0
-    elif run == ("module", "runpy") or (run is None and argv and argv[0].startswith("$")):
-        at = next((i for i, word in enumerate(argv[1:], 1) if not word.startswith("-") and word != "runpy"), 0)
-    else:
-        return None
-    if os.path.basename(argv[at]) != "plan.py":
+    """(playbook, step) when argv requests a plan or step, else None. Any command that carries the plan script as a word
+    counts, however it is launched, unless it is one that only reads or prints its arguments."""
+    at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
+    if at is None or os.path.basename(argv[0]) in ARGUMENT_READERS:
         return None
     playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
