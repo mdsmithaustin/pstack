@@ -5351,12 +5351,11 @@ def plan_invocation(argv):
     at = next((i for i, word in enumerate(argv) if os.path.basename(word) == "plan.py"), None)
     if at is None or os.path.basename(argv[0]) in ARGUMENT_READERS:
         return None
-    playbook, step, words = None, None, iter(argv[at + 1:])
+    playbook, step = None, None
+    words = (word for word in argv[at + 1:] if word.strip())
     for word in words:
         if word in PLAN_HELP_FLAGS:
             return None
-        if not word.strip():
-            continue
         if not word.startswith("-"):
             playbook = playbook or word
         elif "=" not in word and word != "--json":

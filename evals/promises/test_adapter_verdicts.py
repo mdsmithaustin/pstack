@@ -265,13 +265,18 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], FAIL, result)
 
-    def test_a_line_continuation_before_the_playbook_name_still_routes(self):
+    def test_line_continuations_preserve_plan_arguments(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
-        session.call("Bash", {"command": f"python3 {SKILLS}/poteto-mode/scripts/plan.py \\\n  feature --harness claude-code"},
+        plan = f"python3 {SKILLS}/poteto-mode/scripts/plan.py"
+        session.call("Bash", {"command": f"{plan} --harness \\\n  claude-code \\\n  feature"},
                      f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard")
+        session.call("Bash", {"command": f"{plan} feature --step \\\n  2"}, "Step 2 text")
         session.say("Added the --json flag.")
-        result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+        trace = session.trace()
+        result = grade("feature-prompt-routes-to-feature", trace, "route-feature")
         self.assertEqual(result["verdict"], PASS, result)
+        calls = oracles.plan_calls(oracles.View(trace, None, None), "feature")
+        self.assertEqual([call["steps"] for call in calls], [[], ["2"]])
 
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
