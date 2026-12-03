@@ -4171,8 +4171,8 @@ def silence(masked, text, start, end, dead, file_backed):
 
 
 def shell_text(command):
-    """The command with comments blanked and the text of each `$'...'` string masked, so the quote-unaware parsers
-    after it read one plain quoted word, and each heredoc's marker, body start, terminator, and end offsets.
+    """The command with comments blanked and syntax characters in `$'...'` strings masked, and each heredoc's
+    marker, body start, terminator, and end offsets.
     Text is shell code outside quotes and inside `$( )`, including a `$( )` that sits in double quotes."""
     out, stack, i = list(command), [], 0
     spans, pending = [], []
@@ -4185,7 +4185,7 @@ def shell_text(command):
         elif top in ("'", "$'"):
             if char == "'":
                 stack.pop()
-            elif top == "$'" and char != "\n":
+            elif top == "$'" and char in '#"':
                 out[i] = "_"
             i += 1
         elif top == '"':

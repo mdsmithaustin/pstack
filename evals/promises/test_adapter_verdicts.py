@@ -252,6 +252,10 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, prefix="cat <<'EOF'\nplaybook: feature\nEOF\n")
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_an_ansi_c_string_that_carries_a_competing_header_does_not_route(self):
+        result = self.routed(error=False, suffix="; printf $'playbook: feature (x)\\n'", output="playbook: feature (x)\n")
+        self.assertEqual(result["verdict"], FAIL, result)
+
     def test_a_skipped_shell_heredoc_does_not_route(self):
         result = self.routed(error=False, prefix="false && bash <<'SCRIPT'\n", suffix="\nSCRIPT\ncat existing-plan.txt")
         self.assertEqual(result["verdict"], FAIL, result)
