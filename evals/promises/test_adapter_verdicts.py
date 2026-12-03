@@ -233,6 +233,22 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, suffix=suffix)
                 self.assertEqual(result["verdict"], expected, result)
 
+    def test_exec_redirects_persist_in_the_same_shell(self):
+        for prefix, suffix, expected in (
+            ("exec 3>persistent.txt; ", " >&3; cat persistent.txt", FAIL),
+            ("exec 3>persistent.txt; ", "", PASS),
+            ("exec 3>&1; exec >persistent.txt; ", " >&3", PASS),
+            ("exec >persistent.txt; ", "; cat persistent.txt >&2", FAIL),
+            ("false && exec >persistent.txt; ", "", PASS),
+            ("test -f absent && exec >persistent.txt; ", "", PASS),
+            ("(exec >persistent.txt); ", "", PASS),
+            ("exec >persistent.txt | cat; ", "", PASS),
+            ("exec >persistent.txt && true & ", "", PASS),
+        ):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix)
+                self.assertEqual(result["verdict"], expected, result)
+
     def test_a_pending_plan_with_a_header_routes(self):
         result = self.routed(error=True, output=f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: pending")
         self.assertEqual(result["verdict"], PASS, result)

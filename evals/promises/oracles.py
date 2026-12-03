@@ -4067,13 +4067,14 @@ def shell_groups(masked, start, end):
     return out
 
 
-def stdout_to_file(masked, text, start, end):
-    """Whether the stage between start and end sends its standard output to a file, by a redirect outside its groups."""
+def redirected_descriptors(masked, text, start, end, inherited):
+    """A stage's file-backed descriptors and whether it installs them with exec."""
     flat = list(masked[start:end])
     for inner_start, inner_end in shell_groups(masked, start, end):
         blank(flat, inner_start - start, inner_end - start)
-    file_backed = {}
-    for redirect in OUTPUT_REDIRECT.finditer("".join(flat)):
+    flat = "".join(flat)
+    file_backed = inherited.copy()
+    for redirect in OUTPUT_REDIRECT.finditer(flat):
         descriptor, operator, _ = redirect.groups()
         a, b = redirect.span(3)
         target = text[start + a:start + b].strip("'\"")
@@ -4085,7 +4086,7 @@ def stdout_to_file(masked, text, start, end):
             file_backed["1"] = file_backed["2"] = redirected
         else:
             file_backed[descriptor or "1"] = redirected
-    return file_backed.get("1", False)
+    return file_backed, OUTPUT_REDIRECT.sub(" ", flat).strip() == "exec"
 
 
 def static_status(text):
@@ -4093,26 +4094,40 @@ def static_status(text):
     return {"true": True, ":": True, "false": False}.get(words[0]) if len(words) == 1 else None
 
 
-def silence(masked, text, start, end, dead):
+def silence(masked, text, start, end, dead, file_backed):
     """Add to dead the spans between start and end that cannot print to the result."""
     status = None
+    before_list = file_backed
     for before, at, stop in top_level(masked, start, end, LIST_OPERATOR):
+        if before == "&":
+            file_backed = before_list
+        if before not in ("&&", "||"):
+            before_list = file_backed
         if (before == "&&" and status is False) or (before == "||" and status is True):
             dead.append((at, stop))
             continue
         ran = static_status(text[at:stop])
-        if before not in ("&&", "||") or status is (before == "&&"):
+        runs = before not in ("&&", "||") or status is (before == "&&")
+        if runs:
             status = ran
         else:
             status = ran if ran is (before == "||") else None
         stages = top_level(masked, at, stop, PIPE_STAGE)
-        sent = max((n for n, (_, a, b) in enumerate(stages) if stdout_to_file(masked, text, a, b)), default=-1)
+        outputs, sent = [], -1
         for n, (_, a, b) in enumerate(stages):
+            inherited = file_backed | {"1": False} if n < len(stages) - 1 else file_backed
+            descriptors, persists = redirected_descriptors(masked, text, a, b, inherited)
+            outputs.append(descriptors)
+            if descriptors.get("1"):
+                sent = n
+            if persists and runs and len(stages) == 1:
+                file_backed = descriptors
+        for n, ((_, a, b), descriptors) in enumerate(zip(stages, outputs)):
             if n <= sent:
                 dead.append((a, b))
                 continue
             for inner_start, inner_end in shell_groups(masked, a, b):
-                silence(masked, text, inner_start, inner_end, dead)
+                silence(masked, text, inner_start, inner_end, dead, descriptors)
 
 
 def heredoc_spans(command):
@@ -4140,7 +4155,7 @@ def printing_text(command):
         blank(parsed, start, end)
     parsed = "".join(parsed)
     dead = []
-    silence(mask_quoted(parsed), parsed, 0, len(parsed), dead)
+    silence(mask_quoted(parsed), parsed, 0, len(parsed), dead, {})
     out = list(command)
     for start, end in dead:
         blank(out, start, end)
