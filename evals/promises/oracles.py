@@ -5239,7 +5239,7 @@ def plan_invocation(argv):
     """(playbook, step) when argv requests a plan or step, else None."""
     run = python_run(argv)
     if run and run[0] == "script":
-        at = argv.index(run[1])
+        at = argv.index(run[1]) if run[1] in argv else 0
     elif run == ("module", "runpy") or (run is None and argv and argv[0].startswith("$")):
         at = next((i for i, word in enumerate(argv[1:], 1) if not word.startswith("-") and word != "runpy"), 0)
     else:

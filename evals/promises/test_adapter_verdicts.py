@@ -207,6 +207,10 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix, interpreter=interpreter)
                 self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_python_command_reading_its_script_from_stdin_grades_without_error(self):
+        result = self.routed(error=False, prefix="python3 <<'EOF'\nprint(1)\nEOF\n")
+        self.assertEqual(result["verdict"], PASS, result)
+
     def test_a_trailing_comment_is_not_a_redirect(self):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
