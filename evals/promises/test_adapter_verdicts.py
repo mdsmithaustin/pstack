@@ -78,7 +78,7 @@ def codex_trace(commands):
             "x_entry_injections": lead["injected"]}
 
 
-def hermes_trace(test, views):
+def hermes_trace(test, views, *, shown_path=None):
     """A Hermes root session in state.db that calls skill_view with each of `views`, harvested by `hermes.harvest`."""
     root = test_hermes.owned_directory(test, "hermes-loads-")
     project = root / "w/p"
@@ -94,7 +94,7 @@ def hermes_trace(test, views):
     for n, arguments in enumerate(views):
         skill_dir = project / ".hermes/skills" / arguments["name"]
         (skill_dir / "references").mkdir(parents=True, exist_ok=True)
-        shown = skill_dir / arguments.get("file_path", "SKILL.md")
+        shown = skill_dir / (shown_path or arguments.get("file_path", "SKILL.md"))
         shown.write_text("# figure-it-out\n")
         db.message("root", "assistant", calls=[test_hermes.tool_call(f"c{n}", "skill_view", **arguments)])
         db.message("root", "tool", json.dumps({"skill_dir": str(skill_dir), "content": shown.read_text()}), call_id=f"c{n}", tool_name="skill_view")
@@ -716,6 +716,11 @@ class LoadDetection(unittest.TestCase):
             with self.subTest(file_path=file_path):
                 trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": file_path}])
                 self.assertEqual(self.load(trace)["verdict"], PASS)
+
+    def test_a_hermes_view_with_a_non_string_path_defaults_to_skill_md(self):
+        trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": 17}], shown_path="SKILL.md")
+        result = self.load(trace)
+        self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_skill_call_with_a_stray_non_string_file_path_grades_without_error(self):
         session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")

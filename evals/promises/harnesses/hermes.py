@@ -146,7 +146,8 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
         directory = classify_path(result["skill_dir"], cwd, fixture)
         evidence.append(directory)
         if directory["disposition"] != "unavailable":
-            classify(args.get("file_path") or "SKILL.md", directory["spelling"])
+            file_path = args.get("file_path")
+            classify(file_path if isinstance(file_path, str) and file_path else "SKILL.md", directory["spelling"])
     elif name == "terminal" and args.get("command"):
         base = args.get("workdir") or cwd
         for segment in re.split(r"&&|\|\||;|\||\n", args["command"]):
