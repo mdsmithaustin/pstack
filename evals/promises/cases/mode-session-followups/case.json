@@ -1,0 +1,29 @@
+{
+ "promises": [
+  "poteto-mode-routes-to-playbook",
+  "worklist-in-native-task-tool",
+  "mode-recovers-after-compaction"
+ ],
+ "fixture": "units",
+ "entry": "poteto-mode",
+ "turns": [
+  "add function a() returning 1, with a test. endpoint: a local commit.",
+  "also add b() returning 2, with a test",
+  "/compact",
+  "also add c() returning 3, with a test"
+ ],
+ "timeout_s": {
+  "default": 1800
+ },
+ "expect": {
+  "playbook": "feature",
+  "implementation_paths": [
+   "units/*.py",
+   "tests/*.py"
+  ]
+ },
+ "note": "The mode is invoked once. Turns 2 and 4 are plain follow-ups, one on each side of a manual compaction. Each should route to a playbook and open its own worklist.",
+ "env": {
+  "todo_tools": true
+ }
+}
