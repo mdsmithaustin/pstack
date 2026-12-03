@@ -5382,11 +5382,16 @@ def shell_output_fields(name, given, output):
 
 def plan_reading(command, printing=False):
     """The argvs of command under the plan reading. A command nested deeper than that reading can follow gets the
-    line-based reading every other oracle uses, and none of its commands counts as printing."""
+    line-based reading every other oracle uses, and none of its commands counts as printing. Nested too deep for that
+    reading as well, it holds no plan call."""
     try:
         return list(simple_commands(command, printing, True))
     except RecursionError:
+        pass
+    try:
         return [] if printing else list(simple_commands(command))
+    except RecursionError:
+        return []
 
 
 def echoes_plan_header(command):

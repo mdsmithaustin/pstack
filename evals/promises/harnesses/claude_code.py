@@ -724,7 +724,7 @@ def native_worklist(events):
         if event["kind"] != "tool_call":
             continue
         name, given = event["name"], event["input"]
-        description = given.get("description")
+        description = given.get("description") if isinstance(given, dict) else None
         if not isinstance(description, str):
             description = ""
         if name == "TodoWrite":
