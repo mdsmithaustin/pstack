@@ -78,7 +78,7 @@ ASK_TOOLS = {"AskUserQuestion", "ask_user", "request_user_input", "request_user_
 PRIVATE_PREFIXES = (".claude/", ".agents/", ".codex/", ".hermes/", ".grok/", ".git/")
 CACHE_PATH = re.compile(r"(?:^|/)(?:__pycache__|\.pytest_cache)(?:/|$)|\.pyc$|(?:^|/)node_modules/\.cache(?:/|$)")
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
-PLAN_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+PLAN_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)([A-Za-z_][\w.+-]*)\1")
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree"}
 GIT_HISTORY_COMMANDS = {"commit", "merge", "cherry-pick"}
 GIT_NO_WRITE_FLAGS = {"--abort", "--dry-run", "--quit"}
@@ -259,8 +259,14 @@ def steps_in_order(items, shape, start=1):
     return matched, missing, verbatim
 
 
+def item_description(item):
+    """An item's description when the tool call gave text, else nothing."""
+    description = item.get("description")
+    return description if isinstance(description, str) else ""
+
+
 def worklist_item_record(item):
-    return "\n".join(part for part in (item.get("text"), item.get("description")) if part)
+    return "\n".join(part for part in (item.get("text"), item_description(item)) if part)
 
 
 def compact_feature_plan(items):
@@ -617,7 +623,7 @@ class View:
                 for field in READ_TOOLS[name]:
                     value = given.get(field)
                     if isinstance(value, str) and value:
-                        rel = skill_load(value, given.get("file_path")) if name in SKILL_LOAD_TOOLS else skill_rel(value)
+                        rel = skill_load(value, given.get("file_path") if name == "skill_view" else None) if name in SKILL_LOAD_TOOLS else skill_rel(value)
                         if rel:
                             out.append((call.get("seq"), rel, self.read_returned(call)))
                         break
@@ -1547,7 +1553,7 @@ def playbook_instructions(view):
 
 def described_skip(item):
     """A skip the lead states in an item's description. Text in backticks quotes the plan's template, so it states nothing."""
-    return bool(SKIP_MARK.search(BACKTICK_SPAN.sub(" ", item.get("description") or "")))
+    return bool(SKIP_MARK.search(BACKTICK_SPAN.sub(" ", item_description(item))))
 
 
 @oracle("skipped-step-stays-in-worklist")
@@ -4478,7 +4484,7 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
         ok = result.get("ok") is not False if result is not None else (True if not by_return and view.read_returned(call) else None)
         head = (result or {}).get("output_head") or ""
         if name in SKILL_LOAD_TOOLS:
-            if skill_load(str(given.get("skill") or given.get("name") or ""), given.get("file_path")) == rel:
+            if skill_load(str(given.get("skill") or given.get("name") or ""), given.get("file_path") if name == "skill_view" else None) == rel:
                 out.append((seq, "skill-tool", False if SKILL_REFUSAL.search(head) else ok, head[:300]))
         elif name in READ_TOOLS:
             path = next((given[f] for f in READ_TOOLS[name] if isinstance(given.get(f), str)), "")
@@ -5301,8 +5307,7 @@ PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
 PLAN_HELP_FLAGS = {"-h", "--help"}
 ARGUMENT_READERS = {"rg", "grep", "egrep", "fgrep", "ag", "ls", "cat", "bat", "less", "more", "head", "tail", "wc", "file", "stat",
-                    "test", "[", "echo", "printf", "sed", "awk", "git", "diff", "cp", "mv", "rm", "chmod", "touch",
-                    "which", "open", "code", "vim", "nano", "realpath", "readlink", "basename", "dirname", "sha256sum", "shasum"}
+                    "echo", "printf", "sed", "diff", "which", "realpath", "readlink", "basename", "dirname"}
 PLAN_HEADER = re.compile(r'^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)|^\{\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]', re.M)
 OUTPUT_HEAD = 400
 TRUNK_BRANCHES = {"main", "master"}
