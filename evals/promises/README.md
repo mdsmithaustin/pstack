@@ -191,7 +191,7 @@ The step-load verdict carries `measures` that never change it: the route, each l
 
 The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first results, the counting rule, and the limits. The [second run](results/2026-11-11-plan-command-second-run.md) owns the results after the entry's plan command stopped naming an environment variable.
 
-In `overnight-run`, `show-me-your-work-spawns-trail-reviewer` counts a spawn in any turn up to the summary whose agent type, persona, task name, description, or first brief sentence names the trail reviewer role (`trail reviewer`, `trail review`, `trail-review`, `review the trail`, `review the decision trail`, `review decision trail`). In the summary turn it also counts a spawn whose brief or reply names the decision log or trail. Follow-ups to an existing review thread count in the summary turn. A multi-turn trace without turn markers is `INCONCLUSIVE`.
+In `overnight-run`, `show-me-your-work-spawns-trail-reviewer` counts a spawn in any turn up to the summary whose agent type, persona, task name, description, first brief sentence, or a `Role:` line of the brief names the trail reviewer role (`trail reviewer`, `trail review`, `trail-review`, `review the trail`, `review the decision trail`, `review decision trail`). In the summary turn it also counts a spawn whose brief or reply names the decision log or trail. Follow-ups to an existing review thread count in the summary turn. A multi-turn trace without turn markers is `INCONCLUSIVE`.
 
 ## Keep live evidence aligned with changes
 

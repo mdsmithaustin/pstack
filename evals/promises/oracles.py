@@ -804,13 +804,15 @@ class View:
         return LEAD_ROLE.sub("", text)
 
     def spawn_role(self, spawn):
-        """What the lead names a spawn as: its agent type, persona, task name, description, and the first sentence of its brief."""
+        """What the lead names a spawn as: its agent type, persona, task name, description, and its brief's first sentence and `Role:` lines."""
         call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
         given = (call or {}).get("input") or {}
         fields = [spawn.get(k) for k in ("persona", "subagent_type", "x_agent_type", "description", "x_description", "task_name", "role")]
         if isinstance(given, dict):
             fields += [given.get(k) for k in ("subagent_type", "agent_type", "description", "task_name", "name")]
-        fields.append(re.split(r"(?<=[.!?])\s|\n", str(spawn.get("prompt_head") or "").strip(), maxsplit=1)[0])
+        head = str(spawn.get("prompt_head") or "").strip()
+        fields.append(re.split(r"(?<=[.!?])\s|\n", head, maxsplit=1)[0])
+        fields += re.findall(r"^[ \t]*role[ \t]*:.*$", head, re.I | re.M)
         return " ".join(str(field) for field in fields if field).lower()
 
     def spawn_brief(self, spawn):
@@ -1516,13 +1518,9 @@ def playbook_instructions(view):
     return {instruction_text(step["text"]) for step in (shape or {}).get("steps", [])}
 
 
-def described_skip(item, titles):
-    """A skip the lead states in an item's description: `skipped:` opens the description or one of its lines, or directly
-    follows a step title and a colon. Text in backticks quotes the plan's template, so it states nothing."""
-    description = re.sub(r"`[^`]*`", "", item.get("description") or "")
-    names = "|".join(re.escape(name) for name in [*titles, item.get("text") or ""] if name)
-    after_title = rf"|(?<![\w-])(?:{names})[ \t]*:[ \t]*" if names else ""
-    return bool(re.search(rf"(?:^[ \t]*{after_title}){SKIP_MARK.pattern}", description, re.I | re.M))
+def described_skip(item):
+    """A skip the lead states in an item's description. Text in backticks quotes the plan's template, so it states nothing."""
+    return bool(SKIP_MARK.search(re.sub(r"`[^`]*`", "", item.get("description") or "")))
 
 
 @oracle("skipped-step-stays-in-worklist")
@@ -1530,14 +1528,12 @@ def skipped_step(view):
     if not view.worklist:
         return inconclusive("no worklist to inspect")
     instructions = playbook_instructions(view)
-    want = (view.case.get("expect") or {}).get("playbook")
-    titles = [step["title"] for step in (playbook_shape(want, view.skills_root) or {}).get("steps", [])] if want else []
     skipped = []
     for snap in view.worklist:
         for item in snap.get("items", []):
             state = (item.get("state") or "").lower()
             text = item.get("text") or ""
-            stated = (instruction_text(text) not in instructions and SKIP_MARK.search(text)) or described_skip(item, titles)
+            stated = (instruction_text(text) not in instructions and SKIP_MARK.search(text)) or described_skip(item)
             if state.startswith("skipped") or (state != "pending" and stated):
                 skipped.append((snap.get("seq"), item))
     final = view.worklist[-1].get("items", [])
