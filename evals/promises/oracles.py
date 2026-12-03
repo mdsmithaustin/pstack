@@ -1517,12 +1517,12 @@ def playbook_instructions(view):
 
 
 def described_skip(item, titles):
-    """A skip the lead states in an item's description: `skipped:` opens the description or one of its lines, or follows a
-    step title and a colon there. Text in backticks quotes the plan's template, so it states nothing."""
+    """A skip the lead states in an item's description: `skipped:` opens the description or one of its lines, or directly
+    follows a step title and a colon. Text in backticks quotes the plan's template, so it states nothing."""
     description = re.sub(r"`[^`]*`", "", item.get("description") or "")
     names = "|".join(re.escape(name) for name in [*titles, item.get("text") or ""] if name)
-    label = rf"(?:(?:{names})[ \t]*:[ \t]*)?" if names else ""
-    return bool(re.search(rf"^[ \t]*{label}{SKIP_MARK.pattern}", description, re.I | re.M))
+    after_title = rf"|(?<![\w-])(?:{names})[ \t]*:[ \t]*" if names else ""
+    return bool(re.search(rf"(?:^[ \t]*{after_title}){SKIP_MARK.pattern}", description, re.I | re.M))
 
 
 @oracle("skipped-step-stays-in-worklist")
