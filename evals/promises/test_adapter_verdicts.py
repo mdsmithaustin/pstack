@@ -164,7 +164,8 @@ class TaskDescription(unittest.TestCase):
 
     def test_a_description_stating_the_skip_records_it(self):
         for description in ("skipped: one established shape", "Designed: skipped: one established shape",
-                            "Risk is low.\nskipped: no remote to publish to"):
+                            "Risk is low.\nskipped: no remote to publish to",
+                            "Listed the open edges as gaps. Designed: skipped: one established shape."):
             with self.subTest(description=description):
                 result = self.skip_graded(description, "completed")
                 self.assertEqual(result["verdict"], PASS, result)
