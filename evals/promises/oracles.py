@@ -1276,7 +1276,7 @@ def route_verdict(view):
         return inconclusive("run ended before any playbook read or worklist", *evidence)
     hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb else []
     if hidden:
-        return inconclusive(f"the plan.py {want} call at seq {hidden[0]} succeeded, but this trace records no plan headers and keeps "
+        return inconclusive(f"the plan.py {want} call at seq {hidden[0]} returned, but this trace records no plan headers and keeps "
                             f"a full {OUTPUT_HEAD}-character output head with none, so the header may lie past it", *evidence)
     return failed(f"no read of {want} and no worklist carrying it", *evidence)
 
@@ -5283,7 +5283,18 @@ def plan_calls(view, playbook):
         printing = any(plan_invocation(argv) == (playbook, None) for argv in simple_commands(command, printing=True))
         credited = printing and not echoes_plan_header(command)
         recorded = result.get("plan_headers")
-        headers = plan_headers(head) if recorded is None else recorded
+        if recorded is None:
+            header_output = head
+            if name == "terminal" and view.harness == "hermes":
+                try:
+                    wrapper = json.loads(kept)
+                except json.JSONDecodeError:
+                    wrapper = None
+                if isinstance(wrapper, dict) and isinstance(wrapper.get("output"), str):
+                    header_output = wrapper["output"]
+            headers = plan_headers(header_output)
+        else:
+            headers = recorded
         header_at = headers.index(playbook) if credited and playbook in headers else None
         hidden = (credited and recorded is None and header_at is None and len(kept) >= OUTPUT_HEAD
                   and result.get("seq") is not None)

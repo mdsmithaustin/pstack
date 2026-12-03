@@ -357,7 +357,12 @@ class PlanHeaderPastOutputHead(unittest.TestCase):
         for suffix, output in (("", self.HEADER), (" --json", '{\n  "playbook": "feature",\n  "route": "standard"\n}')):
             with self.subTest(suffix=suffix):
                 content = json.dumps({"output": output, "exit_code": 0, "error": None})
-                result = self.route(hermes_terminal_trace(self, f"{self.PLAN} --harness hermes{suffix}", content))
+                trace = hermes_terminal_trace(self, f"{self.PLAN} --harness hermes{suffix}", content)
+                result = self.route(trace)
+                self.assertEqual(result["verdict"], PASS, result)
+                for event in trace["events"]:
+                    event.pop("plan_headers", None)
+                result = self.route(trace)
                 self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_trace_recorded_without_header_detection_is_inconclusive_when_its_head_is_full(self):
@@ -372,6 +377,8 @@ class PlanHeaderPastOutputHead(unittest.TestCase):
                     event.pop("plan_headers", None)
                 result = self.route(trace)
                 self.assertEqual(result["verdict"], expected, result)
+                if expected == INCONCLUSIVE:
+                    self.assertIn(" returned,", result["failures"][0])
 
 
 class TrailReviewerTurn(unittest.TestCase):
