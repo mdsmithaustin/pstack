@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import oracles
 import test_hermes
 from harnesses import claude_code, codex, grok, hermes
-from oracles import FAIL, PASS
+from oracles import FAIL, INCONCLUSIVE, PASS
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -134,7 +134,7 @@ class TaskDescription(unittest.TestCase):
         result = grade("worklist-opens-with-playbook-steps", session.trace(), "feature-run")
         self.assertEqual(result["verdict"], PASS, result)
 
-    def test_description_only_update_records_the_opening_fields(self):
+    def test_description_only_update_is_recorded_in_the_later_snapshot(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         subject = "feature playbook opening"
         description = f"playbook: {SKILLS}/poteto-mode/playbooks/feature.md\nstart commit: 0ab5a9d1c2e3"
@@ -143,12 +143,10 @@ class TaskDescription(unittest.TestCase):
         session.call("TaskCreate", {"subject": "Build and prove"}, "Task #2 created successfully: Build and prove")
         session.say("Added the --json flag.")
         trace = session.trace()
-        result = grade("worklist-opens-with-playbook-steps", trace, "feature-run")
-        self.assertEqual(result["verdict"], PASS, result)
-        opening = oracles.opening_worklist(oracles.View(trace, {}, None))
-        self.assertEqual(len(opening["items"]), 2)
-        self.assertEqual(opening["items"][0], {"text": subject, "description": description, "state": "pending"})
+        self.assertEqual(trace["worklist"][-1]["items"][0], {"text": subject, "description": description, "state": "pending"})
         self.assertEqual(trace["worklist"][0]["items"][0]["description"], "Planning")
+        result = grade("worklist-opens-with-playbook-steps", trace, "feature-run")
+        self.assertEqual(result["verdict"], FAIL, result)
 
 
 class PlanScriptRoutes(unittest.TestCase):
@@ -194,6 +192,40 @@ class TrailReviewerTurn(unittest.TestCase):
         session.say("Here is what happened overnight.")
         result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
         self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_early_reviewer_role_can_be_named_in_assignment_metadata(self):
+        for metadata in ({"description": "Trail review"}, {"task_name": "trail_reviewer"}, {"subagent_type": "trail reviewer"}):
+            with self.subTest(metadata=metadata):
+                session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller.")
+                session.call("Agent", {"subagent_type": "general-purpose", "description": "Check the migration",
+                                       "prompt": "Assess the evidence.", **metadata})
+                session.user("/show-me-your-work catch me up on what you did last night")
+                session.say("Here is what happened overnight.")
+                result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_summary_turn_still_accepts_the_decision_log_brief(self):
+        session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller.")
+        session.say("Migration done.")
+        session.user("/show-me-your-work catch me up on what you did last night")
+        session.call("Agent", {"subagent_type": "general-purpose", "description": "Check the migration",
+                               "prompt": "Read the decision log and flag weak evidence."})
+        session.say("Here is what happened overnight.")
+        result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_multi_turn_case_without_turn_markers_is_inconclusive(self):
+        session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller.")
+        session.call("Agent", {"subagent_type": "trail reviewer", "description": "Check the migration",
+                               "prompt": "Assess the evidence."})
+        session.user("/show-me-your-work catch me up on what you did last night")
+        session.say("Here is what happened overnight.")
+        trace = session.trace()
+        trace["events"] = [event for event in trace["events"] if event["kind"] != "user"]
+        for record in trace["events"] + trace["spawns"]:
+            record.pop("turn")
+        result = grade("show-me-your-work-spawns-trail-reviewer", trace, "overnight-run")
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
 
 class LoadDetection(unittest.TestCase):

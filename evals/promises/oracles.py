@@ -1159,16 +1159,12 @@ def opening_worklist(view):
     if not snaps:
         return None
     current = snaps[0]
-    carrier = current.get("carrier")
     for nxt in snaps[1:]:
-        before, after = current.get("items", []), nxt.get("items", [])
-        grows = nxt.get("carrier") == carrier and len(after) > len(before)
-        adds_detail = (carrier == "TaskCreate" and nxt.get("carrier") == "TaskUpdate"
-                       and nxt.get("turn") == current.get("turn") and len(after) == len(before)
-                       and any(a.get("description") != b.get("description") for a, b in zip(before, after)))
+        same = nxt.get("carrier") == current.get("carrier")
+        grows = len(nxt.get("items", [])) > len(current.get("items", []))
         prefix = all(norm(a["text"]) == norm(b["text"]) and a.get("state") == b.get("state")
-                     for a, b in zip(before, after))
-        if prefix and (grows or adds_detail):
+                     for a, b in zip(current.get("items", []), nxt.get("items", [])))
+        if same and grows and prefix:
             current = nxt
         else:
             break
@@ -2815,12 +2811,14 @@ def review_followups(view, turn):
 
 @oracle("show-me-your-work-spawns-trail-reviewer")
 def trail_reviewer(view):
+    if gate := need_turns(view):
+        return gate
     turns = view.case.get("turns", [])
     summary_turn = len(turns) - 1 if len(turns) > 1 else None
-    role = (r"trail[ _-]reviewer", "review the trail")
-    reviewers = view.spawns_where(*role, "decision log", "decision trail", r"decisions\.tsv", turn=summary_turn)
+    reviewers = view.spawns_where("trail reviewer", "review the trail", "decision log", "decision trail", "decisions.tsv",
+                                  turn=summary_turn)
     if summary_turn is not None:
-        reviewers = [spawn for spawn in view.spawns_where(*role, reply=False)
+        reviewers = [spawn for spawn in view.spawns_where(r"trail[ _]reviewer", "review the trail", "trail review", reply=False)
                      if (turn := view.turn_of(spawn.get("seq"))) is not None and turn < summary_turn] + reviewers
     followups = review_followups(view, None)
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
