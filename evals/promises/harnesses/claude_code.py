@@ -799,7 +799,8 @@ def spawns(events, session_dir, evidence):
         prompt = given.get("prompt", "")
         persona = agent_type if agent_type and not agent_effort else None
         if agent_effort:
-            persona = next((p for p in ("poteto-agent", "comment-sicko") if p in prompt), None)
+            opening = live.without_clauses(prompt)[:2000]
+            persona = next((p for p in ("poteto-agent", "comment-sicko") if p in opening), None)
         transcript = Path(str(meta_path).removesuffix(".meta.json") + ".jsonl") if meta_path else None
         child_path = Path(str(relative).removesuffix(".meta.json") + ".jsonl") if relative else None
         child = _jsonl(evidence[child_path]) if child_path in evidence else None

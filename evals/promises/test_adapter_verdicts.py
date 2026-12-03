@@ -208,6 +208,13 @@ class ClausesFirstBriefs(unittest.TestCase):
         self.same_with_clauses("persona-delivery-hermes-grok", "feature-run", INCONCLUSIVE, "/poteto-mode add a --json flag to tally",
                                [delegate], "Added the --json flag.", harnesses=("grok", "hermes"))
 
+    def test_claude_effort_agent_reads_persona_within_the_window_after_clauses(self):
+        session = ClaudeSession("Add a --json flag to tally.")
+        for brief in (BRIEFING, "Review tally.".ljust(2000) + " Do not use poteto-agent."):
+            session.call("Agent", {"subagent_type": "pstack-effort-high", "prompt": CLAUSES + brief})
+        session.say("Done.")
+        self.assertEqual([spawn["persona"] for spawn in session.trace()["spawns"]], ["poteto-agent", None])
+
     def test_a_hermes_persona_briefing_in_the_context_after_the_goal(self):
         context = lambda clauses: clauses + BRIEFING + "\nWork in tally/__main__.py."
         verdicts = [grade("persona-delivery-hermes-grok", hermes_delegations(
@@ -221,6 +228,14 @@ class ClausesFirstBriefs(unittest.TestCase):
             with self.subTest(harness=harness):
                 spawn = self.trace(harness, "go", [("Overnight check", brief, False)], "done")["spawns"][0]
                 self.assertTrue(spawn["prompt_head"].lstrip().startswith("You are the trail reviewer"), spawn["prompt_head"])
+
+    def test_the_recorded_head_keeps_lead_bullets_adjacent_to_the_clauses(self):
+        scope = "- Scope: implement the status column in roster/members.py"
+        brief = CLAUSES + scope + "\n- Add a test for the new column."
+        for harness in ("claude-code", "grok", "codex", "hermes"):
+            with self.subTest(harness=harness):
+                spawn = self.trace(harness, "go", [("Status column", brief, False)], "done")["spawns"][0]
+                self.assertTrue(spawn["prompt_head"].startswith(scope), spawn["prompt_head"])
 
 
 class BriefPreamble(unittest.TestCase):

@@ -153,17 +153,26 @@ def listed_skills(text):
 
 # A delegate brief opens with the clauses `subagents.py clauses` prints, and a persona brief with the installed skill paths
 # block `subagents.py brief` prints. Both are known from the generator's own output, not a copy of today's wording.
-CLAUSES_OPENING = f"- {subagents.HARNESS_SKILL_READ_RULE}"
-CLAUSE_LINES = re.compile(r"(?:- [^\n]*(?:\n|$))+")
+CLAUSE_BLOCK = re.compile(
+    rf"- {re.escape(subagents.HARNESS_SKILL_READ_RULE)}\n"
+    rf"(?:- [^\n]*\n)*?- {re.escape(subagents.CLAUSES_CLOSING)}(?:\n|$)"
+)
 SKILL_PATHS_OPENING = subagents.render_brief(subagents.load_roles(ROOT / "skills/pstack-harness")[0], ROOT / "skills").partition("\n\n")[0] + "\n\n"
 BRIEF_HEAD = 300
 
 
+def without_clauses(brief):
+    text = brief.lstrip()
+    match = CLAUSE_BLOCK.match(text)
+    return text[match.end():] if match else brief
+
+
 def without_preamble(brief):
     """The brief after the clauses and the installed skill paths block at its top, in either order. Otherwise the brief."""
+    remainder = without_clauses(brief)
+    if remainder != brief:
+        return without_preamble(remainder)
     text = brief.lstrip()
-    if text.startswith(CLAUSES_OPENING):
-        return without_preamble(text[CLAUSE_LINES.match(text).end():])
     if text.startswith(SKILL_PATHS_OPENING):
         return without_preamble(text[len(SKILL_PATHS_OPENING):].partition("\n\n")[2])
     return brief
