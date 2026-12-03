@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 import live
+from oracles import shell_output_fields
 from harnesses.hermes_evidence import (HermesEvidence, RunBinding, NativeSetup, NativeTurn,
     IncompleteEvidence, thaw, TOOLSETS, USER_HERMES)
 
@@ -236,8 +237,10 @@ def walk(messages, session, fixture, path_evidence):
             name, args, single = pending.get(m["tool_call_id"], (m["tool_name"] or "unknown", {}, False))
             content = m["content"] or ""
             result = parse_json(content)
+            output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **({"id": m["tool_call_id"]} if single else {})}, tool_reads(name, args, result, cwd, fixture, path_evidence), result)
+                    **shell_output_fields(name, args, output), **({"id": m["tool_call_id"]} if single else {})},
+                   tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
 
 def first_user_text(messages, session):

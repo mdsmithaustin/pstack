@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import live
+from oracles import shell_output_fields
 from harnesses.login import Login, LoginRequired, check_status
 
 SKILLS_DIR = ".claude/skills"
@@ -687,7 +688,7 @@ def tag_turns(rows):
 
 def lead_events(rows, boundaries=None):
     events = []
-    names = {}
+    names, inputs = {}, {}
 
     def add(turn, event):
         events.append({"seq": len(events), "turn": turn, **event})
@@ -705,12 +706,12 @@ def lead_events(rows, boundaries=None):
             continue
         for block in blocks(entry):
             if block.get("type") == "tool_use":
-                names[block["id"]] = block["name"]
+                names[block["id"]], inputs[block["id"]] = block["name"], block.get("input", {})
                 add(turn, {"kind": "tool_call", "name": block["name"], "input": block.get("input", {}), "id": block["id"]})
             elif block.get("type") == "tool_result":
-                add(turn, {"kind": "tool_result", "name": names.get(block.get("tool_use_id"), "?"),
-                           "ok": not block.get("is_error", False), "output_head": result_text(block)[:400],
-                           "id": block.get("tool_use_id")})
+                name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
+                add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
+                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
     return events

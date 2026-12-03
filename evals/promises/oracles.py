@@ -1268,6 +1268,10 @@ def route_verdict(view):
         return passed(*evidence)
     if len(view.tool_calls) < 3 and view.killed:
         return inconclusive("run ended before any playbook read or worklist", *evidence)
+    hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb else []
+    if hidden:
+        return inconclusive(f"the plan.py {want} call at seq {hidden[0]} succeeded, but this trace records no plan headers and keeps "
+                            f"a full {OUTPUT_HEAD}-character output head with none, so the header may lie past it", *evidence)
     return failed(f"no read of {want} and no worklist carrying it", *evidence)
 
 
@@ -5188,6 +5192,8 @@ PLAN_ROUTE = re.compile(r"^route: (pending|lightweight|standard|intensive)\b", r
 PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
 PLAN_HELP_FLAGS = {"-h", "--help"}
+PLAN_HEADER = re.compile(r'^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)|^\{\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]', re.M)
+OUTPUT_HEAD = 400
 TRUNK_BRANCHES = {"main", "master"}
 REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
@@ -5213,6 +5219,17 @@ def plan_invocation(argv):
     return playbook, step
 
 
+def plan_headers(text):
+    """The playbooks whose plan header starts a line of text, in printed order."""
+    return list(dict.fromkeys(name or json_name for name, json_name in PLAN_HEADER.findall(text)))
+
+
+def shell_output_fields(name, given, output):
+    """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
+    command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
+    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, simple_commands(command))) else {}
+
+
 def echoes_plan_header(command):
     """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header."""
     texts = [body for _, body in heredoc_bodies(command)]
@@ -5231,21 +5248,24 @@ def plan_calls(view, playbook):
         found = [hit for argv in simple_commands(command) if (hit := plan_invocation(argv)) and hit[0] == playbook]
         if not found:
             continue
-        result = view.results_for(call)
-        head = ((result or {}).get("output_head") or "").replace("\\n", "\n")
+        result = view.results_for(call) or {}
+        kept = result.get("output_head") or ""
+        head = kept.replace("\\n", "\n")
         routes = [route for block in re.split(r"\bplaybook: (?=[a-z-]+ \()", head)[1:] if block.startswith(playbook + " ")
                   for route in PLAN_ROUTE.findall(block)]
         prints = sum(step is None for _, step in found)
         steps = [step for _, step in found if step is not None]
         route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
-        stem = re.escape(playbook)
         printing = any(plan_invocation(argv) == (playbook, None) for argv in simple_commands(command, printing=True))
-        header = printing and not echoes_plan_header(command) and re.search(
-            rf'^playbook: {stem}(?: \(|[ \t]*$)|^\{{\s*"playbook"\s*:\s*"{stem}"\s*[,}}]', head, re.M
-        )
-        out.append({"seq": call.get("seq"), "returned": (result or {}).get("seq"), "ok": (result or {}).get("ok"),
+        credited = printing and not echoes_plan_header(command)
+        recorded = result.get("plan_headers")
+        headers = plan_headers(head) if recorded is None else recorded
+        header_at = headers.index(playbook) if credited and playbook in headers else None
+        hidden = (credited and recorded is None and header_at is None and len(kept) >= OUTPUT_HEAD
+                  and result.get("ok") is not False and result.get("seq") is not None)
+        out.append({"seq": call.get("seq"), "returned": result.get("seq"), "ok": result.get("ok"),
                     "steps": steps, "prints_plan": prints > 0, "route": route,
-                    "printed_header": bool(header), "header_at": header.start() if header else None})
+                    "printed_header": header_at is not None, "header_at": header_at, "header_hidden": hidden})
     return out
 
 
