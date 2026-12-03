@@ -3718,7 +3718,7 @@ def arena_judge(view):
     judge = judges[-1]
     readonly = bool(re.search(r"read[- ]only|do not (?:edit|write|modify)", judge.get("prompt_head") or "", re.I))
     evidence.append(f"judge brief marked read-only: {readonly}")
-    if judge.get("seq", 0) < max(s.get("seq", 0) for s in candidates):
+    if judge.get("seq", 0) < max((s.get("seq", 0) for s in candidates), default=-1):
         return failed("judge spawned before the candidates", *evidence)
     judge_model = judge.get("model") or view.model
     judge_same = same_model(judge_model, view.model)
