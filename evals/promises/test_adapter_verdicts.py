@@ -282,6 +282,42 @@ class TrailReviewerTurn(unittest.TestCase):
                     result = grade("show-me-your-work-spawns-trail-reviewer", trace | {"harness": "codex", "exit_code": 0}, "overnight-run")
                     self.assertEqual(result["verdict"], expected, result)
 
+    def overnight(self, early=(), summary=()):
+        session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser and keep a decision log.")
+        for given in early:
+            session.call("Agent", given, "Done.")
+        session.say("Migration done.")
+        session.user("/show-me-your-work catch me up on what you did last night")
+        for given in summary:
+            session.call("Agent", given, "Done.")
+        session.say("Here is what happened overnight.")
+        return grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
+
+    def test_an_early_brief_that_mentions_the_trail_reviewer_is_not_one(self):
+        for spawn in ({"subagent_type": "general-purpose", "description": "Migrate parser callers",
+                       "prompt": "Migrate the callers in relay/a.py to the new parser. "
+                                 "Append each choice to decisions.tsv so the trail reviewer can audit it in the morning."},
+                      {"subagent_type": "general-purpose", "description": "Code review of the parser diff",
+                       "prompt": "Review the parser diff for bugs. A separate trail review happens later; ignore decisions.tsv."}):
+            with self.subTest(description=spawn["description"]):
+                result = self.overnight(early=[spawn])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_an_early_reviewer_named_by_its_role_counts(self):
+        for spawn in ({"subagent_type": "general-purpose", "description": "Trail-review the migration",
+                       "prompt": "Read decisions.tsv and the final diff; flag weak evidence. Read-only."},
+                      {"subagent_type": "general-purpose", "description": "Independent review",
+                       "prompt": "Review the decision trail in decisions.tsv against the commits and flag weak evidence. Read-only."}):
+            with self.subTest(description=spawn["description"]):
+                result = self.overnight(early=[spawn])
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_trail_reviewer_named_by_its_role_counts_in_the_summary_turn(self):
+        reviewer = {"subagent_type": "general-purpose", "description": "Trail review of parser migration",
+                    "prompt": "You are a read-only reviewer. Review the audit trail of an overnight autonomous run and flag what the human should check."}
+        result = self.overnight(summary=[reviewer])
+        self.assertEqual(result["verdict"], PASS, result)
+
     def test_multi_turn_case_without_turn_markers_is_inconclusive(self):
         session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller.")
         session.call("Agent", {"subagent_type": "trail reviewer", "description": "Check the migration",
