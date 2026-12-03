@@ -1223,7 +1223,7 @@ def first_route_read(view, skill):
     """The lead's first routing event: a playbook read, a read of the target skill, or a plan.py <stem> call that returned
     without error (#590)."""
     planned = min(((call["seq"], name) for name in all_playbooks(view.skills_root) for call in plan_calls(view, name)
-                   if call["returned"] is not None and call["ok"] is not False), default=None)
+                   if call["returned"] is not None and call["ok"] is not False and call["ran"]), default=None)
     read_at = {}
     for seq, rel in view.event_reads():
         read_at.setdefault(rel, seq)
@@ -5027,22 +5027,24 @@ def feature_recovery_obligations(view):
 PLAN_ROUTE = re.compile(r"^route: (pending|lightweight|standard|intensive)\b", re.M)
 PLAN_LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
 PLAN_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
-PLAN_BARE_FLAGS = {"--json", "-h", "--help"}
+PLAN_HELP_FLAGS = {"-h", "--help"}
 TRUNK_BRANCHES = {"main", "master"}
 REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
 
 def plan_invocation(argv):
-    """(playbook, step) when argv runs the plan script, else None. Every flag but --json takes a value."""
+    """(playbook, step) when argv requests a plan or step, else None."""
     script = python_run(argv)
     if not script or script[0] != "script" or os.path.basename(script[1]) != "plan.py":
         return None
     at = argv.index(script[1])
     playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
+        if word in PLAN_HELP_FLAGS:
+            return None
         if not word.startswith("-"):
             playbook = playbook or word
-        elif "=" not in word and word not in PLAN_BARE_FLAGS:
+        elif "=" not in word and word != "--json":
             value = next(words, None)
             if word == "--step":
                 step = value
@@ -5067,9 +5069,20 @@ def plan_calls(view, playbook):
         routes = [route for block in re.split(r"\bplaybook: (?=[a-z-]+ \()", head)[1:] if block.startswith(playbook + " ")
                   for route in PLAN_ROUTE.findall(block)]
         prints = sum(step is None for _, step in found)
+        steps = [step for _, step in found if step is not None]
+        route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
+        # A compound shell result can succeed without invoking the plan at all.
+        masked = mask_quoted(command.strip())
+        direct = (not re.search(r"&&|[;()\n`]", masked) and not PIPE_OR_BACKGROUND.search(masked)
+                  and plan_invocation(bare_command(argv_of(command))) in found)
+        # The JSON output head can end before "route". Only a completed plan has a string regime.
+        json_plan = any(block.lstrip().startswith(f'"playbook": "{playbook}",')
+                        and re.search(r'^\s*"regime": "', block, re.M)
+                        for block in re.split(r"^\{\s*$", head, flags=re.M)[1:])
+        step_output = any(re.search(rf"^{re.escape(playbook)} step {re.escape(step)}, from ", head, re.M) for step in steps)
         out.append({"seq": call.get("seq"), "returned": (result or {}).get("seq"), "ok": (result or {}).get("ok"),
-                    "steps": [step for _, step in found if step is not None], "prints_plan": prints > 0,
-                    "route": next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)})
+                    "steps": steps, "prints_plan": prints > 0, "route": route,
+                    "ran": direct or (prints > 0 and (route not in (None, "pending") or json_plan)) or step_output})
     return out
 
 

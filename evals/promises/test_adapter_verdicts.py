@@ -152,10 +152,12 @@ class TaskDescription(unittest.TestCase):
 class PlanScriptRoutes(unittest.TestCase):
     """A plan.py <stem> call that returned without error is a routing event, as the 2026-11-25 screen's filed rule defines one."""
 
-    def routed(self, error):
+    def routed(self, error, prefix="", suffix="", output=None):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
-        printed = "Traceback: no such playbook" if error else f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard"
-        session.call("Bash", {"command": f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"}, printed, error=error)
+        if output is None:
+            output = "Traceback: no such playbook" if error else f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard"
+        invocation = f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
+        session.call("Bash", {"command": prefix + invocation + suffix}, output, error=error)
         session.call("Edit", {"file_path": f"{CWD}/tally/__main__.py", "old_string": "a", "new_string": "b"})
         session.say("Added the --json flag.")
         return grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
@@ -168,6 +170,14 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=True)
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_a_compound_command_with_plan_output_routes(self):
+        result = self.routed(error=False, prefix="true && ")
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_direct_plan_call_with_redirected_output_routes(self):
+        result = self.routed(error=False, suffix=" >/dev/null", output="")
+        self.assertEqual(result["verdict"], PASS, result)
+
     def test_printing_a_plan_command_does_not_route(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         invocation = f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"
@@ -175,6 +185,12 @@ class PlanScriptRoutes(unittest.TestCase):
         session.say("Added the --json flag.")
         result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
         self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_successful_shell_results_without_a_plan_do_not_route(self):
+        help_result = self.routed(error=False, suffix=" --help", output="usage: plan.py [-h] playbook")
+        self.assertEqual(help_result["verdict"], FAIL, help_result)
+        skipped_result = self.routed(error=False, prefix="true || ", output="")
+        self.assertEqual(skipped_result["verdict"], FAIL, skipped_result)
 
 
 class TrailReviewerTurn(unittest.TestCase):
