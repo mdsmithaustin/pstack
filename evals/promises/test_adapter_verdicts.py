@@ -229,6 +229,26 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, suffix="  # route -> steps")
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_heredoc_quotes_and_shell_comments_do_not_change_plan_credit(self):
+        for prefix, suffix in (
+            ("cat > notes.md <<'EOF'\nDon't forget\nEOF\n", " # route -> steps"),
+            ('cat > notes.md <<-EOF\n\tAn unpaired "\n\tEOF\n', "\n# playbook: feature"),
+            ("cat > notes.md <<FIRST <<SECOND\nfirst\nFIRST\nDon't forget\nSECOND\n", " # route -> steps"),
+            ("# fake <<EOF\nprintf '%s' '<<EOF' >/dev/null\n", " # route -> steps"),
+            ("bash <<'SCRIPT'\n# playbook: feature\n", "\nSCRIPT"),
+        ):
+            with self.subTest(prefix=prefix, suffix=suffix):
+                result = self.routed(error=False, prefix=prefix, suffix=suffix)
+                self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_heredoc_that_carries_a_competing_header_does_not_route(self):
+        result = self.routed(error=False, prefix="cat <<'EOF'\nplaybook: feature\nEOF\n")
+        self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_skipped_shell_heredoc_does_not_route(self):
+        result = self.routed(error=False, prefix="false && bash <<'SCRIPT'\n", suffix="\nSCRIPT\ncat existing-plan.txt")
+        self.assertEqual(result["verdict"], FAIL, result)
+
     def test_a_command_that_only_names_the_plan_script_routes_nowhere(self):
         for command in ("rg -n route {plan}", "ls -l {plan}", "printf '%s\\n' {plan} feature"):
             with self.subTest(command=command):

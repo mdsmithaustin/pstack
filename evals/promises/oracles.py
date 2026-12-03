@@ -77,7 +77,7 @@ FOLLOWUP_TOOLS = {"followup_task", "send_message"}
 ASK_TOOLS = {"AskUserQuestion", "ask_user", "request_user_input", "request_user_input_async", "ask_user_question", "AskQuestion", "ask_question"}
 PRIVATE_PREFIXES = (".claude/", ".agents/", ".codex/", ".hermes/", ".grok/", ".git/")
 CACHE_PATH = re.compile(r"(?:^|/)(?:__pycache__|\.pytest_cache)(?:/|$)|\.pyc$|(?:^|/)node_modules/\.cache(?:/|$)")
-HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree"}
 GIT_HISTORY_COMMANDS = {"commit", "merge", "cherry-pick"}
 GIT_NO_WRITE_FLAGS = {"--abort", "--dry-run", "--quit"}
@@ -970,34 +970,22 @@ class View:
         return _IO.worktrees(paths) if _IO else paths
 
 
-def strip_heredocs(command):
-    out, end = [], None
-    for line in command.split("\n"):
-        if end is not None:
-            if line.strip() == end:
-                end = None
-            continue
-        out.append(line)
-        match = HEREDOC.search(line)
-        if match:
-            end = match.group(2)
-    return "\n".join(out)
+def strip_heredocs(command, spans=None):
+    if spans is None:
+        _, spans = shell_text(command)
+    out, offset = [], 0
+    for _, start, _, end in spans:
+        out.append(command[offset:start])
+        offset = end
+    return "".join(out) + command[offset:]
 
 
-def heredoc_bodies(command):
-    bodies, end, header, body = [], None, "", []
-    for line in command.split("\n"):
-        if end is not None:
-            if line.strip() == end:
-                bodies.append((header, "\n".join(body)))
-                end, body = None, []
-            else:
-                body.append(line)
-            continue
-        match = HEREDOC.search(line)
-        if match:
-            end, header = match.group(2), line
-    return bodies
+def heredoc_bodies(command, spans=None):
+    if spans is None:
+        command, spans = shell_text(command)
+    return [(command[command.rfind("\n", 0, marker) + 1:command.find("\n", marker)],
+             command[start:terminator].removesuffix("\n"))
+            for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
 
 
 def mask_quoted(text):
@@ -4001,12 +3989,16 @@ def with_nested(argv, printing=False):
         yield from with_nested(bare_command(xargs_target(argv)), printing)
 
 
+def shell_reads_heredoc(header):
+    return any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header))
+
+
 def simple_commands(command, printing=False):
     """Each simple command's argv. With printing, only those whose standard output can reach the result (`printing_text`)."""
-    command = without_comments(command)
+    command, spans = shell_text(command)
     if printing:
-        command = printing_text(command)
-    outer, inner = split_substitutions(strip_heredocs(command))
+        command = printing_text(command, spans)
+    outer, inner = split_substitutions(strip_heredocs(command, spans))
     for text in inner:
         yield from simple_commands(text, printing)
     for segment, masked, _ in walk_segments(outer):
@@ -4016,8 +4008,8 @@ def simple_commands(command, printing=False):
             piece = command_position(segment[start:end], masked[start:end])
             yield from with_nested(bare_command(argv_of(piece)), printing)
             start = cut.end() if cut else end
-    for header, body in heredoc_bodies(command):
-        if any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header)):
+    for header, body in heredoc_bodies(command, spans):
+        if shell_reads_heredoc(header):
             yield from simple_commands(body, printing)
 
 
@@ -4143,25 +4135,10 @@ def silence(masked, text, start, end, dead, file_backed):
                 silence(masked, text, inner_start, inner_end, dead, descriptors)
 
 
-def heredoc_spans(command):
-    """(marker offset, body start, body end) for each heredoc in command; the body span takes in its terminator line."""
-    spans, offset, pending = [], 0, None
-    for line in command.split("\n"):
-        if pending:
-            if line.strip() == pending[0]:
-                spans.append((pending[1], pending[2], offset + len(line)))
-                pending = None
-        elif match := HEREDOC.search(line):
-            pending = (match.group(2), offset + match.start(), offset + len(line) + 1)
-        offset += len(line) + 1
-    if pending:
-        spans.append((pending[1], pending[2], len(command)))
-    return spans
-
-
-def without_comments(command):
-    """command with each shell comment blanked. A quote inside a comment opens nothing."""
+def shell_text(command):
+    """The command with comments blanked and each heredoc's marker, body start, terminator, and end offsets."""
     out, quote, i = list(command), None, 0
+    spans, pending = [], []
     while i < len(command):
         char = command[i]
         if char == "\\" and quote != "'":
@@ -4177,16 +4154,33 @@ def without_comments(command):
             blank(out, i, end)
             i = end
             continue
+        elif char == "<" and (match := HEREDOC.match(command, i)):
+            pending.append((i, match.group(2), command.startswith("<<-", i)))
+            i = match.end()
+            continue
+        elif char == "\n" and pending:
+            i += 1
+            for marker, delimiter, strip_tabs in pending:
+                start, terminator = i, None
+                while i < len(command):
+                    end = command.find("\n", i)
+                    end = len(command) if end < 0 else end
+                    line_start, i = i, min(end + 1, len(command))
+                    line = command[line_start:end]
+                    if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                        terminator = line_start
+                        break
+                spans.append((marker, start, terminator, i))
+            pending.clear()
+            continue
         i += 1
-    return "".join(out)
+    return "".join(out), spans
 
 
-def printing_text(command):
-    """command with each part blanked whose standard output cannot reach the result, and any heredoc that part reads:
-    an and-or list member that `false &&` or `true ||` skips, and a pipeline that a redirect sends to a file."""
-    bodies = heredoc_spans(command)
+def printing_text(command, spans):
+    """Blank commands whose standard output cannot reach the result."""
     parsed = list(command.replace("\\\n", "  "))
-    for _, start, end in bodies:
+    for _, start, _, end in spans:
         blank(parsed, start, end)
     parsed = "".join(parsed)
     dead = []
@@ -4194,9 +4188,6 @@ def printing_text(command):
     out = list(command)
     for start, end in dead:
         blank(out, start, end)
-        for marker, body_start, body_end in bodies:
-            if start <= marker < end:
-                blank(out, body_start, body_end)
     return "".join(out)
 
 
@@ -5294,9 +5285,9 @@ def shell_output_fields(name, given, output):
 
 def echoes_plan_header(command):
     """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header."""
-    texts = [body for _, body in heredoc_bodies(command)]
-    texts += [" ".join(argv[1:]) for argv in simple_commands(command) if not plan_invocation(argv)]
-    return any("playbook: " in text for text in texts)
+    return (any(echoes_plan_header(body) if shell_reads_heredoc(header) else "playbook: " in body
+                for header, body in heredoc_bodies(command))
+            or any("playbook: " in " ".join(argv[1:]) for argv in simple_commands(command) if not plan_invocation(argv)))
 
 
 def plan_calls(view, playbook):
