@@ -1049,7 +1049,7 @@ def heredoc_bodies(command, spans=None):
             for marker, start, terminator, _ in spans if terminator is not None and command.startswith("<<", marker)]
 
 
-def mask_quoted(text):
+def mask_quoted(text, *, plan=False):
     masked, stack, i = [], [], 0
     while i < len(text):
         char, quote = text[i], stack[-1] if stack and stack[-1] != "(" else None
@@ -1064,6 +1064,10 @@ def mask_quoted(text):
                 stack.pop()
             masked.append(char if char == quote else "_")
         else:
+            if plan and char == "\\":
+                masked.append("_" * len(text[i:i + 2]))
+                i += 2
+                continue
             if char in "'\"":
                 stack.append(char)
             elif char == "(" and stack:
@@ -1075,8 +1079,8 @@ def mask_quoted(text):
     return "".join(masked)
 
 
-def shell_segments(command):
-    masked = mask_quoted(command)
+def shell_segments(command, *, plan=False):
+    masked = mask_quoted(command, plan=plan)
     segments, start = [], 0
     for separator in re.finditer(r"&&|\|\||;|\n", masked):
         segments.append((command[start:separator.start()], masked[start:separator.start()]))
@@ -1109,9 +1113,9 @@ def under(base, target):
     return target if not base or target.startswith(("/", "$", "~")) else f"{base}/{target}"
 
 
-def walk_segments(command):
+def walk_segments(command, *, plan=False):
     base, outer = "", []
-    for segment, masked in shell_segments(command):
+    for segment, masked in shell_segments(command, plan=plan):
         start = 0
         for paren in [*re.finditer(r"[()]", masked), None]:
             end = paren.start() if paren else len(masked)
@@ -4065,7 +4069,7 @@ def simple_commands(command, printing=False, plan=False):
     outer, inner = split_substitutions(strip_heredocs(command, spans))
     for text in inner:
         yield from simple_commands(text, printing, plan)
-    for segment, masked, _ in walk_segments(outer):
+    for segment, masked, _ in walk_segments(outer, plan=plan or printing):
         start = 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
@@ -4271,7 +4275,7 @@ def printing_text(command, spans):
         blank(parsed, start, end)
     parsed = "".join(parsed)
     dead = []
-    silence(mask_quoted(parsed), parsed, 0, len(parsed), dead, {})
+    silence(mask_quoted(parsed, plan=True), parsed, 0, len(parsed), dead, {})
     out = list(command)
     for start, end in dead:
         blank(out, start, end)

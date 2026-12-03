@@ -237,6 +237,15 @@ class PlanScriptRoutes(unittest.TestCase):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix)
                 self.assertEqual(result["verdict"], PASS, result)
 
+    def test_find_exec_with_a_quoted_plan_path_and_escaped_terminator_routes(self):
+        plan = '"/w/skills with spaces/poteto-mode/scripts/plan.py"'
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("Bash", {"command": f"find . -maxdepth 0 -exec python3 {plan} feature \\;"},
+                     "playbook: feature (playbooks/feature.md)\nroute: standard")
+        session.say("Added the --json flag.")
+        result = grade("feature-prompt-routes-to-feature", session.trace(), "route-feature")
+        self.assertEqual(result["verdict"], PASS, result)
+
     def test_a_plan_call_launched_through_git_routes(self):
         for prefix in ("git bisect run ", "git submodule foreach "):
             with self.subTest(prefix=prefix):
