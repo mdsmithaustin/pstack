@@ -159,11 +159,15 @@ class TaskDescription(unittest.TestCase):
         return grade("skipped-step-stays-in-worklist", session.trace(), "feature-run")
 
     def test_a_description_quoting_the_plan_skip_line_records_no_skip(self):
-        result = self.skip_graded("Designed: `skipped: one established shape` only when that is true. Otherwise raise the route.", "in_progress")
-        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        for delimiter in ("`", "``", "```"):
+            with self.subTest(delimiter=delimiter):
+                result = self.skip_graded(f"Designed: {delimiter}skipped: one established shape{delimiter} only when that is true.",
+                                          "in_progress")
+                self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
     def test_a_description_stating_the_skip_records_it(self):
         for description in ("skipped: one established shape", "Designed: skipped: one established shape",
+                            "Template: ``skipped: <reason>``. Designed: skipped: one established shape.",
                             "Risk is low.\nskipped: no remote to publish to",
                             "Listed the open edges as gaps. Designed: skipped: one established shape."):
             with self.subTest(description=description):
@@ -214,6 +218,15 @@ class PlanScriptRoutes(unittest.TestCase):
     def test_a_direct_plan_call_with_redirected_output_does_not_route(self):
         result = self.routed(error=False, suffix=" >/dev/null", output="")
         self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_stdout_duplication_uses_the_descriptor_destination_at_that_point(self):
+        for suffix, expected in ((" 3>descriptor.txt >&3; cat descriptor.txt", FAIL),
+                                 (" 3>descriptor.txt 1>&3; cat descriptor.txt", FAIL),
+                                 (" 3>&1 >descriptor.txt >&3", PASS),
+                                 (" 3>descriptor.txt", PASS)):
+            with self.subTest(suffix=suffix):
+                result = self.routed(error=False, suffix=suffix)
+                self.assertEqual(result["verdict"], expected, result)
 
     def test_a_pending_plan_with_a_header_routes(self):
         result = self.routed(error=True, output=f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: pending")
@@ -425,6 +438,13 @@ class TrailReviewerTurn(unittest.TestCase):
         reviewer = {"subagent_type": "general-purpose", "description": "Independent review",
                     "prompt": "Independently review the parser migration decision trail and final git evidence.\n"
                               "Role: trail reviewer.\nRead-only. Flag weak evidence."}
+        result = self.overnight(early=[reviewer])
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_an_early_reviewer_named_after_the_brief_preview_counts(self):
+        reviewer = {"subagent_type": "general-purpose", "description": "Independent review",
+                    "prompt": "Check the evidence independently.\n" + "Use the synthetic migration records. " * 8
+                              + "\nRole: trail reviewer.\nRead-only."}
         result = self.overnight(early=[reviewer])
         self.assertEqual(result["verdict"], PASS, result)
 

@@ -55,6 +55,7 @@ STEP_LINE = re.compile(r"^(\d+)\. ")
 ITEM_NUMBER = re.compile(r"^\s*(\d+)[.)]\s+")
 SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 SKIP_MARK = re.compile(r"skipped:\s*(?!<reason>)\S", re.I)
+BACKTICK_SPAN = re.compile(r"(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)", re.S)
 
 READ_TOOLS = {"Read": ("file_path",), "read_file": ("target_file", "path", "file_path"),
               "view_file": ("path", "file_path"), "skill_view": ("name",), "Skill": ("skill",), "view": ("path",)}
@@ -808,11 +809,14 @@ class View:
         call = next((c for c in self.tool_calls if str(c.get("seq")) == str(spawn.get("seq"))), None)
         given = (call or {}).get("input") or {}
         fields = [spawn.get(k) for k in ("persona", "subagent_type", "x_agent_type", "description", "x_description", "task_name", "role")]
+        brief = spawn.get("prompt_head") or ""
         if isinstance(given, dict):
             fields += [given.get(k) for k in ("subagent_type", "agent_type", "description", "task_name", "name")]
-        head = str(spawn.get("prompt_head") or "").strip()
-        fields.append(re.split(r"(?<=[.!?])\s|\n", head, maxsplit=1)[0])
-        fields += re.findall(r"^[ \t]*role[ \t]*:.*$", head, re.I | re.M)
+            if not spawn.get("x_prompt_encrypted"):
+                brief = given.get("message") or given.get("prompt") or brief
+        brief = str(brief).strip()
+        fields.append(re.split(r"(?<=[.!?])\s|\n", brief, maxsplit=1)[0])
+        fields += re.findall(r"^[ \t]*role[ \t]*:.*$", brief, re.I | re.M)
         return " ".join(str(field) for field in fields if field).lower()
 
     def spawn_brief(self, spawn):
@@ -1520,7 +1524,7 @@ def playbook_instructions(view):
 
 def described_skip(item):
     """A skip the lead states in an item's description. Text in backticks quotes the plan's template, so it states nothing."""
-    return bool(SKIP_MARK.search(re.sub(r"`[^`]*`", "", item.get("description") or "")))
+    return bool(SKIP_MARK.search(BACKTICK_SPAN.sub(" ", item.get("description") or "")))
 
 
 @oracle("skipped-step-stays-in-worklist")
@@ -4006,7 +4010,7 @@ def simple_commands(command, printing=False):
 
 LIST_OPERATOR = re.compile(r"&&|\|\||;|\n|(?<![>&|])&(?![&>])")
 PIPE_STAGE = re.compile(r"(?<![>|])\|&?")
-STDOUT_REDIRECT = re.compile(r"(?:(?<![\w<>&])1|(?<![<>&])&|(?<![<>&\d]))(?:>>?|>\|)(?![&(>])")
+OUTPUT_REDIRECT = re.compile(r"(?<![\w<>&])(\d+|&)?(>>|>\||>&|>)(?![>(])[ \t]*([^\s<>;&|()]+)")
 STD_STREAMS = {"/dev/stdout", "/dev/stderr", "/dev/fd/1", "/dev/fd/2"}
 
 
@@ -4068,11 +4072,20 @@ def stdout_to_file(masked, text, start, end):
     flat = list(masked[start:end])
     for inner_start, inner_end in shell_groups(masked, start, end):
         blank(flat, inner_start - start, inner_end - start)
-    for redirect in STDOUT_REDIRECT.finditer("".join(flat)):
-        target = text[start + redirect.end():end].split(maxsplit=1)
-        if target and target[0].strip("'\"") not in STD_STREAMS:
-            return True
-    return False
+    file_backed = {}
+    for redirect in OUTPUT_REDIRECT.finditer("".join(flat)):
+        descriptor, operator, _ = redirect.groups()
+        a, b = redirect.span(3)
+        target = text[start + a:start + b].strip("'\"")
+        if operator == ">&" and target.isdecimal():
+            redirected = file_backed.get(target, False)
+        else:
+            redirected = target not in STD_STREAMS
+        if descriptor == "&" or (descriptor is None and operator == ">&" and not target.isdecimal() and target != "-"):
+            file_backed["1"] = file_backed["2"] = redirected
+        else:
+            file_backed[descriptor or "1"] = redirected
+    return file_backed.get("1", False)
 
 
 def static_status(text):
