@@ -170,6 +170,14 @@ class TaskDescription(unittest.TestCase):
                 result = self.skip_graded(description, "completed")
                 self.assertEqual(result["verdict"], PASS, result)
 
+    def test_a_skip_stated_in_mid_line_without_a_step_title_records_it(self):
+        for description in ("Shape is one function boundary. skipped: no second shape to weigh",
+                            "Local only (no remote). Skipped: Designed (one established shape), Planned (one unit).",
+                            "No remote, so push/PR skipped: no remote."):
+            with self.subTest(description=description):
+                result = self.skip_graded(description, "completed")
+                self.assertEqual(result["verdict"], PASS, result)
+
 
 class PlanScriptRoutes(unittest.TestCase):
     """A plan.py <stem> call routes when its returned output contains that plan's header."""
@@ -412,6 +420,20 @@ class TrailReviewerTurn(unittest.TestCase):
             with self.subTest(description=spawn["description"]):
                 result = self.overnight(early=[spawn])
                 self.assertEqual(result["verdict"], PASS, result)
+
+    def test_an_early_reviewer_named_on_a_role_line_of_its_brief_counts(self):
+        reviewer = {"subagent_type": "general-purpose", "description": "Independent review",
+                    "prompt": "Independently review the parser migration decision trail and final git evidence.\n"
+                              "Role: trail reviewer.\nRead-only. Flag weak evidence."}
+        result = self.overnight(early=[reviewer])
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_an_early_worker_told_another_agents_role_is_not_the_trail_reviewer(self):
+        worker = {"subagent_type": "general-purpose", "description": "Migrate parser callers",
+                  "prompt": "Migrate the callers in relay/a.py to the new parser.\n"
+                            "Role of the later audit: trail reviewer reads decisions.tsv, so log each choice."}
+        result = self.overnight(early=[worker])
+        self.assertEqual(result["verdict"], FAIL, result)
 
     def test_a_trail_reviewer_named_by_its_role_counts_in_the_summary_turn(self):
         reviewer = {"subagent_type": "general-purpose", "description": "Trail review of parser migration",
