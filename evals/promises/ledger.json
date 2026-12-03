@@ -4112,7 +4112,7 @@
   },
   "statechart-marks-states-and-numbers-bug-paths": {
    "check": "static",
-   "claim": "The chart marks TLA+ states according to the chart shape, and the report gives numbered shortest bug paths in the reader's words.",
+   "claim": "The chart marks rule-breaking TLA+ states by the skill's flat-chart and regions-chart rules, and the report gives numbered shortest bug paths in the reader's words.",
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
