@@ -3974,31 +3974,167 @@ def xargs_target(argv):
     return argv[i:]
 
 
-def with_nested(argv):
+def with_nested(argv, printing=False):
     if not argv:
         return
     yield argv
     inner = shell_payload(argv)
     if inner:
-        yield from simple_commands(inner)
+        yield from simple_commands(inner, printing)
     if os.path.basename(argv[0]) == "xargs":
-        yield from with_nested(bare_command(xargs_target(argv)))
+        yield from with_nested(bare_command(xargs_target(argv)), printing)
 
 
-def simple_commands(command):
+def simple_commands(command, printing=False):
+    """Each simple command's argv. With printing, only those whose standard output can reach the result (`printing_text`)."""
+    if printing:
+        command = printing_text(command)
     outer, inner = split_substitutions(strip_heredocs(command))
     for text in inner:
-        yield from simple_commands(text)
+        yield from simple_commands(text, printing)
     for segment, masked, _ in walk_segments(outer):
         start = 0
         for cut in [*PIPE_OR_BACKGROUND.finditer(masked), None]:
             end = cut.start() if cut else len(segment)
             piece = command_position(segment[start:end], masked[start:end])
-            yield from with_nested(bare_command(argv_of(piece)))
+            yield from with_nested(bare_command(argv_of(piece)), printing)
             start = cut.end() if cut else end
     for header, body in heredoc_bodies(command):
         if any(os.path.basename(argv[0]) in SHELL_NAMES for argv in simple_commands(header)):
-            yield from simple_commands(body)
+            yield from simple_commands(body, printing)
+
+
+LIST_OPERATOR = re.compile(r"&&|\|\||;|\n|(?<![>&|])&(?![&>])")
+PIPE_STAGE = re.compile(r"(?<![>|])\|&?")
+STDOUT_REDIRECT = re.compile(r"(?:(?<![\w<>&])1|(?<![<>&])&|(?<![<>&\d]))(?:>>?|>\|)(?![&(>])")
+STD_STREAMS = {"/dev/stdout", "/dev/stderr", "/dev/fd/1", "/dev/fd/2"}
+
+
+def blank(chars, start, end):
+    for i in range(start, end):
+        if chars[i] != "\n":
+            chars[i] = " "
+
+
+def group_delta(masked, i):
+    """+1 where a `(` or a `{` brace group opens at masked[i], -1 where one closes, else 0."""
+    char = masked[i]
+    if char in "()":
+        return 1 if char == "(" else -1
+    before, after = masked[i - 1] if i else " ", masked[i + 1] if i + 1 < len(masked) else " "
+    if char == "{" and before in " \t\n;&|(" and after in " \t\n":
+        return 1
+    if char == "}" and before in " \t\n;" and after in " \t\n;&|)<>":
+        return -1
+    return 0
+
+
+def top_level(masked, start, end, separator):
+    """(separator before, start, end) for each piece between start and end that `separator` splits outside any group."""
+    out, depth, before, at, i = [], 0, None, start, start
+    while i < end:
+        delta = group_delta(masked, i)
+        if delta:
+            depth = max(depth + delta, 0)
+        elif depth == 0 and (cut := separator.match(masked, i)) and not (cut.group() == "\n" and masked[at:i].rstrip().endswith("|")):
+            out.append((before, at, i))
+            before, i = cut.group(), cut.end()
+            while before in ("&&", "||") and i < end and masked[i] in " \t\n":
+                i += 1
+            at = i
+            continue
+        i += 1
+    out.append((before, at, end))
+    return out
+
+
+def shell_groups(masked, start, end):
+    """The interiors of the outermost `( )`, `$( )`, and `{ }` groups between start and end."""
+    out, depth, opened = [], 0, None
+    for i in range(start, end):
+        delta = group_delta(masked, i)
+        if delta > 0:
+            opened = i + 1 if depth == 0 else opened
+            depth += 1
+        elif delta < 0 and depth:
+            depth -= 1
+            if depth == 0:
+                out.append((opened, i))
+    return out
+
+
+def stdout_to_file(masked, text, start, end):
+    """Whether the stage between start and end sends its standard output to a file, by a redirect outside its groups."""
+    flat = list(masked[start:end])
+    for inner_start, inner_end in shell_groups(masked, start, end):
+        blank(flat, inner_start - start, inner_end - start)
+    for redirect in STDOUT_REDIRECT.finditer("".join(flat)):
+        target = text[start + redirect.end():end].split(maxsplit=1)
+        if target and target[0].strip("'\"") not in STD_STREAMS:
+            return True
+    return False
+
+
+def static_status(text):
+    words = argv_of(text)
+    return {"true": True, ":": True, "false": False}.get(words[0]) if len(words) == 1 else None
+
+
+def silence(masked, text, start, end, dead):
+    """Add to dead the spans between start and end that cannot print to the result."""
+    status = None
+    for before, at, stop in top_level(masked, start, end, LIST_OPERATOR):
+        if (before == "&&" and status is False) or (before == "||" and status is True):
+            dead.append((at, stop))
+            continue
+        ran = static_status(text[at:stop])
+        if before not in ("&&", "||") or status is (before == "&&"):
+            status = ran
+        else:
+            status = ran if ran is (before == "||") else None
+        stages = top_level(masked, at, stop, PIPE_STAGE)
+        sent = max((n for n, (_, a, b) in enumerate(stages) if stdout_to_file(masked, text, a, b)), default=-1)
+        for n, (_, a, b) in enumerate(stages):
+            if n <= sent:
+                dead.append((a, b))
+                continue
+            for inner_start, inner_end in shell_groups(masked, a, b):
+                silence(masked, text, inner_start, inner_end, dead)
+
+
+def heredoc_spans(command):
+    """(marker offset, body start, body end) for each heredoc in command; the body span takes in its terminator line."""
+    spans, offset, pending = [], 0, None
+    for line in command.split("\n"):
+        if pending:
+            if line.strip() == pending[0]:
+                spans.append((pending[1], pending[2], offset + len(line)))
+                pending = None
+        elif match := HEREDOC.search(line):
+            pending = (match.group(2), offset + match.start(), offset + len(line) + 1)
+        offset += len(line) + 1
+    if pending:
+        spans.append((pending[1], pending[2], len(command)))
+    return spans
+
+
+def printing_text(command):
+    """command with each part blanked whose standard output cannot reach the result, and any heredoc that part reads:
+    an and-or list member that `false &&` or `true ||` skips, and a pipeline that a redirect sends to a file."""
+    bodies = heredoc_spans(command)
+    parsed = list(command.replace("\\\n", "  "))
+    for _, start, end in bodies:
+        blank(parsed, start, end)
+    parsed = "".join(parsed)
+    dead = []
+    silence(mask_quoted(parsed), parsed, 0, len(parsed), dead)
+    out = list(command)
+    for start, end in dead:
+        blank(out, start, end)
+        for marker, body_start, body_end in bodies:
+            if start <= marker < end:
+                blank(out, body_start, body_end)
+    return "".join(out)
 
 
 def git_push_args(argv):
@@ -5077,6 +5213,13 @@ def plan_invocation(argv):
     return playbook, step
 
 
+def echoes_plan_header(command):
+    """Whether a command other than plan.py carries `playbook: ` in its arguments or a heredoc, so it could print a header."""
+    texts = [body for _, body in heredoc_bodies(command)]
+    texts += [" ".join(argv[1:]) for argv in simple_commands(command) if not plan_invocation(argv)]
+    return any("playbook: " in text for text in texts)
+
+
 def plan_calls(view, playbook):
     """The lead's plan script calls for a playbook, in trace order. `route` is the route line in the recorded output head."""
     out = []
@@ -5096,7 +5239,8 @@ def plan_calls(view, playbook):
         steps = [step for _, step in found if step is not None]
         route = next((route for route in routes if route != "pending"), "pending" if routes and prints == 1 else None)
         stem = re.escape(playbook)
-        header = prints > 0 and re.search(
+        printing = any(plan_invocation(argv) == (playbook, None) for argv in simple_commands(command, printing=True))
+        header = printing and not echoes_plan_header(command) and re.search(
             rf'^playbook: {stem}(?: \(|[ \t]*$)|^\{{\s*"playbook"\s*:\s*"{stem}"\s*[,}}]', head, re.M
         )
         out.append({"seq": call.get("seq"), "returned": (result or {}).get("seq"), "ok": (result or {}).get("ok"),

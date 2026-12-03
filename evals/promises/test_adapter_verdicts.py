@@ -240,7 +240,8 @@ class PlanScriptRoutes(unittest.TestCase):
                                        ("true || ", "; printf 'playbook: feature (x)\\n'", "playbook: feature (x)"),
                                        ("", " > /tmp/p.txt; cat /tmp/old.txt", "playbook: feature (old)"),
                                        ("false && ", "; cat /tmp/old.txt", "playbook: feature (old)"),
-                                       ("true || ", "; cat /tmp/old.txt", "playbook: feature (old)")):
+                                       ("true || ", "; cat /tmp/old.txt", "playbook: feature (old)"),
+                                       ("", " |\n  head -5 > /tmp/p.txt; cat /tmp/old.txt", "playbook: feature (old)")):
             with self.subTest(prefix=prefix, suffix=suffix):
                 result = self.routed(error=False, prefix=prefix, suffix=suffix, output=header + "\n")
                 self.assertEqual(result["verdict"], FAIL, result)
