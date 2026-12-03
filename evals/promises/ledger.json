@@ -4051,19 +4051,19 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "For Lean 4, draws lemma dependencies and proof trees in plain English, flagging unproven gaps, failing steps, native code, and custom axioms."
+     "quote": "Report shortest bug paths for TLA+, and plain-English lemma graphs, proof trees, gaps, failing steps, native code, and custom axioms for Lean 4."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "`lemmas.mmd`: Angle 1 theorem dependency flowchart (`flowchart TD`), capped at 60 nodes."
+     "quote": "`lemmas.mmd` draws the theorem dependency `flowchart TD`, capped at 60 nodes."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "`proof.mmd`: Angle 2 proof tree (`flowchart TD`), written when the theorem has tactic steps and capped at 40 blocks."
+     "quote": "`proof.mmd` draws the proof tree `flowchart TD` when the theorem has tactic steps, capped at 40 blocks."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Exit `1`: audit finding (`sorry`, failing step in the target theorem, open goal, unchecked native code such as `native_decide` or `Lean.ofReduceBool`, or a custom axiom)."
+     "quote": "Exit `1` means an audit finding: `sorry`, a failing step in the target theorem, an open goal, unchecked native code such as `native_decide` or `Lean.ofReduceBool`, or a custom axiom."
     }
    ],
    "harness_sensitive": false,
@@ -4094,15 +4094,15 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "The chart shows how a TLA+ system moves between states or how a Lean 4 theorem is proved, in the words of the operator who must decide whether the behavior or proof is right."
+     "quote": "Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Label each state with what the operator can see or cares about, such as \"Paying\" or \"Lease held, write pending\"."
+     "quote": "Label states with what the operator sees or cares about, such as \"Paying\" or \"Lease held, write pending\", without variable names."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "To show the operator's words, the view exports `state(vars)`."
+     "quote": "Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape"
     }
    ],
    "harness_sensitive": false,
@@ -4112,23 +4112,23 @@
   },
   "statechart-marks-states-and-numbers-bug-paths": {
    "check": "static",
-   "claim": "The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words.",
+   "claim": "The chart marks rule-breaking TLA+ states by the skill's rules for flat charts, charts with parent states, and regions charts, and the report gives numbered shortest bug paths in the reader's words.",
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "For TLA+, checks rules with TLC and shows shortest bug paths."
+     "quote": "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Mermaid. Report shortest bug paths for TLA+"
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "In the chart, a state that breaks a rule has the class `breaks`."
+     "quote": "A state in a flat chart or a leaf state in a chart with parent states, including a fallback from parallel regions, gets `breaks` when every model state behind it breaks the same rule, and `mayBreak` when some break a rule but no one rule breaks in all of them."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Keep variable names out of labels."
+     "quote": "without variable names"
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each step label as the operator sees it happen"
+     "quote": "Write what the operator sees happen, such as \"you press play\" or \"the connect fails\", without code or TLA+ action names."
     }
    ],
    "harness_sensitive": false,
@@ -4144,11 +4144,11 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each rule that the operator agrees to as an INVARIANT."
+     "quote": "Write each rule the operator agrees to as an `INVARIANT`."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Never weaken a rule to make it hold."
+     "quote": "never weaken a rule to make it hold."
     }
    ],
    "harness_sensitive": false,
@@ -4162,11 +4162,11 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "When a TLA+ model describes code, replay each bug path against the real code, as a test or a live repro, one step for each action."
+     "quote": "When a TLA+ model describes code, replay each bug path against the real code as a test or live repro, one step per action."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "If a bug does not occur, treat the model as wrong until you show that it is not."
+     "quote": "If a bug does not occur, treat the model as wrong until you prove otherwise."
     }
    ],
    "harness_sensitive": false,
@@ -11662,6 +11662,15 @@
    ],
    "text": "This is the payoff for everything before it."
   },
+  "b4e791a76f7b": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "statechart-marks-states-and-numbers-bug-paths",
+   "sources": [
+    "port"
+   ],
+   "text": "The report gives the shortest bug paths in the reader's words, and the skill explains the [chart's marking rules](../../skills/statechart/SKILL.md#read-the-tla-report)."
+  },
   "b599dd5aad9a": {
    "also": [
     "comment-sicko-keep-list"
@@ -13780,12 +13789,13 @@
    "text": "That's the guide."
   },
   "e96967fa8e02": {
-   "class": "promise",
+   "class": "substituted",
    "file": "06-verify-and-ship.md",
-   "promise": "statechart-marks-states-and-numbers-bug-paths",
+   "ported_as": [
+    "b4e791a76f7b"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words."
   },
