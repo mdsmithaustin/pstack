@@ -1,6 +1,7 @@
 import ast
 import bisect
 import json
+import math
 import os
 import re
 import shlex
@@ -317,6 +318,7 @@ SHELL_WORD = re.compile(rf"""(?:{SHELL_LITERAL}|[^\s"'\\|;&<>])+""")
 
 
 BRACE_LISTS_EXPANDED = 6
+BRACE_WORDS_EXPANDED = 256
 
 
 def line_count(value):
@@ -335,10 +337,11 @@ def line_count(value):
 
 def brace_words(word):
     """The words shell brace expansion makes of word: `a/{b,c}/d` gives `a/b/d` and `a/c/d`. A word with more than
-    BRACE_LISTS_EXPANDED lists stays as written, since each list multiplies the words."""
+    BRACE_LISTS_EXPANDED lists, or one that would make more than BRACE_WORDS_EXPANDED words, stays as written."""
     unquoted = re.sub(SHELL_LITERAL, lambda literal: "\0" * len(literal[0]), word)
     match = BRACE_LIST.search(unquoted)
-    if not match or len(BRACE_LIST.findall(unquoted)) > BRACE_LISTS_EXPANDED:
+    lists = BRACE_LIST.findall(unquoted)
+    if not match or len(lists) > BRACE_LISTS_EXPANDED or math.prod(len(items.split(",")) for items in lists) > BRACE_WORDS_EXPANDED:
         return [word]
     return [w for part in match.group(1).split(",") for w in brace_words(word[:match.start()] + part + word[match.end():])]
 

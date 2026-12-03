@@ -314,7 +314,7 @@ A heredoc body is input to the command that opens it. If that command is a shell
 
 A search can earn credit when it prints matching lines. Count, filename-only, and quiet options suppress credit, including when a viewer pipes its output into that search. Piping a viewer into `wc` also suppresses credit. The grader interprets options for each search command. For example, `rg -L` follows symlinks and can show matching lines, while `grep -L` prints filenames. In `grep -e -c feature.md` and `grep -- -c feature.md`, `-c` is the pattern. The first command takes it as the value of `-e`, and the second ends option parsing at `--`.
 
-The grader expands unquoted brace lists in shell reads. For example, `cat .agents/skills/{deslop,figure-it-out}/SKILL.md` can earn whole-file load credit for both skills on Codex. A word with more than six brace lists is left as written.
+The grader expands unquoted brace lists in shell reads. For example, `cat .agents/skills/{deslop,figure-it-out}/SKILL.md` can earn whole-file load credit for both skills on Codex. A word with more than six brace lists, or one that would expand to more than 256 words, is left as written.
 
 A failed shell call loses otherwise eligible credit only when a single viewer names a single file, after any leading `cd`. The trace records one result for the whole call. If a later command or another file caused the failure, the viewer may already have shown the skill file.
 
