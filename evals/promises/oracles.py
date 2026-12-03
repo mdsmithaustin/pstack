@@ -4010,7 +4010,7 @@ def simple_commands(command, printing=False):
 
 LIST_OPERATOR = re.compile(r"&&|\|\||;|\n|(?<![>&|])&(?![&>])")
 PIPE_STAGE = re.compile(r"(?<![>|])\|&?")
-OUTPUT_REDIRECT = re.compile(r"(?<![\w<>&])(\d+|&)?(>>|>\||>&|>)(?![>(])[ \t]*([^\s<>;&|()]+)")
+OUTPUT_REDIRECT = re.compile(r"(?<![<>])((?<![^ \t\n;|&()<>])\d+|&)?(>>|>\||>&|>)(?![>(])[ \t]*([^\s<>;&|()]+)")
 STD_STREAMS = {"/dev/stdout", "/dev/stderr", "/dev/fd/1", "/dev/fd/2"}
 
 
@@ -5271,7 +5271,7 @@ def plan_calls(view, playbook):
         headers = plan_headers(head) if recorded is None else recorded
         header_at = headers.index(playbook) if credited and playbook in headers else None
         hidden = (credited and recorded is None and header_at is None and len(kept) >= OUTPUT_HEAD
-                  and result.get("ok") is not False and result.get("seq") is not None)
+                  and result.get("seq") is not None)
         out.append({"seq": call.get("seq"), "returned": result.get("seq"), "ok": result.get("ok"),
                     "steps": steps, "prints_plan": prints > 0, "route": route,
                     "printed_header": header_at is not None, "header_at": header_at, "header_hidden": hidden})

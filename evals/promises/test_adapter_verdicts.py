@@ -219,6 +219,11 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, suffix=" >/dev/null", output="")
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_an_attached_stdout_redirect_does_not_route(self):
+        result = self.routed(error=False, suffix=" --json>attached.json; cat attached.json",
+                             output='{\n  "playbook": "feature",\n  "route": "standard"\n}')
+        self.assertEqual(result["verdict"], FAIL, result)
+
     def test_stdout_duplication_uses_the_descriptor_destination_at_that_point(self):
         for suffix, expected in ((" 3>descriptor.txt >&3; cat descriptor.txt", FAIL),
                                  (" 3>descriptor.txt 1>&3; cat descriptor.txt", FAIL),
@@ -304,9 +309,9 @@ class PlanHeaderPastOutputHead(unittest.TestCase):
     NOISE = "".join(f"{i:040x} commit message number {i}\n" for i in range(8))
     HEADER = f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard\n"
 
-    def claude(self, output):
+    def claude(self, output, error=False):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
-        session.call("Bash", {"command": self.COMMAND}, output)
+        session.call("Bash", {"command": self.COMMAND}, output, error=error)
         session.say("Added the --json flag.")
         return session.trace()
 
@@ -333,9 +338,13 @@ class PlanHeaderPastOutputHead(unittest.TestCase):
                 self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_trace_recorded_without_header_detection_is_inconclusive_when_its_head_is_full(self):
-        for output, expected in ((self.NOISE + self.HEADER, INCONCLUSIVE), ("a\nb\n", FAIL)):
-            with self.subTest(expected=expected):
-                trace = self.claude(output)
+        pending = self.HEADER.replace("route: standard", "route: pending")
+        for output, error, expected in ((self.NOISE + self.HEADER, False, INCONCLUSIVE),
+                                        (self.NOISE + pending, True, INCONCLUSIVE),
+                                        ("a\nb\n", False, FAIL),
+                                        ("a\nb\n", True, FAIL)):
+            with self.subTest(error=error, expected=expected):
+                trace = self.claude(output, error=error)
                 for event in trace["events"]:
                     event.pop("plan_headers", None)
                 result = self.route(trace)
