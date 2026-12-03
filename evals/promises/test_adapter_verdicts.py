@@ -734,6 +734,22 @@ class LoadDetection(unittest.TestCase):
         session.say("Working through the night.")
         self.assertEqual(self.load(session.trace())["verdict"], PASS)
 
+    def test_a_read_with_a_malformed_offset_or_limit_grades_without_error(self):
+        for extra in ({"offset": "abc"}, {"limit": "all"}, {"offset": [1]}, {"limit": {"n": 2}}, {"offset": "1.5"}):
+            with self.subTest(extra=extra):
+                session = ClaudeSession("/poteto-mode im going to bed. migrate every caller to the new parser.")
+                session.call("Read", {"file_path": str(self.SKILL)} | extra, "InputValidationError: offset", error=True)
+                session.say("Working through the night.")
+                self.assertEqual(self.load(session.trace())["verdict"], FAIL)
+
+    def test_a_word_with_many_brace_lists_grades_without_error(self):
+        trace = codex_trace([("cat " + "{a,b}" * 1000, "cat: no such file")])
+        self.assertEqual(self.load(trace)["verdict"], FAIL)
+
+    def test_a_hermes_view_of_skill_md_in_another_letter_case_is_a_load(self):
+        trace = hermes_trace(self, [{"name": "figure-it-out", "file_path": "skill.md"}])
+        self.assertEqual(self.load(trace)["verdict"], PASS)
+
     def test_a_codex_brace_list_read_loads_every_listed_skill(self):
         trace = codex_trace([("cat .agents/skills/{deslop,figure-it-out}/SKILL.md", self.SKILL.read_text(encoding="utf-8"))])
         self.assertEqual(self.load(trace)["verdict"], PASS)
