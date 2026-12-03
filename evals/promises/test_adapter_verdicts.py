@@ -174,6 +174,13 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, prefix="true && ", output="ready\nplaybook: feature")
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_two_plans_in_one_call_route_to_the_one_printed_first(self):
+        investigation = f"python3 {SKILLS}/poteto-mode/scripts/plan.py investigation --harness claude-code && "
+        result = self.routed(error=False, prefix=investigation,
+                             output="playbook: investigation (playbooks/investigation.md)\nplaybook: feature (playbooks/feature.md)")
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertIn("lead opened investigation before feature", result["failures"])
+
     def test_a_direct_plan_call_with_redirected_output_does_not_route(self):
         result = self.routed(error=False, suffix=" >/dev/null", output="")
         self.assertEqual(result["verdict"], FAIL, result)
