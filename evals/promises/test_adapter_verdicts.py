@@ -140,7 +140,7 @@ class TaskDescription(unittest.TestCase):
     def test_a_tool_call_whose_input_is_not_an_object_leaves_the_worklist_readable(self):
         for given in (None, "", [], "**/*.py", 7):
             with self.subTest(given=given), tempfile.TemporaryDirectory() as directory:
-                root = Path(directory)
+                root = Path(directory).resolve()
                 case = live.load_case("feature-run")
                 run = live.Run(root, "claude-code", case, "0" * 40, 60)
                 run.project.mkdir(parents=True)
@@ -307,6 +307,13 @@ class PlanScriptRoutes(unittest.TestCase):
         result = self.routed(error=False, prefix="".join(f"bash <<'A{i}'\n" for i in range(1000)),
                              suffix="\n" + "".join(f"A{i}\n" for i in reversed(range(1000))))
         self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_hash_inside_backticks_or_a_parameter_expansion_starts_no_comment(self):
+        for prefix in ("echo `echo # x`; ", "a=`true # c`; true && ", "l='a # b'; echo ${l%% #*}; ", "x='a #'; echo ${x/ #/y}; ",
+                       "echo ${x:- #}; ", "echo \"`echo '\"'`\" 'a # b'\n"):
+            with self.subTest(prefix=prefix):
+                result = self.routed(error=False, prefix=prefix)
+                self.assertEqual(result["verdict"], PASS, result)
 
     def test_line_continuations_preserve_plan_arguments(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
