@@ -816,7 +816,7 @@ class View:
                 brief = given.get("message") or given.get("prompt") or brief
         brief = str(brief).strip()
         fields.append(re.split(r"(?<=[.!?])\s|\n", brief, maxsplit=1)[0])
-        fields += re.findall(r"^[ \t]*role[ \t]*:.*$", brief, re.I | re.M)
+        fields += ROLE_LINE.findall(brief) + list(spawn.get("x_role_lines") or [])
         return " ".join(str(field) for field in fields if field).lower()
 
     def spawn_brief(self, spawn):
@@ -2841,6 +2841,15 @@ def review_followups(view, turn):
             and str((c.get("input") or {}).get("target") or "").rsplit("/", 1)[-1] in threads]
 
 
+ROLE_LINE = re.compile(r"^[ \t]*role[ \t]*:.*$", re.I | re.M)
+
+
+def role_line_fields(brief):
+    """What an adapter records from a spawn's whole brief before it keeps only the head: the lines that open with `Role:`."""
+    lines = ROLE_LINE.findall(brief or "")
+    return {"x_role_lines": lines} if lines else {}
+
+
 TRAIL_REVIEWER_ROLE = re.compile(r"(?<![a-z0-9])(?:trail[ _-]review(?:er)?s?|review (?:the (?:decision )?|decision )trail)(?![a-z0-9])")
 
 
@@ -3894,9 +3903,9 @@ def bare_command(argv):
         head = os.path.basename(argv[0])
         if ENV_ASSIGN.match(argv[0]):
             argv = argv[1:]
-        elif head in ("env", "command", "exec", "time", "nohup", "sudo", "timeout"):
+        elif head in ("env", "command", "exec", "time", "nohup", "sudo", "timeout", "nice", "stdbuf"):
             argv = argv[1:]
-            while argv and (argv[0].startswith("-") or ENV_ASSIGN.match(argv[0]) or (head == "timeout" and re.fullmatch(r"[\d.]+[smhd]?", argv[0]))):
+            while argv and (argv[0].startswith("-") or ENV_ASSIGN.match(argv[0]) or (head in ("timeout", "nice") and re.fullmatch(r"[\d.]+[smhd]?", argv[0]))):
                 argv = argv[1:]
         else:
             break
@@ -4153,6 +4162,10 @@ def printing_text(command):
     parsed = list(command.replace("\\\n", "  "))
     for _, start, end in bodies:
         blank(parsed, start, end)
+    parsed = "".join(parsed)
+    parsed = list(parsed)
+    for comment in re.finditer(r"(?<![^\s;&|(])#[^\n]*", mask_quoted("".join(parsed))):
+        blank(parsed, *comment.span())
     parsed = "".join(parsed)
     dead = []
     silence(mask_quoted(parsed), parsed, 0, len(parsed), dead, {})
@@ -5224,10 +5237,15 @@ REPLY_DIFF_COMMAND = re.compile(r"\bgit\s+(?:diff|log|show|range-diff)\b")
 
 def plan_invocation(argv):
     """(playbook, step) when argv requests a plan or step, else None."""
-    script = python_run(argv)
-    if not script or script[0] != "script" or os.path.basename(script[1]) != "plan.py":
+    run = python_run(argv)
+    if run and run[0] == "script":
+        at = argv.index(run[1])
+    elif run == ("module", "runpy") or (run is None and argv and argv[0].startswith("$")):
+        at = next((i for i, word in enumerate(argv[1:], 1) if not word.startswith("-") and word != "runpy"), 0)
+    else:
         return None
-    at = argv.index(script[1])
+    if os.path.basename(argv[at]) != "plan.py":
+        return None
     playbook, step, words = None, None, iter(argv[at + 1:])
     for word in words:
         if word in PLAN_HELP_FLAGS:
