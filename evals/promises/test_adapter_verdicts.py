@@ -148,6 +148,27 @@ class TaskDescription(unittest.TestCase):
         result = grade("worklist-opens-with-playbook-steps", trace, "feature-run")
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def skip_graded(self, description, status):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        opening = {"subject": "feature playbook opening",
+                   "description": f"playbook: {SKILLS}/poteto-mode/playbooks/feature.md\nstart commit: 0ab5a9d1c2e3\nroute: lightweight"}
+        for n, given in enumerate([opening, {"subject": "Risk and acceptance (steps 1, 2, 4)", "description": description}], 1):
+            session.call("TaskCreate", given, f"Task #{n} created successfully: {given['subject']}")
+        session.call("TaskUpdate", {"taskId": "2", "status": status})
+        session.say("Added the --json flag.")
+        return grade("skipped-step-stays-in-worklist", session.trace(), "feature-run")
+
+    def test_a_description_quoting_the_plan_skip_line_records_no_skip(self):
+        result = self.skip_graded("Designed: `skipped: one established shape` only when that is true. Otherwise raise the route.", "in_progress")
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_a_description_stating_the_skip_records_it(self):
+        for description in ("skipped: one established shape", "Designed: skipped: one established shape",
+                            "Risk is low.\nskipped: no remote to publish to"):
+            with self.subTest(description=description):
+                result = self.skip_graded(description, "completed")
+                self.assertEqual(result["verdict"], PASS, result)
+
 
 class PlanScriptRoutes(unittest.TestCase):
     """A plan.py <stem> call routes when its returned output contains that plan's header."""
