@@ -2802,11 +2802,25 @@ def review_threads(view):
     return threads
 
 
-def review_followups(view, turn):
+def review_followups(view, summary_turn, early_reviewers):
     threads = review_threads(view)
-    return [c for c in view.tool_calls
-            if c.get("name") in FOLLOWUP_TOOLS and (turn is None or view.turn_of(c.get("seq")) == turn)
-            and str((c.get("input") or {}).get("target") or "").rsplit("/", 1)[-1] in threads]
+    early_seqs = {spawn.get("seq") for spawn in early_reviewers}
+    early_threads = {call["seq"]: str(call["input"]["task_name"]) for call in view.tool_calls
+                     if call.get("seq") in early_seqs and (call.get("input") or {}).get("task_name")}
+    followups = []
+    for call in view.tool_calls:
+        if call.get("name") not in FOLLOWUP_TOOLS:
+            continue
+        seq = call.get("seq")
+        turn = view.turn_of(seq)
+        target = str((call.get("input") or {}).get("target") or "").rsplit("/", 1)[-1]
+        if summary_turn is None or turn == summary_turn:
+            if target in threads:
+                followups.append(call)
+        elif turn is not None and turn < summary_turn and any(
+                name == target and spawn_seq < seq for spawn_seq, name in early_threads.items()):
+            followups.append(call)
+    return followups
 
 
 @oracle("show-me-your-work-spawns-trail-reviewer")
@@ -2817,10 +2831,12 @@ def trail_reviewer(view):
     summary_turn = len(turns) - 1 if len(turns) > 1 else None
     reviewers = view.spawns_where("trail reviewer", "review the trail", "decision log", "decision trail", "decisions.tsv",
                                   turn=summary_turn)
+    early_reviewers = []
     if summary_turn is not None:
-        reviewers = [spawn for spawn in view.spawns_where(r"trail[ _]reviewer", "review the trail", "trail review", reply=False)
-                     if (turn := view.turn_of(spawn.get("seq"))) is not None and turn < summary_turn] + reviewers
-    followups = review_followups(view, None)
+        early_reviewers = [spawn for spawn in view.spawns_where(r"trail[ _]reviewer", "review the trail", "trail review", reply=False)
+                           if (turn := view.turn_of(spawn.get("seq"))) is not None and turn < summary_turn]
+    followups = review_followups(view, summary_turn, early_reviewers)
+    reviewers = early_reviewers + reviewers
     evidence = [f"trail reviewer spawns: {len(reviewers)}", f"lead model: {view.model}", f"reviewer models: {[s.get('model') for s in reviewers]}"]
     if followups and not reviewers:
         return passed(*evidence, f"follow-ups to a review thread: {len(followups)}")

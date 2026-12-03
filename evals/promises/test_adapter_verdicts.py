@@ -214,6 +214,23 @@ class TrailReviewerTurn(unittest.TestCase):
         result = grade("show-me-your-work-spawns-trail-reviewer", session.trace(), "overnight-run")
         self.assertEqual(result["verdict"], PASS, result)
 
+    def test_codex_code_review_followup_only_counts_in_the_summary_turn(self):
+        prompts = ["Migrate every caller overnight.", "/show-me-your-work catch me up"]
+        first, summary = [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": prompt}]}
+                          for prompt in prompts]
+        spawn = {"type": "function_call", "name": "spawn_agent", "call_id": "spawn",
+                 "arguments": json.dumps({"task_name": "code_review", "agent_type": "default", "message": "Review the parser diff."})}
+        reply = {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Migration complete."}]}
+        for tool, target in (("followup_task", "code_review"), ("send_message", "/root/code_review")):
+            followup = {"type": "function_call", "name": tool, "call_id": "followup",
+                        "arguments": json.dumps({"target": target, "message": "Check the revised parser tests."})}
+            for tail, expected in (([followup, summary], FAIL), ([summary, followup], PASS)):
+                with self.subTest(tool=tool, expected=expected):
+                    rows = [{"type": "response_item", "payload": item} for item in [first, spawn, *tail, reply]]
+                    trace = codex.harvest_rollout(("\n".join(json.dumps(row) for row in rows) + "\n").encode(), prompts)
+                    result = grade("show-me-your-work-spawns-trail-reviewer", trace | {"harness": "codex", "exit_code": 0}, "overnight-run")
+                    self.assertEqual(result["verdict"], expected, result)
+
     def test_multi_turn_case_without_turn_markers_is_inconclusive(self):
         session = ClaudeSession("/poteto-mode im going to bed. Migrate every caller.")
         session.call("Agent", {"subagent_type": "trail reviewer", "description": "Check the migration",
