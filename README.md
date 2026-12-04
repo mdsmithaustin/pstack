@@ -124,7 +124,7 @@ the lead must run the [preservation check](./skills/poteto-mode/SKILL.md) before
 
 [`/poteto-mode`](./skills/poteto-mode/SKILL.md) stays on for the conversation until you opt out. each new code-changing request gets its own playbook and worklist, even when you phrase it as a follow-up. implementation goes to a delegate by default on every route. see the [spawn rule](./skills/poteto-mode/references/delegation.md#delegate-a-playbook-unit) for when the lead handles it.
 
-after known compaction or truncation, the agent follows the mode's [recovery rule](./skills/poteto-mode/references/recovery.md). it resumes an open worklist or starts a new one for the next task after a completed worklist. [runtime retention varies](./skills/pstack-harness/references/skill-retention.md). if the mode stops applying, type `/poteto-mode` again.
+after known compaction or truncation, the agent follows the mode's [recovery procedure](./skills/poteto-mode/references/recovery.md). [runtime retention varies](./skills/pstack-harness/references/skill-retention.md). if the mode stops applying, type `/poteto-mode` again.
 
 [`/poteto-mode`](./skills/poteto-mode/SKILL.md) works extremely well with a loop mechanism (claude code's `/loop`, or any re-invoking heartbeat). you can make your agent work for many hours without sacrificing rigor.
 

@@ -2712,6 +2712,8 @@ class ModeRecoversAfterCompaction(unittest.TestCase):
         done = self.worklist(2, "completed", "completed")
         for name, events, lists in (("no plan", self.cat(4, self.entry) + self.write(10), [done, self.worklist(8, "completed", "pending")]),
                                     ("no new worklist", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10), [done]),
+                                    ("cleared worklist", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10),
+                                     [done, self.worklist(8)]),
                                     ("worklist before the plan", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10),
                                      [done, self.worklist(5, "completed", "pending")]),
                                     ("worklist after the action", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10),

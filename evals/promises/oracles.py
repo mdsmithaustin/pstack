@@ -4748,7 +4748,8 @@ def mode_recovers_after_compaction(view):
         fresh = next((call["returned"] for call in calls_by_playbook.get(active, []) if call["prints_plan"] and call["ok"] is True
                       and call["returned"] is not None and call["route"] not in (None, "pending")
                       and start <= call["seq"] and call["returned"] < due), None)
-        opened = fresh is not None and any(fresh < (s.get("seq") or 0) < due and not closed_list(s) for s in view.worklist)
+        opened = fresh is not None and any(fresh < (s.get("seq") or 0) < due and s.get("items") and not closed_list(s)
+                                           for s in view.worklist)
         step_text = ("plan --step" if printed else "playbook read" if f"poteto-mode/playbooks/{active}.md" in before
                      else "fresh plan" if finished and opened else None)
         rels = [rel for _, rel in inside]
