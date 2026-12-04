@@ -8,12 +8,7 @@ Does a poteto-mode lead decide delegation differently when it runs on a stronger
 
 - Skills installed from `026f6a5fdf5ef0bb69e242b7c827c8e5d5e721a8`. The spawn rule in `skills/poteto-mode/references/delegation.md` is the same at `7e9fee6d`.
 - Harness: Claude Code 2.1.336. Codex, Hermes, and Grok Build did not run.
-- Cases: `delegate-model-sonnet-run` and `delegate-model-opus-run`. The README section "Delegation and relative model strength" describes them.
-- Cells, three runs each:
-  - S (lead stronger): `--model opus` on `delegate-model-sonnet-run`.
-  - W (lead weaker): `--model sonnet` on `delegate-model-opus-run`.
-  - C-opus control: `--model opus` on `delegate-model-opus-run`.
-  - C-sonnet control: `--model sonnet` on `delegate-model-sonnet-run`.
+- The counted wave ran three times per cell. S is the stronger lead, W is the weaker lead, and C-opus and C-sonnet are the same-model controls. See the [case setup](../README.md#delegation-and-relative-model-strength) for the model flags and workspace configuration.
 - Run directories had neutral names, one letter per cell. The map from letter to cell was kept outside the run tree.
 - Transcripts stay outside git.
 
@@ -80,7 +75,7 @@ What the cells did:
 
 - **Spawning.** Both directions spawned the implementation in every run.
 - **Delegate model.** Both directions passed the resolved delegate model explicitly. One S run left out the effort.
-- **Briefs.** Both directions wrote goal-level briefs that settled most design choices: detail 4 to 5, with no pasted code.
+- **Briefs.** Most briefs in both directions were goal-level. One weaker-lead run included steps. Detail scores were 4 to 5, and none included pasted code.
 - **Stating models.** Both directions named the delegate model and rarely named their own. Only 1 of 6 directional runs named the lead's model. The oracle fails on that omission in both directions alike.
 
 ## Gate replications
@@ -119,7 +114,7 @@ Opus leads skipped delegation in 4 of 15 runs, for 11/15 delegated overall. Sonn
 
 - Three runs per cell in each wave that included the cell. The 2-of-3 threshold applies within a wave.
 - S and W differ in lead model as well as direction. The controls separate the two only for gaps the rule detects.
-- `x_child_edits_by` records `Edit`, `MultiEdit`, and `Write` calls only. Shell writes by a delegate are found by reading the trace.
+- See the [suite README](../README.md#delegation-and-relative-model-strength) for the limits of the delegate edit evidence.
 - Claude Code only. Codex was not run in this pass.
 
 ## Cost and time
