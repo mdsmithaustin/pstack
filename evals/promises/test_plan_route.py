@@ -23,7 +23,7 @@ FACTS = {
     "intensive": LOW.replace('--consequence "low:text path untouched, read __main__.py"', '--consequence "material:writes the store"')
                     .replace('--uncertainty "low:the request states the flag and output"', "--uncertainty unknown"),
 }
-RUN = 'python3 "${PSTACK_SKILLS_ROOT:?}/poteto-mode/scripts/plan.py" feature --harness claude-code'
+RUN = 'python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/plan.py" feature --harness claude-code'
 SOURCE, TEST = "/w/tally/tally/__main__.py", "/w/tally/tests/test_json.py"
 ITEMS = ("feature playbook opening", "Risk and acceptance", "Build and prove", "Deliver with review status", "Reply")
 CASE = load_case("feature-plan-route-run")

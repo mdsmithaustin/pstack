@@ -13,7 +13,7 @@
       "when": {
         "all": "before every commit"
       },
-      "run": "python3 \"${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/preserve.py\" --since <start commit>"
+      "run": "python3 \"${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/pstack-harness/scripts/preserve.py\" --since <start commit>"
     },
     {
       "id": "spec-conformance",

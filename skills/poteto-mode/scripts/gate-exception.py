@@ -2,7 +2,7 @@
 """Report the Test exception a no-mistakes run records, from saved gate output. It never calls the gate.
 
   no-mistakes axi rounds --run <run-id> --step test --json > <rounds-file>
-  no-mistakes axi status --run <run-id> | python3 "${PSTACK_SKILLS_ROOT:?}/poteto-mode/scripts/gate-exception.py" --rounds <rounds-file>
+  no-mistakes axi status --run <run-id> | python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/gate-exception.py" --rounds <rounds-file>
 
 It reads `axi status --run` text from a file or from stdin. The status carries `test_override_reason` only until
 a later Test round of the same run, which drops it. With --rounds it also reads the Test round history
