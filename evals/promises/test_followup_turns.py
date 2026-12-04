@@ -545,10 +545,10 @@ class RoundTwoFindings(unittest.TestCase):
                           ("b: Build", "pending"), ("b: Prove", "pending")])
         self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
 
-    def hermes_turn(self, args, full):
+    def hermes_turn(self, args, full, done=None):
         """Grade a Hermes follow-up whose second turn prints the plan, calls `todo_list`, then patches a file."""
-        done = [{"id": "1", "content": "Feature opening", "status": "completed"},
-                {"id": "2", "content": "Build and prove", "status": "completed"}]
+        done = done or [{"id": "1", "content": "Feature opening", "status": "completed"},
+                        {"id": "2", "content": "Build and prove", "status": "completed"}]
         events, worklist = [], []
 
         def add(turn, **event):
@@ -590,6 +590,112 @@ class RoundTwoFindings(unittest.TestCase):
             with self.subTest(case=label):
                 result = self.hermes_turn(args, full)
                 self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
+
+
+class RoundThreeFindings(unittest.TestCase):
+    """Merges graded by item id: Hermes reorders the list on every write, and Grok after `/compact` merges into a list the trace lost."""
+
+    hermes_turn = RoundTwoFindings.hermes_turn
+
+    def test_hermes_merge_credits_a_new_id_that_hermes_lifts_ahead_of_older_items(self):
+        # Each `listed` is the list Hermes' TodoStore returned for that call; its _normalize_order lifts the
+        # in_progress item ahead of the first pending one, so the earlier items are no longer a prefix.
+        route, build = {"id": "1", "content": "Route and plan", "status": "pending"}, {"id": "2", "content": "Build and prove", "status": "completed"}
+        opening, reply = {"id": "1", "content": "Feature opening", "status": "completed"}, {"id": "2", "content": "Reply", "status": "pending"}
+        build3 = {"id": "3", "content": "Build and prove", "status": "completed"}
+        for label, done, args, listed, expected in (
+            ("append in_progress ahead of a pending item", [route, build],
+             {"merge": True, "todos": [{"id": "3", "content": "b: Build", "status": "in_progress"}]},
+             [{"id": "3", "content": "b: Build", "status": "in_progress"}, route, build], PASS),
+            ("append in_progress ahead of a stale pending reply", [opening, reply, build3],
+             {"merge": True, "todos": [{"id": "4", "content": "b: Build and prove", "status": "in_progress"}]},
+             [opening, {"id": "4", "content": "b: Build and prove", "status": "in_progress"}, reply, build3], PASS),
+            ("reopen an item that Hermes lifts", [route, build], {"merge": True, "todos": [{"id": "2", "status": "in_progress"}]},
+             [{**build, "status": "in_progress"}, route], FAIL),
+        ):
+            with self.subTest(case=label):
+                result = self.hermes_turn(args, listed, done)
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
+
+    def test_hermes_snapshot_keeps_item_ids(self):
+        self.assertEqual(hermes.todo_items([{"id": "3", "content": "b: Build", "status": "in_progress"}]),
+                         [{"id": "3", "text": "b: Build", "state": "in progress"}])
+
+    def grok_rows(self, prompt_index, calls):
+        rows = [{"type": "user", "prompt_index": prompt_index}]
+        for call_id, name, arguments, output in [("plan", "run_terminal_command", {"command": PLAN_COMMAND.replace("claude-code", "grok")}, PLAN_HEAD),
+                                                 *calls, ("write", "edit_file", {"target_file": "units/__init__.py"}, "ok")]:
+            call_id = f"{call_id}{prompt_index}"
+            rows += [{"type": "assistant", "tool_calls": [{"id": call_id, "name": name, "arguments": json.dumps(arguments)}]},
+                     {"type": "tool_result", "tool_call_id": call_id, "content": output}]
+        return rows
+
+    def grok_graded(self, rows, case):
+        parsed = grok.parse_session("".join(json.dumps(row) + "\n" for row in rows).encode(), "/w", None, lead=True, prompts=case["turns"])
+        return grade(PROMISE, minimal(events=parsed["events"], worklist=parsed["worklist"], harness="grok"), case), parsed
+
+    def after_compact(self, todos, listed):
+        """Grok rewrites the chat history at `/compact` and keeps its todo list, so turn 4 merges into items the trace no longer shows."""
+        case = followups_case()
+        rows = [{"type": "system", "content": "sys"},
+                {"type": "user", "content": [{"type": "text", "text": "<user_info>x</user_info>"}], "synthetic_reason": "compaction_meta"},
+                {"type": "user", "content": [{"type": "text", "text": f"<user_query>\n{case['turns'][1]}\n</user_query>"}]},
+                {"type": "user", "content": [{"type": "text", "text": "This session is being continued from a previous conversation."}],
+                 "synthetic_reason": "compaction_meta"},
+                *self.grok_rows(2, [("todo", "todo_write", {"todos": todos}, listed)])]
+        return self.grok_graded(rows, case)
+
+    def test_grok_reads_the_whole_list_from_the_todo_write_result(self):
+        reopen, idless = [{"id": "2", "status": "in_progress"}], [{"content": "b: Build", "status": "pending"}, {"content": "b: Prove", "status": "pending"}]
+        listed = "- [completed] 1: Feature opening\n- [in_progress] 2: Build and prove\n"
+        for label, todos, output, expected in (
+            ("a list", reopen, listed, [{"id": "1", "text": "Feature opening", "state": "completed"},
+                                        {"id": "2", "text": "Build and prove", "state": "in progress"}]),
+            ("text before the list", reopen, "Updated.\n" + listed, [{"id": "2", "text": "", "state": "in progress"}]),
+            ("no list, two items without ids", idless, "ok", [{"text": "b: Build", "state": "pending"}, {"text": "b: Prove", "state": "pending"}]),
+        ):
+            with self.subTest(case=label):
+                _, parsed = self.after_compact(todos, output)
+                self.assertEqual(parsed["worklist"][-1]["items"], expected)
+
+    def test_grok_merge_into_a_list_the_trace_lost_is_not_graded_as_an_opening(self):
+        listed = "- [completed] 1: Feature opening\n- [{status}] {id}: {text}\n"
+        for label, todo in (
+            ("status-only reopen", {"id": "2", "status": "in_progress"}),
+            ("rename and reopen", {"id": "2", "content": "c: Build and prove", "status": "in_progress"}),
+            ("append an id the lost list may hold", {"id": "9", "content": "c: Build", "status": "in_progress"}),
+        ):
+            with self.subTest(case=label):
+                result, _ = self.after_compact([todo], listed.format(status="in_progress", id=todo["id"], text=todo.get("content", "Build and prove")))
+                self.assertEqual(story(result)[3], (INCONCLUSIVE, True, False, True), result)
+
+    def test_grok_merges_the_grader_cannot_tie_to_an_id_are_inconclusive_unless_another_item_is_new(self):
+        mixed = [{"id": "1", "content": "Feature opening", "status": "completed"}, {"content": "Build and prove", "status": "completed"}]
+        appended = {"id": "3", "content": "b: Build", "status": "pending"}
+        for label, todos, expected in (
+            ("a new id with no text", [{"id": "2", "status": "in_progress"}], INCONCLUSIVE),
+            ("an id-less item that repeats a title", [{"content": "Build and prove", "status": "in_progress"}], INCONCLUSIVE),
+            ("a new id with text beside one without", [{"id": "2", "status": "in_progress"}, appended], PASS),
+        ):
+            with self.subTest(case=label):
+                rows = [{"type": "user", "prompt_index": 0},
+                        {"type": "assistant", "tool_calls": [{"id": "initial", "name": "todo_write",
+                                                              "arguments": json.dumps({"merge": False, "todos": mixed})}]},
+                        {"type": "tool_result", "tool_call_id": "initial", "content": "ok"},
+                        *self.grok_rows(1, [("todo", "todo_write", {"todos": todos}, "ok")])]
+                result, _ = self.grok_graded(rows, two_turns())
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
+
+    def test_a_merge_snapshot_recorded_without_ids_is_inconclusive(self):
+        run = Run("grok")
+        run.user("add a()").plan()
+        run.items = [{"text": "Feature opening", "state": "completed"}, {"text": "Build and prove", "state": "completed"}]
+        run.snapshot(run.call("todo_write", {"merge": False, "todos": []}), "todo_write")
+        run.edit().user("also add b()").plan()
+        run.items[1]["state"] = "in progress"
+        run.snapshot(run.call("todo_write", {"todos": [{"id": "2", "status": "in_progress"}]}), "todo_write")
+        result = graded(run.edit(), two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, True, False, True)), result)
 
 
 if __name__ == "__main__":
