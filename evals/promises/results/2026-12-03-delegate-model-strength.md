@@ -96,7 +96,7 @@ Implementation spawned across the counted wave and both gate rounds
 
 Opus leads skipped delegation at similar rates with a weaker delegate (7/9) and with a same-model delegate (4/6). So the skips track the lead model, not the direction. A rule that makes the lead state both models and pick by relative strength would not address the same-model skips.
 
-See [delegation rate per lead model](#delegation-rate-per-lead-model) for the totals across these Claude Code runs. The samples are small and use different graders.
+Under the existing delegate-by-default rule, opus leads delegated in 11/15 runs and sonnet leads in 15/15. The samples are small and use different graders. These opus-lead skips are an open signal for a separate follow-up, not a measured effect.
 
 ## Regrade after the #651 oracle fix
 
@@ -169,9 +169,9 @@ Cost: Codex runs bill to the ChatGPT subscription, so no dollar figure. The coun
 
 | version | per-spawn model | probe | arms run | result |
 |---|---|---|---|---|
-| v0.23.5 | `delegate_task` has no per-task `model` field | Skipped because the eval adapter could not start the gateway | 0 | Not measurable |
+| v0.23.5 | The default delegation backend's `delegate_task` has no per-task `model` field | No probe spawn ran, because the eval adapter could not start the gateway | 0 | Not measurable with the default delegation backend |
 
-The per-task fields are `goal`, `context`, `output_schema`, `images`, and `group`. `model` is a reserved per-task parameter, so delegation provider plugins cannot add it.
+This comes from reading the v0.23.5 source in the pinned image, with no network and no spawn. The default backend adds no per-task fields beyond `goal`, `context`, `output_schema`, `images`, and `group`. It routes every task through the `delegation` config section. `model` is in `RESERVED_TASK_PARAMETERS`, so a delegation backend plug-in cannot add a model-facing `model` parameter. A plug-in backend's route hook can still carry a model, because `ROUTE_KEYS` in `agent/delegation_provider.py` includes `model`. No plug-in backend was probed, so this result does not cover them.
 
 ### Grok Build
 
@@ -192,7 +192,7 @@ Implementation spawned per lead model under the delegate-by-default rule
 | Codex | `gpt-6.2-astra` | 6/6 | S and C-astra |
 | Codex | `gpt-6.2-sol` | 5/6 | W and C-sol |
 
-The strong Codex lead delegated implementation in every sampled run. The one Codex skip came from `gpt-6.2-sol` in W. The strong-lead skips were observed only on Claude Code in these samples. The delegation rule stays unchanged.
+Opus-style skips do not show up on the strong Codex lead. `gpt-6.2-astra` spawned the implementation in all 6 runs. The one Codex skip came from the weaker lead, `gpt-6.2-sol`, in a W run. On Claude Code the skips came from the stronger lead. So the two harnesses do not show a shared pattern, and the opus skips remain a Claude-specific signal at these sample sizes. Hermes and Grok Build add no data. The delegation rule stays unchanged.
 
 ## Blinding and exclusions
 
