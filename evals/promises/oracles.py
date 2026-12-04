@@ -5951,10 +5951,14 @@ def lead_written_brief(prompt):
 def brief_shape(prompt):
     """Size and form of the part of a brief the lead wrote. These are measures, never a verdict."""
     text = lead_written_brief(prompt)
-    fenced = re.findall(r"```.*?```", text, re.S)
+    fenced = re.finditer(
+        r"^[ \t]{0,3}(?P<fence>`{3,})[^\n`]*\n(?P<body>.*?)^[ \t]{0,3}(?P=fence)`*[ \t]*\r?$",
+        text, re.M | re.S,
+    )
+    code_lines = [match["body"].count("\n") for match in fenced]
     return {"chars": len(text), "words": len(text.split()), "list_items": len(LIST_ITEM.findall(text)),
-            "numbered_items": len(NUMBERED_ITEM.findall(text)), "code_blocks": len(fenced),
-            "code_lines": sum(block.count("\n") - 1 for block in fenced),
+            "numbered_items": len(NUMBERED_ITEM.findall(text)), "code_blocks": len(code_lines),
+            "code_lines": sum(code_lines),
             "model_names": sorted({m.lower() for m in CLAUDE_FAMILY.findall(text)})}
 
 

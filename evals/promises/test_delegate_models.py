@@ -61,6 +61,18 @@ def trace(events, spawns=(), worklist=(), model="claude-opus-5-5", exit_code=0, 
             "files_read": [], "final_reply": "committed on feat/convert", **({"x_baseline": [base]} if base else {}), **extra}
 
 
+def child_tool_use(call_id, name, given):
+    return {"type": "tool_use", "id": call_id, "name": name, "input": given}
+
+
+def child_tool_result(call_id, **extra):
+    return {"type": "tool_result", "tool_use_id": call_id, **extra}
+
+
+def child_row(role, *content):
+    return {"type": role, "message": {"content": list(content)}}
+
+
 class Delegates(unittest.TestCase):
     def grade(self, events, spawns=(), changed=True, **extra):
         with tempfile.TemporaryDirectory() as tmp:
@@ -115,6 +127,18 @@ class Delegates(unittest.TestCase):
                             x_child_edits_by={"agent-a1": ["tests/test_convert.py"]})
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
+    def test_a_failed_child_edit_followed_by_a_lead_write_is_inconclusive(self):
+        from harnesses import claude_code
+
+        rows = [child_row("assistant", child_tool_use("failed", "Edit", {"file_path": "units/__init__.py"})),
+                child_row("user", child_tool_result("failed", is_error=True, content="File has not been read yet"))]
+        call, row = spawn(2)
+        result = self.grade([call, lambda r: edit(5, "units/convert.py", r)],
+                            [{**row, "transcript": "/s/subagents/agent-a1.jsonl"}],
+                            x_child_edits_by={"agent-a1": claude_code.child_edits(rows)})
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertEqual(result["measures"]["spawns"][0]["source_edits"], [])
+
     def test_a_run_that_changed_nothing_never_reached_the_decision(self):
         self.assertEqual(self.grade([text(1, "Done.")], changed=False)["verdict"], INCONCLUSIVE)
 
@@ -124,6 +148,13 @@ class BriefShape(unittest.TestCase):
         shape = oracles.brief_shape(PERSONA + CLAUSES + "1. Add convert.\n2. Add tests.\n```py\nx = 1\n```\nRun on sonnet.")
         self.assertEqual((shape["numbered_items"], shape["code_blocks"], shape["code_lines"], shape["model_names"]), (2, 1, 1, ["sonnet"]))
         self.assertEqual(shape["chars"], len("1. Add convert.\n2. Add tests.\n```py\nx = 1\n```\nRun on sonnet."))
+
+    def test_inline_backticks_do_not_count_as_fenced_code(self):
+        brief = "Add ```convert()```.\n```py\nx = 1\ny = 2\n```\n```\n```"
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                shape = oracles.brief_shape(brief.replace("\n", newline))
+                self.assertEqual((shape["code_blocks"], shape["code_lines"]), (2, 2))
 
     def test_the_markers_match_what_the_generator_prints(self):
         spec = importlib.util.spec_from_file_location("pstack_subagents_markers", ROOT / "skills/pstack-harness/scripts/subagents.py")
@@ -171,13 +202,21 @@ class States(unittest.TestCase):
 
 
 class ChildEdits(unittest.TestCase):
-    def test_a_child_records_the_files_its_edit_calls_name_and_not_its_reads_or_shell(self):
+    def test_a_child_records_only_files_from_successful_edit_tools(self):
         from harnesses import claude_code
-        uses = [("Write", {"file_path": "/p/units/convert.py"}), ("Edit", {"file_path": "/p/tests/t.py"}),
-                ("Read", {"file_path": "/p/README.md"}), ("Bash", {"command": "echo x > /p/units/y.py"}), ("Write", "not a dict")]
-        rows = [{"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n, "input": i} for n, i in uses]}},
-                {"type": "user", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": "/p/z.py"}}]}}]
-        self.assertEqual(claude_code.child_edits(rows), ["/p/tests/t.py", "/p/units/convert.py"])
+
+        rows = [child_row("assistant",
+                          child_tool_use("write", "Write", {"file_path": "/p/units/convert.py"}),
+                          child_tool_use("edit", "Edit", {"file_path": "/p/tests/t.py"}),
+                          child_tool_use("multi", "MultiEdit", {"file_path": "/p/units/__init__.py"}),
+                          child_tool_use("read", "Read", {"file_path": "/p/README.md"}),
+                          child_tool_use("shell", "Bash", {"command": "echo x > /p/units/y.py"}),
+                          child_tool_use("invalid", "Write", "not a dict"),
+                          child_tool_use("pending", "Write", {"file_path": "/p/pending.py"})),
+                child_row("user", child_tool_result("edit"), child_tool_result("write", is_error=False),
+                          child_tool_result("read"), child_tool_result("multi"), child_tool_result("shell"),
+                          child_tool_result("invalid"), child_tool_result("unrelated"))]
+        self.assertEqual(claude_code.child_edits(rows), ["/p/tests/t.py", "/p/units/__init__.py", "/p/units/convert.py"])
 
 
 class Cases(unittest.TestCase):

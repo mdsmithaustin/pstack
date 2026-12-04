@@ -820,9 +820,11 @@ def spawns(events, session_dir, evidence):
 
 
 def child_edits(rows):
-    """The files a child's Edit, MultiEdit, and Write calls named. Shell writes are not read."""
+    results = {block.get("tool_use_id"): block for entry in rows if entry.get("type") == "user" for block in blocks(entry)
+               if block.get("type") == "tool_result" and block.get("tool_use_id")}
     return sorted({block["input"]["file_path"] for entry in rows if entry.get("type") == "assistant" for block in blocks(entry)
                    if block.get("type") == "tool_use" and block.get("name") in ("Edit", "MultiEdit", "Write")
+                   and (result := results.get(block.get("id"))) is not None and not result.get("is_error", False)
                    and isinstance(block.get("input"), dict) and isinstance(block["input"].get("file_path"), str)})
 
 
