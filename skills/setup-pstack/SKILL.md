@@ -25,7 +25,7 @@ Failure signal: exit 1, which means `python3` is missing, does not run, or is ol
 
 ### 0a. Check personas and optional native registration
 
-Read the [registration reference](../pstack-harness/references/registration.md) in full. If `PSTACK_SKILLS_ROOT` is unset, fill the placeholder with the logical parent of this skill's directory, keeping symlinks. The script finds sibling skills from the path it runs at. Then run:
+Read the [registration reference](../pstack-harness/references/registration.md) in full. If `PSTACK_SKILLS_ROOT` is unset or empty, fill the placeholder with the logical parent of this skill's directory, keeping symlinks. The script finds sibling skills from the path it runs at. Then run:
 
 ```sh
 python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack parent directory>}/pstack-harness/scripts/subagents.py" check
