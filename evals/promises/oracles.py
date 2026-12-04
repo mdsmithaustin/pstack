@@ -63,9 +63,11 @@ READ_TOOLS = {"Read": ("file_path",), "read_file": ("target_file", "path", "file
 SKILL_LOAD_TOOLS = {"skill_view", "Skill"}
 SHELL_TOOLS = {"Bash": "command", "exec_command": "cmd", "terminal": "command",
                "run_terminal_command": "command", "shell": "command", "bash": "command"}
-# The lead tools whose results can show the lead a plan: a shell, a file read, and Codex's code-mode exec, which returns
-# what its script chose to. A delegate's reply, a wait, a message, or a skill load never does.
-PLAN_CARRIERS = frozenset(SHELL_TOOLS) | (frozenset(READ_TOOLS) - SKILL_LOAD_TOOLS) | {"exec"}
+# The lead tools whose results can show the lead a plan: a shell, the tools that return a background shell's output,
+# a file read, and the code-mode tools, which return what their script chose to. A delegate's reply, a wait, a message,
+# or a skill load never does.
+PLAN_CARRIERS = (frozenset(SHELL_TOOLS) | (frozenset(READ_TOOLS) - SKILL_LOAD_TOOLS)
+                 | {"exec", "execute_code", "BashOutput", "write_stdin"})
 READ_VERBS = {"cat", "head", "tail", "sed", "less", "more", "nl", "bat", "awk", "grep", "rg", "python3", "python"}
 CONTENT_VERBS = READ_VERBS - {"head", "tail", "sed", "awk", "grep", "rg", "python3", "python"}
 BOUNDED_READ = re.compile(r"(?:^|\|)\s*(?:head|tail|sed|awk)\b")

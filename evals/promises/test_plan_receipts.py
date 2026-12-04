@@ -739,6 +739,17 @@ class WrongCredit(Lead):
         self.assertEqual(self.calls(trace), [])
         self.assertEqual(self.verdicts(lead, route), (FAIL, FAIL), lead)
 
+    def test_a_plan_read_from_a_background_shell_is_shown_to_the_lead(self):
+        out = self.plan(plan_args(self.project))
+        self.rows += [{"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+                          {"type": "tool_use", "id": "b1", "name": "BashOutput", "input": {"bash_id": "shell_1"}}]}},
+                      {"type": "user", "message": {"content": [
+                          {"type": "tool_result", "tool_use_id": "b1", "content": [{"type": "text", "text": out}]}]}}]
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(len(self.calls(trace)), 1)
+        self.assertEqual(self.verdicts(lead, route), (PASS, PASS), lead)
+
     def test_a_saved_json_plan_with_other_facts_never_stands_in_for_the_captured_json_plan(self):
         self.plan([*plan_args(self.project), "--json"])
         self.call('plan="$(python3 plan.py feature ... --json)"')
