@@ -30,7 +30,7 @@ CASE = load_case("feature-plan-route-run")
 
 
 def plan_head(route):
-    return f"playbook: feature (${{PSTACK_SKILLS_ROOT}}/poteto-mode/playbooks/feature.md)\nroute: {route} (table: all five facts are low with evidence)\n"
+    return f"playbook: feature (\"${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/poteto-mode/playbooks/feature.md\")\nroute: {route} (table: all five facts are low with evidence)\n"
 
 
 def plan(seq, route="lightweight", ok=True, args=None):

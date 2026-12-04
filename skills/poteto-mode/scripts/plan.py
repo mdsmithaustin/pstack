@@ -365,7 +365,7 @@ def ssh_hostname(alias, deadline):
 
 def display_path(path):
     """The playbook path as a lead can use it on any machine."""
-    return "${PSTACK_SKILLS_ROOT}/" + path.relative_to(MODE.parent).as_posix()
+    return f'"${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/{path.relative_to(MODE.parent).as_posix()}"'
 
 
 def load_phrase(skill, harness):
