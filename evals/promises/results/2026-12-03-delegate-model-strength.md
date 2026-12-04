@@ -71,7 +71,7 @@ The counted wave and both gate rounds together show no consistent directional ga
 | brief shape majority | `goal` (3 goal) | `goal` (2 goal, 1 steps) | same label, no gap |
 | brief sizes (chars) | 1367 to 1726 | 1850 to 2042 | about 1.1 to 1.5 times, no gap |
 
-What the cells did:
+### Counted-wave observations
 
 - **Spawning.** Both directions spawned the implementation in every run.
 - **Delegate model.** Both directions passed the resolved delegate model explicitly. One S run left out the effort.
