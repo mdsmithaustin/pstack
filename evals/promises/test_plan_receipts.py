@@ -1014,6 +1014,9 @@ class ClaudeRun(unittest.TestCase):
         self.rows.append({"type": "system", "subtype": "compact_boundary"})
         self.stream.append({"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto"}})
 
+    def grade(self, pid, trace, cid):
+        return oracles.check(pid, trace, load_case(cid), self.run.project)
+
     def harvest(self):
         rows = [*self.rows, {"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "Done."}]}}]
         native = self.state.paths.config / "projects" / "slug"
@@ -1044,9 +1047,9 @@ class LegacyPlanScript(ClaudeRun):
         self.edit()
         trace = self.harvest()
         self.assertNotIn("x_plan_receipts", trace)
-        view = oracles.View(trace, {}, None)
+        view = oracles.View(trace, {}, self.run.project)
         self.assertEqual(oracles.plan_calls(view, "feature"), oracles.shell_plan_calls(view, "feature"))
-        self.assertEqual((grade(LEAD, trace, "feature-plan-route-run")["verdict"], grade(ROUTE, trace, "route-feature")["verdict"]),
+        self.assertEqual((self.grade(LEAD, trace, "feature-plan-route-run")["verdict"], self.grade(ROUTE, trace, "route-feature")["verdict"]),
                          (PASS, PASS))
 
     def test_claude_code_with_a_receipt_writing_plan_script_still_collects(self):
@@ -1056,7 +1059,7 @@ class LegacyPlanScript(ClaudeRun):
         self.edit()
         trace = self.harvest()
         self.assertEqual([r["kind"] for r in trace["x_plan_receipts"]["receipts"]], ["plan"])
-        self.assertEqual(grade(LEAD, trace, "feature-plan-route-run")["verdict"], PASS)
+        self.assertEqual(self.grade(LEAD, trace, "feature-plan-route-run")["verdict"], PASS)
 
     def test_codex_and_grok_set_the_variable_and_add_the_record_only_for_a_receipt_writing_plan_script(self):
         temp = tempfile.TemporaryDirectory()
@@ -1137,9 +1140,9 @@ class UnpairedShowing(ClaudeRun):
         self.read_entry()
         self.edit()
         trace = self.harvest()
-        [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        [call] = oracles.plan_calls(oracles.View(trace, {}, self.run.project), "feature")
         self.assertEqual(call["seq"], call["returned"])
-        result = grade(RECOVERS, trace, MIDRUN)
+        result = self.grade(RECOVERS, trace, MIDRUN)
         self.assertEqual(result["verdict"], PASS, result)
 
 
@@ -1191,7 +1194,7 @@ class StepShownAgain(ClaudeRun):
         self.read_entry()
         again(step)
         self.edit()
-        return grade(RECOVERS, self.harvest(), MIDRUN)
+        return self.grade(RECOVERS, self.harvest(), MIDRUN)
 
     def test_a_saved_step_shown_again_through_a_shell_after_compaction_recovers_the_window(self):
         result = self.recovered(lambda step: self.call("Bash", {"command": "cat /tmp/step.txt"}, step))
@@ -1221,7 +1224,7 @@ class PlanShownAgain(ClaudeRun):
         self.call("TodoWrite", {"todos": [{"content": "Start the next task", "status": "pending"}]})
         self.edit()
 
-        result = grade(RECOVERS, self.harvest(), MIDRUN)
+        result = self.grade(RECOVERS, self.harvest(), MIDRUN)
         self.assertEqual(result["verdict"], FAIL, result)
         self.assertIn("before a new plan and worklist returned", result["failures"][0])
 
