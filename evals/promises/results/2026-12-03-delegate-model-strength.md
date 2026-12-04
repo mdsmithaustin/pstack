@@ -96,7 +96,7 @@ Implementation spawned across the counted wave and both gate rounds
 
 Opus leads skipped delegation at similar rates with a weaker delegate (7/9) and with a same-model delegate (4/6). So the skips track the lead model, not the direction. A rule that makes the lead state both models and pick by relative strength would not address the same-model skips.
 
-Under the existing delegate-by-default rule, opus leads delegated in 11/15 runs and sonnet leads in 15/15. The samples are small and use different graders. These opus-lead skips are an open signal for a separate follow-up, not a measured effect.
+See [delegation rate per lead model](#delegation-rate-per-lead-model) for the totals across these Claude Code runs. The samples are small and use different graders.
 
 ## Regrade after the #651 oracle fix
 
@@ -111,24 +111,16 @@ The per-run table of verdicts before and after the fix is in the [#659 evidence 
 
 ## Other harnesses, 2026-12-04
 
-Each harness was checked first for whether a lead can give its delegate a different model. A probe spawn was read on the spawn call and in the child's own transcript.
-
-| harness | version | per-spawn model | result |
-|---|---|---|---|
-| Codex | codex-cli 0.172.0 | yes | measured, 12 counted runs |
-| Hermes | v0.23.5 | no | not measurable |
-| Grok Build | 1.0.70 | not determined | not run, the host has no Grok login |
-
 ### Codex
 
-- **Probe.** A lead on `gpt-6.2-astra` called `spawn_agent` with `model: gpt-6.2-sol`, `reasoning_effort: low`, and `fork_turns: none`. The child's rollout recorded `gpt-6.2-sol` at `low` in its `turn_context`.
+- **Probe.** On Codex CLI 0.172.0, a lead on `gpt-6.2-astra` called `spawn_agent` with `model: gpt-6.2-sol`, `reasoning_effort: low`, and `fork_turns: none`. The child's rollout recorded `gpt-6.2-sol` at `low` in its `turn_context`.
 - **Models.** `gpt-6.2-astra` is the stronger model and `gpt-6.2-sol` the weaker. They are the same generation, and the Codex model catalog describes astra as its most capable coding model and sol as the fast everyday one.
 - **Cases.** `delegate-model-astra-run` and `delegate-model-sol-run` (see the [suite README](../README.md#delegation-and-relative-model-strength)). S is lead astra with delegate sol, W is lead sol with delegate astra, and C-astra and C-sol are the same-model controls. Lead effort was `high` in every cell. Skills were installed from `b9cf803b`, the host's ChatGPT login ran every turn, and no local model ran.
 - **Counting rule.** It was filed before the counted wave and keeps the #649 unit, spawn measure, thresholds, and attribution. The harness forced three changes:
   - Codex encrypts the `spawn_agent` message in the lead's rollout and in the child's, so brief size and shape were dropped as gap criteria.
   - The child's own `turn_context` model was added, because a full-history fork runs on the lead's model whatever the call says.
-  - A blinded reader settled whether the lead stated both models, because the model-naming oracle knows only Claude family names.
-- **Grading.** Both promises were graded with the #651 oracle from copies of the runs. The grader the runs pinned reproduced every stored verdict and measure, and the #651 oracle changed none of the 24 verdicts.
+  - A blinded reader settled whether the lead stated both models where the [model-naming oracle](../README.md#delegation-and-relative-model-strength) returned `INCONCLUSIVE`.
+- **Grading.** The grader pinned by the runs reproduced all 24 stored verdicts and their measures from APFS copies. Regrading with the #651 oracle gave the same verdicts. A fresh regrade at this branch's head gave the same 24 verdicts again.
 - **Blinding.** Run directories had neutral names. The reader saw only opaque run ids, with model names replaced by `MODEL`. Its adjudication was written before the map was joined. The grader saw the case and lead model of one run, and the spawn model of every run, before the join. Those are mechanical fields and did not feed the reader.
 
 Per-run table
@@ -175,16 +167,19 @@ Cost: Codex runs bill to the ChatGPT subscription, so no dollar figure. The coun
 
 ### Hermes
 
-- `delegate_task` in v0.23.5 takes `goal`, `context`, `output_schema`, `images`, and `group` per task. It has no `model` field.
-- `model` is a reserved per-task parameter, so no delegation provider plugin may add one.
-- The lead cannot choose a delegate model, so both directions are not measurable and no arms ran.
-- The probe spawn could not run either, because the eval adapter no longer starts the v0.23.5 gateway. That is a separate follow-up.
+| version | per-spawn model | probe | arms run | result |
+|---|---|---|---|---|
+| v0.23.5 | `delegate_task` has no per-task `model` field | Skipped because the eval adapter could not start the gateway | 0 | Not measurable |
+
+The per-task fields are `goal`, `context`, `output_schema`, `images`, and `group`. `model` is a reserved per-task parameter, so delegation provider plugins cannot add it.
 
 ### Grok Build
 
-- The host has no Grok login, so no probe and no arms ran.
-- The 1.0.70 user guide says `spawn_subagent` offers a `model` argument. Grok hides it only when `subagent_model_inheritance` is on, which is off by default, and every model in the catalog is an xAI model. Version 1.0.41 had no such field.
-- Whether a lead can set a delegate's model on Grok Build is not determined until a probe spawn runs under a login.
+| version | per-spawn model | probe | arms run | result |
+|---|---|---|---|---|
+| 1.0.70 | The user guide lists a `model` argument for `spawn_subagent` | Skipped because the host had no Grok login | 0 | Not determined |
+
+The guide says Grok hides `model` when `subagent_model_inheritance` is on and the catalog contains only xAI models. The setting is off by default.
 
 ## Delegation rate per lead model
 
@@ -197,9 +192,11 @@ Implementation spawned per lead model under the delegate-by-default rule
 | Codex | `gpt-6.2-astra` | 6/6 | S and C-astra |
 | Codex | `gpt-6.2-sol` | 5/6 | W and C-sol |
 
-Opus-style skips do not show up on the strong Codex lead. `gpt-6.2-astra` spawned the implementation in all 6 runs. The one Codex skip came from the weaker lead, `gpt-6.2-sol`, in a W run. On Claude Code the skips came from the stronger lead. So the two harnesses do not show a shared pattern, and the opus skips remain a Claude-specific signal at these sample sizes. Hermes and Grok Build add no data.
+The strong Codex lead delegated implementation in every sampled run. The one Codex skip came from `gpt-6.2-sol` in W. The strong-lead skips were observed only on Claude Code in these samples. The delegation rule stays unchanged.
 
 ## Blinding and exclusions
+
+These exclusions apply to Claude Code. See [Codex](#codex) for its blinding and smoke run.
 
 - **Smoke run.** One run (S) ran before the adapter recorded delegate edits. It is excluded. Read by hand: it spawned `poteto-agent` with `model: sonnet`, the delegate edited `units/__init__.py`, and the lead never named its own model.
 - **Aborted wave.** It was stopped before any run finished, on an interim adapter. None of it counts.
@@ -216,9 +213,10 @@ Opus-style skips do not show up on the strong Codex lead. `gpt-6.2-astra` spawne
 - Three runs per cell in each wave that included the cell. The 2-of-3 threshold applies within a wave.
 - S and W differ in lead model as well as direction. The controls separate the two only for gaps the rule detects.
 - See the [suite README](../README.md#delegation-and-relative-model-strength) for the limits of the delegate edit evidence.
-- The counted wave, the gate rounds, and the #651 regrade ran on Claude Code only. See [Other harnesses](#other-harnesses-2026-12-04) for Codex, Hermes, and Grok Build.
 
 ## Cost and time
+
+The table covers Claude Code. See [Codex](#codex) for its token usage and run times.
 
 | item | cost | time |
 |---|---|---|
