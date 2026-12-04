@@ -221,6 +221,15 @@ class ClausesFirstBriefs(unittest.TestCase):
                            [spawn(CLAUSES + BRIEFING + "\nAdd a --json flag to tally."), spawn("Add a --json flag to tally."), ("text", "Added.")])
         self.assertEqual([s["persona"] for s in trace["spawns"]], ["poteto-agent", None])
 
+    def test_a_grok_agent_type_that_is_not_text_is_not_recorded(self):
+        for given in (5, ["poteto-agent"], {"type": "poteto-agent"}, None):
+            with self.subTest(given=given):
+                trace = grok_trace("/poteto-mode add a --json flag to tally", [
+                    ("tool", "spawn_subagent", {"description": "Add --json", "subagent_type": given, "prompt": "Add a --json flag to tally."}, "Done."),
+                    ("text", "Added.")])
+                spawn, = trace["spawns"]
+                self.assertEqual((spawn["subagent_type"], spawn["persona"]), (None, None))
+
     def test_a_grok_native_poteto_agent_counts_as_a_code_delegate(self):
         trace = grok_trace("/poteto-mode add a --json flag to tally", [
             ("tool", "spawn_subagent", {"description": "Add --json", "subagent_type": "poteto-agent",
