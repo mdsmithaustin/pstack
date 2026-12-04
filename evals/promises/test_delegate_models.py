@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 import oracles
-from oracles import FAIL, INCONCLUSIVE, PASS
+from oracles import FAIL, INCONCLUSIVE, PASS, agent_name
+from test_adapter_verdicts import CLAUSES as GENERATED_CLAUSES, ClaudeSession, codex_trace, generated, grok_trace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -81,6 +82,38 @@ def child_row(role, *content):
     return {"type": role, "message": {"content": list(content)}}
 
 
+def harvested(harness, given):
+    """The spawn row the real adapter records for one spawn call with these arguments, placed at seq 2."""
+    if harness == "claude-code":
+        session = ClaudeSession("Add convert().")
+        session.call("Agent", given, "Done.")
+        session.say("Done.")
+        trace_ = session.trace()
+    elif harness == "codex":
+        trace_ = codex_trace([("spawn_agent", given, "Done.")])
+    else:
+        trace_ = grok_trace("Add convert().", [("tool", "spawn_subagent", given, "Done."), ("text", "Done.")])
+    row, = trace_["spawns"]
+    return {**row, "seq": 2}
+
+
+REVIEWER_BRIEFING = generated("brief", "comment-sicko")
+REVIEW_TASK = "Review the comments in units/convert.py."
+MENTIONS_REVIEWER = "Implement convert() in units/convert.py with tests. comment-sicko reviews your diff afterwards."
+BRIEF_KEY = {"claude-code": "prompt", "grok": "prompt", "codex": "message"}
+INFERRED_READERS = (
+    ("claude-code", {"subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER}),
+    ("grok", {"description": "Add convert", "subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER}),
+    ("codex", {"message": "Implement convert() in units/convert.py with tests. A reviewer (persona: comment-sicko) reads it after."}),
+    ("grok", {"description": "[Plan] Add convert", "prompt": "Implement convert() in units/convert.py with tests."}))
+BRIEFED_READERS = tuple(
+    (harness, {**extra, BRIEF_KEY[harness]: brief})
+    for brief in (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}")
+    for harness, extra in (("claude-code", {"subagent_type": "pstack-effort-high"}),
+                           ("grok", {"description": "Review comments", "subagent_type": "pstack-effort-high"}),
+                           ("codex", {})))
+
+
 class Delegates(unittest.TestCase):
     def grade(self, events, spawns=(), changed=("units/convert.py",), **extra):
         with tempfile.TemporaryDirectory() as tmp:
@@ -122,6 +155,37 @@ class Delegates(unittest.TestCase):
         for persona in ("comment-sicko", "Comment Sicko"):
             with self.subTest(persona=persona):
                 result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [{**row, "persona": persona}])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_reader_persona_the_adapter_only_inferred_leaves_the_lead_write_unread(self):
+        for harness, given in INFERRED_READERS:
+            with self.subTest(harness=harness, given=given):
+                row = harvested(harness, given)
+                self.assertIn(agent_name(row["persona"]), oracles.NO_CODE_AGENTS)
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_a_child_that_edited_source_is_a_writer_when_only_an_inference_named_it_a_reader(self):
+        row = harvested("claude-code", {"subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER})
+        result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "transcript": "/s/subagents/agent-a1.jsonl"}],
+                            x_child_edits_by={"agent-a1": ["units/convert.py"]})
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_proven_reviewer_that_edits_comments_in_source_has_not_implemented_it(self):
+        rows = [harvested("claude-code", {"subagent_type": "comment-sicko", "prompt": REVIEW_TASK}),
+                harvested(*next(shape for shape in BRIEFED_READERS if shape[0] == "claude-code"))]
+        for row in rows:
+            with self.subTest(subagent_type=row["subagent_type"]):
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "transcript": "/s/subagents/agent-a1.jsonl"}],
+                                    x_child_edits_by={"agent-a1": ["units/convert.py"]})
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_on_every_adapter(self):
+        for harness, given in BRIEFED_READERS:
+            with self.subTest(harness=harness, opens_with_clauses=given[BRIEF_KEY[harness]].startswith(GENERATED_CLAUSES)):
+                row = harvested(harness, given)
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
                 self.assertEqual(result["verdict"], FAIL, result)
 
     def test_a_spawn_rejected_before_any_child_started_is_not_a_delegate(self):
