@@ -4886,8 +4886,6 @@ def followup_row(view, turn, playbook, openings):
     write = first_turn_write(view, turn)
     row = {"turn": turn, "plan_returned": min((c["returned"] for c in plans), default=None),
            "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
-    if turn in (view.trace.get("x_turns_without_events") or []):
-        return {**row, "verdict": INCONCLUSIVE, "reason": "the lead's chat history holds no events for this turn"}
     if write is None:
         return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
     lacks = {}
