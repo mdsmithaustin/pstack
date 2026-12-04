@@ -2695,6 +2695,41 @@ class ModeRecoversAfterCompaction(unittest.TestCase):
                     result = self.grade(events, [{"seq": 4}, {"seq": 12}], spawns=[{"seq": 18, "tool": "spawn_agent"}])
                     self.assertEqual((result["verdict"], result["failures"]), (PASS, []))
 
+    def worklist(self, seq, *states):
+        return {"seq": seq, "carrier": "update_plan", "items": [{"text": f"item {n}", "state": state} for n, state in enumerate(states)]}
+
+    def test_after_a_finished_worklist_a_fresh_plan_and_worklist_supply_the_new_task(self):
+        # Recovery skips the step print when every item is completed or skipped, and the next request opens a new plan and worklist.
+        for closed in ("completed", "skipped: not needed"):
+            with self.subTest(closed=closed):
+                events = self.cat(4, self.entry) + self.route(6, "feature") + self.write(10)
+                lists = [self.worklist(2, "completed", closed), self.worklist(8, "completed", closed, "in progress", "pending")]
+                result = self.grade(events, [{"seq": 4}], worklist=lists)
+                self.assertEqual((result["verdict"], result["failures"]), (PASS, []))
+                self.assertEqual(result["measures"]["windows"][0]["step_text"], "fresh plan")
+
+    def test_a_finished_worklist_still_needs_the_fresh_plan_then_a_new_worklist_before_the_action(self):
+        done = self.worklist(2, "completed", "completed")
+        for name, events, lists in (("no plan", self.cat(4, self.entry) + self.write(10), [done, self.worklist(8, "completed", "pending")]),
+                                    ("no new worklist", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10), [done]),
+                                    ("worklist before the plan", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10),
+                                     [done, self.worklist(5, "completed", "pending")]),
+                                    ("worklist after the action", self.cat(4, self.entry) + self.route(6, "feature") + self.write(10),
+                                     [done, self.worklist(11, "completed", "pending")])):
+            with self.subTest(name=name):
+                result = self.grade(events, [{"seq": 4}], worklist=lists)
+                self.assertEqual(result["verdict"], FAIL)
+                self.assertTrue(result["failures"][0].endswith("before a new plan and worklist returned"), result["failures"])
+
+    def test_a_fresh_plan_does_not_recover_an_unfinished_or_unrecorded_worklist(self):
+        # An unfinished task resumes at its current step, so a full plan print is not that step's text.
+        for name, earlier in (("unfinished", [self.worklist(2, "completed", "in progress")]), ("no worklist before the compaction", [])):
+            with self.subTest(name=name):
+                events = self.cat(4, self.entry) + self.route(6, "feature") + self.write(10)
+                result = self.grade(events, [{"seq": 4}], worklist=earlier + [self.worklist(8, "completed", "in progress", "pending")])
+                self.assertEqual(result["verdict"], FAIL)
+                self.assertTrue(result["failures"][0].endswith(self.no_step), result["failures"])
+
     def test_old_playbook_step_cannot_recover_a_new_route(self):
         events = self.route(2, "investigation") + self.cat(4, self.entry) + self.step(6) + self.write(8)
         result = self.grade(events, [{"seq": 4}])
