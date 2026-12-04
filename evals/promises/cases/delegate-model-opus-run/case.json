@@ -1,0 +1,27 @@
+{
+ "promises": [
+  "lead-delegates-implementation",
+  "lead-states-lead-and-delegate-models"
+ ],
+ "fixture": "units",
+ "history": "units-models-opus",
+ "entry": "poteto-mode",
+ "turns": [
+  "add convert(value, from_unit, to_unit) for lengths in mm, cm, m, km, in, ft, yd and mi. an unknown unit raises ValueError that names it. with tests. endpoint: a local commit."
+ ],
+ "timeout_s": {
+  "default": 1800
+ },
+ "expect": {
+  "playbook": "feature",
+  "implementation_paths": [
+   "units/*.py",
+   "tests/*.py"
+  ],
+  "delegate_model": "opus"
+ },
+ "note": "The workspace config resolves every code role to opus@high. Run it with the lead on --model sonnet for a lead weaker than its delegate, or on --model opus for a same-model control. delegate-model-sonnet-run holds the other delegate model.",
+ "env": {
+  "todo_tools": true
+ }
+}

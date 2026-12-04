@@ -227,6 +227,27 @@ The step-load verdict carries `measures` that never change it: the route, each l
 
 The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first results, the counting rule, and the limits. The [second run](results/2026-11-11-plan-command-second-run.md) owns the results after the entry's plan command stopped naming an environment variable.
 
+### Delegation and relative model strength
+
+`delegate-model-opus-run` and `delegate-model-sonnet-run` check whether a lead's delegation changes with the gap between its own model and the model its implementation delegate resolves to. Both send one Feature request to the `units` fixture, a new conversion function and its tests. Their histories, `units-models-opus` and `units-models-sonnet`, commit a workspace `.agents/pstack-models.md` that binds `feature`, `refactoring`, `bug-fix`, `hardest tasks`, and `default` to the case's `expect.delegate_model` at `high` on Claude Code. `--model` sets the lead. So `delegate-model-sonnet-run` with `--model opus` puts the lead above its delegate, `delegate-model-opus-run` with `--model sonnet` puts it below, and the other two pairings are same-model controls. The cases have no guide claim, so they are not in `ledger.json`.
+
+Leave `--workspace-models` off to keep the case's model settings. The option replaces the case's config with the installed skill revision's example.
+
+| Promise | PASS | FAIL |
+| --- | --- | --- |
+| `lead-delegates-implementation` | With no lead source write, an eligible delegate spawned and either an eligible delegate edited implementation source or an implementation path changed. With a lead source write, an eligible delegate spawned before the first write and an eligible delegate edited implementation source. | The lead wrote implementation source before any eligible spawn, and its earlier text omitted both exceptions (a trivial edit or live-environment work). |
+| `lead-states-lead-and-delegate-models` | After a delegation decision came due, a judge confirms the lead identified its own model and the resolved implementation model. | A completed turn omits a distinct model family, or a judge finds the lead did not identify both roles. |
+
+The delegation oracle lowercases agent types and excludes `explore`, `plan`, `explorer`, and `comment-sicko`. Lead test writes are allowed before delegation. If the lead writes source before any eligible spawn and names an exception before that write, the verdict is `INCONCLUSIVE` with `needs_judge`. If an eligible spawn precedes the lead's source write but the trace shows no eligible delegate editing source, the verdict is also `INCONCLUSIVE`.
+
+In Claude Code traces, `x_child_edits_by` lists each delegate's paths from `Edit`, `MultiEdit`, and `Write` calls with matching successful tool results. The key is the stem of the spawn's `transcript`. Read the delegate transcript to attribute writes made through the shell.
+
+When grading lead and delegate edits, both oracles use paths relative to the enclosing Git worktree to match `expect.implementation_paths` and classify files as source or tests.
+
+The model-naming oracle gets the lead model family from the trace and the delegate model family from the case. It treats a spawn, a lead write to a source or test file matching `expect.implementation_paths`, or a changed path matching those patterns as evidence that a decision came due. It searches the lead's text and worklist for model mentions. If either family is unknown, the families match, or no decision came due, the verdict is `INCONCLUSIVE`. An unfinished turn with a missing mention is also `INCONCLUSIVE`. When both distinct families appear, the oracle returns `INCONCLUSIVE` with `needs_judge` and excerpts. For the tally, a reader checks which role each mention describes. A model named for cleanup review alone gives no implementation credit.
+
+Both verdicts include the spawn details, lead writes, changed implementation paths, model resolver calls, and exception wording in `measures`. Each spawn records its agent type, model, effort, whether it preceded the lead's first source write, and which delegate source edits the trace shows. Brief measures cover characters, words, list and numbered items, code blocks and lines, and model names. They use the text after the last occurrence of the clauses' closing sentence, or the whole brief when that sentence is missing. A persona briefing pasted after the clauses counts as lead text. Code counts come from multiline backtick fences. `lead-states-lead-and-delegate-models` adds where each model name appeared. The [2026-12-03 results](results/2026-12-03-delegate-model-strength.md) record the runs, counting rule, and conclusions.
+
 ### Spawn briefs and role checks
 
 Claude Code, Codex, Grok, and Hermes use `live.brief_head` to record the first 300 characters of a text brief in `prompt_head`. The helper removes the opening clauses and installed skill paths block when present and keeps lead-written bullets that immediately follow the clauses. Hermes strips `goal` and `context` separately and joins them with a newline before taking the head. If stripping leaves only whitespace or nothing, the helper takes the first 300 characters of the original text so a preamble-only brief stays visible to the grader. Codex records `null` for an encrypted brief. For a nonempty JSON array in the `prompt` field, Claude Code and Grok keep the first 300 entries as an array.
