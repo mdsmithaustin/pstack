@@ -434,7 +434,7 @@ class Worklist(unittest.TestCase):
             for harness in ("claude-code", "codex"):
                 text = run("feature", *LOW, "--harness", harness, cwd=root).stdout
                 item = text.split("\n   independent scrutiny: ")[1].split("\n")[0]
-                self.assertIn("delegate review of the diff to a subagent through the `trail reviewer` role.", item.casefold())
+                self.assertIn("Delegate review of the diff to a subagent through the `trail reviewer` role.", item)
                 self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints", item)
                 self.assertIn("Wait for the subagent's result before this item closes.", item)
         self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full', text)
