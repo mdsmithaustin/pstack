@@ -4840,9 +4840,11 @@ def worklist_openings(view):
             continue
         items = snapshot.get("items") or []
         seq = snapshot.get("seq")
-        if carrier == "TaskUpdate" or (carrier == "todo_write" and seq in merge_seqs):
+        if carrier == "TaskUpdate":
             before = items
             continue
+        if carrier == "todo_write" and seq in merge_seqs:
+            before = items[:len(before)]
         known = title_counts(before)
         fresh = []
         for item in items:

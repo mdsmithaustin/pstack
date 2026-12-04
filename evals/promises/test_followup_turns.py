@@ -292,19 +292,30 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
 
-    def test_a_grok_merge_that_reopens_an_item_fails_with_or_without_a_rename(self):
+    def test_grok_merge_only_earns_opening_credit_for_unfinished_new_ids(self):
         def tool(call_id, name, arguments, output):
             return [{"type": "assistant", "tool_calls": [{"id": call_id, "name": name, "arguments": json.dumps(arguments)}]},
                     {"type": "tool_result", "tool_call_id": call_id, "content": output}]
 
-        for title in ("Build and prove", "b: Build and prove"):
-            with self.subTest(title=title):
+        existing = {"id": "2", "content": "Build and prove", "status": "completed"}
+        reopened = {**existing, "status": "in_progress"}
+        renamed = {**reopened, "content": "b: Build and prove"}
+        appended = {"id": "3", "content": renamed["content"], "status": "pending"}
+        for label, prior, updates, expected in (
+            ("reopen", [existing], [reopened], FAIL),
+            ("rename and reopen", [existing], [renamed], FAIL),
+            ("append", [existing], [appended], PASS),
+            ("append to an empty list", [], [appended], PASS),
+            ("append a distinct ID with the same title", [existing], [renamed, appended], PASS),
+            ("append a completed item", [existing], [renamed, {**appended, "status": "completed"}], FAIL),
+        ):
+            with self.subTest(case=label):
                 rows = [
                     {"type": "user", "prompt_index": 0},
-                    *tool("initial", "todo_write", {"todos": [{"id": "2", "content": "Build and prove", "status": "completed"}]}, "ok"),
+                    *tool("initial", "todo_write", {"todos": prior}, "ok"),
                     {"type": "user", "prompt_index": 1},
                     *tool("plan", "run_terminal_command", {"command": PLAN_COMMAND.replace("claude-code", "grok")}, PLAN_HEAD),
-                    *tool("merge", "todo_write", {"merge": True, "todos": [{"id": "2", "content": title, "status": "in_progress"}]}, "ok"),
+                    *tool("merge", "todo_write", {"merge": True, "todos": updates}, "ok"),
                     *tool("write", "edit_file", {"target_file": "units/__init__.py"}, "ok"),
                 ]
                 case = two_turns()
@@ -312,7 +323,7 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
                 parsed = grok.parse_session(chat, "/w", None, lead=True, prompts=case["turns"])
                 trace = minimal(events=parsed["events"], worklist=parsed["worklist"], harness="grok")
                 result = grade(PROMISE, trace, case)
-                self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
 
     def test_a_chat_checklist_does_not_replace_the_native_baseline(self):
         run = Run("codex")
