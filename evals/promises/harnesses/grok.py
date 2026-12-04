@@ -440,8 +440,13 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
                 elif name == "spawn_subagent":
                     desc = args.get("description") or ""
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
-                    spawns.append({"seq": seq, **mark(), "tool": name, "persona": tag.group(1) if tag else None,
-                                   "subagent_type": args.get("subagent_type"),
+                    agent_type = args.get("subagent_type")
+                    persona = tag.group(1) if tag else None
+                    if not persona and isinstance(agent_type, str) and agent_type.startswith("pstack-effort-"):
+                        opening = live.without_clauses(args.get("prompt") or "")[:2000]
+                        persona = next((p for p in ("poteto-agent", "comment-sicko") if p in opening), None)
+                    spawns.append({"seq": seq, **mark(), "tool": name, "persona": persona,
+                                   "subagent_type": agent_type,
                                    "model": args.get("model"), "effort": args.get("reasoning_effort"),
                                    "prompt_head": live.brief_head(args.get("prompt") or ""),
                                    "x_description": desc,

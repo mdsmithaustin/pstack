@@ -215,6 +215,12 @@ class ClausesFirstBriefs(unittest.TestCase):
         session.say("Done.")
         self.assertEqual([spawn["persona"] for spawn in session.trace()["spawns"]], ["poteto-agent", None])
 
+    def test_a_grok_effort_agent_carries_the_persona_its_briefing_names(self):
+        spawn = lambda brief: ("tool", "spawn_subagent", {"description": "Add --json", "subagent_type": "pstack-effort-high", "prompt": brief}, "Done.")
+        trace = grok_trace("/poteto-mode add a --json flag to tally",
+                           [spawn(CLAUSES + BRIEFING + "\nAdd a --json flag to tally."), spawn("Add a --json flag to tally."), ("text", "Added.")])
+        self.assertEqual([s["persona"] for s in trace["spawns"]], ["poteto-agent", None])
+
     def test_a_hermes_persona_briefing_in_the_context_after_the_goal(self):
         context = lambda clauses: clauses + BRIEFING + "\nWork in tally/__main__.py."
         verdicts = [grade("persona-delivery-hermes-grok", hermes_delegations(
