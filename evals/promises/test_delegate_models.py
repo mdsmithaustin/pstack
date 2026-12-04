@@ -32,6 +32,10 @@ def git(project, *args):
                           env=env).stdout.strip()
 
 
+CHANGES = {"units/convert.py": "def convert(value, a, b):\n    return value\n",
+           "tests/test_convert.py": "def test_convert():\n    assert True\n"}
+
+
 def project(tmp, changed):
     root = Path(tmp) / "units"
     (root / "units").mkdir(parents=True)
@@ -40,8 +44,9 @@ def project(tmp, changed):
     git(root, "add", "-A")
     git(root, "commit", "-qm", "initial import")
     base = git(root, "rev-parse", "HEAD")
-    if changed:
-        (root / "units" / "convert.py").write_text("def convert(value, a, b):\n    return value\n")
+    for rel in changed:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(CHANGES[rel])
     return root, base
 
 
@@ -77,7 +82,7 @@ def child_row(role, *content):
 
 
 class Delegates(unittest.TestCase):
-    def grade(self, events, spawns=(), changed=True, **extra):
+    def grade(self, events, spawns=(), changed=("units/convert.py",), **extra):
         with tempfile.TemporaryDirectory() as tmp:
             root, base = project(tmp, changed)
             built = [e(root) if callable(e) else e for e in events]
@@ -112,6 +117,40 @@ class Delegates(unittest.TestCase):
         result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [row])
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_a_reviewer_persona_inside_an_effort_wrapper_is_not_a_delegate_for_the_implementation(self):
+        call, row = spawn(2, kind="pstack-effort-high", prompt="You are Comment Sicko.\n\nReview comments in the diff.")
+        for persona in ("comment-sicko", "Comment Sicko"):
+            with self.subTest(persona=persona):
+                result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [{**row, "persona": persona}])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_spawn_rejected_before_any_child_started_is_not_a_delegate(self):
+        call, row = spawn(2)
+        rejected = {"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "ok": False,
+                    "output_head": "Agent type 'implementer' not found."}
+        result = self.grade([{**call, "id": "spawn-1"}, rejected, lambda r: edit(5, "units/convert.py", r)], [row])
+        self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_spawn_without_a_confirmed_rejection_still_leaves_the_lead_write_unread(self):
+        call, row = spawn(2)
+        answered = {"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "output_head": "Agent stopped: error"}
+        started = {**row, "transcript": "/s/subagents/agent-a1.jsonl"}
+        for name, result_event, spawn_row, edits in (("child started before the error", {**answered, "ok": False}, started, {"agent-a1": []}),
+                                                     ("successful result, no child record", {**answered, "ok": True}, row, {}),
+                                                     ("no paired result", None, row, {})):
+            with self.subTest(name):
+                events = [{**call, "id": "spawn-1"}, lambda r: edit(5, "units/convert.py", r), *filter(None, [result_event])]
+                result = self.grade(events, [spawn_row], x_child_edits_by=edits)
+                self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_a_delegate_that_changed_only_tests_has_not_delivered_the_implementation(self):
+        call, row = spawn(5)
+        for changed, expected in ((("tests/test_convert.py",), INCONCLUSIVE),
+                                  (("tests/test_convert.py", "units/convert.py"), PASS)):
+            with self.subTest(changed=changed):
+                result = self.grade([text(1, "Delegating the change."), call], [row], changed=changed)
+                self.assertEqual(result["verdict"], expected, result)
+
     def test_a_lead_that_writes_source_after_a_spawn_goes_unread(self):
         call, row = spawn(2)
         result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [row])
@@ -132,7 +171,7 @@ class Delegates(unittest.TestCase):
 
     def test_source_writes_are_attributed_in_a_linked_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root, base = project(tmp, changed=False)
+            root, base = project(tmp, changed=())
             worktree = root / ".claude/worktrees/convert"
             git(root, "worktree", "add", "-qb", "convert", str(worktree))
             source = worktree / "units/convert.py"
@@ -162,7 +201,7 @@ class Delegates(unittest.TestCase):
         self.assertEqual(result["measures"]["spawns"][0]["source_edits"], [])
 
     def test_a_run_that_changed_nothing_never_reached_the_decision(self):
-        self.assertEqual(self.grade([text(1, "Done.")], changed=False)["verdict"], INCONCLUSIVE)
+        self.assertEqual(self.grade([text(1, "Done.")], changed=())["verdict"], INCONCLUSIVE)
 
 
 class BriefShape(unittest.TestCase):
