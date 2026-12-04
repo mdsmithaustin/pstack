@@ -730,6 +730,128 @@ class WrongCredit(Lead):
         self.assertEqual(self.calls(trace), [])
         self.assertEqual(self.verdicts(lead, route), (INCONCLUSIVE, INCONCLUSIVE), lead)
 
+    def test_a_plan_that_reaches_the_lead_only_in_a_delegates_reply_earns_nothing(self):
+        out = self.plan(plan_args(self.project))
+        self.rows += [{"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+                          {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"subagent_type": "Explore", "prompt": "Run plan.py feature."}}]}},
+                      {"type": "user", "message": {"content": [
+                          {"type": "tool_result", "tool_use_id": "a1", "content": [{"type": "text", "text": "Here is the plan output:\n\n" + out}]}]}}]
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.calls(trace), [])
+        self.assertEqual(self.verdicts(lead, route), (FAIL, FAIL), lead)
+
+    def test_a_saved_json_plan_with_other_facts_never_stands_in_for_the_captured_json_plan(self):
+        self.plan([*plan_args(self.project), "--json"])
+        self.call('plan="$(python3 plan.py feature ... --json)"')
+        other = [part if part != LEVELS["standard"]["reach"] else "material:five callers" for part in plan_args(self.project)]
+        saved = self.plan([*other, "--json"], receipted=False)
+        self.assertNotEqual(saved, run_plan([*plan_args(self.project), "--json"]).stdout)
+        self.call("cat /tmp/old-plan.json", saved)
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.calls(trace), [])
+        self.assertEqual(self.verdicts(lead, route), (INCONCLUSIVE, INCONCLUSIVE), lead)
+
+
+class CodexLead(Receipted):
+    """A Codex lead rollout whose plan.py calls leave real receipts, harvested by the Codex adapter."""
+
+    def harvest(self, rows):
+        store = self.tmp / "codex-home" / "sessions" / "2026"
+        store.mkdir(parents=True, exist_ok=True)
+        rows = [{"type": "session_meta", "payload": {"id": "lead", "cwd": "/w"}}, *rows, *self.edit_rows(),
+                {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}}]
+        (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (self.tmp / "launch.json").write_text(json.dumps({"path": "codex", "source": "test", "version": "test", "rejected": []}))
+        run = SimpleNamespace(root=self.tmp, project=self.project, case={"turns": ["go"]}, turns=[{"session_id": "lead", "argv": ["codex", "go"]}])
+        return codex.harvest(run)
+
+    def edit_rows(self):
+        return [{"type": "response_item", "payload": {"type": "custom_tool_call", "name": "apply_patch", "call_id": "e1",
+                                                      "input": f"*** Begin Patch\n*** Update File: {SOURCE}\n@@\n-a\n+b\n*** End Patch\n"}},
+                {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "e1", "output": "Success."}}]
+
+    def exec_rows(self, script, inner, returned):
+        """A code-mode exec call: the commands its script ran, then the blocks it returned to the model."""
+        return [{"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c1", "input": script}},
+                *({"type": "event_msg", "payload": {"type": "item_completed", "item": {
+                    "type": "CommandExecution", "id": f"exec-{i}", "command": ["/bin/zsh", "-lc", command], "cwd": "/w",
+                    "aggregated_output": output, "exit_code": 0, "status": "completed"}}} for i, (command, output) in enumerate(inner)),
+                {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c1", "output": [
+                    {"type": "input_text", "text": "Script completed\nWall time 0.3 seconds\nOutput:\n"},
+                    *({"type": "input_text", "text": text} for text in returned)]}}]
+
+    def grade(self, trace):
+        return grade(LEAD, trace, "feature-plan-route-run"), grade(ROUTE, trace, "route-feature")
+
+    def credited(self, trace):
+        return [(c["prints_plan"], c["route"]) for c in oracles.plan_calls(oracles.View(trace, {}, None), "feature")]
+
+
+def exec_block(output, exit_code=0):
+    """The JSON a code-mode script's `text(await tools.exec_command(...))` hands back, as the rollout stores it."""
+    return json.dumps({"chunk_id": "d7c247", "wall_time_seconds": 0.07, "exit_code": exit_code,
+                       "original_token_count": len(output) // 4, "output": output}, separators=(",", ":"))
+
+
+class CodexWrongCredit(CodexLead):
+    def test_a_childs_final_message_in_wait_agent_output_earns_nothing(self):
+        out = self.plan(plan_args(self.project))
+        trace = self.harvest([
+            {"type": "response_item", "payload": {"type": "function_call", "name": "wait_agent", "call_id": "w1", "arguments": "{}"}},
+            {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "w1",
+                                                  "output": json.dumps({"status": {"/root/a": {"completed": "Plan output:\n" + out}}})}}])
+        lead, route = self.grade(trace)
+        self.assertEqual(self.credited(trace), [])
+        self.assertEqual((lead["verdict"], route["verdict"]), (FAIL, FAIL), lead)
+
+    def test_a_plan_an_exec_script_ran_but_did_not_return_earns_nothing(self):
+        out = self.plan(plan_args(self.project))
+        trace = self.harvest(self.exec_rows('await tools.exec_command({cmd:"python3 plan.py feature ..."}); text("ok");',
+                                            [("python3 plan.py feature ...", out)], ["ok"]))
+        lead, route = self.grade(trace)
+        self.assertEqual(self.credited(trace), [])
+        self.assertEqual((lead["verdict"], route["verdict"]), (INCONCLUSIVE, INCONCLUSIVE), lead)
+        self.assertIn("no lead tool result showed it", lead["failures"][0])
+
+
+class CodexCodeMode(CodexLead):
+    def test_a_plan_an_exec_script_returned_is_shown_at_the_exec_result(self):
+        def cut(out):
+            lines = out.rstrip("\n").split("\n")
+            return ("Warning: truncated output (original token count: 1596)\nTotal output lines: 80\n\n"
+                    + "\n".join(lines[:9]) + "\n" + lines[9][:20] + "…412 tokens truncated…" + "\n".join(lines[-3:]))
+
+        for name, shape in (("whole", exec_block), ("middle cut", lambda out: exec_block(cut(out))), ("plain text", str)):
+            with self.subTest(name):
+                self.setUp()
+                out = self.plan(plan_args(self.project))
+                returned = shape(out)
+                trace = self.harvest(self.exec_rows('text(await tools.exec_command({cmd:"python3 plan.py feature ..."}));',
+                                                    [("python3 plan.py feature ...", out)], [returned]))
+                lead, route = self.grade(trace)
+                self.assertEqual(self.credited(trace), [(True, "standard")])
+                self.assertEqual([e["name"] for e in trace["events"] if e.get("plan_seen")], ["exec"])
+                self.assertEqual((lead["verdict"], route["verdict"]), (PASS, PASS), lead)
+
+
+class MalformedReceiptRecord(unittest.TestCase):
+    def test_a_null_or_non_object_record_grades_as_a_trace_without_one(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("Bash", {"command": "python3 plan.py feature --harness claude-code"}, "playbook: feature (x)\nroute: pending\n")
+        session.call("Edit", {"file_path": SOURCE, "old_string": "a", "new_string": "b"})
+        session.say("Added the flag.")
+        legacy = session.trace()
+        expected = {pid: grade(pid, legacy, case)["verdict"] for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"))}
+        for value in (None, [], "ok", 3, ["x"]):
+            with self.subTest(value=value):
+                trace = legacy | {"x_plan_receipts": value}
+                view = oracles.View(trace, {}, None)
+                self.assertEqual(oracles.plan_calls(view, "feature"), oracles.shell_plan_calls(view, "feature"))
+                self.assertEqual({pid: grade(pid, trace, case)["verdict"] for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"))},
+                                 expected)
+
 
 class LegacyTraces(unittest.TestCase):
     def test_a_trace_without_receipts_or_a_plan_call_grades_as_before(self):
