@@ -4857,9 +4857,13 @@ def first_turn_write(view, turn):
 
 def plan_doubt_before(view, playbook, turn, write_seq):
     """Why a turn with no routed plan returned before its write may still have printed one, or None."""
-    calls = [c for c in plan_calls(view, playbook)
+    # Receipt-backed calls only exist after their output is matched, so inspect the transcript for calls still in flight.
+    calls = [c for c in shell_plan_calls(view, playbook)
              if c["prints_plan"] and c["seq"] < write_seq and view.turn_of(c["seq"]) == turn]
-    unread = next((c for c in calls if c["returned"] is None or (c["ok"] is not False and c["route"] is None and c["returned"] < write_seq)), None)
+    legacy = receipt_record(view.trace) is None
+    unread = next((c for c in calls if c["returned"] is None or (
+        legacy and c["ok"] is not False and c["route"] is None and c["returned"] < write_seq
+    )), None)
     if unread:
         return f"the plan call at seq {unread['seq']} has no recorded result or route line"
     return plan_doubt(view, playbook, routed_receipt)

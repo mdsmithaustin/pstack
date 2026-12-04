@@ -234,7 +234,9 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test")
         run.add(kind="tool_call", name="Bash", input={"command": PLAN_COMMAND}, id="lost")
         run.create("feature playbook opening (b)", "b: Reply").edit()
-        self.assertEqual(graded(run, two_turns())["verdict"], INCONCLUSIVE)
+        for record in (None, {"schema": 1, "dir": "ok", "refused": [], "receipts": []}):
+            with self.subTest(receipts=record is not None):
+                self.assertEqual(graded(run, two_turns(), x_plan_receipts=record)["verdict"], INCONCLUSIVE)
 
     def test_an_unreturned_plan_called_after_the_first_write_fails(self):
         for action in (Run.edit, Run.delegate):
@@ -243,8 +245,10 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
                 run.user("also add b() returning 2, with a test").create("feature playbook opening (b)", "b: Reply")
                 action(run)
                 run.add(kind="tool_call", name="Bash", input={"command": PLAN_COMMAND}, id="lost")
-                result = graded(run, two_turns())
-                self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+                for record in (None, {"schema": 1, "dir": "ok", "refused": [], "receipts": []}):
+                    with self.subTest(receipts=record is not None):
+                        result = graded(run, two_turns(), x_plan_receipts=record)
+                        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
 
     def test_a_whole_list_that_replaces_the_closed_one_is_a_new_worklist(self):
         run = Run("codex")
