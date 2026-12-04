@@ -9,7 +9,7 @@ from pathlib import Path
 
 import oracles
 from oracles import FAIL, INCONCLUSIVE, PASS, agent_name
-from test_adapter_verdicts import CLAUSES as GENERATED_CLAUSES, ClaudeSession, codex_trace, generated, grok_trace
+from test_adapter_verdicts import CLAUSES as GENERATED_CLAUSES, ClaudeSession, codex_trace, generated, grok_trace, hermes_delegations
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -187,6 +187,16 @@ class Delegates(unittest.TestCase):
                 self.assertEqual(row["persona"], "comment-sicko")
                 result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
                 self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_on_hermes(self):
+        for goal in (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}"):
+            with self.subTest(opens_with_clauses=goal.startswith(GENERATED_CLAUSES)):
+                row, = hermes_delegations(self, "Add convert().", [(goal, "", "gpt-6.2-sol", "Done.")], "Done.")["spawns"]
+                self.assertEqual(row["persona"], "comment-sicko")
+                after_lead_write = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "seq": 2}])
+                self.assertEqual(after_lead_write["verdict"], FAIL, after_lead_write)
+                without_lead_write = self.grade([], [{**row, "seq": 2}])
+                self.assertNotEqual(without_lead_write["verdict"], PASS, without_lead_write)
 
     def test_a_spawn_rejected_before_any_child_started_is_not_a_delegate(self):
         call, row = spawn(2)
