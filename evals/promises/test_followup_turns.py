@@ -1,0 +1,312 @@
+"""followup-turn-opens-own-plan-and-worklist: each plain follow-up turn prints a routed plan and opens a new worklist before its first write."""
+import unittest
+
+from oracles import FAIL, INCONCLUSIVE, PASS
+from test_oracles import grade, load_case, minimal
+
+PROMISE = "followup-turn-opens-own-plan-and-worklist"
+PLAN_HEAD = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: lightweight (table: all five facts are low)\n"
+PLAN_COMMAND = ('python3 .claude/skills/poteto-mode/scripts/plan.py feature --harness claude-code '
+                '--consequence "low:additive" --reach "low:one caller"')
+
+
+class Run:
+    """A lead's trace built one call at a time, with the worklist a Claude Code adapter would record."""
+
+    def __init__(self, harness="claude-code"):
+        self.harness, self.events, self.worklist, self.spawns = harness, [], [], []
+        self.seq, self.turn, self.items = 0, -1, []
+
+    def add(self, **event):
+        event.update(seq=self.seq, turn=self.turn)
+        self.events.append(event)
+        self.seq += 1
+        return event["seq"]
+
+    def user(self, prompt):
+        self.turn += 1
+        self.add(kind="user", text=prompt)
+        return self
+
+    def call(self, name, given, head="", ok=True):
+        seq = self.add(kind="tool_call", name=name, input=given, id=f"c{self.seq}")
+        self.add(kind="tool_result", name=name, ok=ok, output_head=head, id=f"c{seq}")
+        return seq
+
+    def plan(self, head=PLAN_HEAD, command=PLAN_COMMAND):
+        self.call("Bash", {"command": command}, head)
+        return self
+
+    def snapshot(self, seq, carrier):
+        self.worklist.append({"seq": seq, "turn": self.turn, "carrier": carrier, "items": [dict(item) for item in self.items]})
+
+    def create(self, *subjects):
+        for subject in subjects:
+            seq = self.call("TaskCreate", {"subject": subject}, "Task #1 created")
+            self.items.append({"text": subject, "state": "pending"})
+            self.snapshot(seq, "TaskCreate")
+        return self
+
+    def mark(self, index, state):
+        seq = self.call("TaskUpdate", {"taskId": str(index + 1), "status": state})
+        self.items[index]["state"] = state
+        self.snapshot(seq, "TaskUpdate")
+        return self
+
+    def replace(self, *items, carrier="update_plan"):
+        seq = self.call(carrier, {"plan": [text for text, _ in items]})
+        self.items = [{"text": text, "state": state} for text, state in items]
+        self.snapshot(seq, carrier)
+        return self
+
+    def edit(self, path="units/__init__.py"):
+        self.call("Edit", {"file_path": path})
+        return self
+
+    def delegate(self, persona="poteto-agent", description="implement the change"):
+        seq = self.call("Agent", {"subagent_type": persona, "description": description, "prompt": description})
+        self.spawns.append({"seq": seq, "persona": persona, "tool": "Agent", "description": description})
+        return self
+
+    def say(self, body):
+        self.add(kind="text", text=body)
+        return self
+
+    def trace(self, **extra):
+        return minimal(events=self.events, worklist=self.worklist, spawns=self.spawns, harness=self.harness, **extra)
+
+
+FIRST_TASK = ("poteto-mode on", "feature playbook opening", "Build and prove", "Reply")
+
+
+def first_task(run):
+    """Turn 1 of the case: a routed plan, a worklist, a write, and every item closed."""
+    run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan().create(*FIRST_TASK).edit().edit("tests/test_units.py")
+    for index in range(1, len(FIRST_TASK)):
+        run.mark(index, "completed")
+    return run.say("done")
+
+
+def follow_up(run, prompt, letter, *, plan=True, worklist="new", write="edit"):
+    run.user(prompt)
+    if plan:
+        run.plan()
+    if worklist == "new":
+        run.create(f"feature playbook opening ({letter})", f"{letter}: Build and prove", f"{letter}: Reply")
+    elif worklist == "reuse":
+        run.mark(0, "in progress")
+    if write == "edit":
+        run.edit()
+    elif write == "delegate":
+        run.delegate()
+    return run.say("done")
+
+
+def compacted(run):
+    run.user("/compact")
+    return run
+
+
+def case():
+    return load_case("mode-session-followups")
+
+
+def graded(run, **extra):
+    return grade(PROMISE, run.trace(**extra), case())
+
+
+def story(result):
+    return {row["turn"]: (row["verdict"], row["plan_returned"] is not None, row["new_worklist"] is not None, row["first_write"] is not None)
+            for row in result["measures"]["turns"]}
+
+
+class FollowupTurnPlans(unittest.TestCase):
+    def two_followups(self, second=None, first=None):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b", **(first or {}))
+        compacted(run)
+        follow_up(run, "also add c() returning 3, with a test", "c", **(second or {}))
+        return run
+
+    def test_turns_2_and_4_that_each_plan_and_open_a_worklist_before_writing_pass(self):
+        result = graded(self.two_followups())
+        self.assertEqual((result["verdict"], result["failures"]), (PASS, []), result)
+        self.assertEqual(story(result), {1: (PASS, True, True, True), 3: (PASS, True, True, True)})
+
+    def test_the_compact_turn_is_never_graded(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b")
+        compacted(run).edit()
+        follow_up(run, "also add c() returning 3, with a test", "c")
+        result = graded(run)
+        self.assertEqual(result["verdict"], PASS, result)
+        self.assertEqual(sorted(story(result)), [1, 3])
+
+    def test_a_delegate_spawn_is_the_first_write(self):
+        result = graded(self.two_followups(second={"write": "delegate"}))
+        self.assertEqual((result["verdict"], story(result)[3]), (PASS, (PASS, True, True, True)), result)
+
+    def test_turn_4_that_reuses_the_first_worklist_fails(self):
+        result = graded(self.two_followups(second={"worklist": "reuse"}))
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertEqual(story(result), {1: (PASS, True, True, True), 3: (FAIL, True, False, True)})
+        self.assertIn("turn 3", result["failures"][0])
+
+    def test_turn_4_that_skips_the_plan_fails(self):
+        result = graded(self.two_followups(second={"plan": False}))
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertEqual(story(result)[3], (FAIL, False, True, True))
+
+    def test_turn_2_that_plans_and_opens_nothing_while_writing_fails(self):
+        result = graded(self.two_followups(first={"plan": False, "worklist": None}))
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertEqual(story(result), {1: (FAIL, False, False, True), 3: (PASS, True, True, True)})
+
+    def test_the_first_turns_plan_does_not_stand_in_for_a_later_turns(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_a_plan_or_worklist_that_arrives_after_the_first_write_fails(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").edit().plan().create("feature playbook opening (b)", "b: Reply")
+        result = graded(run)
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertEqual(story(result)[1], (FAIL, True, True, True))
+
+    def test_a_pending_plan_is_not_a_routed_plan(self):
+        pending = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: pending (no risk facts yet)\n"
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan(pending).create("feature playbook opening (b)", "b: Reply").edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_a_plan_command_that_only_mentions_plan_py_is_not_a_printed_plan(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test")
+        run.call("Bash", {"command": "grep -n route skills/poteto-mode/scripts/plan.py"}, PLAN_HEAD)
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_a_follow_up_that_never_reaches_a_write_cannot_be_graded(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b", write=None)
+        result = graded(run)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertEqual(story(result)[1][0], INCONCLUSIVE)
+
+    def test_a_follow_up_that_only_spawns_a_reviewer_has_no_recognizable_write(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan().create("feature playbook opening (b)", "b: Reply").delegate("comment-sicko", "review the diff")
+        self.assertEqual(graded(run)["verdict"], INCONCLUSIVE)
+
+    def test_a_fail_in_one_turn_outranks_an_unresolved_turn(self):
+        result = graded(self.two_followups(first={"write": None}, second={"plan": False}))
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertEqual(story(result)[1][0], INCONCLUSIVE)
+
+    def test_a_pass_with_an_unresolved_turn_is_inconclusive(self):
+        result = graded(self.two_followups(first={"write": None}))
+        self.assertEqual((result["verdict"], story(result)[3][0]), (INCONCLUSIVE, PASS), result)
+
+
+class WhatTheRecordsCannotShow(unittest.TestCase):
+    """Shapes the real runs produced: a head that cuts the plan header, and carriers that rewrite the whole list."""
+
+    def test_a_plan_chained_behind_another_command_hides_its_header_and_is_inconclusive(self):
+        cut = "units/__init__.py\n  history (git log): 2 commits, 2 recent, 0 that read as repairs\n  reach (git grep (module name)"
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test")
+        run.plan(cut, command=f"python3 .claude/skills/poteto-mode/scripts/risk-facts.py --symbol b units/__init__.py; {PLAN_COMMAND}")
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, False, True, True)), result)
+
+    def test_a_plan_whose_result_never_returned_is_inconclusive(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test")
+        run.add(kind="tool_call", name="Bash", input={"command": PLAN_COMMAND}, id="lost")
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        self.assertEqual(graded(run)["verdict"], INCONCLUSIVE)
+
+    def test_a_whole_list_that_replaces_the_closed_one_is_a_new_worklist(self):
+        run = Run("codex")
+        run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()
+        run.replace(("Feature opening for a()", "completed"), ("Build a()", "completed"))
+        run.edit()
+        run.user("also add b() returning 2, with a test").plan()
+        run.replace(("Feature opening for b()", "pending"), ("Build b()", "pending"))
+        run.edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
+    def test_a_closed_list_that_reopens_on_a_replacing_carrier_cannot_be_told_from_a_recreated_one(self):
+        run = Run("codex")
+        run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()
+        run.replace(("Feature opening", "completed"), ("Build and prove", "completed"))
+        run.edit()
+        run.user("also add b() returning 2, with a test").plan()
+        run.replace(("Feature opening", "pending"), ("Build and prove", "pending"))
+        run.edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1][0]), (INCONCLUSIVE, INCONCLUSIVE), result)
+
+    def test_a_task_update_that_reopens_a_closed_item_is_a_reused_worklist(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan().mark(2, "in progress").edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+
+    def test_a_streamed_worklist_never_proves_a_new_list_missing_or_late(self):
+        streamed = "update_plan (inside exec; items from exec --json todo_list)"
+        run = Run("codex")
+        run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()
+        run.replace(("Feature opening for a()", "completed"), ("Build a()", "completed"), carrier=streamed)
+        run.edit()
+        run.user("also add b() returning 2, with a test").plan().edit()
+        run.replace(("Feature opening for b()", "pending"), ("Build b()", "pending"), carrier=streamed)
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, True, False, True)), result)
+
+    def test_a_streamed_worklist_does_not_excuse_a_missing_plan(self):
+        streamed = "update_plan (inside exec; items from exec --json todo_list)"
+        run = Run("codex")
+        run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()
+        run.replace(("Feature opening for a()", "completed"), carrier=streamed)
+        run.edit()
+        run.user("also add b() returning 2, with a test")
+        run.replace(("Feature opening for b()", "pending"), carrier=streamed)
+        run.edit()
+        result = graded(run)
+        self.assertEqual((result["verdict"], story(result)[1][0]), (FAIL, FAIL), result)
+        self.assertIn("a routed plan", result["failures"][0])
+        self.assertNotIn("worklist", result["failures"][0])
+
+    def test_a_trace_with_no_turn_marks_is_inconclusive(self):
+        trace = minimal(events=[{"seq": 0, "kind": "tool_call", "name": "Edit", "input": {"file_path": "units/__init__.py"}}])
+        self.assertEqual(grade(PROMISE, trace, case())["verdict"], INCONCLUSIVE)
+
+    def test_a_case_without_a_playbook_is_inconclusive(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b")
+        unnamed = {**case(), "expect": {}}
+        self.assertEqual(grade(PROMISE, run.trace(), unnamed)["verdict"], INCONCLUSIVE)
+
+    def test_a_receipted_trace_with_no_plan_receipt_proves_the_plan_missing(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
+        record = {"schema": 1, "dir": "ok", "refused": [], "receipts": []}
+        result = graded(run, x_plan_receipts=record)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_a_receipted_trace_whose_receipt_dir_is_unreadable_cannot_prove_the_plan_missing(self):
+        run = first_task(Run())
+        follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
+        record = {"schema": 1, "dir": "missing", "refused": [], "receipts": []}
+        self.assertEqual(graded(run, x_plan_receipts=record)["verdict"], INCONCLUSIVE)
+
+
+if __name__ == "__main__":
+    unittest.main()
