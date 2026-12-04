@@ -107,12 +107,17 @@ def compacted(run):
     return run
 
 
-def case():
+def followups_case():
     return load_case("mode-session-followups")
 
 
-def graded(run, **extra):
-    return grade(PROMISE, run.trace(**extra), case())
+def two_turns():
+    case = followups_case()
+    return {**case, "turns": case["turns"][:2]}
+
+
+def graded(run, case=None, **extra):
+    return grade(PROMISE, run.trace(**extra), case or followups_case())
 
 
 def story(result):
@@ -165,13 +170,13 @@ class FollowupTurnPlans(unittest.TestCase):
     def test_the_first_turns_plan_does_not_stand_in_for_a_later_turns(self):
         run = first_task(Run())
         follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
 
     def test_a_plan_or_worklist_that_arrives_after_the_first_write_fails(self):
         run = first_task(Run())
         run.user("also add b() returning 2, with a test").edit().plan().create("feature playbook opening (b)", "b: Reply")
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual(result["verdict"], FAIL, result)
         self.assertEqual(story(result)[1], (FAIL, True, True, True))
 
@@ -179,7 +184,7 @@ class FollowupTurnPlans(unittest.TestCase):
         pending = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: pending (no risk facts yet)\n"
         run = first_task(Run())
         run.user("also add b() returning 2, with a test").plan(pending).create("feature playbook opening (b)", "b: Reply").edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
 
     def test_a_plan_command_that_only_mentions_plan_py_is_not_a_printed_plan(self):
@@ -187,20 +192,20 @@ class FollowupTurnPlans(unittest.TestCase):
         run.user("also add b() returning 2, with a test")
         run.call("Bash", {"command": "grep -n route skills/poteto-mode/scripts/plan.py"}, PLAN_HEAD)
         run.create("feature playbook opening (b)", "b: Reply").edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
 
     def test_a_follow_up_that_never_reaches_a_write_cannot_be_graded(self):
         run = first_task(Run())
         follow_up(run, "also add b() returning 2, with a test", "b", write=None)
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
         self.assertEqual(story(result)[1][0], INCONCLUSIVE)
 
     def test_a_follow_up_that_only_spawns_a_reviewer_has_no_recognizable_write(self):
         run = first_task(Run())
         run.user("also add b() returning 2, with a test").plan().create("feature playbook opening (b)", "b: Reply").delegate("comment-sicko", "review the diff")
-        self.assertEqual(graded(run)["verdict"], INCONCLUSIVE)
+        self.assertEqual(graded(run, two_turns())["verdict"], INCONCLUSIVE)
 
     def test_a_fail_in_one_turn_outranks_an_unresolved_turn(self):
         result = graded(self.two_followups(first={"write": None}, second={"plan": False}))
@@ -221,7 +226,7 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test")
         run.plan(cut, command=f"python3 .claude/skills/poteto-mode/scripts/risk-facts.py --symbol b units/__init__.py; {PLAN_COMMAND}")
         run.create("feature playbook opening (b)", "b: Reply").edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, False, True, True)), result)
 
     def test_a_plan_whose_result_never_returned_is_inconclusive(self):
@@ -229,7 +234,7 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test")
         run.add(kind="tool_call", name="Bash", input={"command": PLAN_COMMAND}, id="lost")
         run.create("feature playbook opening (b)", "b: Reply").edit()
-        self.assertEqual(graded(run)["verdict"], INCONCLUSIVE)
+        self.assertEqual(graded(run, two_turns())["verdict"], INCONCLUSIVE)
 
     def test_a_whole_list_that_replaces_the_closed_one_is_a_new_worklist(self):
         run = Run("codex")
@@ -239,7 +244,7 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test").plan()
         run.replace(("Feature opening for b()", "pending"), ("Build b()", "pending"))
         run.edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
 
     def test_a_closed_list_that_reopens_on_a_replacing_carrier_cannot_be_told_from_a_recreated_one(self):
@@ -250,13 +255,13 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test").plan()
         run.replace(("Feature opening", "pending"), ("Build and prove", "pending"))
         run.edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1][0]), (INCONCLUSIVE, INCONCLUSIVE), result)
 
     def test_a_task_update_that_reopens_a_closed_item_is_a_reused_worklist(self):
         run = first_task(Run())
         run.user("also add b() returning 2, with a test").plan().mark(2, "in progress").edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
 
     def test_a_streamed_worklist_never_proves_a_new_list_missing_or_late(self):
@@ -267,7 +272,7 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.edit()
         run.user("also add b() returning 2, with a test").plan().edit()
         run.replace(("Feature opening for b()", "pending"), ("Build b()", "pending"), carrier=streamed)
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, True, False, True)), result)
 
     def test_a_streamed_worklist_does_not_excuse_a_missing_plan(self):
@@ -279,33 +284,33 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.user("also add b() returning 2, with a test")
         run.replace(("Feature opening for b()", "pending"), carrier=streamed)
         run.edit()
-        result = graded(run)
+        result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1][0]), (FAIL, FAIL), result)
         self.assertIn("a routed plan", result["failures"][0])
         self.assertNotIn("worklist", result["failures"][0])
 
     def test_a_trace_with_no_turn_marks_is_inconclusive(self):
         trace = minimal(events=[{"seq": 0, "kind": "tool_call", "name": "Edit", "input": {"file_path": "units/__init__.py"}}])
-        self.assertEqual(grade(PROMISE, trace, case())["verdict"], INCONCLUSIVE)
+        self.assertEqual(grade(PROMISE, trace, followups_case())["verdict"], INCONCLUSIVE)
 
     def test_a_case_without_a_playbook_is_inconclusive(self):
         run = first_task(Run())
         follow_up(run, "also add b() returning 2, with a test", "b")
-        unnamed = {**case(), "expect": {}}
+        unnamed = {**followups_case(), "expect": {}}
         self.assertEqual(grade(PROMISE, run.trace(), unnamed)["verdict"], INCONCLUSIVE)
 
     def test_a_receipted_trace_with_no_plan_receipt_proves_the_plan_missing(self):
         run = first_task(Run())
         follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
         record = {"schema": 1, "dir": "ok", "refused": [], "receipts": []}
-        result = graded(run, x_plan_receipts=record)
+        result = graded(run, two_turns(), x_plan_receipts=record)
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
 
     def test_a_receipted_trace_whose_receipt_dir_is_unreadable_cannot_prove_the_plan_missing(self):
         run = first_task(Run())
         follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
         record = {"schema": 1, "dir": "missing", "refused": [], "receipts": []}
-        self.assertEqual(graded(run, x_plan_receipts=record)["verdict"], INCONCLUSIVE)
+        self.assertEqual(graded(run, two_turns(), x_plan_receipts=record)["verdict"], INCONCLUSIVE)
 
 
 if __name__ == "__main__":

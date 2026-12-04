@@ -4809,6 +4809,119 @@ def mode_recovers_after_compaction(view):
     return verdict(PASS, (), evidence, measures=measures)
 
 
+STREAMED_WORKLIST = "items from exec --json"
+
+
+def followup_turns(view):
+    return [i for i, prompt in enumerate(view.case.get("turns") or []) if i > 0 and str(prompt).strip() != "/compact"]
+
+
+def unfinished(item):
+    state = (item.get("state") or "").lower()
+    return state != "completed" and not state.startswith("skipped")
+
+
+def title_counts(items):
+    counts = {}
+    for item in items:
+        counts[title(item)] = counts.get(title(item), 0) + 1
+    return counts
+
+
+def worklist_openings(view):
+    """(seq, carrier, kind) for each worklist snapshot that makes an unfinished item the snapshot before it lacked. `new`
+    means an unfinished item with no title match before it. `reopened` means only a finished item turned unfinished."""
+    out, before = [], []
+    for snapshot in view.worklist:
+        items = snapshot.get("items") or []
+        known = title_counts(before)
+        fresh = []
+        for item in items:
+            if known.get(title(item), 0):
+                known[title(item)] -= 1
+            else:
+                fresh.append(item)
+        was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
+        kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
+        if kind:
+            out.append((snapshot.get("seq"), snapshot.get("carrier"), kind))
+        before = items
+    return out
+
+
+def first_turn_write(view, turn):
+    marks = [(seq, f"wrote {path}") for seq, path, _ in view.project_edits(turn)]
+    marks += [(seq, "spawned a code delegate") for seq in view.code_delegate_seqs() if view.turn_of(seq) == turn]
+    return min(marks, default=None)
+
+
+def plan_doubt_before(view, playbook, turn, write_seq):
+    """Why a turn with no routed plan returned before its write may still have printed one, or None."""
+    calls = [c for c in plan_calls(view, playbook) if c["prints_plan"] and view.turn_of(c["seq"]) == turn]
+    unread = next((c for c in calls if c["returned"] is None or (c["ok"] is not False and c["route"] is None and c["returned"] < write_seq)), None)
+    if unread:
+        return f"the plan call at seq {unread['seq']} has no recorded result or route line"
+    return plan_doubt(view, playbook, routed_receipt)
+
+
+def worklist_doubt_before(view, openings, turn, write_seq):
+    """Why a turn with no new worklist before its write may still have opened one, or None."""
+    if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
+        return "the worklist comes from a stream that does not record where in the run each update happened"
+    reopened = next((o for o in openings if view.turn_of(o[0]) == turn and o[2] == "reopened" and o[0] < write_seq
+                     and o[1] != "TaskUpdate"), None)
+    if reopened:
+        return f"the {reopened[1]} snapshot at seq {reopened[0]} reopens finished items, as a new list with the same titles also does"
+    return None
+
+
+def followup_row(view, turn, playbook, openings):
+    plans = [c for c in routed_plans(view, playbook) if view.turn_of(c["seq"]) == turn]
+    opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier and view.turn_of(seq) == turn]
+    write = first_turn_write(view, turn)
+    row = {"turn": turn, "plan_returned": min((c["returned"] for c in plans), default=None),
+           "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
+    if turn in (view.trace.get("x_turns_without_events") or []):
+        return {**row, "verdict": INCONCLUSIVE, "reason": "the lead's chat history holds no events for this turn"}
+    if write is None:
+        return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
+    lacks = {}
+    if not any(c["returned"] < write[0] for c in plans):
+        lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
+    if not any(seq < write[0] for seq in opened):
+        lacks["a new worklist"] = worklist_doubt_before(view, openings, turn, write[0])
+    if not lacks:
+        return {**row, "verdict": PASS, "reason": None}
+    proven = [what for what, doubt in lacks.items() if not doubt]
+    cause = f"the lead {write[1]} at seq {write[0]} before {' and '.join(proven or lacks)} returned"
+    if proven:
+        return {**row, "verdict": FAIL, "reason": cause}
+    return {**row, "verdict": INCONCLUSIVE, "reason": f"{cause}, but {'; '.join(lacks.values())}"}
+
+
+@oracle("followup-turn-opens-own-plan-and-worklist")
+def followup_turn_plans(view):
+    gate = need_turns(view)
+    if gate:
+        return gate
+    playbook = plan_playbook(view)
+    if not playbook:
+        return inconclusive("case names no expect.playbook, so a routed plan cannot be identified")
+    openings = worklist_openings(view)
+    rows = [followup_row(view, turn, playbook, openings) for turn in followup_turns(view)]
+    if not rows:
+        return inconclusive("the case has no plain follow-up turn")
+    evidence = [f"turn {r['turn']}: routed plan returned at {r['plan_returned']}, new worklist at {r['new_worklist']}, "
+                f"first write at {r['first_write']}: {r['verdict']}" for r in rows]
+    measures = {"turns": rows}
+    failures = [f"turn {r['turn']}: {r['reason']}" for r in rows if r["verdict"] == FAIL]
+    if failures:
+        return verdict(FAIL, failures, evidence, measures=measures)
+    unresolved = [f"turn {r['turn']}: {r['reason']}" for r in rows if r["verdict"] == INCONCLUSIVE]
+    if unresolved:
+        return inconclusive(unresolved, *evidence, measures=measures)
+    return verdict(PASS, (), evidence, measures=measures)
+
 
 TIMING_TOKEN = re.compile(r"\btimeit\b|\bhyperfine\b|\bperf_counter(?:_ns)?\b|\bmonotonic(?:_ns)?\b|\btime\.time(?:_ns)?\(")
 SCRIPT_WRITE = re.compile(r"""([^\s"'\\(]+\.py)\\*["']?\s*\)\s*\.write_text\(|(?:>|\btee\s+)\s*\\*["']?([^\s"'\;&|]+\.py)\b""")

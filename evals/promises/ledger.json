@@ -1531,6 +1531,16 @@
     "skills/show-me-your-work/SKILL.md"
    ]
   },
+  "followup-turn-opens-own-plan-and-worklist": {
+   "check": "live",
+   "claim": "Each new code-changing request in a /poteto-mode conversation gets its own playbook plan and worklist, even when it reads as a follow-up: before its first project write or code delegate spawn, the lead's turn returns a routed plan for the matched playbook and opens a new unfinished worklist item.",
+   "harness_sensitive": true,
+   "live_case": "units fixture; four prompts in one session: `/poteto-mode add function a() returning 1, with a test. endpoint: a local commit.`, `also add b() returning 2, with a test`, `/compact`, then `also add c() returning 3, with a test`. Grade each plain follow-up turn, which excludes the first prompt and the `/compact` turn. Fail when a turn's first project write or code delegate spawn has no routed `plan.py` plan for `expect.playbook` returned before it in that turn, or no new unfinished worklist item opened before it in that turn, and the grader can prove the missing piece absent. A plan the trace cannot show, such as one whose header lies past the recorded output head, and a Codex worklist whose position the exec stream does not record, make the turn inconclusive unless the other piece is proven missing. Inconclusive with no recognizable write, no turn marks, or no `expect.playbook`. Measures: one row per graded turn with the plan, worklist and write positions and its verdict.",
+   "owners": [
+    "skills/poteto-mode/SKILL.md"
+   ],
+   "scenario": "mode-session-followups"
+  },
   "forensics-playbooks-return-diagnosis": {
    "check": "static",
    "claim": "Runtime forensics instruments the live process, Trace forensics maps the hot frame of a captured artifact to source, and both return a cited diagnosis with no fix unless asked.",
@@ -7117,14 +7127,6 @@
    ],
    "text": "A UI change walks the changed flow in the running app. When it must match a reference pixel for pixel, the [Visual parity playbook](../../skills/poteto-mode/playbooks/visual-parity.md) diffs screenshots against a frozen baseline instead of judging by eye."
   },
-  "3d7b11246f9f": {
-   "class": "context",
-   "file": "02-poteto-mode.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For new code requests, see [how the mode handles follow-ups](../../README.md#usage)."
-  },
   "3e15e32b25a3": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8055,7 +8057,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "3d7b11246f9f"
+    "6cf4a7b3621e"
    ],
    "sources": [
     "upstream"
@@ -8917,6 +8919,15 @@
     "port"
    ],
    "text": "It runs `/how` and `/why`, for a small change maybe just one of them, and weaves the findings into a plain explanation that builds up diagram by diagram."
+  },
+  "6cf4a7b3621e": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "followup-turn-opens-own-plan-and-worklist",
+   "sources": [
+    "port"
+   ],
+   "text": "A follow-up that asks for new code gets its own plan and worklist, as [the README explains](../../README.md#usage)."
   },
   "6d2bb0d0ebec": {
    "class": "promise",
