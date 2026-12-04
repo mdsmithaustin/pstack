@@ -44,6 +44,7 @@ On a usage error, the script writes one line to stderr and exits with status 2.
 """
 import argparse
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -73,6 +74,7 @@ THIN_WORDS = frozenset("""ok okay fine none n/a na unknown low tbd yes no same t
 unchecked verified unverified evidence applicable trust me to it is and file files line lines loc change changes changed insertion
 insertions deletion deletions touched one two three four five six seven eight nine ten""".split())
 PENDING_EXIT = 3
+RECEIPTS = "PSTACK_PLAN_RECEIPTS"
 DELEGATE_REVIEW = ("delegate review of the diff to a subagent through the `trail reviewer` role. Call the Skill tool with "
                    "`pstack-harness`, then follow its **Spawn a role** section: run its resolver for `trail reviewer` with "
                    "`--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints. "
@@ -622,20 +624,45 @@ def main(argv=None):
     try:
         if args.step is not None:
             text = render_step(args, manifest)
-            status = 0
+            status, route = 0, args.route
         else:
             plan = build(args, manifest)
             text = json.dumps(plan, indent=2) if args.json else render(plan, args.harness)
-            status = PENDING_EXIT if plan["route"] == "pending" else 0
+            status, route = PENDING_EXIT if plan["route"] == "pending" else 0, plan["route"]
     except SystemExit as error:
         if isinstance(error.code, str):
             print(error.code, file=sys.stderr)
             return 2
         raise
+    leave_receipt(args, text, status, route)
     if not harness_given and not args.json:
         print(NO_HARNESS, file=sys.stderr)
     print(text)
     return status
+
+
+def leave_receipt(args, text, status, route):
+    """An eval run names a directory in PSTACK_PLAN_RECEIPTS. Each printed plan or step leaves one JSON file there, which
+    the grader matches against the lead's tool results. With the variable unset or the directory missing, nothing happens.
+    A failed write never changes stdout or the exit status."""
+    directory = os.environ.get(RECEIPTS)
+    if not directory or not os.path.isdir(directory):
+        return
+    now, pid = time.time_ns(), os.getpid()
+    stem = f"{now:020d}-{pid}-{os.urandom(4).hex()}"
+    receipt = {"schema": 1, "id": stem, "wall_ns": now, "pid": pid, "kind": "plan" if args.step is None else "step",
+               "playbook": args.playbook, "step": args.step, "route": route, "json": args.json, "exit": status,
+               "stdout": text, "stdout_sha256": hashlib.sha256(text.encode()).hexdigest()}
+    temp = os.path.join(directory, f".{stem}.tmp")
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(receipt, handle)
+        os.replace(temp, os.path.join(directory, stem + ".json"))
+    except OSError as error:
+        with contextlib.suppress(OSError):
+            os.unlink(temp)
+        print(f"plan.py: receipt not written: {error.strerror or error}", file=sys.stderr)
 
 
 if __name__ == "__main__":
