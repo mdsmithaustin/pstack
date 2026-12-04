@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import live
+import plan_receipts
 from oracles import shell_output_fields
 from grade_boundary import GradeRefused, copy_file
 from harnesses.login import Login, LoginRequired
@@ -108,7 +109,8 @@ def grok_home(run):
 def child_env(run):
     env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
     env.update(HOME=str(home(run)), GROK_HOME=str(grok_home(run)), GROK_FOLDER_TRUST="0",
-               TMPDIR=str(run.root / "tmp"))
+               TMPDIR=str(run.root / "tmp"),
+               PSTACK_PLAN_RECEIPTS=str(run.root / "tmp" / "plan-receipts"))
     return env
 
 
@@ -205,6 +207,7 @@ def prepare(run):
     root = run.root
     for name in ("home", "grok-home", "tmp", "transcripts"):
         (root / name).mkdir(exist_ok=True)
+    (root / "tmp" / "plan-receipts").mkdir(exist_ok=True)
     for name in HOME_DIRS:
         (home(run) / name).mkdir(exist_ok=True)
     (home(run) / ".gitconfig").write_text(GITCONFIG)
@@ -368,7 +371,7 @@ def todo_snapshot(args, previous):
     return [merged[k] for k in order]
 
 
-def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
+def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
     events, files, worklist, spawns, names, inputs = [], [], [], [], {}, {}
     model = effort = final = first_reply = None
     turn, turn_skills = 0, []
@@ -451,7 +454,8 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=()):
             ok = not re.match(r"\s*(error|Error:|failed|Tool execution failed)", content or "")
             name = names.get(rec.get("tool_call_id"))
             add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (content or "")[:400],
-                 **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""), "id": rec.get("tool_call_id")})
+                 **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""),
+                 **(matcher.fields(content or "") if matcher else {}), "id": rec.get("tool_call_id")})
     return {"events": events, "files_read": list(dict.fromkeys(files)), "worklist": worklist, "spawns": spawns,
             "final_reply": final, "model": model, "effort": effort, "injected": injected, "read_entry": read_entry,
             "first_reply": first_reply, "turn_skills": turn_skills, "compactions": compactions}
@@ -522,7 +526,9 @@ def harvest(run):
     empty = {"events": [], "files_read": [], "worklist": [], "spawns": [], "final_reply": None,
              "model": None, "effort": None, "injected": False, "read_entry": False,
              "first_reply": None, "turn_skills": [], "compactions": []}
-    lead = parse_session(evidence[leads[0]], decoded_cwd(leads[0]), entry, lead=True, prompts=turn_prompts(run)) if leads else empty
+    receipts = plan_receipts.collect(plan_receipts.receipt_dir(run.root))
+    lead = parse_session(evidence[leads[0]], decoded_cwd(leads[0]), entry, lead=True, prompts=turn_prompts(run),
+                         matcher=plan_receipts.Matcher(receipts.receipts)) if leads else empty
     launch = json.loads((run.root / "launch.json").read_text()) if (run.root / "launch.json").is_file() else {}
 
     metas = {}
@@ -594,6 +600,7 @@ def harvest(run):
         "x_host_skill_hits": host_skill_hits([*evidence.values(), *streams.values()]),
         "x_cost_usd_lead": lead_cost(leads, evidence),
         "x_timed_out": any(t.get("timed_out") for t in run.turns),
+        "x_plan_receipts": plan_receipts.trace_record(receipts),
     }
 
 

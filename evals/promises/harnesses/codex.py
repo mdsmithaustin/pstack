@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import live
+import plan_receipts
 from oracles import role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
@@ -40,7 +41,8 @@ SKILL_INJECTION = re.compile(r"^<skill>\n<name>([^<]+)</name>\n<path>([^<]+)</pa
 
 def child_env(root):
     env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
-    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"))
+    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"),
+               PSTACK_PLAN_RECEIPTS=str(root / "tmp" / "plan-receipts"))
     return env
 
 
@@ -81,6 +83,7 @@ def prepare(run):
     root = run.root
     for name in ("home", "codex-home", "tmp", "transcripts"):
         (root / name).mkdir(exist_ok=True)
+    (root / "tmp" / "plan-receipts").mkdir(exist_ok=True)
     auth = host_auth()
     if not auth.is_file():
         raise LoginRequired(LOGIN, f"no login at {auth}")
@@ -473,7 +476,7 @@ def js_update_plan_calls(code):
     return calls
 
 
-def harvest_rollout(data, prompts=None):
+def harvest_rollout(data, prompts=None, matcher=None):
     events, files, worklist, spawns = [], [], [], []
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
@@ -559,7 +562,8 @@ def harvest_rollout(data, prompts=None):
                 ok = not re.search(r"^(Script failed|Error|error:)", body or "", re.M)
                 name = names.get(payload.get("call_id"))
                 add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
-                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""), "id": payload.get("call_id")})
+                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""),
+                     **(matcher.fields(body or "") if matcher else {}), "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
                     spawns[spawn_by_call[payload["call_id"]]]["x_output"] = body if isinstance(output, (str, list)) else None
         if kind == "event_msg" and payload.get("type") == "item_completed":
@@ -571,7 +575,8 @@ def harvest_rollout(data, prompts=None):
                 add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": item.get("id")})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output), "id": item.get("id")})
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output),
+                     **(matcher.fields(output) if matcher else {}), "id": item.get("id")})
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
                 files += [str((item_cwd / r).resolve()) for r in read if r] + paths_read(script, item_cwd)
             elif itype == "SubAgentActivity" and item.get("kind") == "started" and item.get("id") in spawn_by_call:
@@ -665,7 +670,8 @@ def harvest(run):
             relay_lead_evidence(leads, thread, run.project),
         )
     prompts = [t["argv"][-1] for t in run.turns if t.get("argv")]
-    lead = harvest_rollout(next(iter(leads.values())), prompts) if leads else {
+    receipts = plan_receipts.collect(plan_receipts.receipt_dir(run.root))
+    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.Matcher(receipts.receipts)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
     merge_stream_plans(lead, streams.values())
@@ -698,6 +704,7 @@ def harvest(run):
         "x_compactions": lead["compactions"],
         "x_listed_skills": lead["listed"],
         "x_subagents": [],
+        "x_plan_receipts": plan_receipts.trace_record(receipts),
     }
     for path, data in children.items():
         child = harvest_rollout(data)

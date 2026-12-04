@@ -58,7 +58,7 @@ def unique_keys(pairs):
     return dict(pairs)
 
 
-def gather(names, read):
+def gather(names, read, refusals=(OSError, ValueError)):
     """Each receipt `read(name)` returns, one entry at a time, so one bad file is refused and the rest kept."""
     names = sorted(name for name in names if not name.startswith("."))
     if len(names) > MAX_ENTRIES:
@@ -67,7 +67,7 @@ def gather(names, read):
     for name in names:
         try:
             receipts.append(parse(name, read(name)))
-        except (OSError, ValueError) as error:
+        except refusals as error:
             refused.append(f"{name}: {error}")
     return Collected("ok", sorted(receipts, key=lambda r: (r["wall_ns"], r["id"])), refused)
 

@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 import live
+import plan_receipts
 from oracles import role_line_fields, shell_output_fields
 from harnesses.hermes_evidence import (HermesEvidence, RunBinding, NativeSetup, NativeTurn,
     IncompleteEvidence, thaw, TOOLSETS, USER_HERMES)
@@ -215,7 +216,7 @@ def todo_items(todos):
 def text_worklist(text):
     return live.chat_worklist(text) or []
 
-def walk(messages, session, fixture, path_evidence):
+def walk(messages, session, fixture, path_evidence, matcher=None):
     cwd = session.get("cwd") or "/"
     pending = {}
     for m in messages[session["id"]]:
@@ -240,7 +241,8 @@ def walk(messages, session, fixture, path_evidence):
             result = parse_json(content)
             output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **shell_output_fields(name, args, output), **({"id": m["tool_call_id"]} if single else {})},
+                    **shell_output_fields(name, args, output), **(matcher.fields(output) if matcher else {}),
+                    **({"id": m["tool_call_id"]} if single else {})},
                    tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
 
@@ -313,7 +315,7 @@ def _build_trace(evidence, skills=()):
     roots = list(dict.fromkeys(t["session_id"] for t in turns if t.get("session_id")))
     path_evidence = []
     events, files_read, worklist, spawn_calls, spawns = [], [], [], [], []
-    root_row, children, error = {}, [], None
+    root_row, children, error, receipts = {}, [], None, None
     if not isinstance(evidence, IncompleteEvidence):
         rows = [thaw(r.session) for r in evidence.sessions]
         messages = {thaw(r.session)["id"]: [thaw(m) for m in r.messages] for r in evidence.sessions}
@@ -322,8 +324,10 @@ def _build_trace(evidence, skills=()):
         root_row = root_rows[-1] if root_rows else {}
         children = [r for r in rows if r["delegate_from"] in roots]
         turn = -1
+        receipts = evidence.plan_receipts
+        matcher = plan_receipts.Matcher(receipts.receipts) if receipts is not None else None
         for session in root_rows:
-            for event, reads, result in walk(messages, session, evidence.fixture, path_evidence):
+            for event, reads, result in walk(messages, session, evidence.fixture, path_evidence, matcher):
                 seq = len(events)
                 turn += event["kind"] == "user"
                 events.append({"seq": seq, "turn": max(turn, 0), **event})
@@ -400,6 +404,8 @@ def _build_trace(evidence, skills=()):
         "x_turn_entries": turn_entries(skills, meta) if "preloads" in meta else [],
     }
     trace["x_path_evidence"] = path_evidence
+    if receipts is not None:
+        trace["x_plan_receipts"] = plan_receipts.trace_record(receipts)
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"
     if error:

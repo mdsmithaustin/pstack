@@ -7,10 +7,18 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
+import live
 import plan_receipts
+from harnesses import claude_code, codex, grok, hermes
+from test_adapter_verdicts import hermes_terminal_trace
+from test_hermes import HermesDatabase, tool_call
+from test_hermes_evidence import _OwnerFixture
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "skills" / "poteto-mode" / "scripts" / "plan.py"
@@ -301,6 +309,148 @@ class Collecting(Receipted):
         self.assertEqual((record["schema"], record["dir"], record["refused"]), (1, "ok", []))
         self.assertNotIn("stdout", kept)
         self.assertEqual((kept["kind"], kept["route"], kept["lines"]), ("plan", "standard", len(out.rstrip("\n").split("\n"))))
+
+
+
+PLAN_COMMAND = f"python3 {PLAN} feature --harness claude-code"
+
+
+class AdaptersCarryReceipts(Receipted):
+    """Each adapter names the receipt directory to the lead, creates it, and stamps the results that show its receipts."""
+
+    def shown(self, trace):
+        results = [e for e in trace["events"] if e["kind"] == "tool_result" and "plan_seen" in e]
+        return [(e["plan_seen"], "plan_headers" in e) for e in results]
+
+    def expect(self, trace):
+        [receipt] = trace["x_plan_receipts"]["receipts"]
+        self.assertEqual((trace["x_plan_receipts"]["dir"], receipt["playbook"], receipt["route"]), ("ok", "feature", "standard"))
+        self.assertEqual(self.shown(trace), [([{"id": receipt["id"], "at": 0, "coverage": "full"}], True)])
+
+    def test_claude_code(self):
+        out = self.plan(plan_args(self.project))
+        session = str(uuid.uuid4())
+        run = live.Run(self.tmp, "claude-code", {"id": "x", "fixture": "tally", "turns": ["go"]}, "0" * 40, 60)
+        run.project.mkdir(parents=True)
+        rows = [{"type": "user", "message": {"role": "user", "content": "go"}},
+                {"type": "assistant", "message": {"model": "m", "content": [
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": PLAN_COMMAND}}]}},
+                {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": out}]}}]
+        transcripts = self.tmp / "transcripts" / "slug"
+        transcripts.mkdir(parents=True)
+        (transcripts / f"{session}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        run.turns = [{"session_id": session, "stream": str(self.tmp / "stream-0.jsonl"), "argv": ["claude"], "exit_code": 0,
+                      "timed_out": False, "duration_s": 1.0}]
+        self.expect(claude_code.harvest(run))
+
+    def test_claude_code_names_and_creates_the_directory(self):
+        root = self.tmp / "claude-run"
+        run = live.Run(root, "claude-code", {"id": "x", "fixture": "tally", "turns": ["go"]}, "0" * 40, 60)
+        run.project.mkdir(parents=True)
+        binary = root / "native.bin"
+        binary.write_bytes(b"test executable identity")
+        runtime = claude_code.HostRuntime(binary, "test", root / "outside-home", "test-user", (), (),
+                                          ((binary, hashlib.sha256(binary.read_bytes()).hexdigest()),), "/usr/bin:/bin", "/bin/sh")
+        claude_code._bind_paths(run, runtime)
+        self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
+        self.assertEqual(claude_code.child_env(run)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
+
+    def test_codex(self):
+        out = self.plan(plan_args(self.project))
+        store = self.tmp / "codex-home" / "sessions" / "2026"
+        store.mkdir(parents=True)
+        rows = [{"type": "session_meta", "payload": {"id": "lead", "cwd": "/w"}},
+                {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "call_id": "x1",
+                                                      "arguments": json.dumps({"cmd": PLAN_COMMAND})}},
+                {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "x1", "output": out}},
+                {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}}]
+        (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (self.tmp / "launch.json").write_text(json.dumps({"path": "codex", "source": "test", "version": "test", "rejected": []}))
+        run = SimpleNamespace(root=self.tmp, project=self.project, case={"turns": ["go"]}, turns=[{"session_id": "lead", "argv": ["codex", "go"]}])
+        self.expect(codex.harvest(run))
+        rows.insert(3, {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "CommandExecution", "id": "c1", "command": PLAN_COMMAND, "cwd": "/w", "aggregated_output": out,
+            "exit_code": 0, "status": "completed"}}})
+        (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        trace = codex.harvest(run)
+        [receipt] = trace["x_plan_receipts"]["receipts"]
+        self.assertEqual([seen for seen, _ in self.shown(trace)], [[{"id": receipt["id"], "at": 0, "coverage": "full"}],
+                                                                  [{"id": receipt["id"], "at": 0, "coverage": "full", "repeat": True}]])
+
+    def test_codex_names_and_creates_the_directory(self):
+        root = self.tmp / "codex-run"
+        project = root / "w" / "p"
+        project.mkdir(parents=True)
+        auth = self.tmp / "auth.json"
+        auth.write_text("{}")
+        ready = subprocess.CompletedProcess([], 0, json.dumps({"payload": "ready"}), "")
+        with mock.patch.object(codex, "host_auth", return_value=auth), mock.patch.object(codex.subprocess, "run", return_value=ready), \
+                mock.patch.object(codex, "resolve_binary", return_value={}):
+            codex.prepare(SimpleNamespace(root=root, project=project))
+        self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
+        self.assertEqual(codex.child_env(root)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
+
+    def test_grok(self):
+        out = self.plan(plan_args(self.project))
+        chat = self.tmp / "grok-home" / "sessions" / "cwd" / "lead" / "chat_history.jsonl"
+        chat.parent.mkdir(parents=True)
+        records = [{"type": "user", "content": "<user_query>go</user_query>", "prompt_index": 0},
+                   {"type": "assistant", "model_id": "grok-4.7", "content": "",
+                    "tool_calls": [{"id": "g1", "name": "run_terminal_command", "arguments": json.dumps({"command": PLAN_COMMAND})}]},
+                   {"type": "tool_result", "tool_call_id": "g1", "content": out},
+                   {"type": "assistant", "model_id": "grok-4.7", "content": "done"}]
+        chat.write_text("".join(json.dumps(r) + "\n" for r in records))
+        run = SimpleNamespace(root=self.tmp, project=self.project, case={"turns": ["go"]}, turns=[{"session_id": "lead", "argv": ["grok", "-p", "go"]}])
+        with mock.patch.object(grok, "host_home", return_value=self.tmp / "host"):
+            self.expect(grok.harvest(run))
+
+    def test_grok_names_and_creates_the_directory(self):
+        root = self.tmp / "grok-run"
+        run = SimpleNamespace(root=root, project=root / "w" / "p", case={"turns": ["go"]})
+        run.project.mkdir(parents=True)
+        host = self.tmp / "host"
+        (host / ".grok").mkdir(parents=True)
+        (host / ".grok" / "auth.json").write_text(json.dumps({"x": {"key": "k", "expires_at": "2999-01-01T00:00:00Z"}}))
+
+        def fake(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"grokVersion": "9", "skills": []}) if "inspect" in argv else "", "")
+
+        with mock.patch.object(grok, "host_home", return_value=host), mock.patch.object(grok, "host_grok_home", return_value=host / ".grok"), \
+                mock.patch.object(grok, "resolve_binary", return_value={"source": "t", "path": "/bin/grok", "version": "9", "rejected": []}), \
+                mock.patch.object(grok.subprocess, "run", side_effect=fake):
+            grok.prepare(run)
+        self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
+        self.assertEqual(grok.child_env(run)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
+
+
+class HermesCarriesReceipts(_OwnerFixture):
+    def test_hermes_stamps_receipts_and_keeps_them_through_retention_and_replay(self):
+        receipts = plan_receipts.receipt_dir(self.root)
+        self.assertTrue(receipts.is_dir())
+        self.assertIn(f"{plan_receipts.ENV}={receipts}", [arg for argv, *_ in self.calls for arg in argv])
+        out = run_plan(["feature", "--harness", "hermes", "--project", str(self.project), *facts("standard")], receipts).stdout
+        db = HermesDatabase(hermes.profile(self.run) / "state.db")
+        db.session("root")
+        db.con.execute("update sessions set cwd=?", (str(self.project),))
+        db.message("root", "user", "go")
+        db.message("root", "assistant", calls=[tool_call("c1", "terminal", command=PLAN_COMMAND)])
+        db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id="c1", tool_name="terminal")
+        db.message("root", "assistant", "done")
+        db.done()
+        trace = hermes.harvest(self.run)
+        [receipt] = trace["x_plan_receipts"]["receipts"]
+        [result] = [e for e in trace["events"] if e["kind"] == "tool_result"]
+        self.assertEqual((result["plan_seen"], result["plan_headers"]), ([{"id": receipt["id"], "at": 0, "coverage": "full"}], ["feature"]))
+        pair = self.owner.retain_pair(self.custody.OwnedExport(self.base / "pair"))
+        replay = self.custody.HermesEvidence.replay(self.custody.ReplayBinding(pair.root, pair.run_id, trace["x_acquisition"]), self.base)
+        self.addCleanup(replay.close)
+        replayed = hermes.build_trace(replay.read())
+        self.assertEqual((replayed["x_plan_receipts"], [e.get("plan_seen") for e in replayed["events"]]),
+                         (trace["x_plan_receipts"], [e.get("plan_seen") for e in trace["events"]]))
+
+    def test_a_legacy_replay_carries_no_receipt_key(self):
+        trace = hermes_terminal_trace(self, PLAN_COMMAND, json.dumps({"output": "playbook: feature (x)\nroute: standard\n"}))
+        self.assertNotIn("x_plan_receipts", trace)
 
 
 if __name__ == "__main__":

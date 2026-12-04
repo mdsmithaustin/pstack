@@ -15,6 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import live
+import plan_receipts
 from oracles import shell_output_fields
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -213,6 +214,7 @@ def _bind_paths(run, runtime):
     os.close(fd)
     for path in (paths.config, paths.tmp, paths.cache, paths.xdg, paths.transcripts):
         path.mkdir(mode=0o700, exist_ok=True)
+    (paths.tmp / "plan-receipts").mkdir(mode=0o700, exist_ok=True)
     (root / LAUNCH_RECORD).write_text(json.dumps({"path": str(runtime.binary), "version": runtime.version,
                                                   "sha256": dict(runtime.fingerprints)[runtime.binary],
                                                   "fingerprints": {str(path): digest for path, digest in runtime.fingerprints}}) + "\n")
@@ -341,6 +343,7 @@ def child_env(run):
            "CLAUDE_CODE_TMPDIR": str(paths.tmp), "XDG_RUNTIME_DIR": str(paths.tmp), "XDG_CACHE_HOME": str(paths.cache),
            "XDG_CONFIG_HOME": str(paths.xdg / "config"), "XDG_DATA_HOME": str(paths.xdg / "data"), "XDG_STATE_HOME": str(paths.xdg / "state"),
            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "PIP_CACHE_DIR": str(paths.cache / "pip"),
+           "PSTACK_PLAN_RECEIPTS": str(paths.tmp / "plan-receipts"),
            "NPM_CONFIG_CACHE": str(paths.cache / "npm")}
     if run.case.get("env", {}).get("todo_tools"):
         env["CLAUDE_CODE_ENABLE_TODO_TOOLS"] = "1"
@@ -686,7 +689,7 @@ def tag_turns(rows):
     return tagged
 
 
-def lead_events(rows, boundaries=None):
+def lead_events(rows, boundaries=None, matcher=None):
     events = []
     names, inputs = {}, {}
 
@@ -711,7 +714,8 @@ def lead_events(rows, boundaries=None):
             elif block.get("type") == "tool_result":
                 name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
                 add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
-                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output), "id": block.get("tool_use_id")})
+                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output),
+                           **(matcher.fields(output) if matcher else {}), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
     return events
@@ -909,7 +913,8 @@ def harvest(run):
     init = next((e for s in streams for e in s if e.get("subtype") == "init"), {})
     results = [next((e for e in reversed(s) if e.get("type") == "result"), {}) for s in streams]
     boundaries = []
-    events = lead_events(rows, boundaries)
+    receipts = plan_receipts.collect(plan_receipts.receipt_dir(prepared.paths.root if prepared else run.root))
+    events = lead_events(rows, boundaries, plan_receipts.Matcher(receipts.receipts))
     reads_by = {"lead": files_read(rows, cwd)}
     child_skills = {}
     for path in delegates:
@@ -968,6 +973,7 @@ def harvest(run):
         "x_listed_skills": listed_skills(rows),
         "x_init_tools": init.get("tools"),
         "x_host_skill_hits": host_skill_hits(evidence.values()),
+        "x_plan_receipts": plan_receipts.trace_record(receipts),
         "x_evidence_snapshot": str(transcripts),
         "x_evidence_complete": bool(turns) and all(not t["timed_out"] and t["exit_code"] == 0 for t in turns)
             and all(r.get("subtype") == "success" for r in results)
