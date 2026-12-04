@@ -10,7 +10,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<[^>]+>)\}\}?(/[^\"\s`\\]*)")
+FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-([^}]+)\}\}?(/[^\"\s`\\]*)")
+PLACEHOLDER_PATH = re.compile(r"\"(<[^<>\"]*directory>(?:/\.\.)?)(/[^\"\s`\\]+)\"")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
 SHELLS = [argv for argv in (["bash", "--norc", "-c"], ["/bin/sh", "-c"], ["zsh", "-f", "-c"], ["dash", "-c"])
           if shutil.which(argv[0])]
@@ -42,8 +43,19 @@ def lone_link_install(tmp, owner):
     return root
 
 
-def fill_parent_directory(word, root, owner):
-    return word.replace(f"<{owner} parent directory>", str(root))
+def fill_logically(text, root, path):
+    owner = path.relative_to(SKILLS).parts[0]
+    for placeholder, value in ((f"<{owner} parent directory>", root), ("<this skill's parent directory>", root),
+                               (f"<{owner} base directory>", root / owner), ("<this skill's base directory>", root / owner),
+                               ("<this file's directory>", root / path.relative_to(SKILLS).parent)):
+        text = text.replace(placeholder, str(value))
+    return text
+
+
+def placeholder_paths():
+    """Each quoted command path that starts at a skill directory placeholder, as (file, owning skill, placeholder, path after it)."""
+    return [(path, path.relative_to(SKILLS).parts[0], *match) for path in shipped_files()
+            for match in PLACEHOLDER_PATH.findall(path.read_text(encoding="utf-8"))]
 
 
 def env(**values):
@@ -73,28 +85,28 @@ class SkillsRootFallback(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertTrue(Path(done.stdout).is_file(), done.stdout)
 
-    def test_each_fallback_reaches_the_installed_sibling_when_its_skill_is_linked_alone(self):
+    def test_each_skill_path_reaches_the_installed_file_when_its_skill_is_linked_alone(self):
+        commands = [(path, owner, "${PSTACK_SKILLS_ROOT:-%s}", word, tail) for path, owner, word, tail in fallbacks() if "{" not in tail]
+        commands += [(path, owner, "%s", word, tail) for path, owner, word, tail in placeholder_paths()]
         with tempfile.TemporaryDirectory() as tmp:
             roots = {}
-            for path, owner, word, tail in fallbacks():
-                if "{" in tail:
-                    continue
+            for path, owner, form, word, tail in commands:
                 if owner not in roots:
                     roots[owner] = lone_link_install(Path(tmp) / owner, owner)
-                default = fill_parent_directory(word, roots[owner], owner)
+                filled = fill_logically(word, roots[owner], path)
+                expected = SKILLS / Path(os.path.normpath(filled + tail)).relative_to(roots[owner])
                 for shell in SHELLS:
-                    with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail, shell=shell[0]):
-                        done = subprocess.run(shell + [f'cat -- "${{PSTACK_SKILLS_ROOT:-{default}}}{tail}"'],
-                                              capture_output=True, text=True, cwd=tmp, env=env())
+                    with self.subTest(file=path.relative_to(ROOT).as_posix(), word=word, tail=tail, shell=shell[0]):
+                        done = subprocess.run(shell + [f'cat -- "{form % filled}{tail}"'], capture_output=True, text=True, cwd=tmp, env=env())
                         self.assertEqual(done.returncode, 0, done.stderr)
-                        self.assertEqual(done.stdout, (SKILLS / tail.lstrip("/")).read_text(encoding="utf-8"))
+                        self.assertEqual(done.stdout, expected.read_text(encoding="utf-8"))
 
     def test_the_preserve_gate_runs_when_poteto_mode_is_linked_alone(self):
         gate = next(gate["run"] for gate in json.loads((SKILLS / "poteto-mode/routes.json").read_text(encoding="utf-8"))["gates"]
                     if gate["id"] == "preserve")
         with tempfile.TemporaryDirectory() as tmp:
             root = lone_link_install(Path(tmp), "poteto-mode")
-            command = (fill_parent_directory(gate, root, "poteto-mode")
+            command = (fill_logically(gate, root, SKILLS / "poteto-mode/routes.json")
                        .replace("--since <start commit>", "--help").replace("python3", f'"{sys.executable}"', 1))
             for shell in SHELLS:
                 with self.subTest(shell=shell[0]):
@@ -110,7 +122,7 @@ class SkillsRootFallback(unittest.TestCase):
             installed.symlink_to(SKILLS, target_is_directory=True)
             elsewhere = Path(tmp) / "elsewhere"
             elsewhere.mkdir()
-            filled = fill_parent_directory(command, installed, "pstack-harness")
+            filled = fill_logically(command, installed, SKILLS / "pstack-harness/references/named-roles.md")
             required = filled.replace("${PSTACK_SKILLS_ROOT:-" + str(installed) + "}", "${PSTACK_SKILLS_ROOT:?}")
             done = subprocess.run(["/bin/sh", "-c", filled], capture_output=True, text=True, cwd=elsewhere, env=env())
             old = subprocess.run(["/bin/sh", "-c", required], capture_output=True, text=True, cwd=elsewhere, env=env())
