@@ -1145,6 +1145,23 @@ class UnpairedShowing(ClaudeRun):
 
 class HermesUnpairedShowing(InstalledHermes):
     def test_a_result_whose_call_is_missing_is_placed_at_itself_and_no_plan_reader_raises(self):
+        trace = self.orphan_trace("lost")
+        self.assert_receipt_at_result(trace)
+        trace |= {"entry": "injected", "x_compactions": [{"turn": 0, "seq": 1}]}
+        for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"), (RECOVERS, MIDRUN),
+                          ("plan-step-loads-arrive-with-step", MIDRUN), ("worklist-follows-plan-and-is-kept", "feature-plan-route-run"),
+                          ("in-conversation-run-skips-figure-it-out", "route-autonomous-run")):
+            with self.subTest(pid):
+                self.assertIn(grade(pid, trace, case)["verdict"], (PASS, FAIL, INCONCLUSIVE))
+
+    def test_a_result_without_a_call_id_does_not_borrow_a_bridge_call_position(self):
+        self.assert_receipt_at_result(self.orphan_trace(None))
+
+    def assert_receipt_at_result(self, trace):
+        [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual((call["seq"], call["returned"], call["route"]), (3, 3, "standard"))
+
+    def orphan_trace(self, call_id):
         receipts = plan_receipts.receipt_dir(self.root)
         out = installed_plan(self.installed, ["feature", "--harness", "hermes", "--project", str(self.project), *facts("standard")],
                              {ENV: str(receipts)})
@@ -1156,18 +1173,10 @@ class HermesUnpairedShowing(InstalledHermes):
             {"name": "terminal", "arguments": {"command": "pwd"}},
             {"name": "read_file", "arguments": {"path": "notes.md"}},
         ])])
-        db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id="lost", tool_name="terminal")
+        db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id=call_id, tool_name="terminal")
         db.message("root", "assistant", "done")
         db.done()
-        trace = hermes.harvest(self.run)
-        [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
-        self.assertEqual((call["seq"], call["returned"], call["route"]), (3, 3, "standard"))
-        trace |= {"entry": "injected", "x_compactions": [{"turn": 0, "seq": 1}]}
-        for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"), (RECOVERS, MIDRUN),
-                          ("plan-step-loads-arrive-with-step", MIDRUN), ("worklist-follows-plan-and-is-kept", "feature-plan-route-run"),
-                          ("in-conversation-run-skips-figure-it-out", "route-autonomous-run")):
-            with self.subTest(pid):
-                self.assertIn(grade(pid, trace, case)["verdict"], (PASS, FAIL, INCONCLUSIVE))
+        return hermes.harvest(self.run)
 
 
 class StepShownAgain(ClaudeRun):

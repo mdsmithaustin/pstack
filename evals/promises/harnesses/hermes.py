@@ -243,7 +243,7 @@ def walk(messages, session, fixture, path_evidence, matcher=None):
             result = parse_json(content)
             output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
             receipt_fields = matcher.fields(output, name) if matcher else {}
-            if receipt_fields.get("plan_seen") and call_id and call_id not in pending:
+            if receipt_fields.get("plan_seen") and (not call_id or call_id not in pending):
                 receipt_fields["x_plan_unpaired"] = True
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
                     **shell_output_fields(name, args, output), **receipt_fields, **({"id": call_id} if single else {})},
