@@ -130,6 +130,25 @@ class Delegates(unittest.TestCase):
                             x_child_edits_by={"agent-a1": ["tests/test_convert.py"]})
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
+    def test_source_writes_are_attributed_in_a_linked_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, base = project(tmp, changed=False)
+            worktree = root / ".claude/worktrees/convert"
+            git(root, "worktree", "add", "-qb", "convert", str(worktree))
+            source = worktree / "units/convert.py"
+            source.write_text("def convert(value, a, b):\n    return value\n")
+            call, row = spawn(2)
+            row["transcript"] = "/s/subagents/agent-a1.jsonl"
+            for child_edits, expected in (([], INCONCLUSIVE), ([str(source)], PASS)):
+                with self.subTest(child_edits=child_edits):
+                    events = [call, edit(5, "units/convert.py", worktree)]
+                    run = trace(events, [row], base=base, x_child_edits_by={"agent-a1": child_edits})
+                    result = oracles.check(DELEGATES, run, load_case(CASES[1]), root)
+                    self.assertEqual(result["verdict"], expected, result)
+                    self.assertEqual(result["measures"]["lead_writes"], [(5, "units/convert.py", "source")])
+                    self.assertEqual(result["measures"]["spawns"][0]["source_edits"],
+                                     ["units/convert.py"] if child_edits else [])
+
     def test_a_failed_child_edit_followed_by_a_lead_write_is_inconclusive(self):
         from harnesses import claude_code
 

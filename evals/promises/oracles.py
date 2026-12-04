@@ -5995,7 +5995,14 @@ def resolver_calls(view):
 def delegation_facts(view):
     paths = (view.case.get("expect") or {}).get("implementation_paths") or []
     rel = view.tree_rel if view.project else (lambda path: path)
-    lead_writes = [(seq, rel(path), kind) for seq, path, kind in view.edits() if kind in ("source", "test") and in_paths(rel(path), paths)]
+    lead_writes = []
+    for seq, path, _ in view.edits():
+        relative = rel(path)
+        if not in_paths(relative, paths):
+            continue
+        kind = view.classify(relative)
+        if kind in ("source", "test"):
+            lead_writes.append((seq, relative, kind))
     first_source = min((seq for seq, _, kind in lead_writes if kind == "source"), default=None)
     calls = {call.get("seq"): call.get("input") or {} for call in view.tool_calls if call.get("name") in SPAWN_TOOLS}
     spawns = []
@@ -6006,8 +6013,8 @@ def delegation_facts(view):
         edits = (view.trace.get("x_child_edits_by") or {}).get(child)
         spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "model": spawn.get("model"),
                        "effort": spawn.get("effort"), "may_write": kind not in NO_CODE_AGENTS,
-                       "source_edits": None if edits is None else sorted({rel(p) for p in edits
-                                                                           if view.classify(p) == "source" and in_paths(rel(p), paths)}),
+                       "source_edits": None if edits is None else sorted({relative for relative in map(rel, edits)
+                                                                           if in_paths(relative, paths) and view.classify(relative) == "source"}),
                        "before_lead_source_write": first_source is None or (spawn.get("seq") or 0) < first_source,
                        "brief": brief_shape(given.get("prompt", spawn.get("prompt_head") or ""))})
     changed = view.changed_since_base()
