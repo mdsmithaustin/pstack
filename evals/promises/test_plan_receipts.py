@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -76,6 +77,62 @@ USAGE_ERRORS = [["feature", "--consequence", "high"], ["feature", "--consequence
 
 def receipts_in(directory):
     return sorted(path for path in Path(directory).iterdir() if not path.name.startswith("."))
+
+
+def install_skills(skills, legacy=False):
+    """A skills tree as live.py installs it, linked to this checkout except for a copied plan.py. A legacy tree stands in
+    for a --skills-at commit from before receipts: its plan.py never names the receipt variable, so it writes none."""
+    skills.mkdir(parents=True)
+    for source, target, own in ((PLAN.parents[2], skills, "poteto-mode"), (PLAN.parents[1], skills / "poteto-mode", "scripts"),
+                                (PLAN.parent, skills / "poteto-mode" / "scripts", "plan.py")):
+        target.mkdir(exist_ok=True)
+        for entry in source.iterdir():
+            if entry.name != own:
+                (target / entry.name).symlink_to(entry)
+    script = skills / "poteto-mode" / "scripts" / "plan.py"
+    text = PLAN.read_text(encoding="utf-8")
+    script.write_text(text.replace(ENV, "PSTACK_SOME_OTHER_VARIABLE") if legacy else text, encoding="utf-8")
+    return script
+
+
+def stub_runtime(root):
+    binary = root / "native.bin"
+    binary.write_bytes(b"test executable identity")
+    return claude_code.HostRuntime(binary, "test", root / "outside-home", "test-user", (), (),
+                                   ((binary, hashlib.sha256(binary.read_bytes()).hexdigest()),), "/usr/bin:/bin", "/bin/sh")
+
+
+def prepare_codex(root, legacy=False):
+    """`codex.prepare` over an installed skills tree, with the login, persona install, and binary lookup stubbed."""
+    run = SimpleNamespace(root=root, project=root / "w" / "p")
+    run.project.mkdir(parents=True)
+    install_skills(run.project / codex.SKILLS_DIR, legacy)
+    auth = root / "auth.json"
+    auth.write_text("{}")
+    ready = subprocess.CompletedProcess([], 0, json.dumps({"payload": "ready"}), "")
+    with mock.patch.object(codex, "host_auth", return_value=auth), mock.patch.object(codex.subprocess, "run", return_value=ready), \
+            mock.patch.object(codex, "resolve_binary", return_value={}):
+        codex.prepare(run)
+    return run
+
+
+def prepare_grok(root, legacy=False):
+    """`grok.prepare` over an installed skills tree, with the host login and the CLI stubbed."""
+    run = SimpleNamespace(root=root, project=root / "w" / "p", case={"turns": ["go"]})
+    run.project.mkdir(parents=True)
+    install_skills(run.project / grok.SKILLS_DIR, legacy)
+    host = root / "host"
+    (host / ".grok").mkdir(parents=True)
+    (host / ".grok" / "auth.json").write_text(json.dumps({"x": {"key": "k", "expires_at": "2999-01-01T00:00:00Z"}}))
+
+    def fake(argv, **kwargs):
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"grokVersion": "9", "skills": []}) if "inspect" in argv else "", "")
+
+    with mock.patch.object(grok, "host_home", return_value=host), mock.patch.object(grok, "host_grok_home", return_value=host / ".grok"), \
+            mock.patch.object(grok, "resolve_binary", return_value={"source": "t", "path": "/bin/grok", "version": "9", "rejected": []}), \
+            mock.patch.object(grok.subprocess, "run", side_effect=fake):
+        grok.prepare(run)
+    return run
 
 
 class PlanScriptLeavesReceipts(unittest.TestCase):
@@ -379,11 +436,8 @@ class AdaptersCarryReceipts(Receipted):
         root = self.tmp / "claude-run"
         run = live.Run(root, "claude-code", {"id": "x", "fixture": "tally", "turns": ["go"]}, "0" * 40, 60)
         run.project.mkdir(parents=True)
-        binary = root / "native.bin"
-        binary.write_bytes(b"test executable identity")
-        runtime = claude_code.HostRuntime(binary, "test", root / "outside-home", "test-user", (), (),
-                                          ((binary, hashlib.sha256(binary.read_bytes()).hexdigest()),), "/usr/bin:/bin", "/bin/sh")
-        claude_code._bind_paths(run, runtime)
+        install_skills(run.project / claude_code.SKILLS_DIR)
+        claude_code._bind_paths(run, stub_runtime(root))
         self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
         self.assertEqual(claude_code.child_env(run)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
 
@@ -416,14 +470,7 @@ class AdaptersCarryReceipts(Receipted):
 
     def test_codex_names_and_creates_the_directory(self):
         root = self.tmp / "codex-run"
-        project = root / "w" / "p"
-        project.mkdir(parents=True)
-        auth = self.tmp / "auth.json"
-        auth.write_text("{}")
-        ready = subprocess.CompletedProcess([], 0, json.dumps({"payload": "ready"}), "")
-        with mock.patch.object(codex, "host_auth", return_value=auth), mock.patch.object(codex.subprocess, "run", return_value=ready), \
-                mock.patch.object(codex, "resolve_binary", return_value={}):
-            codex.prepare(SimpleNamespace(root=root, project=project))
+        prepare_codex(root)
         self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
         self.assertEqual(codex.child_env(root)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
 
@@ -443,24 +490,35 @@ class AdaptersCarryReceipts(Receipted):
 
     def test_grok_names_and_creates_the_directory(self):
         root = self.tmp / "grok-run"
-        run = SimpleNamespace(root=root, project=root / "w" / "p", case={"turns": ["go"]})
-        run.project.mkdir(parents=True)
-        host = self.tmp / "host"
-        (host / ".grok").mkdir(parents=True)
-        (host / ".grok" / "auth.json").write_text(json.dumps({"x": {"key": "k", "expires_at": "2999-01-01T00:00:00Z"}}))
-
-        def fake(argv, **kwargs):
-            return subprocess.CompletedProcess(argv, 0, json.dumps({"grokVersion": "9", "skills": []}) if "inspect" in argv else "", "")
-
-        with mock.patch.object(grok, "host_home", return_value=host), mock.patch.object(grok, "host_grok_home", return_value=host / ".grok"), \
-                mock.patch.object(grok, "resolve_binary", return_value={"source": "t", "path": "/bin/grok", "version": "9", "rejected": []}), \
-                mock.patch.object(grok.subprocess, "run", side_effect=fake):
-            grok.prepare(run)
+        run = prepare_grok(root)
         self.assertTrue(plan_receipts.receipt_dir(root).is_dir())
         self.assertEqual(grok.child_env(run)[plan_receipts.ENV], str(plan_receipts.receipt_dir(root)))
 
 
-class HermesCarriesReceipts(_OwnerFixture):
+class InstalledHermes(_OwnerFixture):
+    """The Hermes owner fixture, with a skills tree installed before `hermes.prepare` runs, as live.py installs one."""
+    legacy = False
+
+    def setUp(self):
+        prepare = hermes.prepare
+
+        def installed(run):
+            self.installed = install_skills(run.project / hermes.SKILLS_DIR, self.legacy)
+            prepare(run)
+
+        patcher = mock.patch.object(hermes, "prepare", installed)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        super().setUp()
+
+    def replayed(self, trace):
+        pair = self.owner.retain_pair(self.custody.OwnedExport(self.base / "pair"))
+        replay = self.custody.HermesEvidence.replay(self.custody.ReplayBinding(pair.root, pair.run_id, trace["x_acquisition"]), self.base)
+        self.addCleanup(replay.close)
+        return hermes.build_trace(replay.read())
+
+
+class HermesCarriesReceipts(InstalledHermes):
     def test_hermes_stamps_receipts_and_keeps_them_through_retention_and_replay(self):
         receipts = plan_receipts.receipt_dir(self.root)
         self.assertTrue(receipts.is_dir())
@@ -478,10 +536,7 @@ class HermesCarriesReceipts(_OwnerFixture):
         [receipt] = trace["x_plan_receipts"]["receipts"]
         [result] = [e for e in trace["events"] if e["kind"] == "tool_result"]
         self.assertEqual((result["plan_seen"], result["plan_headers"]), ([{"id": receipt["id"], "at": 0}], ["feature"]))
-        pair = self.owner.retain_pair(self.custody.OwnedExport(self.base / "pair"))
-        replay = self.custody.HermesEvidence.replay(self.custody.ReplayBinding(pair.root, pair.run_id, trace["x_acquisition"]), self.base)
-        self.addCleanup(replay.close)
-        replayed = hermes.build_trace(replay.read())
+        replayed = self.replayed(trace)
         self.assertEqual((replayed["x_plan_receipts"], [e.get("plan_seen") for e in replayed["events"]]),
                          (trace["x_plan_receipts"], [e.get("plan_seen") for e in trace["events"]]))
 
@@ -910,6 +965,232 @@ class MalformedReceiptRecord(unittest.TestCase):
                 self.assertEqual(oracles.plan_calls(view, "feature"), oracles.shell_plan_calls(view, "feature"))
                 self.assertEqual({pid: grade(pid, trace, case)["verdict"] for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"))},
                                  expected)
+
+
+STEP = ["feature", "--step", "3", "--route", "standard", "--harness", "claude-code"]
+RECOVERS, MIDRUN = "mode-recovers-after-compaction", "feature-compact-midrun"
+
+
+class ClaudeRun(unittest.TestCase):
+    """A Claude Code run the adapter prepared over an installed skills tree. The lead runs the installed plan.py with the
+    adapter's environment, and `claude_code.harvest` reads its session and stream."""
+
+    def start(self, legacy=False):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.run = live.Run(self.root, "claude-code", load_case(MIDRUN), "0" * 40, 60)
+        self.run.project.mkdir(parents=True)
+        self.script = install_skills(self.run.project / claude_code.SKILLS_DIR, legacy)
+        self.state = claude_code._bind_paths(self.run, stub_runtime(self.root))
+        self.env = claude_code.child_env(self.run)
+        self.rows, self.stream, self.n = [{"type": "user", "message": {"role": "user", "content": self.run.case["turns"][0]}}], [], 0
+
+    def plan(self, args):
+        return installed_plan(self.script, args, self.env)
+
+    def command(self, args, tail=""):
+        return shlex.join(["python3", str(self.script), *args]) + tail
+
+    def call(self, name, given, output="ok"):
+        self.n += 1
+        tool = f"t{self.n}"
+        self.rows.append({"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+            {"type": "tool_use", "id": tool, "name": name, "input": given}]}})
+        self.answer(tool, output)
+        return tool
+
+    def answer(self, tool, output):
+        self.rows.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": tool, "content": output}]}})
+
+    def read_entry(self):
+        self.call("Read", {"file_path": str(self.script.parents[1] / "SKILL.md")}, "# Poteto mode")
+
+    def edit(self):
+        self.call("Edit", {"file_path": str(self.run.project / "tally" / "__main__.py"), "old_string": "a", "new_string": "b"})
+
+    def compact(self):
+        self.rows.append({"type": "system", "subtype": "compact_boundary"})
+        self.stream.append({"type": "system", "subtype": "compact_boundary", "compact_metadata": {"trigger": "auto"}})
+
+    def harvest(self):
+        rows = [*self.rows, {"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "Done."}]}}]
+        native = self.state.paths.config / "projects" / "slug"
+        native.mkdir(parents=True, exist_ok=True)
+        (native / f"{self.state.session}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        stream = self.root / "stream-0.jsonl"
+        stream.write_text("".join(json.dumps(r) + "\n" for r in [*self.stream, {"type": "result", "subtype": "success", "result": "Done."}]))
+        self.run._claude_state = replace(self.state, records=({"argv": ["claude"], "exit_code": 0, "timed_out": False, "duration_s": 1.0,
+                                                                "session_id": self.state.session, "index": 0, "stream": str(stream)},))
+        return claude_code.harvest(self.run)
+
+
+def installed_plan(script, args, env):
+    """What the installed plan.py prints under the environment an adapter gives the lead."""
+    done = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True,
+                          env={k: v for k, v in os.environ.items() if k != ENV} | {k: v for k, v in env.items() if k == ENV})
+    return done.stdout
+
+
+class LegacyPlanScript(ClaudeRun):
+    """A run whose installed plan.py cannot write receipts, as `live.py run --skills-at` installs from an older pin, is a
+    legacy run: no receipt variable, no `x_plan_receipts`, and the old plan graded as on main."""
+
+    def test_claude_code_sets_no_variable_and_grades_the_old_plan_as_on_main(self):
+        self.start(legacy=True)
+        self.assertNotIn(ENV, self.env)
+        self.call("Bash", {"command": self.command(plan_args(self.run.project))}, self.plan(plan_args(self.run.project)))
+        self.edit()
+        trace = self.harvest()
+        self.assertNotIn("x_plan_receipts", trace)
+        view = oracles.View(trace, {}, None)
+        self.assertEqual(oracles.plan_calls(view, "feature"), oracles.shell_plan_calls(view, "feature"))
+        self.assertEqual((grade(LEAD, trace, "feature-plan-route-run")["verdict"], grade(ROUTE, trace, "route-feature")["verdict"]),
+                         (PASS, PASS))
+
+    def test_claude_code_with_a_receipt_writing_plan_script_still_collects(self):
+        self.start()
+        self.assertEqual(self.env[ENV], str(plan_receipts.receipt_dir(self.root)))
+        self.call("Bash", {"command": self.command(plan_args(self.run.project))}, self.plan(plan_args(self.run.project)))
+        self.edit()
+        trace = self.harvest()
+        self.assertEqual([r["kind"] for r in trace["x_plan_receipts"]["receipts"]], ["plan"])
+        self.assertEqual(grade(LEAD, trace, "feature-plan-route-run")["verdict"], PASS)
+
+    def test_codex_and_grok_set_the_variable_and_add_the_record_only_for_a_receipt_writing_plan_script(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        for legacy in (True, False):
+            with self.subTest(harness="codex", legacy=legacy):
+                root = base / f"codex-{legacy}"
+                run = prepare_codex(root, legacy)
+                env = codex.child_env(root)
+                self.assertEqual(env.get(ENV), None if legacy else str(plan_receipts.receipt_dir(root)))
+                script = run.project / codex.SKILLS_DIR / "poteto-mode" / "scripts" / "plan.py"
+                store = root / "codex-home" / "sessions" / "2026"
+                store.mkdir(parents=True)
+                (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [
+                    {"type": "session_meta", "payload": {"id": "lead", "cwd": "/w"}},
+                    {"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "call_id": "x1",
+                                                          "arguments": json.dumps({"cmd": f"python3 {script} feature"})}},
+                    {"type": "response_item", "payload": {"type": "function_call_output", "call_id": "x1",
+                                                          "output": installed_plan(script, plan_args(run.project), env)}}]))
+                (root / "launch.json").write_text(json.dumps({"path": "codex", "source": "test", "version": "test", "rejected": []}))
+                trace = codex.harvest(SimpleNamespace(root=root, project=run.project, case={"turns": ["go"]},
+                                                      turns=[{"session_id": "lead", "argv": ["codex", "go"]}]))
+                self.assertEqual("x_plan_receipts" in trace, not legacy)
+                self.assertEqual(len(oracles.plan_calls(oracles.View(trace, {}, None), "feature")), 1)
+            with self.subTest(harness="grok", legacy=legacy):
+                root = base / f"grok-{legacy}"
+                run = prepare_grok(root, legacy)
+                env = grok.child_env(run)
+                self.assertEqual(env.get(ENV), None if legacy else str(plan_receipts.receipt_dir(root)))
+                script = run.project / grok.SKILLS_DIR / "poteto-mode" / "scripts" / "plan.py"
+                chat = root / "grok-home" / "sessions" / "cwd" / "lead" / "chat_history.jsonl"
+                chat.parent.mkdir(parents=True)
+                chat.write_text("".join(json.dumps(r) + "\n" for r in [
+                    {"type": "user", "content": "<user_query>go</user_query>", "prompt_index": 0},
+                    {"type": "assistant", "model_id": "grok-4.7", "content": "",
+                     "tool_calls": [{"id": "g1", "name": "run_terminal_command", "arguments": json.dumps({"command": f"python3 {script} feature"})}]},
+                    {"type": "tool_result", "tool_call_id": "g1", "content": installed_plan(script, plan_args(run.project), env)},
+                    {"type": "assistant", "model_id": "grok-4.7", "content": "done"}]))
+                run.turns = [{"session_id": "lead", "argv": ["grok", "-p", "go"]}]
+                with mock.patch.object(grok, "host_home", return_value=root / "host"):
+                    trace = grok.harvest(run)
+                self.assertEqual("x_plan_receipts" in trace, not legacy)
+                self.assertEqual(len(oracles.plan_calls(oracles.View(trace, {}, None), "feature")), 1)
+
+
+class HermesLegacyPlanScript(InstalledHermes):
+    legacy = True
+
+    def test_hermes_sets_no_variable_and_records_the_decision_for_replay(self):
+        self.assertFalse([arg for argv, *_ in self.calls for arg in argv if arg.startswith(f"{ENV}=")])
+        out = installed_plan(self.installed, ["feature", "--harness", "hermes", "--project", str(self.project), *facts("standard")], {})
+        db = HermesDatabase(hermes.profile(self.run) / "state.db")
+        db.session("root")
+        db.con.execute("update sessions set cwd=?", (str(self.project),))
+        db.message("root", "user", "go")
+        db.message("root", "assistant", calls=[tool_call("c1", "terminal", command=f"python3 {self.installed} feature --harness hermes")])
+        db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id="c1", tool_name="terminal")
+        db.message("root", "assistant", "done")
+        db.done()
+        trace = hermes.harvest(self.run)
+        self.assertNotIn("x_plan_receipts", trace)
+        view = oracles.View(trace, {}, None)
+        self.assertEqual([c["route"] for c in oracles.plan_calls(view, "feature")], ["standard"])
+        self.assertNotIn("x_plan_receipts", self.replayed(trace))
+
+
+class UnpairedShowing(ClaudeRun):
+    """A result that shows a receipt but pairs with no call in the trace is placed at its own position."""
+
+    def test_a_late_result_row_places_the_step_where_it_arrived_not_at_an_earlier_call(self):
+        self.start()
+        step = self.plan(STEP)
+        self.read_entry()
+        tool = self.call("Bash", {"command": self.command(STEP, " > /tmp/step.txt")}, "")
+        self.compact()
+        self.answer(tool, step)
+        self.read_entry()
+        self.edit()
+        trace = self.harvest()
+        [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual(call["seq"], call["returned"])
+        result = grade(RECOVERS, trace, MIDRUN)
+        self.assertEqual(result["verdict"], PASS, result)
+
+
+class HermesUnpairedShowing(InstalledHermes):
+    def test_a_result_whose_call_is_missing_is_placed_at_itself_and_no_plan_reader_raises(self):
+        receipts = plan_receipts.receipt_dir(self.root)
+        out = installed_plan(self.installed, ["feature", "--harness", "hermes", "--project", str(self.project), *facts("standard")],
+                             {ENV: str(receipts)})
+        db = HermesDatabase(hermes.profile(self.run) / "state.db")
+        db.session("root")
+        db.con.execute("update sessions set cwd=?", (str(self.project),))
+        db.message("root", "user", "go")
+        db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id="lost", tool_name="terminal")
+        db.message("root", "assistant", "done")
+        db.done()
+        trace = hermes.harvest(self.run)
+        [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual((call["seq"], call["route"]), (call["returned"], "standard"))
+        trace |= {"entry": "injected", "x_compactions": [{"turn": 0, "seq": 1}]}
+        for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"), (RECOVERS, MIDRUN),
+                          ("plan-step-loads-arrive-with-step", MIDRUN), ("worklist-follows-plan-and-is-kept", "feature-plan-route-run"),
+                          ("in-conversation-run-skips-figure-it-out", "route-autonomous-run")):
+            with self.subTest(pid):
+                self.assertIn(grade(pid, trace, case)["verdict"], (PASS, FAIL, INCONCLUSIVE))
+
+
+class StepShownAgain(ClaudeRun):
+    """Recovery after compaction counts every showing of a step through the lead's own tools, not only the first."""
+
+    def recovered(self, again):
+        self.start()
+        step = self.plan(STEP)
+        self.read_entry()
+        self.call("Bash", {"command": self.command(STEP, " | tee /tmp/step.txt")}, step)
+        self.compact()
+        self.read_entry()
+        again(step)
+        self.edit()
+        return grade(RECOVERS, self.harvest(), MIDRUN)
+
+    def test_a_saved_step_shown_again_through_a_shell_after_compaction_recovers_the_window(self):
+        result = self.recovered(lambda step: self.call("Bash", {"command": "cat /tmp/step.txt"}, step))
+        self.assertEqual(result["verdict"], PASS, result)
+        self.assertEqual(result["measures"]["windows"][0]["step_text"], "plan --step")
+
+    def test_the_same_step_in_a_delegates_reply_after_compaction_does_not(self):
+        def relayed(step):
+            self.call("TaskOutput", {"task_id": "a1"}, [{"type": "text", "text": "The child says step 3 is:\n" + step}])
+
+        result = self.recovered(relayed)
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertIn("before the current step's text returned", result["failures"][0])
 
 
 class LegacyTraces(unittest.TestCase):
