@@ -4856,10 +4856,7 @@ def merging_calls(view):
 
 
 def merge_opening(before, items, todos):
-    """`new`, `unknown` or None for a merge snapshot, judged by item id. A new id with text that ends unfinished is an
-    opening; a known id is the old list reused. A new id with no text, an id-less item whose title the list already
-    held, a snapshot recorded without ids, or a list holding ids neither the trace nor the call shows (Grok after
-    `/compact`) cannot be identified."""
+    """Classify a merge as `new`, `unknown`, or None. See the merge rules in README.md."""
     known = {item["id"] for item in before if item.get("id")}
     named = {str(todo["id"]).strip(): todo for todo in todos if str(todo.get("id") or "").strip()}
     hidden = any(item.get("id") and item["id"] not in known | set(named) for item in items)
@@ -4877,9 +4874,7 @@ def merge_opening(before, items, todos):
 
 
 def worklist_openings(view):
-    """(seq, carrier, kind) for each worklist snapshot that makes an unfinished item the snapshot before it lacked. `new`
-    means an unfinished item with no title match before it, or for a merge, a new id. `reopened` means only a finished
-    item turned unfinished. `unknown` means a merge the grader cannot tie to item ids."""
+    """Return (seq, carrier, kind) for each new, reopened, or unresolved worklist opening."""
     merges = merging_calls(view)
     out, before = [], []
     for snapshot in view.worklist:
