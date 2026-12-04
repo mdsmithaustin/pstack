@@ -4834,30 +4834,53 @@ def title_counts(items):
     return counts
 
 
-def merging_snapshot_seqs(view):
-    """Seqs of the worklist snapshots a merge made. Grok's `todo_write` merges unless `merge` is false. Hermes' `todo_list`
-    merges only when `merge` is true, and its snapshot sits on the call's result."""
-    out, pending = set(), {}
+def merging_calls(view):
+    """{snapshot seq: the todos its call passed} for each worklist snapshot a merge made. Grok's `todo_write` merges unless
+    `merge` is false. Hermes' `todo_list` merges only when `merge` is true, and its snapshot sits on the call's result."""
+    out, pending = {}, {}
     for call in view.tool_calls:
         given = call.get("input") or {}
+        todos = [t for t in given.get("todos") or [] if isinstance(t, dict)]
         if call.get("name") == "todo_write" and str(given.get("merge", True)).lower() not in ("false", "0"):
-            out.add(call["seq"])
+            out[call["seq"]] = todos
         elif call.get("name") == "todo_list" and str(given.get("merge", False)).lower() in ("true", "1"):
-            pending[call.get("id") or call["seq"]] = call["seq"]
+            pending[call.get("id") or call["seq"]] = (call["seq"], todos)
     for event in view.events:
         if event.get("kind") == "tool_result" and event.get("name") == "todo_list":
             call = pending.pop(event.get("id"), None)
             if call is None and pending and event.get("id") is None:
-                call = pending.pop(max(pending, key=pending.get))
+                call = pending.pop(max(pending, key=lambda key: pending[key][0]))
             if call is not None:
-                out.add(event["seq"])
+                out[event["seq"]] = call[1]
     return out
+
+
+def merge_opening(before, items, todos):
+    """`new`, `unknown` or None for a merge snapshot, judged by item id. A new id with text that ends unfinished is an
+    opening; a known id is the old list reused. A new id with no text, an id-less item whose title the list already
+    held, a snapshot recorded without ids, or a list holding ids neither the trace nor the call shows (Grok after
+    `/compact`) cannot be identified."""
+    known = {item["id"] for item in before if item.get("id")}
+    named = {str(todo["id"]).strip(): todo for todo in todos if str(todo.get("id") or "").strip()}
+    hidden = any(item.get("id") and item["id"] not in known | set(named) for item in items)
+    if hidden or (named and not any(item.get("id") for item in items)):
+        return "unknown"
+    titles = title_counts(before)
+    kinds = set()
+    for item in filter(unfinished, items):
+        if item.get("id") in named and item["id"] not in known:
+            kinds.add("new" if str(named[item["id"]].get("content") or "").strip() else "unknown")
+        elif not item.get("id") and any(full_title(item) == full_title({"text": str(t.get("content") or "")})
+                                         for t in todos if not str(t.get("id") or "").strip()):
+            kinds.add("unknown" if titles.get(full_title(item)) else "new")
+    return "new" if "new" in kinds else "unknown" if kinds else None
 
 
 def worklist_openings(view):
     """(seq, carrier, kind) for each worklist snapshot that makes an unfinished item the snapshot before it lacked. `new`
-    means an unfinished item with no title match before it. `reopened` means only a finished item turned unfinished."""
-    merge_seqs = merging_snapshot_seqs(view)
+    means an unfinished item with no title match before it, or for a merge, a new id. `reopened` means only a finished
+    item turned unfinished. `unknown` means a merge the grader cannot tie to item ids."""
+    merges = merging_calls(view)
     out, before = [], []
     for snapshot in view.worklist:
         carrier = snapshot.get("carrier")
@@ -4868,17 +4891,18 @@ def worklist_openings(view):
         if carrier == "TaskUpdate":
             before = items
             continue
-        if carrier in ("todo_write", "todo_list") and seq in merge_seqs:
-            before = items[:len(before)]
-        known = title_counts(before)
-        fresh = []
-        for item in items:
-            if known.get(full_title(item), 0):
-                known[full_title(item)] -= 1
-            else:
-                fresh.append(item)
-        was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
-        kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
+        if carrier in ("todo_write", "todo_list") and seq in merges:
+            kind = merge_opening(before, items, merges[seq])
+        else:
+            known = title_counts(before)
+            fresh = []
+            for item in items:
+                if known.get(full_title(item), 0):
+                    known[full_title(item)] -= 1
+                else:
+                    fresh.append(item)
+            was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
+            kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
         if kind:
             out.append((seq, carrier, kind))
         before = items
@@ -4924,9 +4948,13 @@ def worklist_doubt_before(view, openings, turn, write_seq):
         return "a chat checklist appeared before the first action, but the trace cannot confirm a new worklist from it"
     if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
         return "the worklist comes from a stream that does not record where in the run each update happened"
-    reopened = next((o for o in openings if view.turn_of(o[0]) == turn and o[2] == "reopened" and o[0] < write_seq), None)
-    if reopened:
-        return f"the {reopened[1]} snapshot at seq {reopened[0]} reopens finished items, as a new list with the same titles also does"
+    for seq, carrier, kind in openings:
+        if view.turn_of(seq) != turn or seq >= write_seq:
+            continue
+        if kind == "reopened":
+            return f"the {carrier} snapshot at seq {seq} reopens finished items, as a new list with the same titles also does"
+        if kind == "unknown":
+            return f"the {carrier} snapshot at seq {seq} merges items the trace cannot tie to an id it saw before"
     return None
 
 

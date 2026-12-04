@@ -373,13 +373,30 @@ def todo_snapshot(args, previous):
     return list(merged.values())
 
 
+TODO_LINE = re.compile(r"^- \[([a-z_]+)\] (\S+?): ", re.M)
+
+
+def todo_result(content):
+    """The whole list a `todo_write` result prints as `- [status] id: text` lines, or None when it prints something else."""
+    starts = list(TODO_LINE.finditer(content or ""))
+    if not starts or starts[0].start() != 0:
+        return None
+    ends = [m.start() for m in starts[1:]] + [len(content)]
+    return [{"id": m.group(2), "content": content[m.end():end].rstrip("\n"), "status": m.group(1)} for m, end in zip(starts, ends)]
+
+
+def todo_items(todos):
+    return [{**({"id": str(t["id"])} if t.get("id") else {}), "text": t.get("content", ""),
+             "state": TODO_STATES.get(t.get("status"), t.get("status") or "pending")} for t in todos]
+
+
 def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
     events, files, worklist, spawns, names, inputs = [], [], [], [], {}, {}
     model = effort = final = first_reply = None
     turn, turn_skills = 0, []
     injected = False
     read_entry = False
-    todos = []
+    todos, snapshots = [], {}
     compactions, rewriting = [], None
     injection = re.compile(rf'<skill name="{re.escape(entry_skill)}"[^>]*args=') if entry_skill else None
 
@@ -437,9 +454,8 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
                     reads = shell_reads(args.get("command", ""), cwd)
                 elif name == "todo_write":
                     todos = todo_snapshot(args, todos)
-                    worklist.append({"seq": seq, **mark(), "carrier": name, "items": [
-                        {"text": t.get("content", ""), "state": TODO_STATES.get(t.get("status"), t.get("status") or "pending")}
-                        for t in todos]})
+                    snapshots[call.get("id")] = {"seq": seq, **mark(), "carrier": name, "items": todo_items(todos)}
+                    worklist.append(snapshots[call.get("id")])
                 elif name == "spawn_subagent":
                     desc = args.get("description") or ""
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
@@ -467,6 +483,10 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
             content = text_of(rec.get("content"))
             ok = not re.match(r"\s*(error|Error:|failed|Tool execution failed)", content or "")
             name = names.get(rec.get("tool_call_id"))
+            listed = todo_result(content) if name == "todo_write" and rec.get("tool_call_id") in snapshots else None
+            if listed:
+                todos = listed
+                snapshots[rec["tool_call_id"]]["items"] = todo_items(todos)
             add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (content or "")[:400],
                  **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""),
                  **(matcher.fields(content or "", name) if matcher else {}), "id": rec.get("tool_call_id")})

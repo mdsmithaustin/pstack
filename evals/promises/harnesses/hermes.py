@@ -211,8 +211,8 @@ def find_todos(obj):
 
 
 def todo_items(todos):
-    return [{"text": t.get("content", ""), "state": TODO_STATES.get(t.get("status", "pending"),
-                                                                  f"skipped: {t.get('status')}")} for t in todos]
+    return [{**({"id": str(t["id"])} if t.get("id") else {}), "text": t.get("content", ""),
+             "state": TODO_STATES.get(t.get("status", "pending"), f"skipped: {t.get('status')}")} for t in todos]
 
 
 def text_worklist(text):
