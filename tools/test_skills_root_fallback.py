@@ -1,4 +1,3 @@
-"""Shipped commands that name PSTACK_SKILLS_ROOT still run when it is unset, by falling back to the owning skill's base directory."""
 import json
 import os
 import re
@@ -11,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<[^>]+>/\.\.)\}\}?(/[^\"\s`\\]*)")
+FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<[^>]+>)\}\}?(/[^\"\s`\\]*)")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
 SHELLS = [argv for argv in (["bash", "--norc", "-c"], ["/bin/sh", "-c"], ["zsh", "-f", "-c"], ["dash", "-c"])
           if shutil.which(argv[0])]
@@ -32,7 +31,6 @@ def fallbacks():
 
 
 def lone_link_install(tmp, owner):
-    """Install every skill as its own symlink, except owner, whose link points into a directory without its siblings."""
     root = tmp / "installed skills"
     root.mkdir(parents=True)
     for skill in SKILLS.iterdir():
@@ -44,9 +42,8 @@ def lone_link_install(tmp, owner):
     return root
 
 
-def fill(word, root, owner):
-    """The default as an agent fills it from the logical path the harness gives for the owning skill."""
-    return word.replace(f"<{owner} base directory>", str(root / owner))
+def fill_parent_directory(word, root, owner):
+    return word.replace(f"<{owner} parent directory>", str(root))
 
 
 def env(**values):
@@ -72,7 +69,7 @@ class SkillsRootFallback(unittest.TestCase):
             if "{" in tail:
                 continue
             with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail):
-                done = expand(f"{SKILLS / owner}/..", tail)
+                done = expand(str(SKILLS), tail)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertTrue(Path(done.stdout).is_file(), done.stdout)
 
@@ -84,7 +81,7 @@ class SkillsRootFallback(unittest.TestCase):
                     continue
                 if owner not in roots:
                     roots[owner] = lone_link_install(Path(tmp) / owner, owner)
-                default = fill(word, roots[owner], owner)
+                default = fill_parent_directory(word, roots[owner], owner)
                 for shell in SHELLS:
                     with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail, shell=shell[0]):
                         done = subprocess.run(shell + [f'cat -- "${{PSTACK_SKILLS_ROOT:-{default}}}{tail}"'],
@@ -95,10 +92,9 @@ class SkillsRootFallback(unittest.TestCase):
     def test_the_preserve_gate_runs_when_poteto_mode_is_linked_alone(self):
         gate = next(gate["run"] for gate in json.loads((SKILLS / "poteto-mode/routes.json").read_text(encoding="utf-8"))["gates"]
                     if gate["id"] == "preserve")
-        word = FALLBACK.search(gate).group(1)
         with tempfile.TemporaryDirectory() as tmp:
             root = lone_link_install(Path(tmp), "poteto-mode")
-            command = (gate.replace(word, fill(word, root, "poteto-mode"))
+            command = (fill_parent_directory(gate, root, "poteto-mode")
                        .replace("--since <start commit>", "--help").replace("python3", f'"{sys.executable}"', 1))
             for shell in SHELLS:
                 with self.subTest(shell=shell[0]):
@@ -114,8 +110,8 @@ class SkillsRootFallback(unittest.TestCase):
             installed.symlink_to(SKILLS, target_is_directory=True)
             elsewhere = Path(tmp) / "elsewhere"
             elsewhere.mkdir()
-            filled = command.replace("<pstack-harness base directory>", str(installed / "pstack-harness"))
-            required = filled.replace("${PSTACK_SKILLS_ROOT:-" + str(installed / "pstack-harness") + "/..}", "${PSTACK_SKILLS_ROOT:?}")
+            filled = fill_parent_directory(command, installed, "pstack-harness")
+            required = filled.replace("${PSTACK_SKILLS_ROOT:-" + str(installed) + "}", "${PSTACK_SKILLS_ROOT:?}")
             done = subprocess.run(["/bin/sh", "-c", filled], capture_output=True, text=True, cwd=elsewhere, env=env())
             old = subprocess.run(["/bin/sh", "-c", required], capture_output=True, text=True, cwd=elsewhere, env=env())
         self.assertEqual(done.returncode, 0, done.stderr)

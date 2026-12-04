@@ -11,7 +11,7 @@ Once this whole entry is in your context, do not read its file again, except to 
 
 Call the Skill tool with `pstack-harness` before running plan.py. It names the carrier your worklist goes in.
 
-Before finishing a code change, worklist or not, run `python3 "<this skill's base directory>/../pstack-harness/scripts/preserve.py" --since <start commit>`. Fix failures or give the playbook's allowed reason, per [preservation modes](references/delegation.md#preservation-modes).
+Before finishing a code change, worklist or not, run `python3 "<this skill's parent directory>/pstack-harness/scripts/preserve.py" --since <start commit>`. Fix failures or give the playbook's allowed reason, per [preservation modes](references/delegation.md#preservation-modes).
 
 ## Recover after compaction or truncation
 

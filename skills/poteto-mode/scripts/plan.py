@@ -371,7 +371,7 @@ def display_path(path):
 def load_phrase(skill, harness):
     if harness == "claude-code":
         return f"Call the Skill tool with `{skill}`"
-    return f'read "${{PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}}/{skill}/SKILL.md" in full'
+    return f'read "${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/{skill}/SKILL.md" in full'
 
 
 def harness_note(harness):

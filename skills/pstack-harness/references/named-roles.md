@@ -13,7 +13,7 @@ When a workflow requests `poteto-agent` or `Comment Sicko`, preserve its complet
 Do not summarize the persona or substitute a pointer that the child cannot read. Comment Sicko edits comments and reports application-code refactor targets; it does not write application code. Do not force Comment Sicko into a read-only mode that prevents its intended comment changes.
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness base directory>/..}/pstack-harness/scripts/subagents.py" brief 'Comment Sicko'
+python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/pstack-harness/scripts/subagents.py" brief 'Comment Sicko'
 ```
 
 Failure signal: nonzero exit; stdout contains no partial briefing.

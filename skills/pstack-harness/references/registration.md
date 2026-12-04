@@ -5,7 +5,7 @@ setup-pstack reads this file. A spawn never needs it. The spawn-time rules are i
 ## Check the installed payload
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness base directory>/..}/pstack-harness/scripts/subagents.py" check
+python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/pstack-harness/scripts/subagents.py" check
 ```
 
 Failure signal: nonzero exit. Success reports `payload: "ready"` and both personas. All referenced sibling skill files must exist. Python 3.9 or newer runs the installed command.
@@ -17,7 +17,7 @@ Native registration is independent of model configuration. Choose the caller's e
 For an authorized Codex project install, set `PSTACK_AGENT_DESTINATION` to the chosen absolute project root and run:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness base directory>/..}/pstack-harness/scripts/subagents.py" install --harness codex --project "${PSTACK_AGENT_DESTINATION:?}"
+python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/pstack-harness/scripts/subagents.py" install --harness codex --project "${PSTACK_AGENT_DESTINATION:?}"
 ```
 
 Failure signal: nonzero exit. Claude Code uses `--harness claude-code`. For a user install, use `--user` instead of `--project` and set `PSTACK_AGENT_DESTINATION` to the chosen absolute user home. Project roots and user homes both receive `.claude/agents/*.md` or `.codex/agents/*.toml` under that root. Rerun installation after moving the skill installation.
@@ -31,7 +31,7 @@ A Claude Code install also writes five effort agents, `.claude/agents/pstack-eff
 To inspect the same registration without writing:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness base directory>/..}/pstack-harness/scripts/subagents.py" check --harness codex --project "${PSTACK_AGENT_DESTINATION:?}"
+python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/pstack-harness/scripts/subagents.py" check --harness codex --project "${PSTACK_AGENT_DESTINATION:?}"
 ```
 
 Failure signal: nonzero exit when any requested native file is missing, outdated, conflicting, or invalid. Claude Code uses `--harness claude-code`. For a user registration, use `--user` instead of `--project` and set `PSTACK_AGENT_DESTINATION` to the chosen absolute user home, as for install.

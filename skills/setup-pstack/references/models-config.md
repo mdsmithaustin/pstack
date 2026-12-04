@@ -3,7 +3,7 @@
 `~/.agents/pstack-models.md` (user) and `.agents/pstack-models.md` (workspace) map each pstack role to a model and a reasoning effort. setup-pstack writes and lints them. Agents read them only through the resolver, which applies the rules below:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack base directory>/..}/setup-pstack/scripts/check-models-config.py" --resolve --harness codex feature
+python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack parent directory>}/setup-pstack/scripts/check-models-config.py" --resolve --harness codex feature
 ```
 
 Failure signal: nonzero exit. It prints one JSON line per arm with `role`, `arm`, `model`, `effort`, `source`, and `notes` when it substituted a value or rule 8 applies. Run it from the project root or pass `--project <root>`. With no roles it prints every role.
