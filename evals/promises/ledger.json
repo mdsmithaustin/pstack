@@ -1351,15 +1351,15 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Judge sees outputs by sanitized label and the rubric, never a model name."
+     "quote": "Judge sees outputs by sanitized label and the subjective rubric only, never a model name."
     },
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Comparing two variants: one judge scores both sets in a single pass on one scale, blind to which set each came from."
+     "quote": "Comparing two variants: one judge scores both sets in a single pass on one scale, blind to which set each output came from."
     },
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Grade chain-following from the files it really read plus the shape of the code, never from the candidate's own claims."
+     "quote": "Grade chain-following from the files really read plus output shape, never self-report."
     }
    ],
    "harness_sensitive": false,
@@ -2418,6 +2418,32 @@
     "skills/pstack-harness/references/named-roles.md"
    ],
    "scenario": "no-comments-run"
+  },
+  "no-prose-encodes-then-ablates-surviving-prose": {
+   "check": "static",
+   "claim": "/no-prose inventories agent-facing markdown, encodes mechanically enforceable claims as code, types, lints, or tests, deletes claims already enforced, and runs a three-condition blinded ablation on surviving prose, deleting text that misses the pre-registered prune rule.",
+   "evidence": [
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Delete claims that restate code, types, package scripts, or rules an existing linter or compiler check already enforces."
+    },
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Convert remaining mechanically enforceable claims in scope into types, typed APIs, lints whose error messages name the replacement, or tests."
+    },
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Run 3 fresh isolated replicates per condition on clean commits that differ only in the text under test:"
+    },
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Delete every doc, rule, or skill that fails the pre-registered prune rule."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/no-prose/SKILL.md"
+   ]
   },
   "no-remote-skips-pr-step": {
    "check": "static",
@@ -6016,6 +6042,16 @@
    ],
    "text": "See the [README](../../README.md#usage) for continuation after compaction and what to do if the mode stops applying."
   },
+  "239d6f4d9b54": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-encodes-then-ablates-surviving-prose",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "If prose survives, it runs a 3-arm blinded ablation following the [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) and deletes any text that misses the pre-registered prune bar."
+  },
   "23b4ef38716e": {
    "class": "context",
    "file": "07-overnight.md",
@@ -6387,6 +6423,18 @@
     "port"
    ],
    "text": "For a project that spans many days, you can commit the plan to the repo for a while so other agents see the work in progress."
+  },
+  "2e1d1cceecab": {
+   "class": "substituted",
+   "file": "09-make-it-yours.md",
+   "ported_as": [
+    "cb80105be306"
+   ],
+   "promise": "no-prose-encodes-then-ablates-surviving-prose",
+   "sources": [
+    "upstream"
+   ],
+   "text": "[`/no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.cursor/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce."
   },
   "2e48bc672a6a": {
    "class": "substituted",
@@ -8281,6 +8329,15 @@
    ],
    "text": "Shorten a panel list. Each entry runs one subagent."
   },
+  "5fa97b52194f": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/correct` and `/no-prose` split the work."
+  },
   "5fcf592a0e51": {
    "class": "promise",
    "file": "07-overnight.md",
@@ -9544,15 +9601,6 @@
    ],
    "text": "Say no and setup moves on."
   },
-  "7d4c28ff8434": {
-   "class": "context",
-   "file": "09-make-it-yours.md",
-   "sources": [
-    "upstream",
-    "port"
-   ],
-   "text": "This page covers generating a personal mode, capturing lessons from a session, fixing the repo so agents stop repeating mistakes, authoring a focused skill, and testing a skill change before you trust it."
-  },
   "7de17dd615f6": {
    "class": "substituted",
    "file": "10-recipes-and-pitfalls.md",
@@ -9961,6 +10009,16 @@
     "port"
    ],
    "text": "The playbooks, routing, and model roles underneath it work just as well with yours."
+  },
+  "87b8b8146fad": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-encodes-then-ablates-surviving-prose",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/no-prose` audits existing docs, rules, and skills top-down and deletes prose that fails blinded ablation."
   },
   "87bfddd41221": {
    "class": "promise",
@@ -11482,6 +11540,15 @@
    ],
    "text": "pstack spends extra tokens on subagents and review panels."
   },
+  "af8bd400099a": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/correct` starts from recurring agent mistakes and encodes fixes."
+  },
   "af9babe0062b": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -12587,6 +12654,15 @@
     "port"
    ],
    "text": "An agent that knows it's being evaluated behaves differently."
+  },
+  "cb80105be306": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-encodes-then-ablates-surviving-prose",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, rule files such as `.claude/rules/**`, project skills under `.agents/skills/**` and `.claude/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce."
   },
   "cb9be7be9ceb": {
    "class": "promise",
@@ -14635,6 +14711,15 @@
    ],
    "text": "`/poteto-mode` picks the playbook, runs the other skills as the steps need them, and shows you the evidence."
   },
+  "fdbc5b6869fb": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "This page covers generating a personal mode, capturing lessons from a session, fixing the repo so agents stop repeating mistakes, pruning agent-facing prose, authoring a focused skill, and testing a skill change before you trust it."
+  },
   "fe8c017f6e91": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -14706,6 +14791,15 @@
     "port"
    ],
    "text": "```text\n/no-comments the diff\n```"
+  },
+  "ffb5d72cb02b": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "```text\n/no-prose\n```"
   },
   "ffdd47fee359": {
    "class": "promise",
