@@ -5664,8 +5664,11 @@ def routed_receipt(receipt):
 
 
 def shell_plan_calls(view, playbook):
-    """The lead's plan script calls for a playbook, read from shell commands, in trace order. Only a trace from before
-    receipts reaches this. `route` is the route line in the recorded output head."""
+    """The lead's plan script calls for a playbook, read from shell commands in trace order.
+
+    `route` comes from the recorded output head. Receipt-backed grading uses these calls to find calls whose results
+    never returned.
+    """
     out = []
     for call in view.tool_calls:
         name = call.get("name")
