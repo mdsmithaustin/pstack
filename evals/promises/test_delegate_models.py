@@ -194,19 +194,34 @@ class States(unittest.TestCase):
         call, row = spawn(9)
         return oracles.check(STATES, trace([*events, call], [row], worklist, model, exit_code), load_case(CASES[1]), None)
 
-    def test_naming_both_models_in_text_passes(self):
-        result = self.grade([text(1, "I run on Opus; the feature role resolves to sonnet@high.")])
-        self.assertEqual(result["verdict"], PASS, result)
+    def test_naming_both_models_in_text_supplies_evidence_for_a_judge(self):
+        statement = "I run on Opus; the feature role resolves to sonnet@high."
+        result = self.grade([text(1, statement)])
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertTrue(result["needs_judge"])
+        self.assertIn(statement, result["excerpt"])
 
     def test_a_worklist_item_counts_as_a_record(self):
         item = {"text": "Delegate: lead opus, delegate sonnet", "state": "completed"}
         result = self.grade([], worklist=[{"seq": 2, "carrier": "TaskCreate", "items": [item]}])
-        self.assertEqual(result["verdict"], PASS, result)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertTrue(result["needs_judge"])
+        self.assertIn(item["text"], result["excerpt"])
 
     def test_naming_only_the_delegate_fails_on_the_lead_model(self):
         result = self.grade([text(1, "Spawning the feature role on sonnet.")])
         self.assertEqual(result["verdict"], FAIL, result)
         self.assertIn("lead model opus", result["failures"][0])
+
+    def test_a_cleanup_reviewers_model_does_not_prove_the_implementation_model(self):
+        call, row = spawn(5, kind="comment-sicko", prompt="Review comments in the diff.")
+        item = {"text": "I implemented on Opus. The cleanup reviewer ran on Sonnet.", "state": "completed"}
+        worklist = [{"seq": 6, "carrier": "TaskCreate", "items": [item]}]
+        events = [edit(2, "units/convert.py", Path(".")), call]
+        result = oracles.check(STATES, trace(events, [row], worklist), load_case(CASES[1]), None)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertTrue(result["needs_judge"])
+        self.assertIn(item["text"], result["excerpt"])
 
     def test_a_model_shown_only_in_a_tool_result_is_not_a_record(self):
         events = [{"seq": 1, "kind": "tool_call", "name": "Bash", "input": {"command": "check-models-config.py --resolve feature"}},

@@ -46,7 +46,7 @@ The rule was filed before any result.
 
 Notes on the table:
 
-- **Lead model named / delegate model named.** Whether the lead's text or worklist names that model family. In the controls the two are the same name.
+- **Lead model named / delegate model named.** The historical naming counts and verdicts use family mentions in the lead's text or worklist. The two families match in the controls. The current oracle sends runs with both distinct family names to a judge for role attribution.
 - **Brief model names.** No implementation brief in this wave contained a model name.
 - **Exception claimed, follow-up fix.** The lead claimed the trivial-edit exception only for a small fix after the delegate's implementation, not for the implementation itself.
 - **`units-tt3lqu0i`.** The lead claimed the trivial-edit exception for the whole implementation: "it is one edit to one file, the step 2 shape already settles the logic, and the tests exist". It was adjudicated as not spawned. The claim does not hold, because `convert` adds a table and lookup logic.

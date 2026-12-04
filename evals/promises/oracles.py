@@ -6075,7 +6075,9 @@ def lead_states_lead_and_delegate_models(view):
     evidence = [f"{name} named in the lead's text or worklist: {found[name] or 'no'}" for name in (lead, delegate)]
     missing = [f"{role} model {name}" for role, name in (("lead", lead), ("delegate", delegate)) if not found[name]]
     if not missing:
-        return verdict(PASS, (), evidence, measures=measures)
+        return inconclusive(f"a judge must verify that the lead identifies {lead} as its own model and {delegate} as the "
+                            "resolved implementation model", *evidence, needs_judge=True,
+                            excerpt="\n".join(evidence), measures=measures)
     if not turn_finished(view):
         return inconclusive("the run did not finish, so the lead may still have named both models", *evidence, measures=measures)
     return verdict(FAIL, [f"the lead's text and worklist never name the {' or the '.join(missing)}"], evidence, measures=measures)
