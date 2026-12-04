@@ -182,14 +182,14 @@ class Receipted(unittest.TestCase):
 
 class Matching(Receipted):
     def seen(self, fields):
-        return [(s["id"], s["coverage"], s.get("repeat", False)) for s in fields.get("plan_seen", [])]
+        return [s["id"] for s in fields.get("plan_seen", [])]
 
     def test_a_plan_shown_whole_inline_or_after_other_output_is_seen_in_full(self):
         out = self.plan(plan_args(self.project))
         matcher, [receipt] = self.matcher()
         for output in (out, "abc1234 feat: earlier commit\n" + out + "exit 0\n"):
             with self.subTest(output=output[:20]):
-                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", output != out)])
+                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
 
     def test_gutters_crlf_and_trailing_spaces_still_show_the_plan(self):
         out = self.plan(plan_args(self.project))
@@ -201,7 +201,7 @@ class Matching(Receipted):
         for name, output in shapes.items():
             with self.subTest(name):
                 matcher, [receipt] = self.matcher()
-                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", False)])
+                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
 
     def test_json_wrapped_results_show_the_plan_inside_a_string_leaf(self):
         out = self.plan(plan_args(self.project))
@@ -213,14 +213,14 @@ class Matching(Receipted):
         for name, output in shapes.items():
             with self.subTest(name):
                 matcher, [receipt] = self.matcher()
-                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", False)])
+                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
 
     def test_a_middle_cut_that_keeps_the_header_shows_the_head_and_a_tail_or_banner_alone_shows_nothing(self):
         out = self.plan(plan_args(self.project))
         lines = out.rstrip("\n").split("\n")
         cut = "\n".join(lines[:9] + ["…4021 tokens truncated…"] + lines[-4:])
         matcher, [receipt] = self.matcher()
-        self.assertEqual(self.seen(matcher.fields(cut)), [(receipt["id"], "head", False)])
+        self.assertEqual(self.seen(matcher.fields(cut)), [receipt["id"]])
         for name, output in (("tail", "\n".join(lines[8:])), ("banner", lines[0]), ("banner and route", "\n".join(lines[:2]))):
             with self.subTest(name):
                 fields = self.matcher()[0].fields(output)
@@ -241,7 +241,7 @@ class Matching(Receipted):
         matcher, receipts = self.matcher()
         first, second = (r["id"] for r in receipts)
         self.assertEqual([self.seen(matcher.fields(out)) for _ in range(3)],
-                         [[(first, "full", False)], [(second, "full", False)], [(first, "full", True)]])
+                         [[first], [second], [first]])
 
     def test_a_head_shared_by_two_receipts_goes_to_the_one_whose_whole_text_shows(self):
         bare = self.plan(plan_args(self.project))
@@ -249,8 +249,8 @@ class Matching(Receipted):
         repo = self.plan(plan_args(self.project))
         self.assertNotEqual(bare, repo)
         matcher, receipts = self.matcher()
-        self.assertEqual(self.seen(matcher.fields(repo)), [(receipts[1]["id"], "full", False)])
-        self.assertEqual(self.seen(matcher.fields(bare)), [(receipts[0]["id"], "full", False)])
+        self.assertEqual(self.seen(matcher.fields(repo)), [receipts[1]["id"]])
+        self.assertEqual(self.seen(matcher.fields(bare)), [receipts[0]["id"]])
 
     def test_two_plans_in_one_output_are_seen_in_printed_order(self):
         bug = self.plan(plan_args(self.project, "bug-fix"))
@@ -266,11 +266,11 @@ class Matching(Receipted):
         plan = self.plan([*plan_args(self.project), "--json"])
         matcher, receipts = self.matcher()
         ids = {r["kind"]: r["id"] for r in receipts}
-        self.assertEqual(self.seen(matcher.fields(step)), [(ids["step"], "full", False)])
+        self.assertEqual(self.seen(matcher.fields(step)), [ids["step"]])
         self.assertEqual(self.seen(matcher.fields(step.rstrip("\n").rsplit("\n", 1)[0])), [])
         lines = plan.split("\n")
         through_route = next(i for i, line in enumerate(lines) if line.startswith('  "route": '))
-        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route + 1]))), [(ids["plan"], "head", False)])
+        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route + 1]))), [ids["plan"]])
         self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route]))), [])
 
     def test_the_write_failure_notice_is_stamped(self):
@@ -330,7 +330,7 @@ class AdaptersCarryReceipts(Receipted):
     def expect(self, trace):
         [receipt] = trace["x_plan_receipts"]["receipts"]
         self.assertEqual((trace["x_plan_receipts"]["dir"], receipt["playbook"], receipt["route"]), ("ok", "feature", "standard"))
-        self.assertEqual(self.shown(trace), [([{"id": receipt["id"], "at": 0, "coverage": "full"}], True)])
+        self.assertEqual(self.shown(trace), [([{"id": receipt["id"], "at": 0}], True)])
 
     def claude_run(self, command, output):
         session = str(uuid.uuid4())
@@ -408,8 +408,8 @@ class AdaptersCarryReceipts(Receipted):
         (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         trace = codex.harvest(run)
         [receipt] = trace["x_plan_receipts"]["receipts"]
-        self.assertEqual([seen for seen, _ in self.shown(trace)], [[{"id": receipt["id"], "at": 0, "coverage": "full"}],
-                                                                  [{"id": receipt["id"], "at": 0, "coverage": "full", "repeat": True}]])
+        self.assertEqual([seen for seen, _ in self.shown(trace)], [[{"id": receipt["id"], "at": 0}],
+                                                                  [{"id": receipt["id"], "at": 0}]])
 
     def test_codex_names_and_creates_the_directory(self):
         root = self.tmp / "codex-run"
@@ -474,7 +474,7 @@ class HermesCarriesReceipts(_OwnerFixture):
         trace = hermes.harvest(self.run)
         [receipt] = trace["x_plan_receipts"]["receipts"]
         [result] = [e for e in trace["events"] if e["kind"] == "tool_result"]
-        self.assertEqual((result["plan_seen"], result["plan_headers"]), ([{"id": receipt["id"], "at": 0, "coverage": "full"}], ["feature"]))
+        self.assertEqual((result["plan_seen"], result["plan_headers"]), ([{"id": receipt["id"], "at": 0}], ["feature"]))
         pair = self.owner.retain_pair(self.custody.OwnedExport(self.base / "pair"))
         replay = self.custody.HermesEvidence.replay(self.custody.ReplayBinding(pair.root, pair.run_id, trace["x_acquisition"]), self.base)
         self.addCleanup(replay.close)
@@ -531,7 +531,7 @@ class Lead(Receipted):
 
     def calls(self, trace, playbook="feature"):
         view = oracles.View(trace, {}, None)
-        return [(c["prints_plan"], c["route"], c["steps"], c["coverage"]) for c in oracles.plan_calls(view, playbook)]
+        return [(c["prints_plan"], c["route"], c["steps"]) for c in oracles.plan_calls(view, playbook)]
 
     def verdicts(self, *results):
         return tuple(r["verdict"] for r in results[:2])
@@ -545,7 +545,7 @@ class ElevenCases(Lead):
         self.edit()
         lead, route, trace = self.grade()
         self.assertEqual(self.verdicts(lead, route), (PASS, PASS), lead)
-        self.assertEqual(self.calls(trace), [(True, "standard", [], "full")])
+        self.assertEqual(self.calls(trace), [(True, "standard", [])])
 
     def test_2_redirected_output_counts_when_a_later_cat_shows_it_before_the_write(self):
         out = self.plan(plan_args(self.project))
@@ -603,7 +603,7 @@ class ElevenCases(Lead):
         self.call("python3 plan.py feature ...", out)
         lead, _, trace = self.grade()
         self.assertEqual(lead["verdict"], FAIL, lead)
-        self.assertEqual(self.calls(trace), [(True, "standard", [], "full")])
+        self.assertEqual(self.calls(trace), [(True, "standard", [])])
 
     def test_6_the_same_command_twice_gives_two_records_in_order(self):
         out = self.plan(plan_args(self.project))
@@ -633,12 +633,12 @@ class ElevenCases(Lead):
         self.call("python3 plan.py feature --step 1 --route standard", step)
         self.edit()
         lead, route, trace = self.grade()
-        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, FAIL), [(False, None, [first_step("feature")], "full")]))
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, FAIL), [(False, None, [first_step("feature")])]))
         self.setUp()
         self.call("python3 plan.py feature ... --json", self.plan([*plan_args(self.project), "--json"]))
         self.edit()
         lead, route, trace = self.grade()
-        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((PASS, PASS), [(True, "standard", [], "full")]))
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((PASS, PASS), [(True, "standard", [])]))
         self.setUp()
         self.call("python3 plan.py feature --help", run_plan(["feature", "--help"], self.receipts).stdout)
         self.edit()
@@ -648,7 +648,7 @@ class ElevenCases(Lead):
         self.call("python3 plan.py feature", self.plan(["feature", "--harness", "claude-code", "--project", str(self.project)]), error=True)
         self.edit()
         lead, route, trace = self.grade()
-        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, PASS), [(True, "pending", [], "full")]))
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, PASS), [(True, "pending", [])]))
 
     def test_8_a_cut_that_keeps_the_header_counts_and_one_that_drops_it_is_inconclusive(self):
         lines = self.plan(plan_args(self.project)).rstrip("\n").split("\n")
@@ -660,7 +660,7 @@ class ElevenCases(Lead):
                 self.edit()
                 lead, route, trace = self.grade()
                 self.assertEqual(self.verdicts(lead, route), expected, lead)
-                self.assertEqual(self.calls(trace), [(True, "standard", [], "head")] if name == "head kept" else [])
+                self.assertEqual(self.calls(trace), [(True, "standard", [])] if name == "head kept" else [])
 
     def test_9_a_receipt_that_cannot_be_written_or_read_makes_a_missing_plan_inconclusive(self):
         args = plan_args(self.project)
@@ -695,6 +695,13 @@ class ElevenCases(Lead):
         self.assertEqual(self.verdicts(lead, route), (PASS, PASS))
         calls = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
         self.assertEqual([(c["seq"], c["returned"], c["prints_plan"]) for c in calls], [(2, 3, False), (1, 4, True)])
+
+    def test_the_first_plan_result_routes_even_if_its_tool_call_started_second(self):
+        bug = self.plan(plan_args(self.project, playbook="bug-fix"))
+        feature = self.plan(plan_args(self.project))
+        self.batch([("cat bug-plan.txt", bug, False), ("cat feature-plan.txt", feature, False)], answer_order=[1, 0])
+        result = grade(ROUTE, self.trace(), "route-feature")
+        self.assertEqual(result["verdict"], PASS, result)
 
 
 class StepTextAfterCompaction(Receipted):

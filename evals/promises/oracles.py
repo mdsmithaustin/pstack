@@ -1290,7 +1290,8 @@ def route_target(view):
 
 def first_route_read(view, skill):
     """The lead's first routing event: a playbook read, a read of the target skill, or a returned plan header (#590)."""
-    planned = min(((call["seq"], call["header_at"], name) for name in all_playbooks(view.skills_root)
+    position = "returned" if view.trace.get("x_plan_receipts") is not None else "seq"
+    planned = min(((call[position], call["header_at"], name) for name in all_playbooks(view.skills_root)
                    for call in plan_calls(view, name) if call["printed_header"]), default=None)
     read_at = {}
     for seq, rel in view.event_reads():
@@ -5462,7 +5463,7 @@ def plan_calls(view, playbook):
         plan = receipt["kind"] == "plan"
         out.append({"id": receipt["id"], "seq": call.get("seq"), "returned": result.get("seq"), "ok": receipt["exit"] == 0,
                     "steps": [] if plan else [str(receipt["step"])], "prints_plan": plan, "route": receipt["route"] if plan else None,
-                    "printed_header": plan, "header_at": seen["at"], "coverage": seen["coverage"]})
+                    "printed_header": plan, "header_at": seen["at"]})
     return sorted(out, key=lambda c: (c["returned"], c["header_at"]))
 
 
@@ -5625,9 +5626,6 @@ def lead_prints_plan(view):
                 f"first project write: {f'{write[1]} at seq {write[0]}' if write else None}"]
     measures = {"route": routed[-1]["route"] if routed else None, "plan_calls": len(calls)}
     legacy = "x_plan_receipts" not in view.trace
-    if not legacy:
-        measures |= {"plan_ran_unseen": len(unshown_plan_runs(view, playbook)), "plan_coverage": [c["coverage"] for c in calls],
-                     "plan_unbacked": [e["seq"] for e in view.events if e.get("plan_unbacked")]}
     if routed and (write is None or routed[0]["returned"] < write[0]):
         return verdict(PASS, (), [f"the plan script printed the {routed[0]['route']} route at seq {routed[0]['seq']}", *evidence], measures=measures)
     unread = [c for c in calls if c["prints_plan"] and c["ok"] is not False and c["route"] is None

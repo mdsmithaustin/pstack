@@ -192,5 +192,5 @@ class Matcher:
         fresh = [r for r in pool if r["id"] not in self.shown]
         chosen = (fresh or pool)[0]
         self.shown.add(chosen["id"])
-        seen.append({"id": chosen["id"], "at": len(seen), "coverage": "full" if chosen in full else "head", **({} if fresh else {"repeat": True})})
+        seen.append({"id": chosen["id"], "at": len(seen)})
         return at, at + len(self.whole[chosen["id"]] if chosen in full else head)
