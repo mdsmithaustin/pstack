@@ -1194,6 +1194,25 @@ class StepShownAgain(ClaudeRun):
         self.assertIn("before the current step's text returned", result["failures"][0])
 
 
+class PlanShownAgain(ClaudeRun):
+    def test_a_saved_plan_shown_again_after_compaction_is_not_a_fresh_plan(self):
+        self.start()
+        args = plan_args(self.run.project)
+        plan = self.plan(args)
+        self.read_entry()
+        self.call("Bash", {"command": self.command(args, " | tee /tmp/plan.txt")}, plan)
+        self.call("TodoWrite", {"todos": [{"content": "Finish the first task", "status": "completed"}]})
+        self.compact()
+        self.read_entry()
+        self.call("Bash", {"command": "cat /tmp/plan.txt"}, plan)
+        self.call("TodoWrite", {"todos": [{"content": "Start the next task", "status": "pending"}]})
+        self.edit()
+
+        result = grade(RECOVERS, self.harvest(), MIDRUN)
+        self.assertEqual(result["verdict"], FAIL, result)
+        self.assertIn("before a new plan and worklist returned", result["failures"][0])
+
+
 class LegacyTraces(unittest.TestCase):
     def test_a_trace_without_receipts_or_a_plan_call_grades_as_before(self):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
