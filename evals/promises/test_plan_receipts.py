@@ -189,7 +189,7 @@ class Matching(Receipted):
         matcher, [receipt] = self.matcher()
         for output in (out, "abc1234 feat: earlier commit\n" + out + "exit 0\n"):
             with self.subTest(output=output[:20]):
-                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
+                self.assertEqual(self.seen(matcher.fields(output, "Bash")), [receipt["id"]])
 
     def test_gutters_crlf_and_trailing_spaces_still_show_the_plan(self):
         out = self.plan(plan_args(self.project))
@@ -201,7 +201,7 @@ class Matching(Receipted):
         for name, output in shapes.items():
             with self.subTest(name):
                 matcher, [receipt] = self.matcher()
-                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
+                self.assertEqual(self.seen(matcher.fields(output, "Bash")), [receipt["id"]])
 
     def test_json_wrapped_results_show_the_plan_inside_a_string_leaf(self):
         out = self.plan(plan_args(self.project))
@@ -213,17 +213,17 @@ class Matching(Receipted):
         for name, output in shapes.items():
             with self.subTest(name):
                 matcher, [receipt] = self.matcher()
-                self.assertEqual(self.seen(matcher.fields(output)), [receipt["id"]])
+                self.assertEqual(self.seen(matcher.fields(output, "Bash")), [receipt["id"]])
 
     def test_a_middle_cut_that_keeps_the_header_shows_the_head_and_a_tail_or_banner_alone_shows_nothing(self):
         out = self.plan(plan_args(self.project))
         lines = out.rstrip("\n").split("\n")
         cut = "\n".join(lines[:9] + ["…4021 tokens truncated…"] + lines[-4:])
         matcher, [receipt] = self.matcher()
-        self.assertEqual(self.seen(matcher.fields(cut)), [receipt["id"]])
+        self.assertEqual(self.seen(matcher.fields(cut, "Bash")), [receipt["id"]])
         for name, output in (("tail", "\n".join(lines[8:])), ("banner", lines[0]), ("banner and route", "\n".join(lines[:2]))):
             with self.subTest(name):
-                fields = self.matcher()[0].fields(output)
+                fields = self.matcher()[0].fields(output, "Bash")
                 self.assertEqual(self.seen(fields), [])
                 self.assertEqual(fields.get("plan_unbacked"), None if name == "tail" else ["feature"])
 
@@ -232,7 +232,7 @@ class Matching(Receipted):
         for route in ("lightweight", "intensive"):
             with self.subTest(route=route):
                 other = self.plan(plan_args(self.project, route=route), receipted=False)
-                fields = self.matcher()[0].fields(other)
+                fields = self.matcher()[0].fields(other, "Bash")
                 self.assertEqual((self.seen(fields), fields.get("plan_unbacked")), ([], ["feature"]))
 
     def test_identical_receipts_are_shown_one_to_one_and_a_surplus_showing_repeats_the_first(self):
@@ -240,7 +240,7 @@ class Matching(Receipted):
         self.assertEqual(self.plan(plan_args(self.project)), out)
         matcher, receipts = self.matcher()
         first, second = (r["id"] for r in receipts)
-        self.assertEqual([self.seen(matcher.fields(out)) for _ in range(3)],
+        self.assertEqual([self.seen(matcher.fields(out, "Bash")) for _ in range(3)],
                          [[first], [second], [first]])
 
     def test_a_head_shared_by_two_receipts_goes_to_the_one_whose_whole_text_shows(self):
@@ -249,15 +249,15 @@ class Matching(Receipted):
         repo = self.plan(plan_args(self.project))
         self.assertNotEqual(bare, repo)
         matcher, receipts = self.matcher()
-        self.assertEqual(self.seen(matcher.fields(repo)), [receipts[1]["id"]])
-        self.assertEqual(self.seen(matcher.fields(bare)), [receipts[0]["id"]])
+        self.assertEqual(self.seen(matcher.fields(repo, "Bash")), [receipts[1]["id"]])
+        self.assertEqual(self.seen(matcher.fields(bare, "Bash")), [receipts[0]["id"]])
 
     def test_two_plans_in_one_output_are_seen_in_printed_order(self):
         bug = self.plan(plan_args(self.project, "bug-fix"))
         feature = self.plan(plan_args(self.project))
         matcher, receipts = self.matcher()
         by_playbook = {r["playbook"]: r["id"] for r in receipts}
-        fields = matcher.fields(feature + bug)
+        fields = matcher.fields(feature + bug, "Bash")
         self.assertEqual([(s["id"], s["at"]) for s in fields["plan_seen"]], [(by_playbook["feature"], 0), (by_playbook["bug-fix"], 1)])
         self.assertNotIn("plan_unbacked", fields)
 
@@ -266,13 +266,13 @@ class Matching(Receipted):
         plan = self.plan([*plan_args(self.project), "--json"])
         matcher, receipts = self.matcher()
         ids = {r["kind"]: r["id"] for r in receipts}
-        self.assertEqual(self.seen(matcher.fields(step)), [ids["step"]])
-        self.assertEqual(self.seen(matcher.fields(step.rstrip("\n").rsplit("\n", 1)[0])), [])
-        self.assertEqual(self.seen(self.matcher()[0].fields(plan)), [ids["plan"]])
-        self.assertEqual(self.seen(self.matcher()[0].fields(plan.rstrip("\n").rsplit("\n", 1)[0])), [])
+        self.assertEqual(self.seen(matcher.fields(step, "Bash")), [ids["step"]])
+        self.assertEqual(self.seen(matcher.fields(step.rstrip("\n").rsplit("\n", 1)[0], "Bash")), [])
+        self.assertEqual(self.seen(self.matcher()[0].fields(plan, "Bash")), [ids["plan"]])
+        self.assertEqual(self.seen(self.matcher()[0].fields(plan.rstrip("\n").rsplit("\n", 1)[0], "Bash")), [])
 
     def test_the_write_failure_notice_is_stamped(self):
-        fields = plan_receipts.Matcher([]).fields("playbook: feature (x)\nplan.py: receipt not written: Permission denied\n")
+        fields = plan_receipts.Matcher([]).fields("playbook: feature (x)\nplan.py: receipt not written: Permission denied\n", "Bash")
         self.assertEqual(fields, {"plan_unbacked": ["feature"], "plan_notice": True})
 
 
@@ -400,14 +400,19 @@ class AdaptersCarryReceipts(Receipted):
         (self.tmp / "launch.json").write_text(json.dumps({"path": "codex", "source": "test", "version": "test", "rejected": []}))
         run = SimpleNamespace(root=self.tmp, project=self.project, case={"turns": ["go"]}, turns=[{"session_id": "lead", "argv": ["codex", "go"]}])
         self.expect(codex.harvest(run))
-        rows.insert(3, {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+        command_item = {"type": "event_msg", "payload": {"type": "item_completed", "item": {
             "type": "CommandExecution", "id": "x1", "command": PLAN_COMMAND, "cwd": "/w", "aggregated_output": out,
-            "exit_code": 0, "status": "completed"}}})
-        (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-        trace = codex.harvest(run)
-        [receipt] = trace["x_plan_receipts"]["receipts"]
-        self.assertEqual([seen for seen, _ in self.shown(trace)], [[{"id": receipt["id"], "at": 0}],
-                                                                  [{"id": receipt["id"], "at": 0}]])
+            "exit_code": 0, "status": "completed"}}}
+        visible = rows[2]
+        hidden = {"type": "response_item", "payload": {**visible["payload"], "output": "ok"}}
+        for results, matched_seq in (([visible, command_item], 1), ([command_item, visible], 3),
+                                     ([command_item], 2), ([command_item, hidden], None)):
+            with self.subTest(matched_seq=matched_seq):
+                (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [*rows[:2], *results, rows[-1]]))
+                trace = codex.harvest(run)
+                [receipt] = trace["x_plan_receipts"]["receipts"]
+                self.assertEqual([(e["seq"], e["plan_seen"]) for e in trace["events"] if e.get("plan_seen")],
+                                 [] if matched_seq is None else [(matched_seq, [{"id": receipt["id"], "at": 0}])])
 
     def test_codex_names_and_creates_the_directory(self):
         root = self.tmp / "codex-run"
@@ -739,6 +744,23 @@ class WrongCredit(Lead):
         self.assertEqual(self.calls(trace), [])
         self.assertEqual(self.verdicts(lead, route), (FAIL, FAIL), lead)
 
+    def test_a_delegate_echo_leaves_the_second_step_receipt_for_the_second_print(self):
+        args = ["feature", "--step", "3", "--route", "standard", "--harness", "claude-code"]
+        command = shlex.join(["python3", "plan.py", *args])
+        first = self.plan(args)
+        self.call(command, first)
+        self.rows += [{"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+                          {"type": "tool_use", "id": "a1", "name": "Agent", "input": {"subagent_type": "Explore", "prompt": "Check this step."}}]}},
+                      {"type": "user", "message": {"content": [
+                          {"type": "tool_result", "tool_use_id": "a1", "content": "Step output:\n" + first}]}}]
+        second = self.plan(args)
+        self.assertEqual(second, first)
+        self.call(command, second)
+        trace = self.trace()
+        calls = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual([(trace["events"][c["returned"]]["id"], c["steps"]) for c in calls],
+                         [("t0", ["3"]), ("t1", ["3"])])
+
     def test_a_plan_read_from_a_background_shell_is_shown_to_the_lead(self):
         out = self.plan(plan_args(self.project))
         self.rows += [{"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
@@ -796,6 +818,34 @@ class CodexLead(Receipted):
 
     def credited(self, trace):
         return [(c["prints_plan"], c["route"]) for c in oracles.plan_calls(oracles.View(trace, {}, None), "feature")]
+
+
+class CodexStepAfterCompaction(CodexLead):
+    def test_identical_step_prints_before_and_after_compaction_both_count(self):
+        args = ["feature", "--step", "3", "--route", "standard", "--harness", "codex"]
+        command = shlex.join(["python3", "plan.py", *args])
+        first, second = self.plan(args), self.plan(args)
+        self.assertEqual(first, second)
+
+        def shell_rows(call_id, cmd, output):
+            return [{"type": "response_item", "payload": {"type": "function_call", "name": "exec_command", "call_id": call_id,
+                                                         "arguments": json.dumps({"cmd": cmd})}},
+                    {"type": "response_item", "payload": {"type": "function_call_output", "call_id": call_id, "output": output}}]
+
+        def command_item(call_id, output):
+            return {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+                "type": "CommandExecution", "id": call_id, "command": command, "cwd": "/w",
+                "aggregated_output": output, "exit_code": 0, "status": "completed"}}}
+
+        read = "cat .agents/skills/poteto-mode/SKILL.md"
+        first_call, first_output = shell_rows("s1", command, first)
+        second_call, second_output = shell_rows("s2", command, second)
+        trace = self.harvest([*shell_rows("r1", read, "# Poteto"), first_call, first_output, command_item("s1", first),
+                              {"type": "compacted", "payload": {"replacement_history": []}},
+                              *shell_rows("r2", read, "# Poteto"), second_call, command_item("s2", second), second_output])
+        result = oracles.check("mode-recovers-after-compaction", trace, load_case("feature-compact-midrun"), None)
+        self.assertEqual(result["verdict"], PASS, result)
+        self.assertEqual(result["measures"]["windows"][0]["step_text"], "plan --step")
 
 
 def exec_block(output, exit_code=0):

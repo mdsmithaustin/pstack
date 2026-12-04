@@ -455,7 +455,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
             name = names.get(rec.get("tool_call_id"))
             add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (content or "")[:400],
                  **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""),
-                 **(matcher.fields(content or "") if matcher else {}), "id": rec.get("tool_call_id")})
+                 **(matcher.fields(content or "", name) if matcher else {}), "id": rec.get("tool_call_id")})
     return {"events": events, "files_read": list(dict.fromkeys(files)), "worklist": worklist, "spawns": spawns,
             "final_reply": final, "model": model, "effort": effort, "injected": injected, "read_entry": read_entry,
             "first_reply": first_reply, "turn_skills": turn_skills, "compactions": compactions}

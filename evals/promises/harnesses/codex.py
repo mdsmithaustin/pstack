@@ -481,7 +481,12 @@ def harvest_rollout(data, prompts=None, matcher=None):
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
     cwd = Path(meta.get("cwd") or ".")
-    names, inputs, plan_calls, spawn_by_call, direct_shell = {}, {}, [], {}, set()
+    names, inputs, plan_calls, spawn_by_call = {}, {}, [], {}
+    fallback_shell_calls = set()
+    visible_results = {
+        payload.get("call_id") for record in records(data) if record.get("type") == "response_item"
+        and (payload := record.get("payload") or {}).get("type") in ("custom_tool_call_output", "function_call_output")
+    } if matcher else set()
     turn, upcoming, started = 0, list(enumerate(prompts or [])), -1
     window_tokens = None
 
@@ -533,8 +538,8 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 tool_input = {"code": payload.get("input")} if ptype == "custom_tool_call" else parse_arguments(payload.get("arguments"))
                 inputs[payload.get("call_id")] = tool_input
                 seq = add({"kind": "tool_call", "name": name, "input": tool_input, "id": payload.get("call_id")})
-                if ptype == "function_call" and name in SHELL_TOOLS:
-                    direct_shell.add(payload.get("call_id"))
+                if matcher and ptype == "function_call" and name in SHELL_TOOLS and payload.get("call_id") not in visible_results:
+                    fallback_shell_calls.add(payload.get("call_id"))
                 if name == "update_plan":
                     worklist.append({"seq": seq, "carrier": name, "items": plan_items(tool_input)})
                 if name == "exec":
@@ -565,7 +570,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 name = names.get(payload.get("call_id"))
                 add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
                      **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""),
-                     **(matcher.fields(output if isinstance(output, str) else json.dumps(output)) if matcher else {}),
+                     **(matcher.fields(output if isinstance(output, str) else json.dumps(output), name) if matcher else {}),
                      "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
                     spawns[spawn_by_call[payload["call_id"]]]["x_output"] = body if isinstance(output, (str, list)) else None
@@ -577,11 +582,13 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 # the script returned, so only a direct call's item is matched against the receipts.
                 script = shell_script(item.get("command"))
                 item_cwd = Path(str(item.get("cwd", cwd)).removeprefix("file://"))
-                add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": item.get("id")})
+                call_id = item.get("id")
+                add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": call_id})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
                      "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output),
-                     **(matcher.fields(output) if matcher and item.get("id") in direct_shell else {}), "id": item.get("id")})
+                     **(matcher.fields(output, "exec_command") if call_id in fallback_shell_calls else {}), "id": call_id})
+                fallback_shell_calls.discard(call_id)
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
                 files += [str((item_cwd / r).resolve()) for r in read if r] + paths_read(script, item_cwd)
             elif itype == "SubAgentActivity" and item.get("kind") == "started" and item.get("id") in spawn_by_call:

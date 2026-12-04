@@ -13,6 +13,8 @@ import stat
 from pathlib import Path
 from typing import NamedTuple
 
+from oracles import PLAN_CARRIERS
+
 ENV = "PSTACK_PLAN_RECEIPTS"
 MAX_BYTES = 256 * 1024
 MAX_ENTRIES = 4000
@@ -170,25 +172,30 @@ class Matcher:
             self.heads.setdefault(head_of(receipt), []).append(receipt)
             self.whole[receipt["id"]] = tuple(lines_of(receipt["stdout"]))
         self.shown = set()
+        self.placed = set()
 
-    def fields(self, output):
+    def fields(self, output, tool_name):
         seen, unbacked = [], []
+        carrier = tool_name in PLAN_CARRIERS
         for text in texts_of(output):
             lines = Lines(text)
             spans = []
             for at in range(len(lines.raw)):
                 for head, group in self.heads.items():
                     if lines.same(at, head):
-                        spans.append(self.take(lines, at, head, group, seen))
+                        spans.append(self.take(lines, at, head, group, seen, carrier))
             unbacked += [name for i, name in lines.headers() if not any(start <= i < end for start, end in spans)]
         return {**({"plan_seen": seen} if seen else {}), **({"plan_unbacked": list(dict.fromkeys(unbacked))} if unbacked else {}),
                 **({"plan_notice": True} if NOTICE in output else {})}
 
-    def take(self, lines, at, head, group, seen):
+    def take(self, lines, at, head, group, seen, carrier):
         full = [r for r in group if lines.same(at, self.whole[r["id"]])]
         pool = full or group
-        fresh = [r for r in pool if r["id"] not in self.shown]
+        used = self.shown if carrier else self.placed
+        fresh = [r for r in pool if r["id"] not in used]
         chosen = (fresh or pool)[0]
-        self.shown.add(chosen["id"])
+        if carrier:
+            self.shown.add(chosen["id"])
+        self.placed.add(chosen["id"])
         seen.append({"id": chosen["id"], "at": len(seen)})
         return at, at + len(self.whole[chosen["id"]] if chosen in full else head)

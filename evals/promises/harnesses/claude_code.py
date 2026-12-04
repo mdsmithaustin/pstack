@@ -715,7 +715,7 @@ def lead_events(rows, boundaries=None, matcher=None):
                 name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
                 add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
                            **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output),
-                           **(matcher.fields(output) if matcher else {}), "id": block.get("tool_use_id")})
+                           **(matcher.fields(output, name) if matcher else {}), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
     return events

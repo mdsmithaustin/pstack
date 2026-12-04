@@ -241,7 +241,7 @@ def walk(messages, session, fixture, path_evidence, matcher=None):
             result = parse_json(content)
             output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **shell_output_fields(name, args, output), **(matcher.fields(output) if matcher else {}),
+                    **shell_output_fields(name, args, output), **(matcher.fields(output, name) if matcher else {}),
                     **({"id": m["tool_call_id"]} if single else {})},
                    tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
