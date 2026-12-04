@@ -4834,11 +4834,30 @@ def title_counts(items):
     return counts
 
 
+def merging_snapshot_seqs(view):
+    """Seqs of the worklist snapshots a merge made. Grok's `todo_write` merges unless `merge` is false. Hermes' `todo_list`
+    merges only when `merge` is true, and its snapshot sits on the call's result."""
+    out, pending = set(), {}
+    for call in view.tool_calls:
+        given = call.get("input") or {}
+        if call.get("name") == "todo_write" and str(given.get("merge", True)).lower() not in ("false", "0"):
+            out.add(call["seq"])
+        elif call.get("name") == "todo_list" and str(given.get("merge", False)).lower() in ("true", "1"):
+            pending[call.get("id") or call["seq"]] = call["seq"]
+    for event in view.events:
+        if event.get("kind") == "tool_result" and event.get("name") == "todo_list":
+            call = pending.pop(event.get("id"), None)
+            if call is None and pending and event.get("id") is None:
+                call = pending.pop(max(pending, key=pending.get))
+            if call is not None:
+                out.add(event["seq"])
+    return out
+
+
 def worklist_openings(view):
     """(seq, carrier, kind) for each worklist snapshot that makes an unfinished item the snapshot before it lacked. `new`
     means an unfinished item with no title match before it. `reopened` means only a finished item turned unfinished."""
-    merge_seqs = {c["seq"] for c in view.tool_calls
-                  if c.get("name") == "todo_write" and (c.get("input") or {}).get("merge")}
+    merge_seqs = merging_snapshot_seqs(view)
     out, before = [], []
     for snapshot in view.worklist:
         carrier = snapshot.get("carrier")
@@ -4849,7 +4868,7 @@ def worklist_openings(view):
         if carrier == "TaskUpdate":
             before = items
             continue
-        if carrier == "todo_write" and seq in merge_seqs:
+        if carrier in ("todo_write", "todo_list") and seq in merge_seqs:
             before = items[:len(before)]
         known = title_counts(before)
         fresh = []

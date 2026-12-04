@@ -357,11 +357,16 @@ def turns_without_events(events, turn_count):
 def text_worklist(text):
     return live.chat_worklist(text)
 
+def todo_merges(args):
+    """Grok's `todo_write` schema defaults `merge` to true, so only an explicit false replaces the list."""
+    return str(args.get("merge", True)).lower() not in ("false", "0")
+
+
 def todo_snapshot(args, previous):
-    merged = {t["id"]: dict(t) for t in previous} if args.get("merge") else {}
-    order = list(merged) if args.get("merge") else []
+    merged = {t["id"]: dict(t) for t in previous} if todo_merges(args) else {}
+    order = list(merged) if todo_merges(args) else []
     for todo in args.get("todos") or []:
-        key = todo.get("id") or str(len(order))
+        key = todo.get("id") or object()
         if key in merged:
             merged[key].update({k: v for k, v in todo.items() if v is not None})
         else:
