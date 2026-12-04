@@ -7,6 +7,7 @@ import uuid
 from pathlib import Path
 
 import live
+import plan_receipts
 from oracles import role_line_fields, shell_output_fields
 from harnesses.hermes_evidence import (HermesEvidence, RunBinding, NativeSetup, NativeTurn,
     IncompleteEvidence, thaw, TOOLSETS, USER_HERMES)
@@ -51,7 +52,8 @@ def prepare(run):
                                for s in [live.split_entry(run.case, text, i)[0]] if s))
     eager = run.case.get("env", {}).get("todo_tools") is not False
     owner.prepare(NativeSetup(os.environ.get("HERMES_IMAGE"), user_model_block(), run.case.get("entry"),
-                              skills, eager, "on" if eager else "off"))
+                              skills, eager, "on" if eager else "off",
+                              "on" if plan_receipts.writes_receipts(run.project / SKILLS_DIR) else "off"))
 
 
 def turn(run, text, index):
@@ -215,7 +217,7 @@ def todo_items(todos):
 def text_worklist(text):
     return live.chat_worklist(text) or []
 
-def walk(messages, session, fixture, path_evidence):
+def walk(messages, session, fixture, path_evidence, matcher=None):
     cwd = session.get("cwd") or "/"
     pending = {}
     for m in messages[session["id"]]:
@@ -235,12 +237,16 @@ def walk(messages, session, fixture, path_evidence):
                 for name, inner_args in inner:
                     yield {"kind": "tool_call", "name": name, "input": inner_args, **({"id": call_id} if single else {})}, [], None
         elif m["role"] == "tool":
-            name, args, single = pending.get(m["tool_call_id"], (m["tool_name"] or "unknown", {}, False))
+            call_id = m["tool_call_id"]
+            name, args, single = pending.get(call_id, (m["tool_name"] or "unknown", {}, False))
             content = m["content"] or ""
             result = parse_json(content)
             output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
+            receipt_fields = matcher.fields(output, name) if matcher else {}
+            if receipt_fields.get("plan_seen") and (not call_id or call_id not in pending):
+                receipt_fields["x_plan_unpaired"] = True
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **shell_output_fields(name, args, output), **({"id": m["tool_call_id"]} if single else {})},
+                    **shell_output_fields(name, args, output), **receipt_fields, **({"id": call_id} if single else {})},
                    tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
 
@@ -313,7 +319,7 @@ def _build_trace(evidence, skills=()):
     roots = list(dict.fromkeys(t["session_id"] for t in turns if t.get("session_id")))
     path_evidence = []
     events, files_read, worklist, spawn_calls, spawns = [], [], [], [], []
-    root_row, children, error = {}, [], None
+    root_row, children, error, receipts = {}, [], None, None
     if not isinstance(evidence, IncompleteEvidence):
         rows = [thaw(r.session) for r in evidence.sessions]
         messages = {thaw(r.session)["id"]: [thaw(m) for m in r.messages] for r in evidence.sessions}
@@ -322,8 +328,10 @@ def _build_trace(evidence, skills=()):
         root_row = root_rows[-1] if root_rows else {}
         children = [r for r in rows if r["delegate_from"] in roots]
         turn = -1
+        receipts = evidence.plan_receipts
+        matcher = plan_receipts.matcher(receipts)
         for session in root_rows:
-            for event, reads, result in walk(messages, session, evidence.fixture, path_evidence):
+            for event, reads, result in walk(messages, session, evidence.fixture, path_evidence, matcher):
                 seq = len(events)
                 turn += event["kind"] == "user"
                 events.append({"seq": seq, "turn": max(turn, 0), **event})
@@ -400,6 +408,7 @@ def _build_trace(evidence, skills=()):
         "x_turn_entries": turn_entries(skills, meta) if "preloads" in meta else [],
     }
     trace["x_path_evidence"] = path_evidence
+    trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"
     if error:

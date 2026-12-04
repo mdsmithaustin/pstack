@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 
 import live
-from oracles import role_line_fields, shell_output_fields
+import plan_receipts
+from oracles import SHELL_TOOLS, role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -40,7 +41,7 @@ SKILL_INJECTION = re.compile(r"^<skill>\n<name>([^<]+)</name>\n<path>([^<]+)</pa
 
 def child_env(root):
     env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
-    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"))
+    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"), **plan_receipts.env(root))
     return env
 
 
@@ -81,6 +82,7 @@ def prepare(run):
     root = run.root
     for name in ("home", "codex-home", "tmp", "transcripts"):
         (root / name).mkdir(exist_ok=True)
+    plan_receipts.prepare(root, run.project / SKILLS_DIR)
     auth = host_auth()
     if not auth.is_file():
         raise LoginRequired(LOGIN, f"no login at {auth}")
@@ -473,12 +475,17 @@ def js_update_plan_calls(code):
     return calls
 
 
-def harvest_rollout(data, prompts=None):
+def harvest_rollout(data, prompts=None, matcher=None):
     events, files, worklist, spawns = [], [], [], []
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
     cwd = Path(meta.get("cwd") or ".")
     names, inputs, plan_calls, spawn_by_call = {}, {}, [], {}
+    fallback_shell_calls = set()
+    visible_results = {
+        payload.get("call_id") for record in records(data) if record.get("type") == "response_item"
+        and (payload := record.get("payload") or {}).get("type") in ("custom_tool_call_output", "function_call_output")
+    } if matcher else set()
     turn, upcoming, started = 0, list(enumerate(prompts or [])), -1
     window_tokens = None
 
@@ -530,6 +537,8 @@ def harvest_rollout(data, prompts=None):
                 tool_input = {"code": payload.get("input")} if ptype == "custom_tool_call" else parse_arguments(payload.get("arguments"))
                 inputs[payload.get("call_id")] = tool_input
                 seq = add({"kind": "tool_call", "name": name, "input": tool_input, "id": payload.get("call_id")})
+                if matcher and ptype == "function_call" and name in SHELL_TOOLS and payload.get("call_id") not in visible_results:
+                    fallback_shell_calls.add(payload.get("call_id"))
                 if name == "update_plan":
                     worklist.append({"seq": seq, "carrier": name, "items": plan_items(tool_input)})
                 if name == "exec":
@@ -559,19 +568,25 @@ def harvest_rollout(data, prompts=None):
                 ok = not re.search(r"^(Script failed|Error|error:)", body or "", re.M)
                 name = names.get(payload.get("call_id"))
                 add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
-                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""), "id": payload.get("call_id")})
+                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""),
+                     **(matcher.fields(output if isinstance(output, str) else json.dumps(output), name) if matcher else {}),
+                     "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
                     spawns[spawn_by_call[payload["call_id"]]]["x_output"] = body if isinstance(output, (str, list)) else None
         if kind == "event_msg" and payload.get("type") == "item_completed":
             item = payload.get("item") or {}
             itype = item.get("type")
             if itype == "CommandExecution":
+                # Matching both records for a direct call could consume two receipts for the same printed text.
                 script = shell_script(item.get("command"))
                 item_cwd = Path(str(item.get("cwd", cwd)).removeprefix("file://"))
-                add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": item.get("id")})
+                call_id = item.get("id")
+                add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": call_id})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output), "id": item.get("id")})
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output),
+                     **(matcher.fields(output, "exec_command") if call_id in fallback_shell_calls else {}), "id": call_id})
+                fallback_shell_calls.discard(call_id)
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
                 files += [str((item_cwd / r).resolve()) for r in read if r] + paths_read(script, item_cwd)
             elif itype == "SubAgentActivity" and item.get("kind") == "started" and item.get("id") in spawn_by_call:
@@ -665,7 +680,8 @@ def harvest(run):
             relay_lead_evidence(leads, thread, run.project),
         )
     prompts = [t["argv"][-1] for t in run.turns if t.get("argv")]
-    lead = harvest_rollout(next(iter(leads.values())), prompts) if leads else {
+    receipts = plan_receipts.collect_run(run.root)
+    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
     merge_stream_plans(lead, streams.values())
@@ -698,6 +714,7 @@ def harvest(run):
         "x_compactions": lead["compactions"],
         "x_listed_skills": lead["listed"],
         "x_subagents": [],
+        **plan_receipts.trace_fields(receipts),
     }
     for path, data in children.items():
         child = harvest_rollout(data)
