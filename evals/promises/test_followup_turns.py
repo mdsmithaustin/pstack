@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from harnesses import grok
+from harnesses import grok, hermes
 from live import chat_worklist
 from oracles import FAIL, INCONCLUSIVE, PASS
 from test_oracles import grade, load_case, minimal
@@ -493,6 +493,93 @@ class RoundTwoFindings(unittest.TestCase):
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
         self.assertIn("before a routed plan returned", result["failures"][0])
         self.assertNotIn("it printed", result["failures"][0])
+
+
+    def grok_turn(self, calls):
+        """Grade a Grok follow-up whose second turn prints the plan, runs the `todo_write` calls, then edits."""
+        def tool(call_id, name, arguments, output):
+            return [{"type": "assistant", "tool_calls": [{"id": call_id, "name": name, "arguments": json.dumps(arguments)}]},
+                    {"type": "tool_result", "tool_call_id": call_id, "content": output}]
+
+        done = [{"id": "1", "content": "Feature opening", "status": "completed"},
+                {"id": "2", "content": "Build and prove", "status": "completed"}]
+        rows = [{"type": "user", "prompt_index": 0}, *tool("initial", "todo_write", {"merge": False, "todos": done}, "ok"),
+                {"type": "user", "prompt_index": 1},
+                *tool("plan", "run_terminal_command", {"command": PLAN_COMMAND.replace("claude-code", "grok")}, PLAN_HEAD)]
+        for index, args in enumerate(calls):
+            rows += tool(f"t{index}", "todo_write", args, "ok")
+        rows += tool("write", "edit_file", {"target_file": "units/__init__.py"}, "ok")
+        case = two_turns()
+        parsed = grok.parse_session("".join(json.dumps(row) + "\n" for row in rows).encode(), "/w", None, lead=True, prompts=case["turns"])
+        return grade(PROMISE, minimal(events=parsed["events"], worklist=parsed["worklist"], harness="grok"), case), parsed
+
+    def test_grok_todo_write_without_a_merge_field_merges(self):
+        reopen = {"todos": [{"id": "2", "status": "in_progress"}]}
+        rename = {"todos": [{"id": "2", "content": "b: Build and prove", "status": "in_progress"}]}
+        append = {"todos": [{"id": "3", "content": "b: Build and prove", "status": "pending"}]}
+        for label, calls, expected in (
+            ("status-only reopen", [reopen], FAIL),
+            ("rename and reopen", [rename], FAIL),
+            ("a second update marks the reopened item done", [reopen, {"todos": [{"id": "2", "status": "completed"}]}], FAIL),
+            ("append a new id", [append], PASS),
+            ("append an item with no id", [{"todos": [{"content": "b: Build and prove", "status": "pending"}]}], PASS),
+            ("explicit merge false replaces the list", [{"merge": False, "todos": [
+                {"id": "1", "content": "b: opening", "status": "pending"}, {"id": "2", "content": "b: Build", "status": "pending"}]}], PASS),
+        ):
+            with self.subTest(case=label):
+                result, _ = self.grok_turn(calls)
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
+
+    def test_grok_snapshot_keeps_finished_items_when_the_merge_field_is_missing(self):
+        _, parsed = self.grok_turn([{"todos": [{"id": "2", "status": "in_progress"}]}])
+        self.assertEqual([(i["text"], i["state"]) for i in parsed["worklist"][-1]["items"]],
+                         [("Feature opening", "completed"), ("Build and prove", "in progress")])
+
+    def hermes_turn(self, args, full):
+        """Grade a Hermes follow-up whose second turn prints the plan, calls `todo_list`, then patches a file."""
+        done = [{"id": "1", "content": "Feature opening", "status": "completed"},
+                {"id": "2", "content": "Build and prove", "status": "completed"}]
+        events, worklist = [], []
+
+        def add(turn, **event):
+            events.append({**event, "seq": len(events), "turn": turn})
+            return len(events) - 1
+
+        def call(turn, name, given, head="ok"):
+            add(turn, kind="tool_call", name=name, input=given, id=f"c{len(events)}")
+            return add(turn, kind="tool_result", name=name, ok=True, output_head=head, id=f"c{len(events) - 1}")
+
+        def todo(turn, given, listed):
+            seq = call(turn, "todo_list", given, json.dumps({"todos": listed}))
+            worklist.append({"seq": seq, "turn": turn, "carrier": "todo_list", "items": hermes.todo_items(hermes.find_todos({"todos": listed}))})
+
+        add(0, kind="user", text="add a()")
+        call(0, "terminal", {"command": PLAN_COMMAND.replace("claude-code", "hermes")}, PLAN_HEAD)
+        todo(0, {"todos": done}, done)
+        call(0, "patch", {"path": "units/__init__.py"})
+        add(1, kind="user", text="also add b()")
+        call(1, "terminal", {"command": PLAN_COMMAND.replace("claude-code", "hermes")}, PLAN_HEAD)
+        todo(1, args, full)
+        call(1, "patch", {"path": "units/__init__.py"})
+        case = two_turns()
+        return grade(PROMISE, minimal(events=events, worklist=worklist, harness="hermes"), case)
+
+    def test_hermes_todo_list_merge_follows_the_same_reuse_rules(self):
+        first = {"id": "1", "content": "Feature opening", "status": "completed"}
+        reopened = {"id": "2", "content": "Build and prove", "status": "in_progress"}
+        renamed = {**reopened, "content": "b: Build and prove"}
+        appended = {"id": "3", "content": "b: Build and prove", "status": "pending"}
+        for label, args, full, expected in (
+            ("status-only reopen", {"merge": True, "todos": [{"id": "2", "status": "in_progress"}]}, [first, reopened], FAIL),
+            ("rename and reopen", {"merge": True, "todos": [renamed]}, [first, renamed], FAIL),
+            ("append a new id", {"merge": True, "todos": [appended]}, [first, {**reopened, "status": "completed"}, appended], PASS),
+            ("a replacement list with new titles", {"todos": [
+                {"id": "1", "content": "b: opening", "status": "pending"}, {"id": "2", "content": "b: Build", "status": "pending"}]},
+             [{"id": "1", "content": "b: opening", "status": "pending"}, {"id": "2", "content": "b: Build", "status": "pending"}], PASS),
+        ):
+            with self.subTest(case=label):
+                result = self.hermes_turn(args, full)
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, expected == PASS, True)), result)
 
 
 if __name__ == "__main__":
