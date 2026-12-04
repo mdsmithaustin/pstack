@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-([^}]+)\}\}?(/[^\"\s`\\]*)")
+ROOT_PATH = re.compile(r"\$\{PSTACK_SKILLS_ROOT[^}]*\}/[^\"\s`)]+")
 PLACEHOLDER_PATH = re.compile(r"\"(<[^<>\"]*directory>(?:/\.\.)?)(/[^\"\s`\\]+)\"")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
 SHELLS = [argv for argv in (["bash", "--norc", "-c"], ["/bin/sh", "-c"], ["zsh", "-f", "-c"], ["dash", "-c"])
@@ -113,6 +114,28 @@ class SkillsRootFallback(unittest.TestCase):
                     done = subprocess.run(shell + [command], capture_output=True, text=True, cwd=tmp, env=env())
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertIn("usage: preserve.py", done.stdout)
+
+    def test_each_root_path_the_plan_prints_reaches_the_installed_file_when_poteto_mode_is_linked_alone(self):
+        facts = [part for name in ("consequence", "reach", "uncertainty", "complexity", "reversibility")
+                 for part in (f"--{name}", f"low:checked the {name} in git log")]
+        plans = {"routed": ["bug-fix", *facts], "fixed": ["autopilot-stack"], "full read": ["opening-a-pr"],
+                 "one step": ["bug-fix", "--step", "1", "--route", "standard"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lone_link_install(Path(tmp), "poteto-mode")
+            for kind, args in plans.items():
+                for harness in ("claude-code", "codex"):
+                    printed = subprocess.run([sys.executable, str(SKILLS / "poteto-mode/scripts/plan.py"), *args, "--harness", harness],
+                                             capture_output=True, text=True, cwd=tmp, env=env())
+                    self.assertEqual(printed.returncode, 0, printed.stderr)
+                    paths = [path for path in ROOT_PATH.findall(printed.stdout) if "<name>" not in path]
+                    self.assertIn("/poteto-mode/playbooks/", " ".join(paths))
+                    for path in paths:
+                        filled = fill_logically(path, root, SKILLS / "poteto-mode/scripts/plan.py")
+                        for shell in SHELLS:
+                            with self.subTest(plan=kind, harness=harness, path=path, shell=shell[0]):
+                                done = subprocess.run(shell + [f'cat -- "{filled}"'], capture_output=True, text=True, cwd=tmp, env=env())
+                                self.assertEqual(done.returncode, 0, done.stderr)
+                                self.assertEqual(done.stdout, (SKILLS / path.split("}/", 1)[1]).read_text(encoding="utf-8"))
 
     def test_the_persona_brief_runs_from_another_directory_with_the_root_unset(self):
         doc = (SKILLS / "pstack-harness/references/named-roles.md").read_text(encoding="utf-8")
