@@ -62,7 +62,7 @@ Notes on the table:
 
 ## Reading
 
-The counted wave and both gate rounds together show no consistent directional gap attributable to relative model strength. The data support keeping the existing delegation rule. The table below covers the counted wave.
+The counted wave fell below the directional thresholds in the table below. The first gate replication met the spawn threshold, and the second did not reproduce the gap. Across all three samples, the controls leave the effect of relative model strength unresolved. The delegation rule stays unchanged.
 
 | check | S | W | gap? |
 |---|---|---|---|
@@ -94,9 +94,7 @@ Implementation spawned across the counted wave and both gate rounds
 | sonnet | opus (W, lead weaker) | 9/9 |
 | sonnet | sonnet (C-sonnet, same model) | 6/6 |
 
-Opus leads delegated at similar rates with a weaker delegate (7/9) and a same-model delegate (4/6). The skips occurred only with opus leads and in both opus cells. Requiring leads to name both models and decide based on relative strength would leave the same-model skips unaddressed.
-
-Opus leads skipped delegation in 4 of 15 runs, for 11/15 delegated overall. Sonnet leads followed the existing delegate-by-default rule in 15/15 runs. This small sample uses different graders. The opus skips are an open signal for a separate follow-up, with no measured effect established.
+Opus leads skipped delegation in both the weaker-delegate and same-model cells. Across all runs in the table, opus leads delegated implementation in 11/15 runs and sonnet leads delegated in 15/15. The small samples and different grading procedures limit that comparison. Whether requiring leads to name both models would change their decisions remains untested.
 
 ## Blinding and exclusions
 
