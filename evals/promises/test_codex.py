@@ -221,6 +221,21 @@ class HarvestCopies(unittest.TestCase):
         self.assertEqual((trace["final_reply"], [s["final_reply"] for s in trace["x_subagents"]]),
                          (self.retained_reply(trace, "lead"), [self.retained_reply(trace, "kid")]))
 
+    def test_a_linked_child_persona_takes_precedence_over_an_inferred_brief_persona(self):
+        lead, kid = self.rollouts["lead"], self.rollouts["kid"]
+        call = {"type": "response_item", "payload": {
+            "type": "function_call", "name": "spawn_agent", "call_id": "spawn-1",
+            "arguments": json.dumps({"message": "Review as your assigned role (persona: comment-sicko)."})}}
+        started = {"type": "event_msg", "payload": {"type": "item_completed", "item": {
+            "type": "SubAgentActivity", "kind": "started", "id": "spawn-1", "agent_thread_id": "kid"}}}
+        lead.write_text(lead.read_text() + json.dumps(call) + "\n" + json.dumps(started) + "\n")
+        meta, reply = map(json.loads, kid.read_text().splitlines())
+        reply["payload"]["content"][0]["text"] = "persona: comment-sicko\nReviewed the comments."
+        kid.write_text(json.dumps(meta) + "\n" + json.dumps(reply) + "\n")
+
+        spawn, = codex.harvest(self.run_)["spawns"]
+        self.assertEqual((spawn["persona"], spawn["x_persona_source"]), ("comment-sicko", "child first reply"))
+
     def test_harvest_refuses_a_linked_or_vanished_turn_stream(self):
         outside = self.run_.root / "outside.jsonl"
         outside.write_text(json.dumps({"type": "item.completed", "item": {"type": "todo_list", "items": []}}) + "\n")

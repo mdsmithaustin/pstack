@@ -735,9 +735,10 @@ def harvest(run):
     for spawn in trace["spawns"]:
         child = by_thread.get(spawn.get("x_thread_id"))
         spawn["x_child_first_reply"] = child["first_reply"] if child else None
-        spawn["x_persona_line"] = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
-        if child and spawn["persona"] in (None, "default") and child["persona_line"]:
-            spawn["persona"] = child["persona_line"].split(": ", 1)[1]
+        persona_line = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
+        spawn["x_persona_line"] = persona_line
+        if persona_line and (spawn["persona"] in (None, "default") or spawn.get("x_persona_source") == "brief persona line"):
+            spawn["persona"] = persona_line
             spawn["x_persona_source"] = "child first reply"
         if spawn["persona"] == "default":
             spawn["x_agent_role"], spawn["persona"] = "default", None
