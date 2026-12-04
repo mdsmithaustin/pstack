@@ -28,7 +28,7 @@ Failure signal: exit 1, which means `python3` is missing, does not run, or is ol
 Read the [registration reference](../pstack-harness/references/registration.md) in full. Resolve its logical installed skills root through [portable-paths.md](../pstack-harness/references/portable-paths.md), then run:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/subagents.py" check
+python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack base directory>/..}/pstack-harness/scripts/subagents.py" check
 ```
 
 Failure signal: nonzero exit. Repair missing payloads or sibling skills before reporting persona readiness. A ready payload lets a generic delegate receive the full persona without native registration.
@@ -58,7 +58,7 @@ Run this check whenever the user runs pstack on Claude Code. Codex keeps some ps
 Resolve the installed skills root as step 0a does, then run:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:?}/setup-pstack/scripts/skill-listing.py" check
+python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack base directory>/..}/setup-pstack/scripts/skill-listing.py" check
 ```
 
 Failure signal: exit 2. The settings file is unreadable or malformed, or the skills root is wrong. Report the stderr line and leave the file alone. Exit 1 means the listing is stale, and the JSON on stdout names the skills in `missing` and `extra`. Exit 0 means it is current. Report any `kept_off` skills as the user's own `off` choice, and say that a pstack skill that names one cannot load it. The check reads only the user file. When the project's `.claude/settings.json` or `.claude/settings.local.json` holds a `skillOverrides` entry for a pstack skill, report that entry too, because a project entry can override the user file.

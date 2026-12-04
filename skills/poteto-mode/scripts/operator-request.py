@@ -381,7 +381,7 @@ def _help() -> str:
     ])
     for example in _EXAMPLES:
         spec = _OUTCOMES[example.outcome_type]
-        command = 'exec python3 "${PSTACK_SKILLS_ROOT:?}/poteto-mode/scripts/operator-request.py"'
+        command = 'exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/operator-request.py"'
         if example.arguments:
             command += " " + " ".join(example.arguments)
         lines.extend(["", example.title, "```sh",
