@@ -2826,7 +2826,9 @@
    "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; Grade applicable persona delivery to Hermes and Grok delegates. A Feature record may be compact or full.",
    "owners": [
     "skills/pstack-harness/SKILL.md",
-    "skills/pstack-harness/references/named-roles.md"
+    "skills/pstack-harness/references/named-roles.md",
+    "skills/pstack-harness/references/grok.md",
+    "skills/pstack-harness/references/claude-code.md"
    ],
    "scenario": "feature-run"
   },
