@@ -4730,7 +4730,7 @@ def mode_recovers_after_compaction(view):
     playbook = plan_playbook(view)
     if not playbook:
         return inconclusive("case names no expect.playbook, so the current step's text cannot be identified")
-    calls_by_playbook = {name: plan_calls(view, name) for name in all_playbooks(view.skills_root)}
+    calls_by_playbook = {name: plan_calls(view, name, every=True) for name in all_playbooks(view.skills_root)}
     routes = sorted((call["returned"], name) for name, calls in calls_by_playbook.items() for call in calls
                     if call["prints_plan"] and call["ok"] is True and call["returned"] is not None
                     and call["route"] not in (None, "pending"))
@@ -5447,20 +5447,21 @@ def echoes_plan_header(command):
         return True
 
 
-def plan_calls(view, playbook):
-    """The credited plan and step prints for a playbook, in return order for traces with receipts."""
+def plan_calls(view, playbook, every=False):
+    """The credited plan and step prints for a playbook, in return order for traces with receipts. Each receipt counts at
+    its first eligible showing, or with `every` at each one. A showing whose result pairs with no call sits at the result,
+    since the lead cannot have seen the text before it arrived."""
     record = receipt_record(view.trace)
     if record is None:
         return shell_plan_calls(view, playbook)
     receipts = {r["id"]: r for r in record.get("receipts") or [] if r.get("playbook") == playbook}
     calls = {id(result): call for call in view.tool_calls if (result := view.results_for(call)) is not None}
     out = []
-    for result, seen in receipt_showings(view).values():
+    for result, seen in receipt_showings(view, every):
         receipt = receipts.get(seen["id"])
         if receipt is None:
             continue
-        call = calls.get(id(result)) or max((c for c in view.tool_calls if c.get("seq", 0) < result.get("seq", 0)),
-                                             key=lambda c: c.get("seq", 0), default={})
+        call = calls.get(id(result), result)
         plan = receipt["kind"] == "plan"
         out.append({"id": receipt["id"], "seq": call.get("seq"), "returned": result.get("seq"), "ok": receipt["exit"] == 0,
                     "steps": [] if plan else [str(receipt["step"])], "prints_plan": plan, "route": receipt["route"] if plan else None,
@@ -5478,13 +5479,15 @@ def carrier_results(view):
     return [e for e in view.events if e.get("kind") == "tool_result" and e.get("name") in PLAN_CARRIERS]
 
 
-def receipt_showings(view):
-    """For each receipt id, the first eligible result and its match."""
-    first = {}
+def receipt_showings(view, every=False):
+    """The eligible results' matches as (result, match) in trace order: the first for each receipt, or with `every` each one."""
+    shown, out = set(), []
     for event in carrier_results(view):
         for seen in event.get("plan_seen") or []:
-            first.setdefault(seen["id"], (event, seen))
-    return first
+            if every or seen["id"] not in shown:
+                out.append((event, seen))
+            shown.add(seen["id"])
+    return out
 
 
 def unshown_plan_runs(view, playbook):

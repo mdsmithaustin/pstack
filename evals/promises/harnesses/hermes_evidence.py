@@ -108,6 +108,7 @@ class NativeSetup:
     preload_skills: tuple[str, ...]
     todo_eager: bool
     todo_tools: Literal["on", "off"]
+    plan_receipts: Literal["on", "off"]
 
 
 @dataclass(frozen=True)
@@ -604,8 +605,9 @@ class HermesEvidence:
         root, project = self.binding.root, self.binding.project
         profile = root / "hroot/profiles/probe"
         env = {"HOME": root / "home", "HERMES_HOME": profile, "TERMINAL_CWD": project,
-               "HERMES_WRITE_SAFE_ROOT": f"{project}:{profile / 'cache'}", "TMPDIR": root / "tmp",
-               "PSTACK_PLAN_RECEIPTS": root / "tmp" / "plan-receipts"}
+               "HERMES_WRITE_SAFE_ROOT": f"{project}:{profile / 'cache'}", "TMPDIR": root / "tmp"}
+        if self._meta is not None and thaw(self._meta).get("plan_receipts") == "on":
+            env[plan_receipts.ENV] = plan_receipts.receipt_dir(root)
         flags = [v for k, value in env.items() for v in ("-e", f"{k}={value}")]
         argv = ["docker", "run", "--pull=never", "--rm", "-i", "--init", "--name", name, "--entrypoint", entrypoint,
                 "-v", f"{root}:{root}", "-v", f"{USER_HERMES / 'auth.json'}:{root / 'hroot/auth.json'}:ro",
@@ -628,7 +630,8 @@ class HermesEvidence:
         self._check()
         if self._meta is not None:
             raise EvidenceRefused("invalid-meta", "owner is already prepared")
-        for components in (("hroot",), ("hroot", "profiles"), ("hroot", "profiles", "probe"), ("home",), ("tmp",), ("tmp", "plan-receipts")):
+        receipts = (("tmp", "plan-receipts"),) if setup.plan_receipts == "on" else ()
+        for components in (("hroot",), ("hroot", "profiles"), ("hroot", "profiles", "probe"), ("home",), ("tmp",), *receipts):
             parent = self._walk(self._root, components[:-1])
             try:
                 os.mkdir(components[-1], 0o700, dir_fd=parent.fd)
@@ -669,7 +672,7 @@ class HermesEvidence:
         version = output.decode("utf-8", "replace").strip()
         meta = {"image": image, "cli_version": version.splitlines()[0] if version else None,
                 "entry": setup.entry, "preload": preloads.get(setup.entry, {}), "preloads": preloads,
-                "todo_eager": setup.todo_eager, "todo_tools": setup.todo_tools, "plan_receipts": "on"}
+                "todo_eager": setup.todo_eager, "todo_tools": setup.todo_tools, "plan_receipts": setup.plan_receipts}
         self._meta = _prepared(meta)
         self._save("meta.json", meta)
 

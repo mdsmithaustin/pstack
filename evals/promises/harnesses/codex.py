@@ -41,8 +41,7 @@ SKILL_INJECTION = re.compile(r"^<skill>\n<name>([^<]+)</name>\n<path>([^<]+)</pa
 
 def child_env(root):
     env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
-    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"),
-               PSTACK_PLAN_RECEIPTS=str(root / "tmp" / "plan-receipts"))
+    env.update(HOME=str(root / "home"), CODEX_HOME=str(root / "codex-home"), TMPDIR=str(root / "tmp"), **plan_receipts.env(root))
     return env
 
 
@@ -83,7 +82,7 @@ def prepare(run):
     root = run.root
     for name in ("home", "codex-home", "tmp", "transcripts"):
         (root / name).mkdir(exist_ok=True)
-    (root / "tmp" / "plan-receipts").mkdir(exist_ok=True)
+    plan_receipts.prepare(root, run.project / SKILLS_DIR)
     auth = host_auth()
     if not auth.is_file():
         raise LoginRequired(LOGIN, f"no login at {auth}")
@@ -681,8 +680,8 @@ def harvest(run):
             relay_lead_evidence(leads, thread, run.project),
         )
     prompts = [t["argv"][-1] for t in run.turns if t.get("argv")]
-    receipts = plan_receipts.collect(plan_receipts.receipt_dir(run.root))
-    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.Matcher(receipts.receipts)) if leads else {
+    receipts = plan_receipts.collect_run(run.root)
+    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
     merge_stream_plans(lead, streams.values())
@@ -715,7 +714,7 @@ def harvest(run):
         "x_compactions": lead["compactions"],
         "x_listed_skills": lead["listed"],
         "x_subagents": [],
-        "x_plan_receipts": plan_receipts.trace_record(receipts),
+        **plan_receipts.trace_fields(receipts),
     }
     for path, data in children.items():
         child = harvest_rollout(data)

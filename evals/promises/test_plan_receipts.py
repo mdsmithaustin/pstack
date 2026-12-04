@@ -223,8 +223,9 @@ class Receipted(unittest.TestCase):
         self.tmp = Path(temp.name).resolve()
         self.project = self.tmp / "project"
         self.project.mkdir()
+        (self.tmp / "tmp").mkdir()
+        self.assertTrue(plan_receipts.prepare(self.tmp, install_skills(self.tmp / "skills").parents[2]))
         self.receipts = plan_receipts.receipt_dir(self.tmp)
-        self.receipts.mkdir(parents=True)
 
     def plan(self, args, receipted=True):
         done = run_plan(args, self.receipts if receipted else None)

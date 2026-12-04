@@ -52,7 +52,8 @@ def prepare(run):
                                for s in [live.split_entry(run.case, text, i)[0]] if s))
     eager = run.case.get("env", {}).get("todo_tools") is not False
     owner.prepare(NativeSetup(os.environ.get("HERMES_IMAGE"), user_model_block(), run.case.get("entry"),
-                              skills, eager, "on" if eager else "off"))
+                              skills, eager, "on" if eager else "off",
+                              "on" if plan_receipts.writes_receipts(run.project / SKILLS_DIR) else "off"))
 
 
 def turn(run, text, index):
@@ -325,7 +326,7 @@ def _build_trace(evidence, skills=()):
         children = [r for r in rows if r["delegate_from"] in roots]
         turn = -1
         receipts = evidence.plan_receipts
-        matcher = plan_receipts.Matcher(receipts.receipts) if receipts is not None else None
+        matcher = plan_receipts.matcher(receipts)
         for session in root_rows:
             for event, reads, result in walk(messages, session, evidence.fixture, path_evidence, matcher):
                 seq = len(events)
@@ -404,8 +405,7 @@ def _build_trace(evidence, skills=()):
         "x_turn_entries": turn_entries(skills, meta) if "preloads" in meta else [],
     }
     trace["x_path_evidence"] = path_evidence
-    if receipts is not None:
-        trace["x_plan_receipts"] = plan_receipts.trace_record(receipts)
+    trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"
     if error:

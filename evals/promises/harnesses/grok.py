@@ -109,8 +109,7 @@ def grok_home(run):
 def child_env(run):
     env = {k: os.environ[k] for k in ENV_KEPT if k in os.environ}
     env.update(HOME=str(home(run)), GROK_HOME=str(grok_home(run)), GROK_FOLDER_TRUST="0",
-               TMPDIR=str(run.root / "tmp"),
-               PSTACK_PLAN_RECEIPTS=str(run.root / "tmp" / "plan-receipts"))
+               TMPDIR=str(run.root / "tmp"), **plan_receipts.env(run.root))
     return env
 
 
@@ -207,7 +206,7 @@ def prepare(run):
     root = run.root
     for name in ("home", "grok-home", "tmp", "transcripts"):
         (root / name).mkdir(exist_ok=True)
-    (root / "tmp" / "plan-receipts").mkdir(exist_ok=True)
+    plan_receipts.prepare(root, run.project / SKILLS_DIR)
     for name in HOME_DIRS:
         (home(run) / name).mkdir(exist_ok=True)
     (home(run) / ".gitconfig").write_text(GITCONFIG)
@@ -526,9 +525,9 @@ def harvest(run):
     empty = {"events": [], "files_read": [], "worklist": [], "spawns": [], "final_reply": None,
              "model": None, "effort": None, "injected": False, "read_entry": False,
              "first_reply": None, "turn_skills": [], "compactions": []}
-    receipts = plan_receipts.collect(plan_receipts.receipt_dir(run.root))
+    receipts = plan_receipts.collect_run(run.root)
     lead = parse_session(evidence[leads[0]], decoded_cwd(leads[0]), entry, lead=True, prompts=turn_prompts(run),
-                         matcher=plan_receipts.Matcher(receipts.receipts)) if leads else empty
+                         matcher=plan_receipts.matcher(receipts)) if leads else empty
     launch = json.loads((run.root / "launch.json").read_text()) if (run.root / "launch.json").is_file() else {}
 
     metas = {}
@@ -600,7 +599,7 @@ def harvest(run):
         "x_host_skill_hits": host_skill_hits([*evidence.values(), *streams.values()]),
         "x_cost_usd_lead": lead_cost(leads, evidence),
         "x_timed_out": any(t.get("timed_out") for t in run.turns),
-        "x_plan_receipts": plan_receipts.trace_record(receipts),
+        **plan_receipts.trace_fields(receipts),
     }
 
 

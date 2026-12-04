@@ -10,6 +10,8 @@ from typing import NamedTuple
 from oracles import PLAN_CARRIERS
 
 ENV = "PSTACK_PLAN_RECEIPTS"
+RECORD = "plan-receipts.json"
+SCRIPT = Path("poteto-mode") / "scripts" / "plan.py"
 MAX_BYTES = 256 * 1024
 MAX_ENTRIES = 4000
 FIELDS = {"schema": int, "id": str, "wall_ns": int, "pid": int, "kind": str, "playbook": str, "step": (int, type(None)),
@@ -29,6 +31,55 @@ class Collected(NamedTuple):
 
 def receipt_dir(root):
     return Path(root) / "tmp" / "plan-receipts"
+
+
+def writes_receipts(skills):
+    """Whether the plan.py installed under `skills` writes receipts. A plan.py from before receipts never names the
+    variable, and a run that installs one, as `live.py run --skills-at` can, is graded as a legacy trace."""
+    try:
+        return ENV in (Path(skills) / SCRIPT).read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+
+
+def prepare(root, skills):
+    """Decide once, at setup, whether the run collects receipts, and record the decision at the run root. Only a run
+    that collects gets the receipt directory."""
+    on = writes_receipts(skills)
+    if on:
+        receipt_dir(root).mkdir(mode=0o700, exist_ok=True)
+    (Path(root) / RECORD).write_text(json.dumps({"plan_receipts": "on" if on else "off"}) + "\n")
+    return on
+
+
+def enabled(root):
+    try:
+        fd = os.open(Path(root) / RECORD, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return False
+    with os.fdopen(fd, "rb") as handle:
+        try:
+            return json.loads(handle.read(4096)) == {"plan_receipts": "on"}
+        except ValueError:
+            return False
+
+
+def env(root):
+    """The receipt variable for the lead's environment, or nothing for a run whose plan.py writes no receipts."""
+    return {ENV: str(receipt_dir(root))} if enabled(root) else {}
+
+
+def collect_run(root):
+    """The run's receipts, or None for a legacy run, whose trace then carries no `x_plan_receipts`."""
+    return collect(receipt_dir(root)) if enabled(root) else None
+
+
+def matcher(collected):
+    return Matcher(collected.receipts) if collected is not None else None
+
+
+def trace_fields(collected):
+    return {"x_plan_receipts": trace_record(collected)} if collected is not None else {}
 
 
 def parse(name, data):
