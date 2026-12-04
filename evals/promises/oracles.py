@@ -4704,6 +4704,12 @@ def files_only_planned(call):
     return planned - read
 
 
+def closed_list(snapshot):
+    """Whether a worklist snapshot has items and every one is completed or skipped, so its task reached its endpoint."""
+    states = [(item.get("state") or "").lower() for item in (snapshot or {}).get("items") or []]
+    return bool(states) and all(state == "completed" or state.startswith("skipped") for state in states)
+
+
 @oracle("mode-recovers-after-compaction")
 def mode_recovers_after_compaction(view):
     windows = compaction_windows(view)
@@ -4737,14 +4743,22 @@ def mode_recovers_after_compaction(view):
         held = {f"{skill['name']}/SKILL.md" for skill in reattached}
         printed = [call for call in step_prints if start <= call["seq"] and call["returned"] < end
                    and (action is None or call["returned"] < action[0])]
-        step_text = "plan --step" if printed else "playbook read" if f"poteto-mode/playbooks/{active}.md" in before else None
+        due = action[0] if action else end
+        finished = closed_list(next((s for s in reversed(view.worklist) if (s.get("seq") or 0) < start), None))
+        fresh = next((call["returned"] for call in calls_by_playbook.get(active, []) if call["prints_plan"] and call["ok"] is True
+                      and call["returned"] is not None and call["route"] not in (None, "pending")
+                      and start <= call["seq"] and call["returned"] < due), None)
+        opened = fresh is not None and any(fresh < (s.get("seq") or 0) < due and s.get("items") and not closed_list(s)
+                                           for s in view.worklist)
+        step_text = ("plan --step" if printed else "playbook read" if f"poteto-mode/playbooks/{active}.md" in before
+                     else "fresh plan" if finished and opened else None)
         rels = [rel for _, rel in inside]
         measured.append({"window": index, "pre_tokens": compaction.get("pre_tokens"), "post_tokens": compaction.get("post_tokens"),
                          "kept_skill_bodies": compaction.get("kept_skill_bodies"),
                          "reattached_skills": [skill["name"] for skill in reattached],
                          "reattached_bytes": sum(skill.get("bytes") or 0 for skill in reattached),
                          "positioned": positioned, "governed_action_seq": action[0] if action and positioned else None,
-                         "step_text": step_text, "recovery_read": RECOVERY_REFERENCE in before,
+                         "step_text": step_text, "finished_worklist": finished, "recovery_read": RECOVERY_REFERENCE in before,
                          "reads_before_action": list(dict.fromkeys(before)),
                          "reads_in_window": list(dict.fromkeys(rels)),
                          "repeated_in_window": sorted({rel for rel in rels if rels.count(rel) > 1})})
@@ -4755,7 +4769,7 @@ def mode_recovers_after_compaction(view):
             evidence.append(f"window {index}: the compaction record has no seq and its turn is not /compact, "
                             f"so the boundary inside turn {compaction.get('turn')} is unknown and the window does not count")
             continue
-        missing = ([] if MODE_ENTRY in before or MODE_ENTRY in held else ["the mode entry"]) + ([] if step_text else ["the current step's text"])
+        missing = ([] if MODE_ENTRY in before or MODE_ENTRY in held else ["the mode entry"]) + ([] if step_text else ["a new plan and worklist" if finished else "the current step's text"])
         evidence.append(f"window {index}: the lead {action[1]} at seq {action[0]} with step text from {step_text} after reading {list(dict.fromkeys(before))[:6]}")
         if missing:
             failures.append(f"window {index}: the lead {action[1]} at seq {action[0]} before {' and '.join(missing)} returned")

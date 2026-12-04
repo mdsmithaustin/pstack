@@ -1,6 +1,10 @@
 # Delegate a playbook unit
 
-**Spawn rule.** Spawn a delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do the work yourself. The lightweight route spawns no investigation or implementation delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
+**Spawn rule.** On every route, delegate implementation by default. Two exceptions keep it with you, and you record which one applies:
+- Work tied to a live environment: driving a UI, restarting a service, or debugging a live process.
+- A trivial edit, meaning one edit to one file with no new logic to work through, such as a one-line change whose test you already wrote.
+
+Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself. The models config picks a delegate's model and effort. It never decides whether to delegate. The lightweight route spawns no investigation delegate and no panel. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
 Before each spawn, read [unattended runs](unattended.md) and carry the run's attended or unattended state into the brief. The delegate takes that state from its brief, not its own tools.
 
@@ -14,7 +18,7 @@ Before each spawn, read [unattended runs](unattended.md) and carry the run's att
 
 **Pass the source, not a summary.** Write text that exists only in the conversation verbatim to a file, and pass it as `--source`. Put your notes after the source, each rule or test marked `quoted` with its sentence, `current behavior` with its file or test, or `inferred`.
 
-Start each brief from `python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/subagents.py" clauses`, which prints the required clauses below from its arguments. Pass `--failing-test-first` for a Bug fix delegate that lands the reproducer before the repair. Add the scope and your judgment after them.
+Start each brief with the required clauses from `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode skill's base directory>/..}/pstack-harness/scripts/subagents.py" clauses`. Pass `--failing-test-first` when a Bug fix delegate lands the reproducer before the repair. Then add scope and judgment.
 - Every brief that authorizes commits requires deslop's [Before each commit](../../deslop/SKILL.md#before-each-commit) check at the run's cleanup cadence, with one evidence reference per checked scope, and the preserve check: `python3 "${PSTACK_SKILLS_ROOT:?}/pstack-harness/scripts/preserve.py" --since <start commit>` with the start commit named in the brief, its last output returned per commit, and each failure fixed or, where the playbook allows an automatic-mode waiver, covered through `--reasons <file>` with the file returned. Follow [preservation modes](#preservation-modes) when a repository command is required. It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
 
 You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [Delegation and isolation](../../pstack-harness/references/delegation.md).

@@ -15,7 +15,7 @@ Before finishing a code change, worklist or not, run `python3 "<this skill's bas
 
 ## Recover after compaction or truncation
 
-When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It rebuilds the current step from the worklist with `plan.py --step`.
+When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It rebuilds the current step from the worklist with `plan.py --step`, or starts a new task once the last one finished.
 
 ## Playbooks
 
@@ -54,11 +54,11 @@ Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.
 
 ## Apply the mode
 
-Start every task a playbook matches with that worklist, before you read the code.
+Start every task a playbook matches with that worklist, before you read the code. Once invoked, the mode governs every later request in this conversation until the user ends it. Each new code-changing request is a new task, even one that reads as a follow-up.
 
 The Principles section below grounds every trigger. Name each principle that changed a decision in the reply and state the choice it changed.
 
-- On every invocation, resume, and task scope change, read and apply [task triggers](references/task-triggers.md).
+- On every invocation, resume, new request, and task scope change, read and apply [task triggers](references/task-triggers.md).
 - Before spawning, briefing, recovering, or reviewing a delegate, read [delegation](references/delegation.md).
 - Before writing a reply, documentation, or a PR description, read [writing](references/writing.md).
 

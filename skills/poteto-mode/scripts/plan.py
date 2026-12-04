@@ -199,7 +199,7 @@ def render_step(args, manifest):
     joined = dict(read_playbook(path)[1])[args.step]
     out = [f"{args.playbook} step {args.step}, from {display_path(path)}", ""]
     if tiered and args.route == "lightweight":
-        out += ["Lightweight route: do this step's work yourself. Skip its sentences that delegate the work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists. Before a push, references/routes.md still requires the `deslop` trigger. For a PR, it also requires the skills Opening a PR names."]
+        out += ["Lightweight route: do this step's work yourself. The exception is implementation, which goes to a delegate unless the spawn rule in references/delegation.md keeps it with you. Skip the step's other sentences that delegate work or spawn a design panel, or load a skill the plan did not list. Keep its outcome, its checks, its commands, and the independent scrutiny the plan lists. Before a push, references/routes.md still requires the `deslop` trigger. For a PR, it also requires the skills Opening a PR names."]
         if LOAD.search(joined):
             loads, conditional, _ = route_loads(joined, "lightweight", tiered, manifest)
             out.append("Loads this route keeps from this step: " + (", ".join(f"`{s}`" for s in loads) or "none") + ".")
@@ -548,7 +548,7 @@ def render(plan, harness):
                 out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
                 held = True
     if plan["route"] == "lightweight":
-        out.append("Lightweight means direct work by the lead, no panel, and no investigation or implementation delegate.")
+        out.append("Lightweight means direct work by the lead, no panel, and no investigation delegate. Implementation goes to a delegate unless the spawn rule in references/delegation.md keeps it with you.")
         out.append("If new evidence makes a fact material or unknown, rerun this script and expand the worklist before further edits.")
     out.append("")
     out.append("gates:")

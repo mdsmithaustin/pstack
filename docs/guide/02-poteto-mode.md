@@ -31,7 +31,7 @@ flowchart TD
 
 The diagram shows the common routes. There are also playbooks for hillclimbing a metric, diagnosing runtime symptoms and captured traces, prototypes, reviewing someone else's pull request or diff, visual parity, authoring and evaluating skills, autonomous runs, opening a PR, babysitting a PR or stack to merge-ready, shipping a verified stack, running a PR queue or a stack on autopilot, session pickup, pausing safely, multi-phase plans, and worktree cleanup. The [playbook directory](../../skills/poteto-mode/playbooks/) has the full set.
 
-For Bug fix, Feature, Refactoring, and Perf issue, the mode also decides how much process the task gets. It records five risk facts with evidence, and a script maps them to a lightweight, standard, or intensive route. Lightweight work is done directly, with no design panel and no delegate for the work, though a review that a rule requires still runs. You can set the route yourself in either direction by saying so. You can also set the endpoint or use the [default endpoint](../../skills/poteto-mode/references/routes.md#endpoint) shown in the plan.
+For Bug fix, Feature, Refactoring, and Perf issue, the mode also decides how much process the task gets. It records five risk facts with evidence, and a script maps them to a lightweight, standard, or intensive route. The lightweight route skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment, with any required review still in place. You can set the route yourself in either direction by saying so. You can also set the endpoint or use the [default endpoint](../../skills/poteto-mode/references/routes.md#endpoint) shown in the plan.
 
 ## Say the goal, not the ceremony
 
@@ -108,13 +108,13 @@ Short works because the mode is sticky and the playbook holds the structure. You
 
 ## Switch tasks with "new task"
 
-A long chat accumulates context from the last task. When you change subjects, say so:
+To switch subjects while a playbook is still in progress, say so:
 
 ```text
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. Without those two phrases, a mode mid-Feature tends to treat your question as the next feature step.
+"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. For new code requests, see [how the mode handles follow-ups](../../README.md#usage).
 
 ## Give parallel work its own worktree
 
