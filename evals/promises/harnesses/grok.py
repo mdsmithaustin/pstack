@@ -442,7 +442,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
                     agent_type = args.get("subagent_type") if isinstance(args.get("subagent_type"), str) else None
                     persona = tag.group(1) if tag else None
-                    if not persona and agent_type:
+                    if not persona and agent_type is not None:
                         if agent_type.startswith("pstack-effort-"):
                             opening = live.without_clauses(args.get("prompt") or "")[:2000]
                             persona = next((p for p in ("poteto-agent", "comment-sicko") if p in opening), None)

@@ -230,6 +230,14 @@ class ClausesFirstBriefs(unittest.TestCase):
                 spawn, = trace["spawns"]
                 self.assertEqual((spawn["subagent_type"], spawn["persona"]), (None, None))
 
+    def test_a_grok_empty_agent_type_retains_its_text_fields(self):
+        trace = grok_trace("Assess status.", [
+            ("tool", "spawn_subagent", {"description": "Check status", "subagent_type": "",
+                                       "prompt": "Assess status."}, "Done."),
+        ])
+        spawn, = trace["spawns"]
+        self.assertEqual((spawn["subagent_type"], spawn["persona"]), ("", ""))
+
     def test_a_grok_native_poteto_agent_counts_as_a_code_delegate(self):
         trace = grok_trace("/poteto-mode add a --json flag to tally", [
             ("tool", "spawn_subagent", {"description": "Add --json", "subagent_type": "poteto-agent",
