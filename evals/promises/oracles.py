@@ -4918,7 +4918,8 @@ def other_plans_printed(view, playbook, turn, write_seq):
         if call.get("name") not in SHELL_TOOLS or view.turn_of(call.get("seq")) != turn or call.get("seq") >= write_seq:
             continue
         command = str((call.get("input") or {}).get(SHELL_TOOLS[call["name"]]) or "")
-        names += [hit[0] for argv in plan_reading(command) if (hit := plan_invocation(argv)) and hit[1] is None and hit[0] != playbook]
+        names += [hit[0] for argv in plan_reading(command)
+                  if (hit := plan_invocation(argv)) and hit[0] and hit[1] is None and hit[0] != playbook]
     return list(dict.fromkeys(names))
 
 

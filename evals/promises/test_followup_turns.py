@@ -484,6 +484,16 @@ class RoundTwoFindings(unittest.TestCase):
         self.assertIn("bug-fix", result["failures"][0])
         self.assertIn("feature", result["failures"][0])
 
+    def test_a_plan_call_without_a_playbook_leaves_the_routed_plan_missing(self):
+        run = first_task(Run()).user("also add b() returning 2, with a test")
+        run.call("Bash", {"command": "python3 .claude/skills/poteto-mode/scripts/plan.py"},
+                 "plan.py: error: the following arguments are required: playbook", ok=False)
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+        self.assertIn("before a routed plan returned", result["failures"][0])
+        self.assertNotIn("it printed", result["failures"][0])
+
 
 if __name__ == "__main__":
     unittest.main()
