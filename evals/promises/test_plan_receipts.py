@@ -261,17 +261,15 @@ class Matching(Receipted):
         self.assertEqual([(s["id"], s["at"]) for s in fields["plan_seen"]], [(by_playbook["feature"], 0), (by_playbook["bug-fix"], 1)])
         self.assertNotIn("plan_unbacked", fields)
 
-    def test_a_step_shows_only_whole_and_a_json_plan_shows_through_its_route_key(self):
+    def test_a_step_and_a_json_plan_show_only_whole(self):
         step = self.plan(["feature", "--step", first_step("feature"), "--route", "standard"])
         plan = self.plan([*plan_args(self.project), "--json"])
         matcher, receipts = self.matcher()
         ids = {r["kind"]: r["id"] for r in receipts}
         self.assertEqual(self.seen(matcher.fields(step)), [ids["step"]])
         self.assertEqual(self.seen(matcher.fields(step.rstrip("\n").rsplit("\n", 1)[0])), [])
-        lines = plan.split("\n")
-        through_route = next(i for i, line in enumerate(lines) if line.startswith('  "route": '))
-        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route + 1]))), [ids["plan"]])
-        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route]))), [])
+        self.assertEqual(self.seen(self.matcher()[0].fields(plan)), [ids["plan"]])
+        self.assertEqual(self.seen(self.matcher()[0].fields(plan.rstrip("\n").rsplit("\n", 1)[0])), [])
 
     def test_the_write_failure_notice_is_stamped(self):
         fields = plan_receipts.Matcher([]).fields("playbook: feature (x)\nplan.py: receipt not written: Permission denied\n")
@@ -403,7 +401,7 @@ class AdaptersCarryReceipts(Receipted):
         run = SimpleNamespace(root=self.tmp, project=self.project, case={"turns": ["go"]}, turns=[{"session_id": "lead", "argv": ["codex", "go"]}])
         self.expect(codex.harvest(run))
         rows.insert(3, {"type": "event_msg", "payload": {"type": "item_completed", "item": {
-            "type": "CommandExecution", "id": "c1", "command": PLAN_COMMAND, "cwd": "/w", "aggregated_output": out,
+            "type": "CommandExecution", "id": "x1", "command": PLAN_COMMAND, "cwd": "/w", "aggregated_output": out,
             "exit_code": 0, "status": "completed"}}})
         (store / "rollout-x-lead.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         trace = codex.harvest(run)

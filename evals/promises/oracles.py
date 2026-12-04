@@ -63,6 +63,9 @@ READ_TOOLS = {"Read": ("file_path",), "read_file": ("target_file", "path", "file
 SKILL_LOAD_TOOLS = {"skill_view", "Skill"}
 SHELL_TOOLS = {"Bash": "command", "exec_command": "cmd", "terminal": "command",
                "run_terminal_command": "command", "shell": "command", "bash": "command"}
+# The lead tools whose results can show the lead a plan: a shell, a file read, and Codex's code-mode exec, which returns
+# what its script chose to. A delegate's reply, a wait, a message, or a skill load never does.
+PLAN_CARRIERS = frozenset(SHELL_TOOLS) | (frozenset(READ_TOOLS) - SKILL_LOAD_TOOLS) | {"exec"}
 READ_VERBS = {"cat", "head", "tail", "sed", "less", "more", "nl", "bat", "awk", "grep", "rg", "python3", "python"}
 CONTENT_VERBS = READ_VERBS - {"head", "tail", "sed", "awk", "grep", "rg", "python3", "python"}
 BOUNDED_READ = re.compile(r"(?:^|\|)\s*(?:head|tail|sed|awk)\b")
@@ -1290,7 +1293,7 @@ def route_target(view):
 
 def first_route_read(view, skill):
     """The lead's first routing event: a playbook read, a read of the target skill, or a returned plan header (#590)."""
-    position = "returned" if view.trace.get("x_plan_receipts") is not None else "seq"
+    position = "returned" if receipt_record(view.trace) is not None else "seq"
     planned = min(((call[position], call["header_at"], name) for name in all_playbooks(view.skills_root)
                    for call in plan_calls(view, name) if call["printed_header"]), default=None)
     read_at = {}
@@ -1331,7 +1334,7 @@ def route_verdict(view):
         return passed(*evidence)
     if len(view.tool_calls) < 3 and view.killed:
         return inconclusive("run ended before any playbook read or worklist", *evidence)
-    legacy = "x_plan_receipts" not in view.trace
+    legacy = receipt_record(view.trace) is None
     hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb and legacy else []
     if hidden:
         return inconclusive(f"the plan.py {want} call at seq {hidden[0]} returned, but this trace records no plan headers and keeps "
@@ -5446,9 +5449,10 @@ def echoes_plan_header(command):
 
 
 def plan_calls(view, playbook):
-    """The plan and step prints for a playbook that a lead tool result showed, in the order they returned. A receipted
-    trace answers from the receipts its adapter matched. A trace from before receipts falls back to reading commands."""
-    record = view.trace.get("x_plan_receipts")
+    """The plan and step prints for a playbook that a lead shell or file-read result showed, in the order they returned. A
+    receipted trace answers from the receipts its adapter matched. A trace from before receipts falls back to reading
+    commands."""
+    record = receipt_record(view.trace)
     if record is None:
         return shell_plan_calls(view, playbook)
     receipts = {r["id"]: r for r in record.get("receipts") or [] if r.get("playbook") == playbook}
@@ -5467,31 +5471,41 @@ def plan_calls(view, playbook):
     return sorted(out, key=lambda c: (c["returned"], c["header_at"]))
 
 
+def receipt_record(trace):
+    """The trace's plan receipt record, or None for a trace from before receipts. A null or non-object record counts as absent."""
+    record = trace.get("x_plan_receipts")
+    return record if isinstance(record, dict) else None
+
+
+def carrier_results(view):
+    return [e for e in view.events if e.get("kind") == "tool_result" and e.get("name") in PLAN_CARRIERS]
+
+
 def receipt_showings(view):
-    """For each receipt id, the first lead tool result that showed it and that showing."""
+    """For each receipt id, the first lead shell or file-read result that showed it and that showing."""
     first = {}
-    for event in view.events:
-        if event.get("kind") == "tool_result":
-            for seen in event.get("plan_seen") or []:
-                first.setdefault(seen["id"], (event, seen))
+    for event in carrier_results(view):
+        for seen in event.get("plan_seen") or []:
+            first.setdefault(seen["id"], (event, seen))
     return first
 
 
 def unshown_plan_runs(view, playbook):
-    """The receipts for a playbook that no lead tool result showed: plan.py ran, but its text never reached the lead."""
-    shown = receipt_showings(view)
-    return [r for r in (view.trace.get("x_plan_receipts") or {}).get("receipts") or []
-            if (playbook is None or r.get("playbook") == playbook) and r.get("id") not in shown]
+    """The receipts for a playbook whose text reached no lead tool result: plan.py ran, but nothing places its output. A
+    receipt whose text reached the lead only through another tool, such as a delegate's reply, is placed and earns nothing."""
+    placed = {seen["id"] for event in view.events if event.get("kind") == "tool_result" for seen in event.get("plan_seen") or []}
+    return [r for r in (receipt_record(view.trace) or {}).get("receipts") or []
+            if (playbook is None or r.get("playbook") == playbook) and r.get("id") not in placed]
 
 
 def plan_gap(view):
     """Why a receipted trace cannot prove a plan missing, or None."""
-    record = view.trace.get("x_plan_receipts")
+    record = receipt_record(view.trace)
     if record is None:
         return None
     if record.get("dir") != "ok" or record.get("refused"):
         return f"the receipt directory could not be read in full: {record.get('dir')}, refused {record.get('refused') or []}"
-    results = [e for e in view.events if e.get("kind") == "tool_result"]
+    results = carrier_results(view)
     notice = next((e.get("seq") for e in results if e.get("plan_notice")), None)
     if notice is not None:
         return f"plan.py reported at seq {notice} that it could not write a receipt"
@@ -5625,7 +5639,7 @@ def lead_prints_plan(view):
     evidence = [f"plan script calls: {[(c['seq'], c['route'] or ('step ' + ','.join(c['steps']) if c['steps'] else None), c['ok']) for c in calls]}",
                 f"first project write: {f'{write[1]} at seq {write[0]}' if write else None}"]
     measures = {"route": routed[-1]["route"] if routed else None, "plan_calls": len(calls)}
-    legacy = "x_plan_receipts" not in view.trace
+    legacy = receipt_record(view.trace) is None
     if routed and (write is None or routed[0]["returned"] < write[0]):
         return verdict(PASS, (), [f"the plan script printed the {routed[0]['route']} route at seq {routed[0]['seq']}", *evidence], measures=measures)
     unread = [c for c in calls if c["prints_plan"] and c["ok"] is not False and c["route"] is None

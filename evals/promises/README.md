@@ -138,13 +138,14 @@ The [2026-11-01 comparison](results/2026-11-01-feature-edge-pass.md) owns the sk
 
 #### Plan receipts
 
-A trace with `x_plan_receipts` uses receipt matching to grade plan output.
+A trace whose `x_plan_receipts` is an object uses receipt matching to grade plan output. A missing, null, or non-object value uses [legacy shell grading](#legacy-shell-grading).
 
 - The Claude Code, Codex, Grok, and Hermes adapters create `<run root>/tmp/plan-receipts` and set `PSTACK_PLAN_RECEIPTS` to that path. `plan.py` writes one JSON receipt for each call that prints a plan or step. The receipt records the playbook, route, step, exit status, and rendered output. An unset variable or missing directory disables receipt writes. A failed write adds one line to stderr, `plan.py: receipt not written: <reason>`. Receipt writing leaves stdout and exit status unchanged.
-- At harvest, the adapter searches each lead tool result's whole output for consecutive lines from a receipt. A text plan matches through the line before the first blank line, a JSON plan through its `route` field, and a step through its full text. The matcher handles line-number prefixes and JSON wrappers around the output.
+- At harvest, the adapter searches each lead tool result's whole output for consecutive lines from a receipt. A text plan matches through the line before the first blank line. A JSON plan and a step match only in full. The matcher handles line-number prefixes and JSON string fields, such as the Hermes `{"output": ...}` wrapper and the JSON blocks a Codex code-mode `exec` returns.
 - On the tool result, `plan_seen` records matches, `plan_unbacked` records unmatched plan headers, and `plan_notice` flags a receipt-write notice. The trace's `x_plan_receipts` records the receipt metadata and collection status.
+- Only the results of the lead's shell and file-read tools show a plan, along with Codex's code-mode `exec`. A delegate's reply, a wait or message result, and a skill load never show one, even when they carry the plan's text. On Codex the grader matches what the model saw. An `exec` script's plan counts only when the script returns it, and the commands the script ran inside are not matched. A `CommandExecution` record counts only for a direct `exec_command` call. A child's message that an `exec` script fetches and returns still counts, because the grader cannot tell it from command output.
 - Plan and step output count at the first result that shows the receipt. This includes a later tool result that displays output redirected to a file. The grader takes the route and exit status from the receipt, so a later command's failure in the same shell call leaves the plan credit intact. A pending plan can establish which playbook the lead chose. Plan compliance requires a non-pending route.
-- An unseen receipt earns no credit. A check that would otherwise fail for missing plan or step output grades `INCONCLUSIVE` when a relevant receipt went unseen or the receipt evidence is incomplete. This includes the in-conversation routing check when neither a routing event nor an opening worklist is found. Incomplete evidence includes an unreadable directory, refused entries, a receipt-write notice, or unmatched plan headers in a trace with no receipts.
+- An unseen receipt earns no credit. A check that would otherwise fail for missing plan or step output grades `INCONCLUSIVE` when a relevant receipt reached no lead tool result or the receipt evidence is incomplete. A receipt whose text reached the lead only through another tool, such as a delegate's reply, has a known path, so the check still fails. This includes the in-conversation routing check when neither a routing event nor an opening worklist is found. Incomplete evidence includes an unreadable directory, refused entries, a receipt-write notice, or unmatched plan headers in a trace with no receipts.
 
 #### Legacy shell grading
 
@@ -164,13 +165,15 @@ For an older trace without `plan_headers`, the grader searches `output_head`. If
 
 For plan compliance, the grader finds the `route:` line in the `output_head` block that begins with `playbook: ` and the case's playbook. When one call prints the plan more than once and the head shows only a pending route, the route is unknown. A recorded route counts even if a later command in the same call fails. If no routed plan proves compliance, `lead-prints-plan-before-edits` is `INCONCLUSIVE` when a plan call without a recorded failure returned without a route line before the first project write, or when there was no write. Redirected output can cause this gap.
 
-#### Plan compliance checks
+#### Worklist and compaction cases
 
 The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The adapter and grader treat a non-text description as empty. A `TaskUpdate` with a non-text description clears the stored description. The adapter skips tool calls with non-object input, including `TaskCreate`, `TaskUpdate`, and `TodoWrite`, and keeps the existing worklist.
 
 For `skipped-step-stays-in-worklist`, a skipped state records a skip. An item that has left the pending state can also record one with `skipped:` followed by a reason anywhere in its description. The grader ignores backticked text in descriptions and the literal `<reason>` placeholder.
 
 `feature-compact-benchmark` sends the same task without the timing ask, then asks for a timing comparison in a second turn. Its auto-compact limit is intended to cause compaction during the first turn. It checks `trigger-skill-loads-after-compaction` for the skill named in the trigger timing rules below, which no Feature step prints, and also checks `mode-recovers-after-compaction`. The separate `feature-compact-midrun` and `feature-compact-wide` cases check `mode-recovers-after-compaction` with the same standard-route prompt and `tally` fixture. Their configured thresholds are in their respective `case.json` files. The midrun case also checks `plan-step-loads-arrive-with-step`.
+
+#### Plan compliance checks
 
 | Promise | PASS | FAIL |
 | --- | --- | --- |

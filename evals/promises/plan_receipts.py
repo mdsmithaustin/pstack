@@ -2,7 +2,8 @@
 
 plan.py writes one receipt per printed plan or step into the directory named by PSTACK_PLAN_RECEIPTS. An adapter
 collects them at harvest and runs a Matcher over every lead tool result's whole output, before the trace keeps only
-its head. The Matcher stamps the result with the receipts it shows. The oracles read those stamps, never commands.
+its head. The Matcher stamps the result with the receipts it shows. The oracles read those stamps, never commands, and
+credit only the stamps on the lead's shell and file-read results.
 """
 import hashlib
 import json
@@ -19,7 +20,6 @@ FIELDS = {"schema": int, "id": str, "wall_ns": int, "pid": int, "kind": str, "pl
           "route": (str, type(None)), "json": bool, "exit": int, "stdout": str, "stdout_sha256": str}
 NOTICE = "plan.py: receipt not written"
 GUTTER = re.compile(r"^ *\d+(?:[\t|:-]|$)")
-JSON_ROUTE = re.compile(r'^  "route": ')
 TEXT_HEADER = re.compile(r"^playbook: ([a-z0-9-]+)(?: \(|[ \t]*$)")
 JSON_HEADER = re.compile(r'^\{?\s*"playbook"\s*:\s*"([a-z0-9-]+)"\s*[,}]')
 MAX_TEXTS = 1000
@@ -108,13 +108,11 @@ def lines_of(text):
 
 
 def head_of(receipt):
-    """The lines that must show for the receipt to count as seen: a text plan's header block, a JSON plan through its
-    route key, or a whole step."""
+    """The lines that must show for the receipt to count as seen: a text plan's header block, or the whole of a JSON plan
+    or a step."""
     lines = lines_of(receipt["stdout"])
-    if receipt["kind"] == "step":
+    if receipt["kind"] == "step" or receipt["json"]:
         return tuple(lines)
-    if receipt["json"]:
-        return tuple(lines[:next((i + 1 for i, line in enumerate(lines) if JSON_ROUTE.match(line)), len(lines))])
     return tuple(lines[:next((i for i, line in enumerate(lines) if not line), len(lines))])
 
 
