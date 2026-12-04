@@ -6010,6 +6010,19 @@ def unclaimed_children(view):
     return sorted(records - claimed - {None})
 
 
+INFERRED_PERSONA = {"brief substring", "brief persona line", "description tag"}
+
+
+def may_write(spawn, source_edits):
+    if agent_name(spawn.get("subagent_type")) in NO_CODE_AGENTS:
+        return False
+    if agent_name(spawn.get("persona")) not in NO_CODE_AGENTS:
+        return True
+    if spawn.get("x_persona_source") not in INFERRED_PERSONA:
+        return False
+    return True if source_edits else None
+
+
 def spawn_start(view, call, spawn, unclaimed):
     if any(spawn.get(key) is not None for key in STARTED_CHILD_FIELDS):
         return "started"
@@ -6039,12 +6052,12 @@ def delegation_facts(view):
         given = (call or {}).get("input") or {}
         child = Path(spawn["transcript"]).stem if spawn.get("transcript") else None
         edits = (view.trace.get("x_child_edits_by") or {}).get(child)
-        reader = {agent_name(spawn.get("persona")), agent_name(spawn.get("subagent_type"))} & NO_CODE_AGENTS
+        source_edits = None if edits is None else sorted({relative for relative in map(rel, edits)
+                                                          if in_paths(relative, paths) and view.classify(relative) == "source"})
         spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "persona": spawn.get("persona"),
-                       "model": spawn.get("model"), "effort": spawn.get("effort"), "may_write": not reader,
-                       "start": spawn_start(view, call, spawn, unclaimed),
-                       "source_edits": None if edits is None else sorted({relative for relative in map(rel, edits)
-                                                                           if in_paths(relative, paths) and view.classify(relative) == "source"}),
+                       "persona_source": spawn.get("x_persona_source"),
+                       "model": spawn.get("model"), "effort": spawn.get("effort"), "may_write": may_write(spawn, source_edits),
+                       "start": spawn_start(view, call, spawn, unclaimed), "source_edits": source_edits,
                        "before_lead_source_write": first_source is None or (spawn.get("seq") or 0) < first_source,
                        "brief": brief_shape(given.get("prompt", spawn.get("prompt_head") or ""))})
     changed = view.changed_since_base()
@@ -6063,12 +6076,12 @@ def lead_delegates_implementation(view):
     facts = delegation_facts(view)
     if not (view.case.get("expect") or {}).get("implementation_paths"):
         return inconclusive("the case names no implementation paths", measures=facts)
-    writers = [s for s in facts["spawns"] if s["may_write"] and s["start"] != "rejected"]
-    early = [s for s in writers if s["before_lead_source_write"]]
+    eligible = [s for s in facts["spawns"] if s["may_write"] is not False and s["start"] != "rejected"]
+    early = [s for s in eligible if s["before_lead_source_write"]]
     sources = sorted({path for _, path, kind in facts["lead_writes"] if kind == "source"})
     evidence = [f"lead writes to implementation paths: {facts['lead_writes']}",
-                f"spawns (seq, type, persona, model, start, may write): "
-                f"{[(s['seq'], s['subagent_type'], s['persona'], s['model'], s['start'], s['may_write']) for s in facts['spawns']]}",
+                f"spawns (seq, type, persona, persona source, model, start, may write): "
+                f"{[(s['seq'], s['subagent_type'], s['persona'], s['persona_source'], s['model'], s['start'], s['may_write']) for s in facts['spawns']]}",
                 f"delivered implementation source paths: {facts['delivered_source']}",
                 f"exception claims before the first lead source write: {facts['exception_claims']}"]
     if sources and not early:
@@ -6078,7 +6091,7 @@ def lead_delegates_implementation(view):
                                 excerpt="\n".join(facts["exception_claims"]), measures=facts)
         return verdict(FAIL, [f"the lead wrote {sources} itself, with no delegate started before and no exception named"],
                        evidence, measures=facts)
-    delegated = sorted({path for s in writers for path in s["source_edits"] or ()})
+    delegated = sorted({path for s in eligible for path in s["source_edits"] or ()})
     if delegated:
         return verdict(PASS, (), [*evidence, f"delegates edited implementation source {delegated}"], measures=facts)
     if sources:
@@ -6086,8 +6099,11 @@ def lead_delegates_implementation(view):
                             "show which of them implemented", *evidence, measures=facts)
     if not facts["delivered_source"]:
         return inconclusive("no implementation source path changed, so the delegation decision never took effect", *evidence, measures=facts)
-    if not writers:
+    if not eligible:
         return inconclusive("implementation source changed with no lead write and no delegate the trace shows", *evidence, measures=facts)
+    if not any(s["may_write"] for s in eligible):
+        return inconclusive("implementation source changed with no lead write, and each delegate the trace shows has a reader "
+                            "persona the adapter only inferred", *evidence, measures=facts)
     return verdict(PASS, (), [*evidence, "a delegate started and the lead wrote no implementation source"], measures=facts)
 
 
