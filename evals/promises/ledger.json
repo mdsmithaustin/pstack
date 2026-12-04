@@ -7560,15 +7560,6 @@
    ],
    "text": "The contract above drives one task to one finish condition."
   },
-  "4aa7ad3a1475": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "persona-delivery-hermes-grok",
-   "sources": [
-    "port"
-   ],
-   "text": "Hermes uses persona briefings through delegation context, and Grok Build uses the agents of a Claude Code registration or, without one, gets the briefings in each spawn prompt."
-  },
   "4b079863fa47": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -11634,6 +11625,15 @@
     "port"
    ],
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
+  },
+  "b260050d78ca": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "persona-delivery-hermes-grok",
+   "sources": [
+    "port"
+   ],
+   "text": "Hermes passes persona briefings in delegation context, and on Grok Build the lead names the persona if the live catalog lists it and the spawn uses no effort agent, or passes the briefing in the spawn prompt otherwise."
   },
   "b389ccb388de": {
    "class": "promise",
