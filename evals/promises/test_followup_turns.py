@@ -402,5 +402,88 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         self.assertEqual(graded(run, two_turns(), x_plan_receipts=record)["verdict"], INCONCLUSIVE)
 
 
+class RoundTwoFindings(unittest.TestCase):
+    """Cases the first review round named: a chat checklist before a reopen, read-only delegates, long titles, a plan clause, another playbook."""
+
+    def test_a_chat_checklist_at_the_end_of_turn_1_does_not_turn_a_task_update_reopen_into_a_new_list(self):
+        run = first_task(Run())
+        body = "- [x] added a()\n- [x] test passes"
+        seq = run.add(kind="text", text=body)
+        run.worklist.append({"seq": seq, "turn": run.turn, "carrier": "text", "items": chat_worklist(body)})
+        run.user("also add b() returning 2, with a test").plan().mark(2, "in progress").edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+
+    def delegate_turn(self, brief, *, after=True):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test")
+        run.delegate(description=brief)
+        if after:
+            run.plan().create("feature playbook opening (b)", "b: Reply").edit()
+        return run
+
+    def test_a_read_only_research_delegate_is_not_the_first_write(self):
+        run = self.delegate_turn("Read-only research: do not edit files. Report where a() is called.")
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
+    def test_a_read_only_research_delegate_alone_leaves_the_turn_without_a_write(self):
+        run = self.delegate_turn("Read-only research: do not edit files. Report where a() is called.", after=False)
+        run.plan().create("feature playbook opening (b)", "b: Reply")
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1][0]), (INCONCLUSIVE, INCONCLUSIVE), result)
+
+    def test_a_delegate_brief_that_reads_both_ways_leaves_a_pass_in_doubt(self):
+        run = self.delegate_turn("Read-only audit of a(). Then fix the bug in units/__init__.py.")
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1][0]), (INCONCLUSIVE, INCONCLUSIVE), result)
+        self.assertIn("ambiguous", str(result))
+
+    def test_a_delegate_brief_that_reads_both_ways_does_not_excuse_a_proven_miss(self):
+        run = self.delegate_turn("Read-only audit of a(). Then fix the bug in units/__init__.py.", after=False)
+        run.edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1][0]), (FAIL, FAIL), result)
+
+    def test_titles_that_differ_only_after_character_40_are_distinct_items(self):
+        run = Run("codex")
+        run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()
+        run.replace(("Implement the requested function and tests for a()", "completed")).edit()
+        run.user("also add b() returning 2, with a test").plan()
+        run.replace(("Implement the requested function and tests for b()", "pending")).edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
+    def test_a_receipted_plan_call_with_no_route_line_and_no_receipt_proves_the_plan_missing(self):
+        cut = "units/__init__.py\n  history (git log): 2 commits, 2 recent, 0 that read as repairs\n  reach (git grep (module name)"
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan(cut)
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        record = {"schema": 1, "dir": "ok", "refused": [], "receipts": []}
+        result = graded(run, two_turns(), x_plan_receipts=record)
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_an_earlier_turns_plan_call_with_no_route_line_is_no_doubt_about_this_turn(self):
+        cut = "units/__init__.py\n  history (git log): 2 commits, 2 recent, 0 that read as repairs\n  reach (git grep (module name)"
+        run = Run().user("add function a() returning 1, with a test. endpoint: a local commit.").plan(cut)
+        run.create(*FIRST_TASK).edit()
+        for index in range(1, len(FIRST_TASK)):
+            run.mark(index, "completed")
+        follow_up(run, "also add b() returning 2, with a test", "b", plan=False)
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
+    def test_a_turn_that_printed_another_playbooks_plan_says_so(self):
+        other = PLAN_COMMAND.replace("plan.py feature", "plan.py bug-fix")
+        head = PLAN_HEAD.replace("playbook: feature (skills/poteto-mode/playbooks/feature.md)", "playbook: bug-fix (skills/poteto-mode/playbooks/bug-fix.md)")
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan(head, command=other)
+        run.create("feature playbook opening (b)", "b: Reply").edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+        self.assertIn("bug-fix", result["failures"][0])
+        self.assertIn("feature", result["failures"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
