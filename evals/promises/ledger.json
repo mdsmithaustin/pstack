@@ -2429,7 +2429,7 @@
     },
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "or the project lacks what it needs, such as a git remote."
+     "quote": "the project lacks what it needs, such as a git remote"
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
@@ -4387,7 +4387,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote"
+     "quote": "Skip a step only where its own text allows it, the user says no"
     }
    ],
    "harness_sensitive": false,
