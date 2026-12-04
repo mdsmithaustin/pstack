@@ -15,7 +15,7 @@ Before finishing a code change, worklist or not, run `python3 "<this skill's bas
 
 ## Recover after compaction or truncation
 
-When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It rebuilds the current step from the worklist with `plan.py --step`, or starts a new task when every item is completed.
+When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It rebuilds the current step from the worklist with `plan.py --step`, or starts a new task once the last one finished.
 
 ## Playbooks
 
