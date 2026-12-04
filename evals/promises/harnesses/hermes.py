@@ -237,13 +237,16 @@ def walk(messages, session, fixture, path_evidence, matcher=None):
                 for name, inner_args in inner:
                     yield {"kind": "tool_call", "name": name, "input": inner_args, **({"id": call_id} if single else {})}, [], None
         elif m["role"] == "tool":
-            name, args, single = pending.get(m["tool_call_id"], (m["tool_name"] or "unknown", {}, False))
+            call_id = m["tool_call_id"]
+            name, args, single = pending.get(call_id, (m["tool_name"] or "unknown", {}, False))
             content = m["content"] or ""
             result = parse_json(content)
             output = result["output"] if isinstance(result, dict) and isinstance(result.get("output"), str) else content
+            receipt_fields = matcher.fields(output, name) if matcher else {}
+            if receipt_fields.get("plan_seen") and call_id and call_id not in pending:
+                receipt_fields["x_plan_unpaired"] = True
             yield ({"kind": "tool_result", "name": name, "ok": result_ok(content), "output_head": content[:400],
-                    **shell_output_fields(name, args, output), **(matcher.fields(output, name) if matcher else {}),
-                    **({"id": m["tool_call_id"]} if single else {})},
+                    **shell_output_fields(name, args, output), **receipt_fields, **({"id": call_id} if single else {})},
                    tool_reads(name, args, result, cwd, fixture, path_evidence), result)
 
 

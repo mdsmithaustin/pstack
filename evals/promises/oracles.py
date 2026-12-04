@@ -5465,7 +5465,7 @@ def plan_calls(view, playbook, *, every_step=False):
         if receipt["id"] in shown and (plan or not every_step):
             continue
         shown.add(receipt["id"])
-        call = calls.get(id(result), result)
+        call = result if result.get("x_plan_unpaired") else calls.get(id(result), result)
         out.append({"id": receipt["id"], "seq": call.get("seq"), "returned": result.get("seq"), "ok": receipt["exit"] == 0,
                     "steps": [] if plan else [str(receipt["step"])], "prints_plan": plan, "route": receipt["route"] if plan else None,
                     "printed_header": plan, "header_at": seen["at"]})

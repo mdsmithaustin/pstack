@@ -1152,12 +1152,16 @@ class HermesUnpairedShowing(InstalledHermes):
         db.session("root")
         db.con.execute("update sessions set cwd=?", (str(self.project),))
         db.message("root", "user", "go")
+        db.message("root", "assistant", calls=[tool_call("bridge", "tool_call", calls=[
+            {"name": "terminal", "arguments": {"command": "pwd"}},
+            {"name": "read_file", "arguments": {"path": "notes.md"}},
+        ])])
         db.message("root", "tool", json.dumps({"output": out, "exit_code": 0, "error": None}), call_id="lost", tool_name="terminal")
         db.message("root", "assistant", "done")
         db.done()
         trace = hermes.harvest(self.run)
         [call] = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
-        self.assertEqual((call["seq"], call["route"]), (call["returned"], "standard"))
+        self.assertEqual((call["seq"], call["returned"], call["route"]), (3, 3, "standard"))
         trace |= {"entry": "injected", "x_compactions": [{"turn": 0, "seq": 1}]}
         for pid, case in ((LEAD, "feature-plan-route-run"), (ROUTE, "route-feature"), (RECOVERS, MIDRUN),
                           ("plan-step-loads-arrive-with-step", MIDRUN), ("worklist-follows-plan-and-is-kept", "feature-plan-route-run"),
