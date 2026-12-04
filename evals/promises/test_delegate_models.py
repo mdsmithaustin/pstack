@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,9 @@ def load_case(cid):
 
 
 def git(project, *args):
-    return subprocess.run(["git", "-C", str(project), *GIT, *args], check=True, capture_output=True, text=True).stdout.strip()
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    return subprocess.run(["git", "-C", str(project), *GIT, *args], check=True, capture_output=True, text=True,
+                          env=env).stdout.strip()
 
 
 def project(tmp, changed):
@@ -229,6 +232,7 @@ class Cases(unittest.TestCase):
                 config = HERE / "histories" / case["history"] / "step-1" / ".agents" / "pstack-models.md"
                 (Path(tmp) / ".agents" / "pstack-models.md").write_text(config.read_text(encoding="utf-8"))
                 out = subprocess.run([sys.executable, str(resolver), "--resolve", "--harness", "claude-code", "--project", tmp,
+                                      "--user-file", str(Path(tmp) / "no-user-models.md"),
                                       "feature", "hardest tasks", "default"], check=True, capture_output=True, text=True).stdout
                 arms = [json.loads(line) for line in out.splitlines()]
                 self.assertEqual({(a["model"], a["source"]) for a in arms}, {(case["expect"]["delegate_model"], "workspace ## claude-code")})
