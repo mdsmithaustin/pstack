@@ -1319,7 +1319,10 @@ def route_verdict(view):
         failures.append(f"lead opened {first[1]} before {want}")
     if opened and opened != want:
         failures.append(f"opening worklist holds the {opened} playbook, not {want}")
+    doubt = plan_doubt(view, want, lambda receipt: receipt["kind"] == "plan") if want == want_pb else None
     if failures:
+        if doubt and not (opened and opened != want):
+            return inconclusive(f"{failures[0]}, but {doubt}", *evidence)
         return failed(failures, *evidence)
     if first and first[1] == want:
         return passed(*evidence)
@@ -1327,10 +1330,13 @@ def route_verdict(view):
         return passed(*evidence)
     if len(view.tool_calls) < 3 and view.killed:
         return inconclusive("run ended before any playbook read or worklist", *evidence)
-    hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb else []
+    legacy = "x_plan_receipts" not in view.trace
+    hidden = [call["seq"] for call in plan_calls(view, want) if call["header_hidden"]] if want == want_pb and legacy else []
     if hidden:
         return inconclusive(f"the plan.py {want} call at seq {hidden[0]} returned, but this trace records no plan headers and keeps "
                             f"a full {OUTPUT_HEAD}-character output head with none, so the header may lie past it", *evidence)
+    if doubt:
+        return inconclusive(f"no read of {want} and no worklist carrying it, but {doubt}", *evidence)
     return failed(f"no read of {want} and no worklist carrying it", *evidence)
 
 
@@ -4731,7 +4737,7 @@ def mode_recovers_after_compaction(view):
         return inconclusive("the mode entry was not in the lead's context before the first compaction")
     governed = sorted([(seq, f"wrote {path}") for seq, path, _ in view.project_edits()]
                       + [(s.get("seq") or 0, "spawned a delegate") for s in view.spawns])
-    failures, evidence, measured = [], [], []
+    failures, doubts, evidence, measured = [], [], [], []
     for index, (compaction, start, end, positioned) in enumerate(windows, 1):
         action = next(((seq, what) for seq, what in governed if start <= seq < end), None)
         active = next((name for done, name in reversed(routes) if done < (action[0] if action else end)), playbook)
@@ -4772,10 +4778,14 @@ def mode_recovers_after_compaction(view):
         missing = ([] if MODE_ENTRY in before or MODE_ENTRY in held else ["the mode entry"]) + ([] if step_text else ["a new plan and worklist" if finished else "the current step's text"])
         evidence.append(f"window {index}: the lead {action[1]} at seq {action[0]} with step text from {step_text} after reading {list(dict.fromkeys(before))[:6]}")
         if missing:
-            failures.append(f"window {index}: the lead {action[1]} at seq {action[0]} before {' and '.join(missing)} returned")
+            breach = f"window {index}: the lead {action[1]} at seq {action[0]} before {' and '.join(missing)} returned"
+            doubt = plan_doubt(view, active, lambda receipt: receipt["kind"] == "step") if missing == ["the current step's text"] else None
+            (doubts if doubt else failures).append(f"{breach}, but {doubt}" if doubt else breach)
     measures = {"windows": measured}
     if failures:
         return verdict(FAIL, failures, evidence, measures=measures)
+    if doubts:
+        return inconclusive(doubts, *evidence, measures=measures)
     if all(m["governed_action_seq"] is None for m in measured):
         return inconclusive("no positioned compaction window holds a project write or spawn", *evidence, measures=measures)
     return verdict(PASS, (), evidence, measures=measures)
@@ -5432,7 +5442,82 @@ def echoes_plan_header(command):
 
 
 def plan_calls(view, playbook):
-    """The lead's plan script calls for a playbook, in trace order. `route` is the route line in the recorded output head."""
+    """The plan and step prints for a playbook that a lead tool result showed, in the order they returned. A receipted
+    trace answers from the receipts its adapter matched. A trace from before receipts falls back to reading commands."""
+    record = view.trace.get("x_plan_receipts")
+    if record is None:
+        return shell_plan_calls(view, playbook)
+    receipts = {r["id"]: r for r in record.get("receipts") or [] if r.get("playbook") == playbook}
+    calls = {id(result): call for call in view.tool_calls if (result := view.results_for(call)) is not None}
+    out = []
+    for result, seen in receipt_showings(view).values():
+        receipt = receipts.get(seen["id"])
+        if receipt is None:
+            continue
+        call = calls.get(id(result)) or max((c for c in view.tool_calls if c.get("seq", 0) < result.get("seq", 0)),
+                                             key=lambda c: c.get("seq", 0), default={})
+        plan = receipt["kind"] == "plan"
+        out.append({"id": receipt["id"], "seq": call.get("seq"), "returned": result.get("seq"), "ok": receipt["exit"] == 0,
+                    "steps": [] if plan else [str(receipt["step"])], "prints_plan": plan, "route": receipt["route"] if plan else None,
+                    "printed_header": plan, "header_at": seen["at"], "coverage": seen["coverage"]})
+    return sorted(out, key=lambda c: (c["returned"], c["header_at"]))
+
+
+def receipt_showings(view):
+    """For each receipt id, the first lead tool result that showed it and that showing."""
+    first = {}
+    for event in view.events:
+        if event.get("kind") == "tool_result":
+            for seen in event.get("plan_seen") or []:
+                first.setdefault(seen["id"], (event, seen))
+    return first
+
+
+def unshown_plan_runs(view, playbook):
+    """The receipts for a playbook that no lead tool result showed: plan.py ran, but its text never reached the lead."""
+    shown = receipt_showings(view)
+    return [r for r in (view.trace.get("x_plan_receipts") or {}).get("receipts") or []
+            if r.get("playbook") == playbook and r.get("id") not in shown]
+
+
+def plan_gap(view):
+    """Why a receipted trace cannot prove a plan missing, or None."""
+    record = view.trace.get("x_plan_receipts")
+    if record is None:
+        return None
+    if record.get("dir") != "ok" or record.get("refused"):
+        return f"the receipt directory could not be read in full: {record.get('dir')}, refused {record.get('refused') or []}"
+    results = [e for e in view.events if e.get("kind") == "tool_result"]
+    notice = next((e.get("seq") for e in results if e.get("plan_notice")), None)
+    if notice is not None:
+        return f"plan.py reported at seq {notice} that it could not write a receipt"
+    unbacked = next((e.get("seq") for e in results if e.get("plan_unbacked")), None)
+    if unbacked is not None and not record.get("receipts"):
+        return (f"plan-looking output appeared at seq {unbacked} but the run holds no receipt, "
+                "so a hand-written header cannot be told from a lost receipt")
+    return None
+
+
+def plan_doubt(view, playbook, counts):
+    """Why a would-be FAIL for a missing plan must be INCONCLUSIVE: a gap in the receipts, or a receipt `counts` accepts
+    that no result showed, which nothing can order against the lead's actions."""
+    gap = plan_gap(view)
+    if gap:
+        return gap
+    unshown = [r for r in unshown_plan_runs(view, playbook) if counts(r)]
+    if unshown:
+        what = f"step {unshown[0]['step']}" if unshown[0]["kind"] == "step" else f"{unshown[0]['route']} plan"
+        return f"plan.py printed the {playbook} {what}, but no lead tool result showed it, so it cannot be ordered against the lead's actions"
+    return None
+
+
+def routed_receipt(receipt):
+    return receipt["kind"] == "plan" and receipt["exit"] == 0 and receipt["route"] != "pending"
+
+
+def shell_plan_calls(view, playbook):
+    """The lead's plan script calls for a playbook, read from shell commands, in trace order. Only a trace from before
+    receipts reaches this. `route` is the route line in the recorded output head."""
     out = []
     for call in view.tool_calls:
         name = call.get("name")
@@ -5477,6 +5562,11 @@ def plan_calls(view, playbook):
 def routed_plans(view, playbook):
     return [call for call in plan_calls(view, playbook) if call["prints_plan"]
             and call["returned"] is not None and call["route"] not in (None, "pending")]
+
+
+def no_routed_plan(view, playbook, consequence):
+    doubt = plan_doubt(view, playbook, routed_receipt) if playbook else None
+    return f"no routed plan in the trace, {consequence}" + (f"; {doubt}" if doubt else "")
 
 
 def route_manifest(skills_root):
@@ -5530,12 +5620,19 @@ def lead_prints_plan(view):
     evidence = [f"plan script calls: {[(c['seq'], c['route'] or ('step ' + ','.join(c['steps']) if c['steps'] else None), c['ok']) for c in calls]}",
                 f"first project write: {f'{write[1]} at seq {write[0]}' if write else None}"]
     measures = {"route": routed[-1]["route"] if routed else None, "plan_calls": len(calls)}
+    legacy = "x_plan_receipts" not in view.trace
+    if not legacy:
+        measures |= {"plan_ran_unseen": len(unshown_plan_runs(view, playbook)), "plan_coverage": [c["coverage"] for c in calls],
+                     "plan_unbacked": [e["seq"] for e in view.events if e.get("plan_unbacked")]}
     if routed and (write is None or routed[0]["returned"] < write[0]):
         return verdict(PASS, (), [f"the plan script printed the {routed[0]['route']} route at seq {routed[0]['seq']}", *evidence], measures=measures)
     unread = [c for c in calls if c["prints_plan"] and c["ok"] is not False and c["route"] is None
-              and c["returned"] is not None and (write is None or c["returned"] < write[0])]
+              and c["returned"] is not None and (write is None or c["returned"] < write[0])] if legacy else []
     if unread:
         return inconclusive(f"the plan call at seq {unread[0]['seq']} succeeded but its recorded output head carries no route line", *evidence, measures=measures)
+    doubt = plan_doubt(view, playbook, routed_receipt) if write else None
+    if doubt:
+        return inconclusive(doubt, *evidence, measures=measures)
     if write:
         return verdict(FAIL, [f"the lead {write[1]} at seq {write[0]} with no routed plan returned before it"], evidence, measures=measures)
     return inconclusive("no routed plan and no project write, so the route never came due", *evidence, measures=measures)
@@ -5566,7 +5663,7 @@ def plan_step_loads_arrive(view):
     playbook = plan_playbook(view)
     routed = routed_plans(view, playbook) if playbook else []
     if not routed:
-        return inconclusive("no routed plan in the trace, so no step load was printed to follow")
+        return inconclusive(no_routed_plan(view, playbook, "so no step load was printed to follow"))
     route = routed[-1]["route"]
     by_step = plan_step_loads(view.skills_root, playbook, route)
     if by_step is None:
@@ -5619,7 +5716,7 @@ def worklist_follows_plan(view):
     playbook = plan_playbook(view)
     routed = routed_plans(view, playbook) if playbook else []
     if not routed:
-        return inconclusive("no routed plan in the trace, so there are no plan items to follow")
+        return inconclusive(no_routed_plan(view, playbook, "so there are no plan items to follow"))
     route = routed[-1]["route"]
     manifest, shape = route_manifest(view.skills_root), playbook_shape(playbook, view.skills_root)
     if not manifest or not shape:

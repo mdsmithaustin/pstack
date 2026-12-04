@@ -14,10 +14,13 @@ from types import SimpleNamespace
 from unittest import mock
 
 import live
+import oracles
 import plan_receipts
 from harnesses import claude_code, codex, grok, hermes
-from test_adapter_verdicts import hermes_terminal_trace
+from oracles import FAIL, INCONCLUSIVE, PASS
+from test_adapter_verdicts import CWD, SKILLS, ClaudeSession, grade, hermes_terminal_trace
 from test_hermes import HermesDatabase, tool_call
+from test_oracles import load_case, minimal, shell
 from test_hermes_evidence import _OwnerFixture
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -451,6 +454,257 @@ class HermesCarriesReceipts(_OwnerFixture):
     def test_a_legacy_replay_carries_no_receipt_key(self):
         trace = hermes_terminal_trace(self, PLAN_COMMAND, json.dumps({"output": "playbook: feature (x)\nroute: standard\n"}))
         self.assertNotIn("x_plan_receipts", trace)
+
+
+
+LEAD, ROUTE = "lead-prints-plan-before-edits", "feature-prompt-routes-to-feature"
+SOURCE = f"{CWD}/tally/__main__.py"
+
+
+class Lead(Receipted):
+    """A Claude Code lead whose plan.py calls leave real receipts, harvested by the adapter and graded by the oracles."""
+
+    def setUp(self):
+        super().setUp()
+        self.rows, self.n = [{"type": "user", "message": {"role": "user", "content": "/poteto-mode add a --json flag to tally"}}], 0
+
+    def call(self, command, output="", error=False):
+        self.batch([(command, output, error)])
+
+    def batch(self, calls, answer_order=None):
+        ids = [f"t{self.n + i}" for i in range(len(calls))]
+        self.n += len(calls)
+        self.rows.append({"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+            {"type": "tool_use", "id": i, "name": "Bash", "input": {"command": c[0]}} for i, c in zip(ids, calls)]}})
+        order = answer_order or range(len(calls))
+        self.rows.append({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": ids[k], "content": calls[k][1], "is_error": calls[k][2]} for k in order]}})
+
+    def edit(self):
+        self.n += 1
+        self.rows.append({"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [
+            {"type": "tool_use", "id": f"t{self.n}", "name": "Edit", "input": {"file_path": SOURCE, "old_string": "a", "new_string": "b"}}]}})
+        self.rows.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{self.n}", "content": "ok"}]}})
+
+    def trace(self):
+        self.rows.append({"type": "assistant", "message": {"model": "claude-sonnet-5-5", "content": [{"type": "text", "text": "Added the flag."}]}})
+        collected = plan_receipts.collect(self.receipts)
+        events = claude_code.lead_events(self.rows, None, plan_receipts.Matcher(collected.receipts))
+        return {"harness": "claude-code", "model": "claude-sonnet-5-5", "exit_code": 0, "entry": "injected", "cwd": CWD,
+                "events": events, "worklist": [], "spawns": [], "files_read": [], "final_reply": "Added the flag.",
+                "x_plan_receipts": plan_receipts.trace_record(collected)}
+
+    def grade(self, trace=None):
+        trace = trace or self.trace()
+        return grade(LEAD, trace, "feature-plan-route-run"), grade(ROUTE, trace, "route-feature"), trace
+
+    def calls(self, trace, playbook="feature"):
+        view = oracles.View(trace, {}, None)
+        return [(c["prints_plan"], c["route"], c["steps"], c["coverage"]) for c in oracles.plan_calls(view, playbook)]
+
+    def verdicts(self, *results):
+        return tuple(r["verdict"] for r in results[:2])
+
+
+class ElevenCases(Lead):
+    """The eleven situations the receipt design answers, from the design task, each with its expected verdicts."""
+
+    def test_1_a_plain_call_whose_output_the_lead_sees_routes_and_prints_the_plan(self):
+        self.call("python3 plan.py feature ...", self.plan(plan_args(self.project)))
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.verdicts(lead, route), (PASS, PASS), lead)
+        self.assertEqual(self.calls(trace), [(True, "standard", [], "full")])
+
+    def test_2_redirected_output_counts_when_a_later_cat_shows_it_before_the_write(self):
+        out = self.plan(plan_args(self.project))
+        self.call("python3 plan.py feature ... > /tmp/plan.txt")
+        self.call("cat /tmp/plan.txt", out)
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.verdicts(lead, route), (PASS, PASS), lead)
+        self.assertEqual(oracles.plan_calls(oracles.View(trace, {}, None), "feature")[0]["seq"], 3)
+
+    def test_2_a_cat_after_the_write_is_too_late(self):
+        out = self.plan(plan_args(self.project))
+        self.call("python3 plan.py feature ... > /tmp/plan.txt")
+        self.edit()
+        self.call("cat /tmp/plan.txt", out)
+        self.assertEqual(self.grade()[0]["verdict"], FAIL)
+
+    def test_3_output_captured_and_never_shown_is_inconclusive(self):
+        self.plan(plan_args(self.project))
+        self.call('plan="$(python3 plan.py feature ...)"')
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.verdicts(lead, route), (INCONCLUSIVE, INCONCLUSIVE), lead)
+        self.assertEqual(self.calls(trace), [])
+        self.assertIn("no lead tool result showed it", lead["failures"][0])
+        for pid in ("plan-step-loads-arrive-with-step", "worklist-follows-plan-and-is-kept"):
+            result = grade(pid, trace, "feature-plan-route-run")
+            self.assertEqual((result["verdict"], "no lead tool result showed it" in result["failures"][0]), (INCONCLUSIVE, True), result)
+
+    def test_4_a_plan_that_never_ran_earns_nothing_and_one_run_after_a_failure_counts(self):
+        self.call("false && python3 plan.py feature ...", "", error=True)
+        self.edit()
+        self.assertEqual(self.verdicts(*self.grade()), (FAIL, FAIL))
+        self.setUp()
+        self.call("cd /missing; python3 plan.py feature ...", "cd: no such file or directory\n" + self.plan(plan_args(self.project)), error=True)
+        self.edit()
+        self.assertEqual(self.verdicts(*self.grade()), (PASS, PASS))
+
+    def test_5_a_hand_written_or_saved_plan_earns_no_credit(self):
+        saved = self.plan(plan_args(self.project, route="lightweight"), receipted=False)
+        for name, output in (("hand echo", "playbook: feature (x)\nroute: lightweight (table: trust me)\n"), ("saved plan", saved)):
+            with self.subTest(name):
+                self.setUp()
+                self.call("cat /tmp/old-plan.txt", output)
+                self.edit()
+                lead, route, trace = self.grade()
+                self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((INCONCLUSIVE, INCONCLUSIVE), []), lead)
+                self.assertIn("the run holds no receipt", lead["failures"][0])
+
+    def test_5_a_saved_plan_shown_before_the_write_does_not_stand_in_for_the_runs_late_plan(self):
+        saved = self.plan(plan_args(self.project, route="lightweight"), receipted=False)
+        out = self.plan(plan_args(self.project))
+        self.call("cat /tmp/old-plan.txt", saved)
+        self.edit()
+        self.call("python3 plan.py feature ...", out)
+        lead, _, trace = self.grade()
+        self.assertEqual(lead["verdict"], FAIL, lead)
+        self.assertEqual(self.calls(trace), [(True, "standard", [], "full")])
+
+    def test_6_the_same_command_twice_gives_two_records_in_order(self):
+        out = self.plan(plan_args(self.project))
+        self.assertEqual(self.plan(plan_args(self.project)), out)
+        self.call("python3 plan.py feature ...", out)
+        self.call("python3 plan.py feature ...", out)
+        self.edit()
+        lead, _, trace = self.grade()
+        self.assertEqual(lead["verdict"], PASS)
+        calls = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual([c["seq"] for c in calls], [1, 3])
+        self.assertEqual(len({c["id"] for c in calls}), 2)
+
+    def test_6_a_second_identical_run_never_shown_is_reported_unshown(self):
+        out = self.plan(plan_args(self.project))
+        self.plan(plan_args(self.project))
+        self.call("python3 plan.py feature ...", out)
+        self.call('x="$(python3 plan.py feature ...)"')
+        self.edit()
+        lead, _, trace = self.grade()
+        view = oracles.View(trace, {}, None)
+        self.assertEqual((lead["verdict"], len(oracles.plan_calls(view, "feature")), len(oracles.unshown_plan_runs(view, "feature"))),
+                         (PASS, 1, 1))
+
+    def test_7_a_step_a_json_plan_help_and_a_pending_plan(self):
+        step = self.plan(["feature", "--step", first_step("feature"), "--route", "standard"])
+        self.call("python3 plan.py feature --step 1 --route standard", step)
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, FAIL), [(False, None, [first_step("feature")], "full")]))
+        self.setUp()
+        self.call("python3 plan.py feature ... --json", self.plan([*plan_args(self.project), "--json"]))
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((PASS, PASS), [(True, "standard", [], "full")]))
+        self.setUp()
+        self.call("python3 plan.py feature --help", run_plan(["feature", "--help"], self.receipts).stdout)
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace), trace["x_plan_receipts"]["receipts"]), ((FAIL, FAIL), [], []))
+        self.setUp()
+        self.call("python3 plan.py feature", self.plan(["feature", "--harness", "claude-code", "--project", str(self.project)]), error=True)
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((FAIL, PASS), [(True, "pending", [], "full")]))
+
+    def test_8_a_cut_that_keeps_the_header_counts_and_one_that_drops_it_is_inconclusive(self):
+        lines = self.plan(plan_args(self.project)).rstrip("\n").split("\n")
+        for name, output, expected in (("head kept", "\n".join(lines[:9] + ["…4021 tokens truncated…"] + lines[-4:]), (PASS, PASS)),
+                                       ("head dropped", "…truncated…\n" + "\n".join(lines[9:]), (INCONCLUSIVE, INCONCLUSIVE))):
+            with self.subTest(name):
+                self.rows, self.n = self.rows[:1], 0
+                self.call("python3 plan.py feature ...", output)
+                self.edit()
+                lead, route, trace = self.grade()
+                self.assertEqual(self.verdicts(lead, route), expected, lead)
+                self.assertEqual(self.calls(trace), [(True, "standard", [], "head")] if name == "head kept" else [])
+
+    def test_9_a_receipt_that_cannot_be_written_or_read_makes_a_missing_plan_inconclusive(self):
+        args = plan_args(self.project)
+        self.receipts.chmod(0o500)
+        done = run_plan(args, self.receipts)
+        self.receipts.chmod(0o700)
+        self.assertIn("plan.py: receipt not written", done.stderr)
+        cases = {"write failed": done.stdout + done.stderr, "variable not delivered": run_plan(args).stdout}
+        for name, output in cases.items():
+            with self.subTest(name):
+                self.setUp()
+                self.call("python3 plan.py feature ... 2>&1", output)
+                self.edit()
+                lead, route, trace = self.grade()
+                self.assertEqual((self.verdicts(lead, route), self.calls(trace)), ((INCONCLUSIVE, INCONCLUSIVE), []), lead)
+        self.setUp()
+        out = self.plan(args)
+        self.call("python3 plan.py feature ...", out)
+        self.edit()
+        for receipt in receipts_in(self.receipts):
+            receipt.unlink()
+        self.receipts.rmdir()
+        lead, route, trace = self.grade()
+        self.assertEqual((trace["x_plan_receipts"]["dir"], self.verdicts(lead, route)), ("missing", (INCONCLUSIVE, INCONCLUSIVE)))
+
+    def test_11_two_plan_calls_in_one_parallel_batch_each_match_their_own_result(self):
+        plan = self.plan(plan_args(self.project))
+        step = self.plan(["feature", "--step", first_step("feature"), "--route", "standard"])
+        self.batch([("python3 plan.py feature ...", plan, False), ("python3 plan.py feature --step 1 ...", step, False)], answer_order=[1, 0])
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.verdicts(lead, route), (PASS, PASS))
+        calls = oracles.plan_calls(oracles.View(trace, {}, None), "feature")
+        self.assertEqual([(c["seq"], c["returned"], c["prints_plan"]) for c in calls], [(2, 3, False), (1, 4, True)])
+
+
+class StepTextAfterCompaction(Receipted):
+    def test_a_step_print_that_ran_but_never_showed_makes_missing_step_text_inconclusive(self):
+        self.plan(["feature", "--step", "6", "--route", "standard", "--harness", "codex"])
+        events = (shell(4, "cat .agents/skills/poteto-mode/SKILL.md")
+                  + shell(6, 'step="$(python3 .agents/skills/poteto-mode/scripts/plan.py feature --step 6 --route standard)"')
+                  + [{"seq": 8, "kind": "tool_call", "name": "apply_patch", "input": {"patch": "*** Update File: tally/__main__.py\n"}}])
+        case = load_case("feature-compact-midrun")
+        for record, expected in ((plan_receipts.trace_record(plan_receipts.collect(self.receipts)), INCONCLUSIVE),
+                                 (plan_receipts.trace_record(plan_receipts.Collected("ok", [], [])), FAIL)):
+            with self.subTest(expected=expected):
+                trace = minimal(events=events, harness="codex", x_compactions=[{"turn": 0, "seq": 4}], x_plan_receipts=record)
+                result = oracles.check("mode-recovers-after-compaction", trace, case, None)
+                self.assertEqual(result["verdict"], expected, result)
+                self.assertIn("before the current step's text returned", result["failures"][0])
+
+
+class WrongCredit(Lead):
+    def test_a_saved_plan_with_another_route_never_stands_in_for_the_captured_real_plan(self):
+        self.plan(plan_args(self.project))
+        self.call('plan="$(python3 plan.py feature ...)"')
+        self.call("cat /tmp/saved-plan.txt", self.plan(plan_args(self.project, route="lightweight"), receipted=False))
+        self.edit()
+        lead, route, trace = self.grade()
+        self.assertEqual(self.calls(trace), [])
+        self.assertEqual(self.verdicts(lead, route), (INCONCLUSIVE, INCONCLUSIVE), lead)
+
+
+class LegacyTraces(unittest.TestCase):
+    def test_a_trace_without_receipts_or_a_plan_call_grades_as_before(self):
+        session = ClaudeSession("/poteto-mode add a --json flag to tally")
+        session.call("Read", {"file_path": f"{SKILLS}/poteto-mode/playbooks/feature.md"}, "# Feature")
+        session.call("Edit", {"file_path": SOURCE, "old_string": "a", "new_string": "b"})
+        session.say("Added the flag.")
+        trace = session.trace()
+        self.assertNotIn("x_plan_receipts", trace)
+        self.assertEqual(oracles.plan_calls(oracles.View(trace, {}, None), "feature"), [])
+        lead, route = grade(LEAD, trace, "feature-plan-route-run"), grade(ROUTE, trace, "route-feature")
+        self.assertEqual((lead["verdict"], lead["failures"], route["verdict"]),
+                         (FAIL, [f"the lead wrote {SOURCE} at seq 3 with no routed plan returned before it"], PASS))
 
 
 if __name__ == "__main__":
