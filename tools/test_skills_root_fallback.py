@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
-FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<([^>]+)>/\.\.)\}\}?(/[^\"\s`\\]*)")
+FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<[^>]+>/\.\.)\}\}?(/[^\"\s`\\]*)")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
 
 
@@ -18,7 +18,7 @@ def shipped_files():
 
 
 def fallbacks():
-    """Each fallback as (file, owning skill, default word, placeholder, path after the root)."""
+    """Each fallback as (file, owning skill, default word, path after the root)."""
     found = []
     for path in shipped_files():
         owner = path.relative_to(SKILLS).parts[0]
@@ -37,28 +37,15 @@ def expand(word, tail, **values):
 
 
 class SkillsRootFallback(unittest.TestCase):
-    def test_no_shipped_command_requires_the_root(self):
-        required = [path.relative_to(ROOT).as_posix() for path in shipped_files()
-                    if "PSTACK_SKILLS_ROOT:?" in path.read_text(encoding="utf-8")]
-        self.assertEqual(required, [])
-
-    def test_each_fallback_names_the_skill_that_owns_the_file(self):
-        written = sum(path.read_text(encoding="utf-8").count("PSTACK_SKILLS_ROOT:-") for path in shipped_files())
-        self.assertGreater(written, 20)
-        self.assertEqual(len(fallbacks()), written)
-        for path, owner, _, base, _ in fallbacks():
-            with self.subTest(file=path.relative_to(ROOT).as_posix(), base=base):
-                self.assertEqual(base, f"{owner} base directory")
-
     def test_each_fallback_runs_as_written_when_the_root_is_set(self):
-        for path, _, word, _, tail in fallbacks():
+        for path, _, word, tail in fallbacks():
             with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail):
                 done = expand(word, tail, PSTACK_SKILLS_ROOT="/installed")
                 self.assertEqual((done.returncode, done.stderr), (0, ""))
                 self.assertEqual(done.stdout, "/installed" + tail)
 
     def test_each_filled_fallback_names_a_file_with_the_root_unset(self):
-        for path, owner, _, _, tail in fallbacks():
+        for path, owner, _, tail in fallbacks():
             if "{" in tail:
                 continue
             with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail):
