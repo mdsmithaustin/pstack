@@ -231,6 +231,8 @@ The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first
 
 `delegate-model-opus-run` and `delegate-model-sonnet-run` check whether a lead's delegation changes with the gap between its own model and the model its implementation delegate resolves to. Both send one Feature request to the `units` fixture, a new conversion function and its tests. Their histories, `units-models-opus` and `units-models-sonnet`, commit a workspace `.agents/pstack-models.md` that binds `feature`, `refactoring`, `bug-fix`, `hardest tasks`, and `default` to the case's `expect.delegate_model` at `high` on Claude Code. `--model` sets the lead. So `delegate-model-sonnet-run` with `--model opus` puts the lead above its delegate, `delegate-model-opus-run` with `--model sonnet` puts it below, and the other two pairings are same-model controls. The cases have no guide claim, so they are not in `ledger.json`.
 
+`delegate-model-astra-run` and `delegate-model-sol-run` are the Codex pair. Their histories, `units-models-astra` and `units-models-sol`, bind the same roles under `## codex`, to `gpt-6.2-astra@high` and `gpt-6.2-sol@high`. Run them with `--harness codex`, and set the lead with `--model gpt-6.2-astra` or `--model gpt-6.2-sol`. The model-naming oracle knows only Claude family names, so it grades every Codex run `INCONCLUSIVE`, and a reader settles that promise.
+
 Leave `--workspace-models` off to keep the case's model settings. The option replaces the case's config with the installed skill revision's example.
 
 | Promise | PASS | FAIL |
