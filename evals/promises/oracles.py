@@ -4831,11 +4831,16 @@ def title_counts(items):
 def worklist_openings(view):
     """(seq, carrier, kind) for each worklist snapshot that makes an unfinished item the snapshot before it lacked. `new`
     means an unfinished item with no title match before it. `reopened` means only a finished item turned unfinished."""
+    merge_seqs = {c["seq"] for c in view.tool_calls
+                  if c.get("name") == "todo_write" and (c.get("input") or {}).get("merge")}
     out, before = [], []
     for snapshot in view.worklist:
-        items = snapshot.get("items") or []
         carrier = snapshot.get("carrier")
-        if carrier == "TaskUpdate":
+        if carrier == "text":
+            continue
+        items = snapshot.get("items") or []
+        seq = snapshot.get("seq")
+        if carrier == "TaskUpdate" or (carrier == "todo_write" and seq in merge_seqs):
             before = items
             continue
         known = title_counts(before)
@@ -4848,7 +4853,7 @@ def worklist_openings(view):
         was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
         kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
         if kind:
-            out.append((snapshot.get("seq"), carrier, kind))
+            out.append((seq, carrier, kind))
         before = items
     return out
 
@@ -4875,6 +4880,9 @@ def plan_doubt_before(view, playbook, turn, write_seq):
 
 def worklist_doubt_before(view, openings, turn, write_seq):
     """Why a turn with no new worklist before its write may still have opened one, or None."""
+    if any(s.get("carrier") == "text" and view.turn_of(s.get("seq")) == turn and s["seq"] < write_seq
+           for s in view.worklist):
+        return "a chat checklist appeared before the first action, but the trace cannot confirm a new worklist from it"
     if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
         return "the worklist comes from a stream that does not record where in the run each update happened"
     reopened = next((o for o in openings if view.turn_of(o[0]) == turn and o[2] == "reopened" and o[0] < write_seq), None)

@@ -1,6 +1,9 @@
 """followup-turn-opens-own-plan-and-worklist: each plain follow-up turn prints a routed plan and opens a new worklist before its first write."""
+import json
 import unittest
 
+from harnesses import grok
+from live import chat_worklist
 from oracles import FAIL, INCONCLUSIVE, PASS
 from test_oracles import grade, load_case, minimal
 
@@ -288,6 +291,56 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.mark(2, "in progress", subject="b: Build and prove").edit()
         result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+
+    def test_a_grok_merge_that_reopens_an_item_fails_with_or_without_a_rename(self):
+        def tool(call_id, name, arguments, output):
+            return [{"type": "assistant", "tool_calls": [{"id": call_id, "name": name, "arguments": json.dumps(arguments)}]},
+                    {"type": "tool_result", "tool_call_id": call_id, "content": output}]
+
+        for title in ("Build and prove", "b: Build and prove"):
+            with self.subTest(title=title):
+                rows = [
+                    {"type": "user", "prompt_index": 0},
+                    *tool("initial", "todo_write", {"todos": [{"id": "2", "content": "Build and prove", "status": "completed"}]}, "ok"),
+                    {"type": "user", "prompt_index": 1},
+                    *tool("plan", "run_terminal_command", {"command": PLAN_COMMAND.replace("claude-code", "grok")}, PLAN_HEAD),
+                    *tool("merge", "todo_write", {"merge": True, "todos": [{"id": "2", "content": title, "status": "in_progress"}]}, "ok"),
+                    *tool("write", "edit_file", {"target_file": "units/__init__.py"}, "ok"),
+                ]
+                case = two_turns()
+                chat = "".join(json.dumps(row) + "\n" for row in rows).encode()
+                parsed = grok.parse_session(chat, "/w", None, lead=True, prompts=case["turns"])
+                trace = minimal(events=parsed["events"], worklist=parsed["worklist"], harness="grok")
+                result = grade(PROMISE, trace, case)
+                self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+
+    def test_a_chat_checklist_does_not_replace_the_native_baseline(self):
+        run = Run("codex")
+        run.user("add function a() returning 1").plan()
+        run.replace(("Feature opening", "completed"), ("Build and prove", "completed")).edit()
+        body = "- [x] added a()\n- [x] test passes"
+        seq = run.add(kind="text", text=body)
+        run.worklist.append({"seq": seq, "carrier": "text", "items": chat_worklist(body)})
+        run.user("also add b() returning 2").plan()
+        run.replace(("Feature opening", "pending"), ("Build and prove", "pending")).edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, True, False, True)), result)
+
+    def test_a_chat_checklist_only_leaves_worklist_doubt_before_the_first_write(self):
+        for before in (True, False):
+            with self.subTest(before=before):
+                run = first_task(Run())
+                run.user("also add b() returning 2").plan()
+                if not before:
+                    run.edit()
+                body = "- [ ] add b()\n- [ ] test b()"
+                seq = run.add(kind="text", text=body)
+                run.worklist.append({"seq": seq, "carrier": "text", "items": chat_worklist(body)})
+                if before:
+                    run.edit()
+                result = graded(run, two_turns())
+                expected = INCONCLUSIVE if before else FAIL
+                self.assertEqual((result["verdict"], story(result)[1]), (expected, (expected, True, False, True)), result)
 
     def test_a_streamed_worklist_never_proves_a_new_list_missing_or_late(self):
         streamed = "update_plan (inside exec; items from exec --json todo_list)"
