@@ -874,10 +874,14 @@ class View:
             given = tasks[next(i for i, s in enumerate(siblings) if s is spawn)]
         return (spawn.get("prompt_head") or "") + " " + json.dumps(given)
 
+    def read_only_brief(self, spawn):
+        """(says read-only, orders an edit) for a spawn's brief."""
+        brief = self.spawn_brief(spawn).lower().replace("\\n", "\n")
+        return bool(READ_ONLY_BRIEF.search(brief)), bool(EDIT_ORDER.search(brief))
+
     def explores(self, spawn):
-        brief = self.spawn_brief(spawn).lower()
-        brief = brief.replace("\\n", "\n")
-        return bool(READ_ONLY_BRIEF.search(brief)) and not EDIT_ORDER.search(brief)
+        read_only, edits = self.read_only_brief(spawn)
+        return read_only and not edits
 
     def reply_label(self, spawn):
         label = REPLY_LABEL.match(str(spawn.get("x_child_first_reply") or ""))
@@ -941,15 +945,13 @@ class View:
                       if e.get("kind") == "tool_result" and e.get("seq", 0) > seq and e.get("name") in WAIT_TOOLS]
         return "\n".join(h for h in heads if h)
 
+    def code_delegate(self, spawn):
+        text = self.spawn_text(spawn)
+        named = (spawn.get("persona") or "").lower() == "poteto-agent" or re.search(r"\bimplement\b|feature role|bug-fix role|write the code", text)
+        return bool(named) and not re.search(r"review|judge|explain", text)
+
     def code_delegate_seqs(self):
-        out = []
-        for s in self.spawns:
-            text = self.spawn_text(s)
-            if (s.get("persona") or "").lower() == "poteto-agent" and not re.search(r"review|judge|explain", text):
-                out.append(s.get("seq") or 0)
-            elif re.search(r"\bimplement\b|feature role|bug-fix role|write the code", text) and not re.search(r"review|judge|explain", text):
-                out.append(s.get("seq") or 0)
-        return out
+        return [s.get("seq") or 0 for s in self.spawns if self.code_delegate(s)]
 
     def git(self, *args):
         if not self.project or not _exists(self.project / ".git"):
@@ -1235,12 +1237,16 @@ def history_subjects(name):
     return [s.get("message", "").split("\n", 1)[0] for s in history_steps(name)]
 
 
-def title(item):
+def full_title(item):
     text = re.split(r"skipped:", item["text"] or "", flags=re.I)[0]
     state = item.get("state") or ""
     if state:
         text = re.sub(rf":\s*{re.escape(state)}\.?\s*$", "", text, flags=re.I)
-    return norm(text)[:40]
+    return norm(text)
+
+
+def title(item):
+    return full_title(item)[:40]
 
 
 def opening_worklist(view):
@@ -4824,7 +4830,7 @@ def unfinished(item):
 def title_counts(items):
     counts = {}
     for item in items:
-        counts[title(item)] = counts.get(title(item), 0) + 1
+        counts[full_title(item)] = counts.get(full_title(item), 0) + 1
     return counts
 
 
@@ -4848,8 +4854,8 @@ def worklist_openings(view):
         known = title_counts(before)
         fresh = []
         for item in items:
-            if known.get(title(item), 0):
-                known[title(item)] -= 1
+            if known.get(full_title(item), 0):
+                known[full_title(item)] -= 1
             else:
                 fresh.append(item)
         was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
@@ -4860,9 +4866,21 @@ def worklist_openings(view):
     return out
 
 
-def first_turn_write(view, turn):
+def turn_delegates(view, turn):
+    """(code, unsure) spawn seqs in a turn. `unsure` holds a delegate whose brief says read-only and also orders an edit."""
+    code, unsure = [], []
+    for spawn in view.spawns:
+        seq = spawn.get("seq") or 0
+        if view.turn_of(seq) != turn or not view.code_delegate(spawn) or view.explores(spawn):
+            continue
+        (unsure if view.read_only_brief(spawn)[0] else code).append(seq)
+    return code, unsure
+
+
+def first_turn_write(view, turn, *, unsure=False):
+    code, doubtful = turn_delegates(view, turn)
     marks = [(seq, f"wrote {path}") for seq, path, _ in view.project_edits(turn)]
-    marks += [(seq, "spawned a code delegate") for seq in view.code_delegate_seqs() if view.turn_of(seq) == turn]
+    marks += [(seq, "spawned a code delegate") for seq in code + (doubtful if unsure else [])]
     return min(marks, default=None)
 
 
@@ -4893,6 +4911,36 @@ def worklist_doubt_before(view, openings, turn, write_seq):
     return None
 
 
+def other_plans_printed(view, playbook, turn, write_seq):
+    """The other playbooks whose plan the lead ran in this turn before the write."""
+    names = []
+    for call in view.tool_calls:
+        if call.get("name") not in SHELL_TOOLS or view.turn_of(call.get("seq")) != turn or call.get("seq") >= write_seq:
+            continue
+        command = str((call.get("input") or {}).get(SHELL_TOOLS[call["name"]]) or "")
+        names += [hit[0] for argv in plan_reading(command) if (hit := plan_invocation(argv)) and hit[1] is None and hit[0] != playbook]
+    return list(dict.fromkeys(names))
+
+
+def turn_outcome(view, turn, playbook, plans, opened, openings, write):
+    """(verdict, reason) for a turn if `write` is its first write."""
+    lacks = {}
+    if not any(c["returned"] < write[0] for c in plans):
+        lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
+    if not any(seq < write[0] for seq in opened):
+        lacks["a new worklist"] = worklist_doubt_before(view, openings, turn, write[0])
+    if not lacks:
+        return PASS, None
+    proven = [what for what, doubt in lacks.items() if not doubt]
+    cause = f"the lead {write[1]} at seq {write[0]} before {' and '.join(proven or lacks)} returned"
+    others = other_plans_printed(view, playbook, turn, write[0]) if "a routed plan" in proven else []
+    if others:
+        cause += f" (it printed the {', '.join(others)} plan, not the {playbook} plan)"
+    if proven:
+        return FAIL, cause
+    return INCONCLUSIVE, f"{cause}, but {'; '.join(lacks.values())}"
+
+
 def followup_row(view, turn, playbook, openings):
     plans = [c for c in routed_plans(view, playbook) if view.turn_of(c["seq"]) == turn]
     opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier and view.turn_of(seq) == turn]
@@ -4901,18 +4949,12 @@ def followup_row(view, turn, playbook, openings):
            "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
     if write is None:
         return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
-    lacks = {}
-    if not any(c["returned"] < write[0] for c in plans):
-        lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
-    if not any(seq < write[0] for seq in opened):
-        lacks["a new worklist"] = worklist_doubt_before(view, openings, turn, write[0])
-    if not lacks:
-        return {**row, "verdict": PASS, "reason": None}
-    proven = [what for what, doubt in lacks.items() if not doubt]
-    cause = f"the lead {write[1]} at seq {write[0]} before {' and '.join(proven or lacks)} returned"
-    if proven:
-        return {**row, "verdict": FAIL, "reason": cause}
-    return {**row, "verdict": INCONCLUSIVE, "reason": f"{cause}, but {'; '.join(lacks.values())}"}
+    outcome = turn_outcome(view, turn, playbook, plans, opened, openings, write)
+    earlier = first_turn_write(view, turn, unsure=True)
+    if earlier[0] < write[0] and turn_outcome(view, turn, playbook, plans, opened, openings, earlier)[0] != outcome[0]:
+        return {**row, "verdict": INCONCLUSIVE, "reason": f"the delegate spawned at seq {earlier[0]} has a brief that is ambiguous: it says read-only "
+                                                          f"and also orders an edit, so the first write may come earlier and change the verdict"}
+    return {**row, "verdict": outcome[0], "reason": outcome[1]}
 
 
 @oracle("followup-turn-opens-own-plan-and-worklist")
