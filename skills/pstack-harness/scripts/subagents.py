@@ -92,10 +92,10 @@ CODEX_BRIEF = "developer_instructions = "
 EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 EFFORT_AGENT_PREFIX = "pstack-effort-"
 EFFORT_DESCRIPTION = (
-    "pstack delegate at {level} reasoning effort. Spawn it in place of general-purpose or a "
-    "pstack persona, with the persona's briefing at the top of the prompt and the role's "
-    "model in the call, only when the role's effort resolves to {level} per the "
-    "pstack-harness skill."
+    "pstack delegate at {level} reasoning effort. Spawn it only when the spawn tool has no "
+    "effort parameter and the role's effort resolves to {level} per the pstack-harness skill. "
+    "It stands in for general-purpose or a pstack persona, with the persona's briefing at the "
+    "top of the prompt and the role's model in the call."
 )
 DELEGATE_TEMPLATE = Path("references/subagents/effort-delegate.md")
 HARNESS_SKILL_READ_RULE = (

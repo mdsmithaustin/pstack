@@ -476,7 +476,7 @@ sys.exit(module.main())
                 self.assertEqual(set(fields), {"name", "description", "effort"})
                 self.assertEqual(fields["name"], f"pstack-effort-{level}")
                 self.assertEqual(fields["effort"], level)
-                self.assertIsInstance(json.loads(fields["description"]), str)
+                self.assertIn("only when the spawn tool has no effort parameter", json.loads(fields["description"]))
                 self.assertIn(delegate, body)
                 self.assertRegex(text.splitlines()[-1], rf"<!-- pstack-generated:v1:pstack-effort-{level}:[0-9a-f]{{64}} -->")
 
