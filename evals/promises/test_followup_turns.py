@@ -236,6 +236,16 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
         run.create("feature playbook opening (b)", "b: Reply").edit()
         self.assertEqual(graded(run, two_turns())["verdict"], INCONCLUSIVE)
 
+    def test_an_unreturned_plan_called_after_the_first_write_fails(self):
+        for action in (Run.edit, Run.delegate):
+            with self.subTest(action=action.__name__):
+                run = first_task(Run())
+                run.user("also add b() returning 2, with a test").create("feature playbook opening (b)", "b: Reply")
+                action(run)
+                run.add(kind="tool_call", name="Bash", input={"command": PLAN_COMMAND}, id="lost")
+                result = graded(run, two_turns())
+                self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, False, True, True)), result)
+
     def test_a_whole_list_that_replaces_the_closed_one_is_a_new_worklist(self):
         run = Run("codex")
         run.user("add function a() returning 1, with a test. endpoint: a local commit.").plan()

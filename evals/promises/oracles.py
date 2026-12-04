@@ -4857,7 +4857,8 @@ def first_turn_write(view, turn):
 
 def plan_doubt_before(view, playbook, turn, write_seq):
     """Why a turn with no routed plan returned before its write may still have printed one, or None."""
-    calls = [c for c in plan_calls(view, playbook) if c["prints_plan"] and view.turn_of(c["seq"]) == turn]
+    calls = [c for c in plan_calls(view, playbook)
+             if c["prints_plan"] and c["seq"] < write_seq and view.turn_of(c["seq"]) == turn]
     unread = next((c for c in calls if c["returned"] is None or (c["ok"] is not False and c["route"] is None and c["returned"] < write_seq)), None)
     if unread:
         return f"the plan call at seq {unread['seq']} has no recorded result or route line"
