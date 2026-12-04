@@ -47,8 +47,12 @@ class Run:
             self.snapshot(seq, "TaskCreate")
         return self
 
-    def mark(self, index, state):
-        seq = self.call("TaskUpdate", {"taskId": str(index + 1), "status": state})
+    def mark(self, index, state, *, subject=None):
+        given = {"taskId": str(index + 1), "status": state.replace(" ", "_")}
+        if subject is not None:
+            given["subject"] = subject
+            self.items[index]["text"] = subject
+        seq = self.call("TaskUpdate", given)
         self.items[index]["state"] = state
         self.snapshot(seq, "TaskUpdate")
         return self
@@ -275,6 +279,13 @@ class WhatTheRecordsCannotShow(unittest.TestCase):
     def test_a_task_update_that_reopens_a_closed_item_is_a_reused_worklist(self):
         run = first_task(Run())
         run.user("also add b() returning 2, with a test").plan().mark(2, "in progress").edit()
+        result = graded(run, two_turns())
+        self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
+
+    def test_a_task_update_that_renames_and_reopens_an_item_fails(self):
+        run = first_task(Run())
+        run.user("also add b() returning 2, with a test").plan()
+        run.mark(2, "in progress", subject="b: Build and prove").edit()
         result = graded(run, two_turns())
         self.assertEqual((result["verdict"], story(result)[1]), (FAIL, (FAIL, True, False, True)), result)
 
