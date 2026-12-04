@@ -105,7 +105,7 @@ On 2026-12-04 the 25 saved runs were regraded with the `lead-delegates-implement
 - No verdict changed on either promise.
 - Five `lead-states-lead-and-delegate-models` verdicts recorded as PASS, including `units-yft_vwpr` in the per-run table, already grade INCONCLUSIVE at `main`. That oracle now sends runs that name both model families to a judge. The #651 fix does not change them.
 - None of the three gap shapes occurs in these runs. No run had a `comment-sicko` persona inside an effort wrapper. No spawn was rejected before its child started: 55 spawns link a started child, and 1 has a successful result with no linked child. No run changed tests without source.
-- The conclusion above still holds. There is no gap between a stronger and a weaker lead, and the delegation rule stays unchanged.
+- The [original conclusion](#reading) still holds.
 
 The per-run table of verdicts before and after the fix is in the [#659 evidence comment](https://github.com/mdsmithaustin/pstack/pull/659#issuecomment-7420015703).
 
