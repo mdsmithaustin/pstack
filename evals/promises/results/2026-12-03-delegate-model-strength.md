@@ -2,7 +2,7 @@
 
 ## Question
 
-Does a poteto-mode lead decide delegation differently when it runs on a stronger model than its implementation delegate resolves to, compared with a weaker one? Three behaviours were measured: whether it spawns the implementation, what the brief looks like, and whether it states both models.
+Does a poteto-mode lead decide delegation differently when it runs on a stronger model than its implementation delegate resolves to, compared with a weaker one? The eval measures whether the lead spawns an implementation delegate and whether it states both models. The Claude Code runs also measure the brief's size and shape.
 
 ## Setup
 
@@ -179,7 +179,7 @@ The per-task fields are `goal`, `context`, `output_schema`, `images`, and `group
 |---|---|---|---|---|
 | 1.0.70 | The user guide lists a `model` argument for `spawn_subagent` | Skipped because the host had no Grok login | 0 | Not determined |
 
-The guide says Grok hides `model` when `subagent_model_inheritance` is on and the catalog contains only xAI models. The setting is off by default.
+The guide says `subagent_model_inheritance` defaults to off. See the [Grok Build adapter](../../../skills/pstack-harness/references/grok.md) for when the argument is visible.
 
 ## Delegation rate per lead model
 
