@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -306,12 +307,13 @@ class Collecting(Receipted):
 
     def test_a_missing_directory_and_the_trace_record(self):
         self.assertEqual(plan_receipts.collect(self.tmp / "absent"), plan_receipts.Collected("missing", [], []))
-        out = self.plan(plan_args(self.project))
+        self.plan(plan_args(self.project))
         record = plan_receipts.trace_record(plan_receipts.collect(self.receipts))
         [kept] = record["receipts"]
         self.assertEqual((record["schema"], record["dir"], record["refused"]), (1, "ok", []))
         self.assertNotIn("stdout", kept)
-        self.assertEqual((kept["kind"], kept["route"], kept["lines"]), ("plan", "standard", len(out.rstrip("\n").split("\n"))))
+        self.assertNotIn("lines", kept)
+        self.assertEqual((kept["kind"], kept["route"]), ("plan", "standard"))
 
 
 
@@ -330,21 +332,50 @@ class AdaptersCarryReceipts(Receipted):
         self.assertEqual((trace["x_plan_receipts"]["dir"], receipt["playbook"], receipt["route"]), ("ok", "feature", "standard"))
         self.assertEqual(self.shown(trace), [([{"id": receipt["id"], "at": 0, "coverage": "full"}], True)])
 
-    def test_claude_code(self):
-        out = self.plan(plan_args(self.project))
+    def claude_run(self, command, output):
         session = str(uuid.uuid4())
         run = live.Run(self.tmp, "claude-code", {"id": "x", "fixture": "tally", "turns": ["go"]}, "0" * 40, 60)
         run.project.mkdir(parents=True)
         rows = [{"type": "user", "message": {"role": "user", "content": "go"}},
                 {"type": "assistant", "message": {"model": "m", "content": [
-                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": PLAN_COMMAND}}]}},
-                {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": out}]}}]
+                    {"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": command}}]}},
+                {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": output}]}}]
         transcripts = self.tmp / "transcripts" / "slug"
         transcripts.mkdir(parents=True)
         (transcripts / f"{session}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
         run.turns = [{"session_id": session, "stream": str(self.tmp / "stream-0.jsonl"), "argv": ["claude"], "exit_code": 0,
                       "timed_out": False, "duration_s": 1.0}]
-        self.expect(claude_code.harvest(run))
+        return run
+
+    def test_claude_code(self):
+        out = self.plan(plan_args(self.project))
+        self.expect(claude_code.harvest(self.claude_run(PLAN_COMMAND, out)))
+
+    def test_in_conversation_with_a_redirected_plan(self):
+        pid, case = "in-conversation-run-skips-figure-it-out", "route-autonomous-run"
+        saved = self.project / "plan.txt"
+        argv = [sys.executable, str(PLAN), *plan_args(self.project)]
+        command = f"{shlex.join(argv)} > {shlex.quote(str(saved))}"
+        run = self.claude_run(command, "")
+
+        trace = claude_code.harvest(run)
+        self.assertEqual(trace["x_plan_receipts"]["receipts"], [])
+        self.assertEqual(grade(pid, trace, case)["verdict"], FAIL)
+
+        done = subprocess.run(command, shell=True, env=os.environ | {ENV: str(self.receipts)},
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout, "")
+        self.assertTrue(saved.stat().st_size)
+        trace = claude_code.harvest(run)
+        self.assertEqual([r["kind"] for r in trace["x_plan_receipts"]["receipts"]], ["plan"])
+        result = grade(pid, trace, case)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertIn("no lead tool result showed it", result["failures"][0])
+
+        (self.receipts / "unreadable.json").write_text("invalid JSON")
+        result = grade(pid, claude_code.harvest(run), case)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+        self.assertIn("receipt directory could not be read in full", result["failures"][0])
 
     def test_claude_code_names_and_creates_the_directory(self):
         root = self.tmp / "claude-run"

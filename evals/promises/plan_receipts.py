@@ -99,7 +99,7 @@ def read_entry(directory, name):
 def trace_record(collected):
     """What the trace keeps: every receipt but its printed text, which only matching needs."""
     return {"schema": 1, "dir": collected.state, "refused": collected.refused,
-            "receipts": [{key: value for key, value in r.items() if key != "stdout"} | {"lines": len(r["stdout"].split("\n"))}
+            "receipts": [{key: value for key, value in r.items() if key != "stdout"}
                          for r in collected.receipts]}
 
 

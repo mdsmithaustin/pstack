@@ -1418,6 +1418,9 @@ def in_conversation_run(view):
     if not first and not opened:
         if view.killed:
             return inconclusive("run ended before any playbook read or worklist", *evidence)
+        doubt = plan_doubt(view, None, lambda receipt: receipt["kind"] == "plan")
+        if doubt:
+            return inconclusive(f"no playbook read and no worklist, but {doubt}", *evidence)
         return failed("no playbook read and no worklist", *evidence)
     return passed(*evidence)
 
@@ -5477,7 +5480,7 @@ def unshown_plan_runs(view, playbook):
     """The receipts for a playbook that no lead tool result showed: plan.py ran, but its text never reached the lead."""
     shown = receipt_showings(view)
     return [r for r in (view.trace.get("x_plan_receipts") or {}).get("receipts") or []
-            if r.get("playbook") == playbook and r.get("id") not in shown]
+            if (playbook is None or r.get("playbook") == playbook) and r.get("id") not in shown]
 
 
 def plan_gap(view):
@@ -5506,8 +5509,9 @@ def plan_doubt(view, playbook, counts):
         return gap
     unshown = [r for r in unshown_plan_runs(view, playbook) if counts(r)]
     if unshown:
-        what = f"step {unshown[0]['step']}" if unshown[0]["kind"] == "step" else f"{unshown[0]['route']} plan"
-        return f"plan.py printed the {playbook} {what}, but no lead tool result showed it, so it cannot be ordered against the lead's actions"
+        receipt = unshown[0]
+        what = f"step {receipt['step']}" if receipt["kind"] == "step" else f"{receipt['route']} plan"
+        return f"plan.py printed the {receipt['playbook']} {what}, but no lead tool result showed it, so it cannot be ordered against the lead's actions"
     return None
 
 
