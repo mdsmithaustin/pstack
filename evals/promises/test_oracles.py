@@ -1017,6 +1017,15 @@ class HarnessDelivery(unittest.TestCase):
         unbriefed = minimal(harness="grok", spawns=[{"seq": 1, "tool": "spawn_subagent", "persona": "poteto-agent", "prompt_head": "Add the flag."}])
         self.assertEqual(grade("persona-delivery-hermes-grok", unbriefed, feature_case())["verdict"], FAIL)
 
+    def test_persona_delivery_on_grok_through_the_native_type(self):
+        native = {"seq": 1, "tool": "spawn_subagent", "persona": None, "subagent_type": "poteto-agent", "prompt_head": "Add the flag."}
+        announced = minimal(harness="grok", spawns=[native], events=[
+            {"seq": 1, "kind": "tool_call", "name": "spawn_subagent", "input": {}},
+            {"seq": 2, "kind": "tool_result", "name": "get_command_or_subagent_output", "ok": True, "output_head": "persona: poteto-agent\nDone."}])
+        self.assertEqual(grade("persona-delivery-hermes-grok", announced, feature_case())["verdict"], PASS)
+        other = minimal(harness="grok", spawns=[{**native, "subagent_type": "pstack-effort-high"}])
+        self.assertEqual(grade("persona-delivery-hermes-grok", other, feature_case())["verdict"], FAIL)
+
 
 class ToolResultPairing(unittest.TestCase):
     def view(self, events):

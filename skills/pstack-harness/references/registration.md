@@ -36,7 +36,7 @@ python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness base directory>/..}/pstack-harnes
 
 Failure signal: nonzero exit when any requested native file is missing, outdated, conflicting, or invalid. Claude Code uses `--harness claude-code`. For a user registration, use `--user` instead of `--project` and set `PSTACK_AGENT_DESTINATION` to the chosen absolute user home, as for install.
 
-Hermes supports `check --harness hermes` with an explicit project or user root and has no native registration. Grok Build has no `--harness grok` registration. Both get the complete briefing per the [persona contract](named-roles.md).
+Hermes supports `check --harness hermes` with an explicit project or user root and has no native registration. Grok Build has no `--harness grok` registration, and on 1.0.70 it loads the agents of a Claude Code registration. Both follow the [persona contract](named-roles.md).
 
 ## Command results
 

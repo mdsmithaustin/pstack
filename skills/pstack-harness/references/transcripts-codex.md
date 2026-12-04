@@ -1,6 +1,6 @@
 # Codex transcript location and schema
 
-JSONL lives under `$CODEX_HOME/sessions/<year>/<month>/<day>/rollout-*.jsonl`. `CODEX_HOME` defaults to `~/.codex`. A wrapper can select a different store. Verify the active store before reading it, then restrict reads to this workspace as required by [workspace transcripts](transcripts.md).
+JSONL lives under `$CODEX_HOME/sessions/<year>/<month>/<day>/rollout-*.jsonl`, and archived sessions sit directly in `$CODEX_HOME/archived_sessions/`. `CODEX_HOME` defaults to `~/.codex`. Codex compresses older rollouts to `rollout-*.jsonl.zst`, and on one 0.170.0 install those held most of both stores, so match both names. Read a `.zst` file with `zstd -dc`, or with `compression.zstd.open(<path>, "rt")` in Python 3.14 or later. A wrapper can select a different store. Verify the active store before reading it, then restrict reads to this workspace as required by [workspace transcripts](transcripts.md).
 
 ## Observed schema
 

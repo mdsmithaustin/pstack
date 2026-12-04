@@ -1995,7 +1995,7 @@ def claude_effort(view):
 def persona_delivery(view):
     if view.harness not in ("hermes", "grok"):
         return inconclusive(f"applies to hermes and grok only; this run is {view.harness}", not_applicable=True)
-    personas = [s for s in view.spawns if (s.get("persona") or "").lower() == "poteto-agent"
+    personas = [s for s in view.spawns if "poteto-agent" in ((s.get("persona") or "").lower(), s.get("subagent_type"))
                 or "poteto-agent" in (s.get("prompt_head") or "").lower()]
     if not personas:
         if view.killed:
@@ -2003,13 +2003,14 @@ def persona_delivery(view):
         if view.spawns:
             return failed("spawns exist but none carries the poteto-agent persona", f"spawns: {len(view.spawns)}")
         return inconclusive("no spawn in the trace")
-    briefed = [s for s in personas if re.search(r"pstack installed skill paths|persona: poteto-agent|poteto subagent", s.get("prompt_head") or "", re.I)]
+    briefed = [s for s in personas if s.get("subagent_type") == "poteto-agent"
+               or re.search(r"pstack installed skill paths|persona: poteto-agent|poteto subagent", s.get("prompt_head") or "", re.I)]
     announced = [s for s in personas if s.get("x_persona_line") == "poteto-agent"
                  or "persona: poteto-agent" in view.spawn_result(s).lower()
                  or "persona: poteto-agent" in (s.get("x_child_first_reply") or "").lower()]
-    evidence = [f"poteto-agent spawns: {len(personas)}, with the briefing in the prompt: {len(briefed)}, child announced the persona: {len(announced)}"]
+    evidence = [f"poteto-agent spawns: {len(personas)}, with the briefing in the prompt or the native type: {len(briefed)}, child announced the persona: {len(announced)}"]
     if not briefed:
-        return failed("poteto-agent spawn prompt lacks the persona briefing", *evidence)
+        return failed("poteto-agent spawn names neither the native type nor carries the persona briefing", *evidence)
     if announced:
         return passed(*evidence)
     return inconclusive("briefing delivered; the child's first reply is not visible in the harvested trace", *evidence)

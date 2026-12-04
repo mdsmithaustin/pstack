@@ -36,3 +36,5 @@ See the [effort table above](#claude-code-adapter). A spawn with an `inherit-par
 ## Writer isolation
 
 Per the Claude Code worktree docs read on 2026-11-12, a subagent's `isolation: worktree` branches from the repository's default branch unless the `worktree.baseRef` setting is `head`. So whenever a writer must start from any other commit, pushed or not, such as your branch or a parent PR's branch, make its worktree with `git worktree add` at the commit its brief names.
+
+On 2.1.334, `isolation: worktree` puts the child's worktree under `.claude/worktrees/` in the checkout. If the repository does not ignore `.claude/worktrees/`, append it to `"$(git rev-parse --git-common-dir)/info/exclude"` before the spawn. Otherwise the worktree shows as untracked, and `save-diff.py` exits 1 when you read your own diff.

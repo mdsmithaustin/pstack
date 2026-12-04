@@ -689,7 +689,7 @@
   },
   "budget-labels-set-effort": {
    "check": "static",
-   "claim": "The shipped flat lines write no effort except `routine`, which writes `medium`, so those roles run at the session effort on Grok Build, while the `## claude-code` and `## codex` sections pin their own: medium, high, or xhigh by role on Claude Code. `default` keeps them. `unlimited`, `large`, `medium`, and `small` write max, xhigh, high, or medium on every entry that names a model, which overrides the session effort in either direction on Claude Code and Codex. Grok Build's spawn takes no effort, so every role there runs at the session effort.",
+   "claim": "The shipped flat lines write no effort except `routine`, which writes `medium`, so those roles run at the session effort on Grok Build, while the `## claude-code` and `## codex` sections pin their own: medium, high, or xhigh by role on Claude Code. `default` keeps them. `unlimited`, `large`, `medium`, and `small` write max, xhigh, high, or medium on every entry that names a model, which overrides the session effort in either direction on Claude Code and Codex. Grok Build's spawn takes no effort, so there a written effort reaches a role only through a `pstack-effort-<level>` agent, and every other role runs at the session effort.",
    "evidence": [
     {
      "file": "skills/setup-pstack/examples/pstack-models.md",
@@ -713,7 +713,7 @@
     },
     {
      "file": "skills/pstack-harness/references/grok.md",
-     "quote": "The spawn takes no effort, so a resolved level runs at the session effort and [role resolution step 5](roles.md#spawn-a-role) reports it."
+     "quote": "The spawn takes no effort field, so only a `pstack-effort-<level>` agent type carries a resolved level"
     },
     {
      "file": "skills/setup-pstack/examples/pstack-models.md",
@@ -2821,7 +2821,7 @@
   },
   "persona-delivery-hermes-grok": {
    "check": "live",
-   "claim": "On Hermes the poteto-agent briefing reaches the delegate through delegation context and on Grok Build through each spawn prompt, and the child announces `persona: poteto-agent`.",
+   "claim": "On Hermes the poteto-agent briefing reaches the delegate through delegation context and on Grok Build through the native `poteto-agent` type or each spawn prompt, and the child announces `persona: poteto-agent`.",
    "harness_sensitive": true,
    "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; Grade applicable persona delivery to Hermes and Grok delegates. A Feature record may be compact or full.",
    "owners": [
@@ -5753,15 +5753,6 @@
    ],
    "text": "The UI bullet above hides a real requirement."
   },
-  "1cfa2c341588": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "persona-delivery-hermes-grok",
-   "sources": [
-    "port"
-   ],
-   "text": "Hermes uses persona briefings through delegation context, and Grok Build gets them in each spawn prompt."
-  },
   "1d21f306c413": {
    "class": "promise",
    "file": "01-setup.md",
@@ -6332,6 +6323,15 @@
     "port"
    ],
    "text": "Watch the todo list, or the numbered list in chat that `/poteto-mode` requires when the task tools are off."
+  },
+  "2bc7dfecf706": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "budget-labels-set-effort",
+   "sources": [
+    "port"
+   ],
+   "text": "Grok Build's spawn tool takes no effort, so there a written effort reaches a role only through the effort agents of a Claude Code registration, and every other role runs at your session effort."
   },
   "2bfd37e5c3be": {
    "class": "context",
@@ -7559,6 +7559,15 @@
     "port"
    ],
    "text": "The contract above drives one task to one finish condition."
+  },
+  "4aa7ad3a1475": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "persona-delivery-hermes-grok",
+   "sources": [
+    "port"
+   ],
+   "text": "Hermes uses persona briefings through delegation context, and Grok Build uses the agents of a Claude Code registration or, without one, gets the briefings in each spawn prompt."
   },
   "4b079863fa47": {
    "class": "promise",
@@ -14436,15 +14445,6 @@
     "upstream"
    ],
    "text": "`/interrogate` drops every finding a run does not prove, so a plan with no code behind it gives them little to break."
-  },
-  "f87f981bda52": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
-   "sources": [
-    "port"
-   ],
-   "text": "Grok Build's spawn tool takes no effort, so there every role runs at your session effort, whatever the file writes."
   },
   "f8a8dadca760": {
    "class": "context",
