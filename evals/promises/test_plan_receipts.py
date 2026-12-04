@@ -10,10 +10,12 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import plan_receipts
+
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "skills" / "poteto-mode" / "scripts" / "plan.py"
 MANIFEST = json.loads((PLAN.parents[1] / "routes.json").read_text(encoding="utf-8"))
-ENV = "PSTACK_PLAN_RECEIPTS"
+ENV = plan_receipts.ENV
 EVIDENCE = {"consequence": "text path untouched, read __main__.py", "reach": "one entry point, found by grep",
             "uncertainty": "the request states the flag and output", "complexity": "git log shows one commit on the file",
             "reversibility": "additive flag, a revert restores it"}
@@ -137,6 +139,168 @@ class PlanScriptLeavesReceipts(unittest.TestCase):
         self.assertEqual((done.stdout, done.returncode), (expected.stdout, expected.returncode))
         self.assertEqual(done.stderr, expected.stderr + "plan.py: receipt not written: Permission denied\n")
         self.assertEqual(list(self.receipts.iterdir()), [])
+
+
+def plan_args(project, playbook="feature", route="standard"):
+    return [playbook, "--harness", "claude-code", "--project", str(project), *facts(route)]
+
+
+class Receipted(unittest.TestCase):
+    """A temporary run directory whose plan.py calls leave real receipts."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.tmp = Path(temp.name).resolve()
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+        self.receipts = plan_receipts.receipt_dir(self.tmp)
+        self.receipts.mkdir(parents=True)
+
+    def plan(self, args, receipted=True):
+        done = run_plan(args, self.receipts if receipted else None)
+        self.assertIn(done.returncode, (0, 3), done.stderr)
+        return done.stdout
+
+    def matcher(self):
+        collected = plan_receipts.collect(self.receipts)
+        self.assertEqual((collected.state, collected.refused), ("ok", []))
+        return plan_receipts.Matcher(collected.receipts), collected.receipts
+
+
+class Matching(Receipted):
+    def seen(self, fields):
+        return [(s["id"], s["coverage"], s.get("repeat", False)) for s in fields.get("plan_seen", [])]
+
+    def test_a_plan_shown_whole_inline_or_after_other_output_is_seen_in_full(self):
+        out = self.plan(plan_args(self.project))
+        matcher, [receipt] = self.matcher()
+        for output in (out, "abc1234 feat: earlier commit\n" + out + "exit 0\n"):
+            with self.subTest(output=output[:20]):
+                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", output != out)])
+
+    def test_gutters_crlf_and_trailing_spaces_still_show_the_plan(self):
+        out = self.plan(plan_args(self.project))
+        lines = out.rstrip("\n").split("\n")
+        shapes = {f"cat -n {fmt!r}": "\n".join(fmt.format(n) + line for n, line in enumerate(lines, 1))
+                  for fmt in ("{:6}\t", "{}\t", "{:6}|", "{}:", "{}-")}
+        shapes["crlf"] = out.replace("\n", "\r\n")
+        shapes["trailing spaces"] = "\n".join(line + "  " for line in lines)
+        for name, output in shapes.items():
+            with self.subTest(name):
+                matcher, [receipt] = self.matcher()
+                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", False)])
+
+    def test_json_wrapped_results_show_the_plan_inside_a_string_leaf(self):
+        out = self.plan(plan_args(self.project))
+        numbered = "\n".join(f"{n:6}|{line}" for n, line in enumerate(out.split("\n"), 1))
+        shapes = {"hermes terminal": json.dumps({"output": out, "exit_code": 0, "error": None}),
+                  "hermes read_file": json.dumps({"content": numbered, "total_lines": 60}),
+                  "codex exec": json.dumps({"value": {"output": out, "exit_code": 0}}),
+                  "codex exec relayed": json.dumps([{"type": "input_text", "text": json.dumps({"output": out, "exit_code": 0})}])}
+        for name, output in shapes.items():
+            with self.subTest(name):
+                matcher, [receipt] = self.matcher()
+                self.assertEqual(self.seen(matcher.fields(output)), [(receipt["id"], "full", False)])
+
+    def test_a_middle_cut_that_keeps_the_header_shows_the_head_and_a_tail_or_banner_alone_shows_nothing(self):
+        out = self.plan(plan_args(self.project))
+        lines = out.rstrip("\n").split("\n")
+        cut = "\n".join(lines[:9] + ["…4021 tokens truncated…"] + lines[-4:])
+        matcher, [receipt] = self.matcher()
+        self.assertEqual(self.seen(matcher.fields(cut)), [(receipt["id"], "head", False)])
+        for name, output in (("tail", "\n".join(lines[8:])), ("banner", lines[0]), ("banner and route", "\n".join(lines[:2]))):
+            with self.subTest(name):
+                fields = self.matcher()[0].fields(output)
+                self.assertEqual(self.seen(fields), [])
+                self.assertEqual(fields.get("plan_unbacked"), None if name == "tail" else ["feature"])
+
+    def test_a_saved_plan_with_the_same_banner_and_another_route_or_facts_is_not_this_runs_plan(self):
+        self.plan(plan_args(self.project, route="standard"))
+        for route in ("lightweight", "intensive"):
+            with self.subTest(route=route):
+                other = self.plan(plan_args(self.project, route=route), receipted=False)
+                fields = self.matcher()[0].fields(other)
+                self.assertEqual((self.seen(fields), fields.get("plan_unbacked")), ([], ["feature"]))
+
+    def test_identical_receipts_are_shown_one_to_one_and_a_surplus_showing_repeats_the_first(self):
+        out = self.plan(plan_args(self.project))
+        self.assertEqual(self.plan(plan_args(self.project)), out)
+        matcher, receipts = self.matcher()
+        first, second = (r["id"] for r in receipts)
+        self.assertEqual([self.seen(matcher.fields(out)) for _ in range(3)],
+                         [[(first, "full", False)], [(second, "full", False)], [(first, "full", True)]])
+
+    def test_a_head_shared_by_two_receipts_goes_to_the_one_whose_whole_text_shows(self):
+        bare = self.plan(plan_args(self.project))
+        subprocess.run(["git", "init", "-q", str(self.project)], check=True)
+        repo = self.plan(plan_args(self.project))
+        self.assertNotEqual(bare, repo)
+        matcher, receipts = self.matcher()
+        self.assertEqual(self.seen(matcher.fields(repo)), [(receipts[1]["id"], "full", False)])
+        self.assertEqual(self.seen(matcher.fields(bare)), [(receipts[0]["id"], "full", False)])
+
+    def test_two_plans_in_one_output_are_seen_in_printed_order(self):
+        bug = self.plan(plan_args(self.project, "bug-fix"))
+        feature = self.plan(plan_args(self.project))
+        matcher, receipts = self.matcher()
+        by_playbook = {r["playbook"]: r["id"] for r in receipts}
+        fields = matcher.fields(feature + bug)
+        self.assertEqual([(s["id"], s["at"]) for s in fields["plan_seen"]], [(by_playbook["feature"], 0), (by_playbook["bug-fix"], 1)])
+        self.assertNotIn("plan_unbacked", fields)
+
+    def test_a_step_shows_only_whole_and_a_json_plan_shows_through_its_route_key(self):
+        step = self.plan(["feature", "--step", first_step("feature"), "--route", "standard"])
+        plan = self.plan([*plan_args(self.project), "--json"])
+        matcher, receipts = self.matcher()
+        ids = {r["kind"]: r["id"] for r in receipts}
+        self.assertEqual(self.seen(matcher.fields(step)), [(ids["step"], "full", False)])
+        self.assertEqual(self.seen(matcher.fields(step.rstrip("\n").rsplit("\n", 1)[0])), [])
+        lines = plan.split("\n")
+        through_route = next(i for i, line in enumerate(lines) if line.startswith('  "route": '))
+        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route + 1]))), [(ids["plan"], "head", False)])
+        self.assertEqual(self.seen(self.matcher()[0].fields("\n".join(lines[:through_route]))), [])
+
+    def test_the_write_failure_notice_is_stamped(self):
+        fields = plan_receipts.Matcher([]).fields("playbook: feature (x)\nplan.py: receipt not written: Permission denied\n")
+        self.assertEqual(fields, {"plan_unbacked": ["feature"], "plan_notice": True})
+
+
+class Collecting(Receipted):
+    def test_each_bad_entry_is_refused_and_the_rest_are_kept(self):
+        self.plan(plan_args(self.project))
+        [good] = receipts_in(self.receipts)
+        receipt = json.loads(good.read_text(encoding="utf-8"))
+
+        def plant(name, value):
+            (self.receipts / name).write_text(value if isinstance(value, str) else json.dumps(value))
+
+        plant(".half-written.tmp", "{")
+        plant("00-bad-digest.json", receipt | {"id": "00-bad-digest", "stdout": "playbook: forged"})
+        plant("01-extra.json", receipt | {"id": "01-extra", "note": 1})
+        plant("02-renamed.json", receipt)
+        plant("03-not-json.json", "playbook: feature")
+        plant("04-big.json", " " * (plan_receipts.MAX_BYTES + 1))
+        plant("05-schema.json", receipt | {"id": "05-schema", "schema": 2})
+        plant("06-bool-exit.json", receipt | {"id": "06-bool-exit", "exit": False})
+        (self.receipts / "07-link.json").symlink_to(good)
+        plant("08-hard.json", receipt | {"id": "08-hard"})
+        os.link(self.receipts / "08-hard.json", self.tmp / "second-name")
+        collected = plan_receipts.collect(self.receipts)
+        self.assertEqual(collected.state, "ok")
+        self.assertEqual([r["id"] for r in collected.receipts], [receipt["id"]])
+        self.assertEqual([entry.split(":")[0] for entry in collected.refused],
+                         ["00-bad-digest.json", "01-extra.json", "02-renamed.json", "03-not-json.json", "04-big.json",
+                          "05-schema.json", "06-bool-exit.json", "07-link.json", "08-hard.json"])
+
+    def test_a_missing_directory_and_the_trace_record(self):
+        self.assertEqual(plan_receipts.collect(self.tmp / "absent"), plan_receipts.Collected("missing", [], []))
+        out = self.plan(plan_args(self.project))
+        record = plan_receipts.trace_record(plan_receipts.collect(self.receipts))
+        [kept] = record["receipts"]
+        self.assertEqual((record["schema"], record["dir"], record["refused"]), (1, "ok", []))
+        self.assertNotIn("stdout", kept)
+        self.assertEqual((kept["kind"], kept["route"], kept["lines"]), ("plan", "standard", len(out.rstrip("\n").split("\n"))))
 
 
 if __name__ == "__main__":
