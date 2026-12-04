@@ -363,16 +363,14 @@ def todo_merges(args):
 
 
 def todo_snapshot(args, previous):
-    merged = {t["id"]: dict(t) for t in previous} if todo_merges(args) else {}
-    order = list(merged) if todo_merges(args) else []
+    merged = {todo.get("id") or object(): dict(todo) for todo in previous} if todo_merges(args) else {}
     for todo in args.get("todos") or []:
         key = todo.get("id") or object()
         if key in merged:
             merged[key].update({k: v for k, v in todo.items() if v is not None})
         else:
             merged[key] = dict(todo)
-            order.append(key)
-    return [merged[k] for k in order]
+    return list(merged.values())
 
 
 def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):

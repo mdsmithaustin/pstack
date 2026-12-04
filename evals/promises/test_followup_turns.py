@@ -535,6 +535,16 @@ class RoundTwoFindings(unittest.TestCase):
         self.assertEqual([(i["text"], i["state"]) for i in parsed["worklist"][-1]["items"]],
                          [("Feature opening", "completed"), ("Build and prove", "in progress")])
 
+    def test_grok_snapshot_keeps_idless_items_across_merges(self):
+        result, parsed = self.grok_turn([
+            {"todos": [{"content": "b: Build", "status": "pending"}]},
+            {"todos": [{"content": "b: Prove", "status": "pending"}]},
+        ])
+        self.assertEqual([(i["text"], i["state"]) for i in parsed["worklist"][-1]["items"]],
+                         [("Feature opening", "completed"), ("Build and prove", "completed"),
+                          ("b: Build", "pending"), ("b: Prove", "pending")])
+        self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
     def hermes_turn(self, args, full):
         """Grade a Hermes follow-up whose second turn prints the plan, calls `todo_list`, then patches a file."""
         done = [{"id": "1", "content": "Feature opening", "status": "completed"},
