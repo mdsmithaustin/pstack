@@ -1,7 +1,10 @@
 """Shipped commands that name PSTACK_SKILLS_ROOT still run when it is unset, by falling back to the owning skill's base directory."""
+import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-(<[^>]+>/\.\.)\}\}?(/[^\"\s`\\]*)")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
+SHELLS = [argv for argv in (["bash", "--norc", "-c"], ["/bin/sh", "-c"], ["zsh", "-f", "-c"], ["dash", "-c"])
+          if shutil.which(argv[0])]
 
 
 def shipped_files():
@@ -24,6 +29,24 @@ def fallbacks():
         owner = path.relative_to(SKILLS).parts[0]
         found += [(path, owner, *match) for match in FALLBACK.findall(path.read_text(encoding="utf-8"))]
     return found
+
+
+def lone_link_install(tmp, owner):
+    """Install every skill as its own symlink, except owner, whose link points into a directory without its siblings."""
+    root = tmp / "installed skills"
+    root.mkdir(parents=True)
+    for skill in SKILLS.iterdir():
+        if skill.is_dir() and skill.name != owner:
+            (root / skill.name).symlink_to(skill, target_is_directory=True)
+    payload = tmp / "payload dir" / owner
+    shutil.copytree(SKILLS / owner, payload, ignore=shutil.ignore_patterns("node_modules"))
+    (root / owner).symlink_to(payload, target_is_directory=True)
+    return root
+
+
+def fill(word, root, owner):
+    """The default as an agent fills it from the logical path the harness gives for the owning skill."""
+    return word.replace(f"<{owner} base directory>", str(root / owner))
 
 
 def env(**values):
@@ -52,6 +75,36 @@ class SkillsRootFallback(unittest.TestCase):
                 done = expand(f"{SKILLS / owner}/..", tail)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertTrue(Path(done.stdout).is_file(), done.stdout)
+
+    def test_each_fallback_reaches_the_installed_sibling_when_its_skill_is_linked_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            roots = {}
+            for path, owner, word, tail in fallbacks():
+                if "{" in tail:
+                    continue
+                if owner not in roots:
+                    roots[owner] = lone_link_install(Path(tmp) / owner, owner)
+                default = fill(word, roots[owner], owner)
+                for shell in SHELLS:
+                    with self.subTest(file=path.relative_to(ROOT).as_posix(), tail=tail, shell=shell[0]):
+                        done = subprocess.run(shell + [f'cat -- "${{PSTACK_SKILLS_ROOT:-{default}}}{tail}"'],
+                                              capture_output=True, text=True, cwd=tmp, env=env())
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        self.assertEqual(done.stdout, (SKILLS / tail.lstrip("/")).read_text(encoding="utf-8"))
+
+    def test_the_preserve_gate_runs_when_poteto_mode_is_linked_alone(self):
+        gate = next(gate["run"] for gate in json.loads((SKILLS / "poteto-mode/routes.json").read_text(encoding="utf-8"))["gates"]
+                    if gate["id"] == "preserve")
+        word = FALLBACK.search(gate).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lone_link_install(Path(tmp), "poteto-mode")
+            command = (gate.replace(word, fill(word, root, "poteto-mode"))
+                       .replace("--since <start commit>", "--help").replace("python3", f'"{sys.executable}"', 1))
+            for shell in SHELLS:
+                with self.subTest(shell=shell[0]):
+                    done = subprocess.run(shell + [command], capture_output=True, text=True, cwd=tmp, env=env())
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn("usage: preserve.py", done.stdout)
 
     def test_the_persona_brief_runs_from_another_directory_with_the_root_unset(self):
         doc = (SKILLS / "pstack-harness/references/named-roles.md").read_text(encoding="utf-8")
