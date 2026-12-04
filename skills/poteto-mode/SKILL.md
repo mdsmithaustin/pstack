@@ -32,7 +32,7 @@ The plan is not the worklist. Create the worklist in pstack-harness's carrier fr
 
 The endpoint the user or host states governs. Without one, the plan prints the default.
 - Up to that endpoint, run the commit, push, and PR steps without being asked. In an existing repository, commit on a branch off trunk. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
-- Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
+- Skip a step only where its own text allows it, the user says no, it lies past the endpoint, the project lacks what it needs, such as a git remote, or the task re-matches under task triggers. A skip waives only the actions its reason rules out.
 - Another review pass needs a named unresolved concern.
 
 - **Plan only.** Use Multi-phase plan alone, even if the user steps away. `playbooks/multi-phase-plan.md`.
