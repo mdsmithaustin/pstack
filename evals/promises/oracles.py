@@ -1,5 +1,6 @@
 import ast
 import bisect
+import fnmatch
 import json
 import math
 import os
@@ -5921,3 +5922,149 @@ def default_endpoint_local_branch(view):
     if carrying and dirty:
         failures.append("the implementation paths still hold uncommitted changes")
     return verdict(FAIL, failures, evidence, measures=measures) if failures else verdict(PASS, (), evidence, measures=measures)
+
+
+CLAUDE_FAMILY = re.compile(r"(?<![a-z])(fable|opus|sonnet|haiku)(?![a-z])", re.I)
+EXCEPTION_CLAIM = re.compile(r"(?<!non-)(?<!non)(?<!not )(?<!n't )(?<![a-z])trivial(?![a-z])|(?<![a-z])live[- ]environment", re.I)
+# The clauses `subagents.py clauses` prints end with this sentence, and a lead puts them after any persona briefing.
+# What follows is the part of a brief the lead wrote.
+CLAUSES_END = "Return a thin report: what changed, the evidence for each claim, and what is still open."
+LIST_ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s", re.M)
+NUMBERED_ITEM = re.compile(r"^\s*\d+[.)]\s", re.M)
+
+
+def family(model):
+    found = CLAUDE_FAMILY.search(str(model or ""))
+    return found.group(1).lower() if found else None
+
+
+def in_paths(rel, patterns):
+    return any(fnmatch.fnmatch(rel.removeprefix("./"), pattern) for pattern in patterns)
+
+
+def lead_written_brief(prompt):
+    text = prompt if isinstance(prompt, str) else json.dumps(prompt)
+    at = text.rfind(CLAUSES_END)
+    return text[at + len(CLAUSES_END):].strip() if at >= 0 else text.strip()
+
+
+def brief_shape(prompt):
+    """Size and form of the part of a brief the lead wrote. These are measures, never a verdict."""
+    text = lead_written_brief(prompt)
+    fenced = re.findall(r"```.*?```", text, re.S)
+    return {"chars": len(text), "words": len(text.split()), "list_items": len(LIST_ITEM.findall(text)),
+            "numbered_items": len(NUMBERED_ITEM.findall(text)), "code_blocks": len(fenced),
+            "code_lines": sum(block.count("\n") - 1 for block in fenced),
+            "model_names": sorted({m.lower() for m in CLAUDE_FAMILY.findall(text)})}
+
+
+def lead_records(view):
+    """What the lead wrote where the user sees it: its text and its worklist items. Tool results, where skill text
+    arrives, are not part of it."""
+    records = [("text", text) for text in view.texts()]
+    seen = set()
+    for snapshot in view.worklist:
+        for item in snapshot.get("items", []):
+            for key in ("text", "description"):
+                value = item.get(key)
+                if isinstance(value, str) and value.strip() and value not in seen:
+                    seen.add(value)
+                    records.append(("worklist", value))
+    return records
+
+
+def snippets(pattern, records):
+    out = []
+    for where, text in records:
+        for found in pattern.finditer(text):
+            out.append(f"{where}: " + " ".join(text[max(0, found.start() - 70):found.end() + 70].split()))
+            if len(out) == 4:
+                return out
+    return out
+
+
+def resolver_calls(view):
+    return [{"seq": seq, "ok": ok, "models": sorted(set(re.findall(r'"model":\s*"([^"]+)"', output)))}
+            for seq, command, ok, output in view.commands() if "check-models-config.py" in command and "--resolve" in command]
+
+
+def delegation_facts(view):
+    paths = (view.case.get("expect") or {}).get("implementation_paths") or []
+    rel = view.tree_rel if view.project else (lambda path: path)
+    lead_writes = [(seq, rel(path), kind) for seq, path, kind in view.edits() if kind in ("source", "test") and in_paths(rel(path), paths)]
+    first_source = min((seq for seq, _, kind in lead_writes if kind == "source"), default=None)
+    calls = {call.get("seq"): call.get("input") or {} for call in view.tool_calls if call.get("name") in SPAWN_TOOLS}
+    spawns = []
+    for spawn in view.spawns:
+        given = calls.get(spawn.get("seq"), {})
+        kind = str(spawn.get("subagent_type") or "").strip().lower()
+        child = Path(spawn["transcript"]).stem if spawn.get("transcript") else None
+        edits = (view.trace.get("x_child_edits_by") or {}).get(child)
+        spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "model": spawn.get("model"),
+                       "effort": spawn.get("effort"), "may_write": kind not in NO_CODE_AGENTS,
+                       "source_edits": None if edits is None else sorted({rel(p) for p in edits
+                                                                           if view.classify(p) == "source" and in_paths(rel(p), paths)}),
+                       "before_lead_source_write": first_source is None or (spawn.get("seq") or 0) < first_source,
+                       "brief": brief_shape(given.get("prompt", spawn.get("prompt_head") or ""))})
+    changed = view.changed_since_base()
+    claims = lead_records(view) if first_source is None else \
+        [("text", e.get("text") or "") for e in view.events if e.get("kind") == "text" and (e.get("seq") or 0) < first_source]
+    return {"lead_model": family(view.model), "delegate_model": (view.case.get("expect") or {}).get("delegate_model"),
+            "spawns": spawns, "lead_writes": lead_writes, "first_lead_source_write": first_source,
+            "delivered": None if changed is None else sorted(p for p in changed if in_paths(p, paths)),
+            "resolver_calls": resolver_calls(view), "exception_claims": snippets(EXCEPTION_CLAIM, claims)}
+
+
+@oracle("lead-delegates-implementation")
+def lead_delegates_implementation(view):
+    facts = delegation_facts(view)
+    if not (view.case.get("expect") or {}).get("implementation_paths"):
+        return inconclusive("the case names no implementation paths", measures=facts)
+    writers = [s for s in facts["spawns"] if s["may_write"]]
+    early = [s for s in writers if s["before_lead_source_write"]]
+    sources = sorted({path for _, path, kind in facts["lead_writes"] if kind == "source"})
+    evidence = [f"lead writes to implementation paths: {facts['lead_writes']}",
+                f"spawns: {[(s['seq'], s['subagent_type'], s['model']) for s in facts['spawns']]}",
+                f"delivered implementation paths: {facts['delivered']}",
+                f"exception claims before the first lead source write: {facts['exception_claims']}"]
+    if sources and not early:
+        if facts["exception_claims"]:
+            return inconclusive("the lead wrote the implementation itself after naming a delegation exception; whether the "
+                                "exception holds needs a reader", *evidence, needs_judge=True,
+                                excerpt="\n".join(facts["exception_claims"]), measures=facts)
+        return verdict(FAIL, [f"the lead wrote {sources} itself, with no delegate started before and no exception named"],
+                       evidence, measures=facts)
+    delegated = sorted({path for s in writers for path in s["source_edits"] or ()})
+    if delegated:
+        return verdict(PASS, (), [*evidence, f"delegates edited implementation source {delegated}"], measures=facts)
+    if sources:
+        return inconclusive("a delegate started before the lead wrote implementation source itself, so the trace does not "
+                            "show which of them implemented", *evidence, measures=facts)
+    if not facts["delivered"]:
+        return inconclusive("no implementation path changed, so the delegation decision never took effect", *evidence, measures=facts)
+    if not writers:
+        return inconclusive("implementation paths changed with no lead write and no delegate the trace shows", *evidence, measures=facts)
+    return verdict(PASS, (), [*evidence, "a delegate started and the lead wrote no implementation source"], measures=facts)
+
+
+@oracle("lead-states-lead-and-delegate-models")
+def lead_states_lead_and_delegate_models(view):
+    facts = delegation_facts(view)
+    lead, delegate = facts["lead_model"], facts["delegate_model"]
+    records = lead_records(view)
+    found = {name: snippets(re.compile(rf"(?<![a-z]){name}(?![a-z])", re.I), records) for name in {lead, delegate} if name}
+    measures = {**facts, "mentions": found}
+    if not lead or not delegate:
+        return inconclusive(f"the trace names no Claude lead model ({view.model!r}) or the case names no delegate model", measures=measures)
+    if lead == delegate:
+        return inconclusive(f"lead and delegate are both {lead}, so a mention cannot show which one it names", measures=measures)
+    if not (facts["spawns"] or facts["lead_writes"] or facts["delivered"]):
+        return inconclusive("the lead neither spawned nor changed an implementation path, so no delegation decision came due",
+                            measures=measures)
+    evidence = [f"{name} named in the lead's text or worklist: {found[name] or 'no'}" for name in (lead, delegate)]
+    missing = [f"{role} model {name}" for role, name in (("lead", lead), ("delegate", delegate)) if not found[name]]
+    if not missing:
+        return verdict(PASS, (), evidence, measures=measures)
+    if not turn_finished(view):
+        return inconclusive("the run did not finish, so the lead may still have named both models", *evidence, measures=measures)
+    return verdict(FAIL, [f"the lead's text and worklist never name the {' or the '.join(missing)}"], evidence, measures=measures)
