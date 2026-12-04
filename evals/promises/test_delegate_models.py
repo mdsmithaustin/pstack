@@ -133,14 +133,22 @@ class Delegates(unittest.TestCase):
 
     def test_a_spawn_without_a_confirmed_rejection_still_leaves_the_lead_write_unread(self):
         call, row = spawn(2)
-        answered = {"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "output_head": "Agent stopped: error"}
-        started = {**row, "transcript": "/s/subagents/agent-a1.jsonl"}
-        for name, result_event, spawn_row, edits in (("child started before the error", {**answered, "ok": False}, started, {"agent-a1": []}),
-                                                     ("successful result, no child record", {**answered, "ok": True}, row, {}),
-                                                     ("no paired result", None, row, {})):
+        shapes = (
+            ("child transcript linked to the spawn", False, {"transcript": "/s/subagents/agent-a1.jsonl"},
+             {"x_child_edits_by": {"agent-a1": []}}),
+            ("child thread linked to the spawn", False, {"x_thread_id": "thread-1"}, {"x_subagents": [{"thread_id": "thread-1"}]}),
+            ("child session linked to the spawn", False, {"x_child_session_id": "session-1"},
+             {"x_subagents": [{"session_id": "session-1"}]}),
+            ("child transcript no spawn claims", False, {}, {"x_child_edits_by": {"agent-a9": ["units/convert.py"]}}),
+            ("child thread no spawn claims", False, {}, {"x_subagents": [{"thread_id": "thread-9"}]}),
+            ("successful result, no child record", True, {}, {}),
+            ("no paired result", None, {}, {}))
+        for name, ok, linked, extra in shapes:
             with self.subTest(name):
-                events = [{**call, "id": "spawn-1"}, lambda r: edit(5, "units/convert.py", r), *filter(None, [result_event])]
-                result = self.grade(events, [spawn_row], x_child_edits_by=edits)
+                answered = [] if ok is None else [{"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "ok": ok,
+                                                   "output_head": "Agent stopped: error"}]
+                events = [{**call, "id": "spawn-1"}, *answered, lambda r: edit(5, "units/convert.py", r)]
+                result = self.grade(events, [{**row, **linked}], **extra)
                 self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
     def test_a_delegate_that_changed_only_tests_has_not_delivered_the_implementation(self):

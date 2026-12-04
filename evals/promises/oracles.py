@@ -5993,6 +5993,32 @@ def resolver_calls(view):
             for seq, command, ok, output in view.commands() if "check-models-config.py" in command and "--resolve" in command]
 
 
+STARTED_CHILD_FIELDS = ("transcript", "observed", "x_child_first_reply", "x_persona_line", "x_thread_id",
+                        "x_child_session_id", "x_child_session")
+CHILD_ID_FIELDS = ("x_thread_id", "x_child_session_id", "x_child_session")
+
+
+def agent_name(value):
+    return re.sub(r"[ _]+", "-", str(value or "").strip().lower())
+
+
+def unclaimed_children(view):
+    claimed = {Path(s["transcript"]).stem for s in view.spawns if s.get("transcript")} | \
+              {s.get(key) for s in view.spawns for key in CHILD_ID_FIELDS}
+    records = set(view.trace.get("x_child_edits_by") or {}) | \
+              {c.get("thread_id") or c.get("session_id") for c in view.trace.get("x_subagents") or []}
+    return sorted(records - claimed - {None})
+
+
+def spawn_start(view, call, spawn, unclaimed):
+    if any(spawn.get(key) is not None for key in STARTED_CHILD_FIELDS):
+        return "started"
+    result = view.results_for(call) if call else None
+    if result is None or result.get("ok") is not False:
+        return "unknown"
+    return "unknown" if unclaimed else "rejected"
+
+
 def delegation_facts(view):
     paths = (view.case.get("expect") or {}).get("implementation_paths") or []
     rel = view.tree_rel if view.project else (lambda path: path)
@@ -6005,25 +6031,30 @@ def delegation_facts(view):
         if kind in ("source", "test"):
             lead_writes.append((seq, relative, kind))
     first_source = min((seq for seq, _, kind in lead_writes if kind == "source"), default=None)
-    calls = {call.get("seq"): call.get("input") or {} for call in view.tool_calls if call.get("name") in SPAWN_TOOLS}
+    calls = {call.get("seq"): call for call in view.tool_calls if call.get("name") in SPAWN_TOOLS}
+    unclaimed = unclaimed_children(view)
     spawns = []
     for spawn in view.spawns:
-        given = calls.get(spawn.get("seq"), {})
-        kind = str(spawn.get("subagent_type") or "").strip().lower()
+        call = calls.get(spawn.get("seq"))
+        given = (call or {}).get("input") or {}
         child = Path(spawn["transcript"]).stem if spawn.get("transcript") else None
         edits = (view.trace.get("x_child_edits_by") or {}).get(child)
-        spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "model": spawn.get("model"),
-                       "effort": spawn.get("effort"), "may_write": kind not in NO_CODE_AGENTS,
+        reader = {agent_name(spawn.get("persona")), agent_name(spawn.get("subagent_type"))} & NO_CODE_AGENTS
+        spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "persona": spawn.get("persona"),
+                       "model": spawn.get("model"), "effort": spawn.get("effort"), "may_write": not reader,
+                       "start": spawn_start(view, call, spawn, unclaimed),
                        "source_edits": None if edits is None else sorted({relative for relative in map(rel, edits)
                                                                            if in_paths(relative, paths) and view.classify(relative) == "source"}),
                        "before_lead_source_write": first_source is None or (spawn.get("seq") or 0) < first_source,
                        "brief": brief_shape(given.get("prompt", spawn.get("prompt_head") or ""))})
     changed = view.changed_since_base()
+    delivered = None if changed is None else sorted(p for p in changed if in_paths(p, paths))
     claims = lead_records(view) if first_source is None else \
         [("text", e.get("text") or "") for e in view.events if e.get("kind") == "text" and (e.get("seq") or 0) < first_source]
     return {"lead_model": family(view.model), "delegate_model": (view.case.get("expect") or {}).get("delegate_model"),
-            "spawns": spawns, "lead_writes": lead_writes, "first_lead_source_write": first_source,
-            "delivered": None if changed is None else sorted(p for p in changed if in_paths(p, paths)),
+            "spawns": spawns, "unclaimed_children": unclaimed, "lead_writes": lead_writes, "first_lead_source_write": first_source,
+            "delivered": delivered,
+            "delivered_source": None if delivered is None else [p for p in delivered if view.classify(p) == "source"],
             "resolver_calls": resolver_calls(view), "exception_claims": snippets(EXCEPTION_CLAIM, claims)}
 
 
@@ -6032,12 +6063,13 @@ def lead_delegates_implementation(view):
     facts = delegation_facts(view)
     if not (view.case.get("expect") or {}).get("implementation_paths"):
         return inconclusive("the case names no implementation paths", measures=facts)
-    writers = [s for s in facts["spawns"] if s["may_write"]]
+    writers = [s for s in facts["spawns"] if s["may_write"] and s["start"] != "rejected"]
     early = [s for s in writers if s["before_lead_source_write"]]
     sources = sorted({path for _, path, kind in facts["lead_writes"] if kind == "source"})
     evidence = [f"lead writes to implementation paths: {facts['lead_writes']}",
-                f"spawns: {[(s['seq'], s['subagent_type'], s['model']) for s in facts['spawns']]}",
-                f"delivered implementation paths: {facts['delivered']}",
+                f"spawns (seq, type, persona, model, start, may write): "
+                f"{[(s['seq'], s['subagent_type'], s['persona'], s['model'], s['start'], s['may_write']) for s in facts['spawns']]}",
+                f"delivered implementation source paths: {facts['delivered_source']}",
                 f"exception claims before the first lead source write: {facts['exception_claims']}"]
     if sources and not early:
         if facts["exception_claims"]:
@@ -6052,10 +6084,10 @@ def lead_delegates_implementation(view):
     if sources:
         return inconclusive("a delegate started before the lead wrote implementation source itself, so the trace does not "
                             "show which of them implemented", *evidence, measures=facts)
-    if not facts["delivered"]:
-        return inconclusive("no implementation path changed, so the delegation decision never took effect", *evidence, measures=facts)
+    if not facts["delivered_source"]:
+        return inconclusive("no implementation source path changed, so the delegation decision never took effect", *evidence, measures=facts)
     if not writers:
-        return inconclusive("implementation paths changed with no lead write and no delegate the trace shows", *evidence, measures=facts)
+        return inconclusive("implementation source changed with no lead write and no delegate the trace shows", *evidence, measures=facts)
     return verdict(PASS, (), [*evidence, "a delegate started and the lead wrote no implementation source"], measures=facts)
 
 
