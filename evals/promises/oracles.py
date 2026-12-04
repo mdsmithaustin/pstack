@@ -63,9 +63,6 @@ READ_TOOLS = {"Read": ("file_path",), "read_file": ("target_file", "path", "file
 SKILL_LOAD_TOOLS = {"skill_view", "Skill"}
 SHELL_TOOLS = {"Bash": "command", "exec_command": "cmd", "terminal": "command",
                "run_terminal_command": "command", "shell": "command", "bash": "command"}
-# The lead tools whose results can show the lead a plan: a shell, the tools that return a background shell's output,
-# a file read, and the code-mode tools, which return what their script chose to. A delegate's reply, a wait, a message,
-# or a skill load never does.
 PLAN_CARRIERS = (frozenset(SHELL_TOOLS) | (frozenset(READ_TOOLS) - SKILL_LOAD_TOOLS)
                  | {"exec", "execute_code", "BashOutput", "write_stdin"})
 READ_VERBS = {"cat", "head", "tail", "sed", "less", "more", "nl", "bat", "awk", "grep", "rg", "python3", "python"}
@@ -5451,9 +5448,7 @@ def echoes_plan_header(command):
 
 
 def plan_calls(view, playbook):
-    """The plan and step prints for a playbook that a lead shell or file-read result showed, in the order they returned. A
-    receipted trace answers from the receipts its adapter matched. A trace from before receipts falls back to reading
-    commands."""
+    """The credited plan and step prints for a playbook, in return order for traces with receipts."""
     record = receipt_record(view.trace)
     if record is None:
         return shell_plan_calls(view, playbook)
@@ -5484,7 +5479,7 @@ def carrier_results(view):
 
 
 def receipt_showings(view):
-    """For each receipt id, the first lead shell or file-read result that showed it and that showing."""
+    """For each receipt id, the first eligible result and its match."""
     first = {}
     for event in carrier_results(view):
         for seen in event.get("plan_seen") or []:

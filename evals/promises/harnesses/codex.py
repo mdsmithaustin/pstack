@@ -578,8 +578,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
             item = payload.get("item") or {}
             itype = item.get("type")
             if itype == "CommandExecution":
-                # A command a code-mode exec script ran carries an id no direct shell call owns. The model saw only what
-                # the script returned, so only a direct call's item is matched against the receipts.
+                # Matching both records for a direct call could consume two receipts for the same printed text.
                 script = shell_script(item.get("command"))
                 item_cwd = Path(str(item.get("cwd", cwd)).removeprefix("file://"))
                 call_id = item.get("id")

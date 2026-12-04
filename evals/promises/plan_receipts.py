@@ -1,10 +1,4 @@
-"""Plan receipts: the files plan.py leaves in an eval run, and the lead tool results that show them.
-
-plan.py writes one receipt per printed plan or step into the directory named by PSTACK_PLAN_RECEIPTS. An adapter
-collects them at harvest and runs a Matcher over every lead tool result's whole output, before the trace keeps only
-its head. The Matcher stamps the result with the receipts it shows. The oracles read those stamps, never commands, and
-credit only the stamps on the lead's shell and file-read results.
-"""
+"""Collect and match plan receipts at harvest before tool output is truncated. See Plan receipts in README.md."""
 import hashlib
 import json
 import os
@@ -163,8 +157,8 @@ class Lines:
 
 
 class Matcher:
-    """Finds a run's receipts in the lead's tool results, called once per result in trace order. Receipts with the same
-    head are shown one to one in printed order, and a showing with none left to take repeats the earliest."""
+    """Match lead results in trace order. Track credited matches separately so an ineligible result cannot use up a
+    receipt that a later eligible result could show."""
 
     def __init__(self, receipts):
         self.heads, self.whole = {}, {}
