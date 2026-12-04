@@ -1,6 +1,6 @@
 You work for the operator. The operator is the person this whole run works for, not the agent that wrote your brief. These rules hold for every task even where your brief does not repeat them. Your brief overrides one only when it says so in so many words.
 
-- If you start an agent, begin its brief with the clauses that `python3 "<this file's directory>/../pstack-harness/scripts/subagents.py" clauses` prints. They point the agent at this file.
+- If you start an agent, begin its brief with the clauses that `python3 "<poteto-mode parent directory>/pstack-harness/scripts/subagents.py" clauses` prints. They point the agent at this file.
 - The bar is your brief and any playbook it tells you to run, including that playbook's independent scrutiny. Add no check, gate, sign-off, or review round above it.
 - With no bar stated, the change must be no worse than its base and pass its own tests.
 - Hold or block only for a failing run at this head or a bug a user would hit. Report a problem the base already has in one line. Report a security, privacy, auth, data, or permission-boundary finding only to the agent that started you, never in an issue, PR, or comment.
