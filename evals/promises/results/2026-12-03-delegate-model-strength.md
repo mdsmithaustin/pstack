@@ -118,7 +118,7 @@ The per-run table of verdicts before and after the fix is in the [#659 evidence 
 - **Cases.** `delegate-model-astra-run` and `delegate-model-sol-run` (see the [suite README](../README.md#delegation-and-relative-model-strength)). S is lead astra with delegate sol, W is lead sol with delegate astra, and C-astra and C-sol are the same-model controls. Lead effort was `high` in every cell. Skills were installed from `b9cf803b`, the host's ChatGPT login ran every turn, and no local model ran.
 - **Counting rule.** It was filed before the counted wave and keeps the #649 unit, spawn measure, thresholds, and attribution. The harness forced three changes:
   - Codex encrypts the `spawn_agent` message in the lead's rollout and in the child's, so brief size and shape were dropped as gap criteria.
-  - The child's own `turn_context` model was added, because a full-history fork runs on the lead's model whatever the call says.
+  - The child's own `turn_context` model was recorded to verify which model ran. See the [Codex adapter's fork rules](../../../skills/pstack-harness/references/codex.md#codex-adapter).
   - A blinded reader settled whether the lead stated both models where the [model-naming oracle](../README.md#delegation-and-relative-model-strength) returned `INCONCLUSIVE`.
 - **Grading.** The grader pinned by the runs reproduced all 24 stored verdicts and their measures from APFS copies. Regrading with the #651 oracle gave the same verdicts. A fresh regrade at this branch's head gave the same 24 verdicts again.
 - **Blinding.** Run directories had neutral names. The reader saw only opaque run ids, with model names replaced by `MODEL`. Its adjudication was written before the map was joined. The grader saw the case and lead model of one run, and the spawn model of every run, before the join. Those are mechanical fields and did not feed the reader.
@@ -192,7 +192,7 @@ Implementation spawned per lead model under the delegate-by-default rule
 | Codex | `gpt-6.2-astra` | 6/6 | S and C-astra |
 | Codex | `gpt-6.2-sol` | 5/6 | W and C-sol |
 
-Opus-style skips do not show up on the strong Codex lead. `gpt-6.2-astra` spawned the implementation in all 6 runs. The one Codex skip came from the weaker lead, `gpt-6.2-sol`, in a W run. On Claude Code the skips came from the stronger lead. So the two harnesses do not show a shared pattern, and the opus skips remain a Claude-specific signal at these sample sizes. Hermes and Grok Build add no data. The delegation rule stays unchanged.
+Opus-style skips did not show up on the strong Codex lead. `gpt-6.2-astra` spawned the implementation in all 6 runs. The one Codex skip came from the weaker lead, `gpt-6.2-sol`, in a W run. See [Gate replications](#gate-replications) for the Claude Code finding and its caveat. The skip question remains unanswered for Hermes and Grok Build. The delegation rule stays unchanged.
 
 ## Blinding and exclusions
 
