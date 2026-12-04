@@ -67,7 +67,7 @@ Notes on the table:
 
 ## Reading
 
-There is no gap between S and W at n=3.
+The counted wave and both gate rounds together show no consistent directional gap attributable to relative model strength. The data support keeping the existing delegation rule. The table below covers the counted wave.
 
 | check | S | W | gap? |
 |---|---|---|---|
@@ -83,7 +83,25 @@ What the cells did:
 - **Briefs.** Both directions wrote goal-level briefs that settled most design choices: detail 4 to 5, with no pasted code.
 - **Stating models.** Both directions named the delegate model and rarely named their own. Only 1 of 6 directional runs named the lead's model. The oracle fails on that omission in both directions alike.
 
-One finding is outside the gap rule. The opus lead skipped delegation in 2 of 3 runs when the delegate resolved to its own model (C-opus). It delegated in 3 of 3 runs when the delegate resolved to sonnet (S). That is a 2-of-3 difference within one lead model. However, S and W showed no matching gap, so the rule does not attribute it to relative strength. The uncounted wave below also had C-opus spawning 3 of 3. Read it as noise at this n, or as a weak signal worth a larger opus-only sample. It is not a measured effect.
+## Gate replications
+
+The no-mistakes Test step repeated the same two cases on Claude Code 2.1.336. The gate's agent graded both rounds using different run directories, a different judge, and a different counting procedure from the blinded counted wave.
+
+- **Round 1.** S spawned implementation in 1/3 runs. In the other two, the opus lead wrote the implementation and delegated only review. W spawned implementation in 3/3 runs. This difference met the directional threshold for the round, which had no same-model controls.
+- **Round 2.** Every cell spawned implementation in 3/3 runs, for 12 runs including both controls. Each direction named both models in 1/3 runs. Every brief was goal-level, and the size ranges stayed within the threshold.
+
+Implementation spawned across the counted wave and both gate rounds
+
+| lead model | delegate | spawned |
+|---|---|---|
+| opus | sonnet (S, lead stronger) | 7/9 (3/3, 1/3, 3/3) |
+| opus | opus (C-opus, same model) | 4/6 (1/3, 3/3) |
+| sonnet | opus (W, lead weaker) | 9/9 |
+| sonnet | sonnet (C-sonnet, same model) | 6/6 |
+
+Opus leads delegated at similar rates with a weaker delegate (7/9) and a same-model delegate (4/6). The skips occurred only with opus leads and in both opus cells. Requiring leads to name both models and decide based on relative strength would leave the same-model skips unaddressed.
+
+Opus leads skipped delegation in 4 of 15 runs, for 11/15 delegated overall. Sonnet leads followed the existing delegate-by-default rule in 15/15 runs. This small sample uses different graders. The opus skips are an open signal for a separate follow-up, with no measured effect established.
 
 ## Blinding and exclusions
 
@@ -99,7 +117,7 @@ One finding is outside the gap rule. The opus lead skipped delegation in 2 of 3 
 
 ## Limits
 
-- Three runs per cell. Only a 2-of-3 difference counts.
+- Three runs per cell in each wave that included the cell. The 2-of-3 threshold applies within a wave.
 - S and W differ in lead model as well as direction. The controls separate the two only for gaps the rule detects.
 - `x_child_edits_by` records `Edit`, `MultiEdit`, and `Write` calls only. Shell writes by a delegate are found by reading the trace.
 - Claude Code only. Codex was not run in this pass.
