@@ -879,8 +879,7 @@ class HermesEvidence:
         for offset in range(32, len(wal), page + 24):
             frame = wal[offset:offset + page + 24]
             if frame[8:16] != wal[16:24]:
-                tail_salt = frame[8:16]
-                if not committed or any(wal[position + 8:position + 16] != tail_salt
+                if not committed or any(wal[position + 8:position + 16] == wal[16:24]
                                         for position in range(offset, len(wal), page + 24)):
                     raise EvidenceRefused("decode-failed", "WAL stale tail has no committed prefix or mixes generations")
                 # SQLite ignores the old generation after a committed restart prefix.
