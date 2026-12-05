@@ -20,6 +20,7 @@ PERSONA_LINE = re.compile(r"^persona: ([\w-]+)[ \t]*$", re.M)
 READ_COMMANDS = {"cat", "head", "tail", "sed", "nl", "less", "more", "awk", "bat", "wc", "grep", "rg", "diff", "cmp"}
 TODO_STATES = {"pending": "pending", "in_progress": "in progress", "completed": "completed"}
 OUTSIDE_READS = {"outside-cwd", "outside-or-uninterpreted", "escape"}
+UNINTERPRETED = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$\w*|`[^`]*`?|[~*?]")
 
 
 def toolsets(run):
@@ -76,16 +77,34 @@ def parse_json(text):
         return None
 
 
+def lexical(path):
+    """path without empty or "." segments, so a leading "//" reads as "/". ".." stays for the inventory walk."""
+    return ("/" if path.startswith("/") else "") + "/".join(part for part in path.split("/") if part not in ("", "."))
+
+
+def literal_tail(record):
+    """The lexical text after the last segment of a read's target that holds a variable, substitution, tilde or glob.
+    It is empty when the target holds none of them or nothing follows it. A relative read's target starts at its cwd."""
+    path, cwd = record["requested"], record["cwd"]
+    if not isinstance(path, str):
+        return ""
+    target = path if path.startswith("/") or not isinstance(cwd, str) else posixpath.join(cwd, path)
+    ends = [found.end() for found in UNINTERPRETED.finditer(target)]
+    cut = target.find("/", max(ends)) if ends else -1
+    return lexical(target[cut + 1:]) if cut >= 0 else ""
+
+
 def classify_path(path, cwd, fixture):
     return _classify_path(path, cwd, fixture)
 
 
 def _classify_path(path, cwd, fixture, shell=False):
     inventory = {entry.components: entry.kind for entry in fixture.entries}
-    root = fixture.original_spelling.rstrip("/")
+    root = lexical(fixture.original_spelling)
     def components(value, patterns=False):
         if not isinstance(value, str):
             return None
+        value = lexical(value)
         if value == root:
             return []
         if not value.startswith(root + "/"):
@@ -165,7 +184,9 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
             if words[:1] == ["cd"] and len(words) > 1:
                 record = classify_path(words[1], base, fixture)
                 evidence.append(record)
-                base = record["spelling"] if record["disposition"] != "unavailable" else ""
+                joined = posixpath.join(base, words[1]) if isinstance(base, str) else ""
+                base = (record["spelling"] if record["disposition"] != "unavailable"
+                        else joined if UNINTERPRETED.search(joined) else "")
                 continue
             if not words or posixpath.basename(words[0]) not in READ_COMMANDS:
                 continue
@@ -417,11 +438,10 @@ def _build_trace(evidence, skills=()):
     trace["x_path_evidence"] = path_evidence
     if unavailable & OUTSIDE_READS:
         trace["x_files_read_incomplete"] = True
-    skill_reads = [text for text in dict.fromkeys(p["requested"] for p in path_evidence if p["disposition"] == "unavailable"
-                                                  and p["reason"] in OUTSIDE_READS and isinstance(p["requested"], str))
-                   if text.endswith("SKILL.md") or "skills" in text.split("/")]
-    if skill_reads:
-        trace["x_uninterpreted_skill_reads"] = skill_reads
+    tails = dict.fromkeys((p["requested"], tail) for p in path_evidence
+                          if p["disposition"] == "unavailable" and p["reason"] in OUTSIDE_READS and (tail := literal_tail(p)))
+    if tails:
+        trace["x_uninterpreted_read_tails"] = [{"requested": requested, "tail": tail} for requested, tail in tails]
     trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"
