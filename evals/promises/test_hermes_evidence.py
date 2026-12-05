@@ -1,4 +1,5 @@
 import json
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -420,10 +421,10 @@ class NativeOwnerControls(_OwnerFixture):
         foreign_first[40:48] = old[16:24]
         with self.assertRaisesRegex(self.custody.EvidenceRefused, "no committed prefix"):
             self.owner._validate_wal(main, bytes(foreign_first))
-        mixed_tail = bytearray(wal)
-        mixed_tail[-512 - 16:-512 - 8] = wal[16:24]
-        with self.assertRaisesRegex(self.custody.EvidenceRefused, "mixes generations"):
-            self.owner._validate_wal(main, bytes(mixed_tail))
+        current_in_tail = bytearray(wal)
+        current_in_tail[-512 - 16:-512 - 8] = wal[16:24]
+        with self.assertRaisesRegex(self.custody.EvidenceRefused, "contains a current-generation frame"):
+            self.owner._validate_wal(main, bytes(current_in_tail))
 
     def test_wal_restarted_several_times_keeps_older_generations_in_its_tail(self):
         import sqlite3
@@ -620,20 +621,28 @@ os._exit(0)
         self.assertIn("pair-incomplete", hermes.build_trace(incomplete.read())["x_harvest_error"])
 
 
+@unittest.skipUnless(shutil.which("bun"), "gateway fixture parses YAML with Bun")
 class GatewayLaunchControls(_OwnerFixture):
-    GATEWAY_REFUSALS = '''if "chat" in args and "--run-budget" in args:
-    sys.exit("Error: Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.")
-if "chat" in args and "HERMES_ALLOW_ROOT_GATEWAY=1" not in args:
-    sys.exit("Refusing to run the Hermes gateway as root inside the official Docker image.")
+    GATEWAY_REFUSALS = '''if "chat" in args:
+    if "--run-budget" in args:
+        sys.exit("Error: Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.")
+    if "HERMES_ALLOW_ROOT_GATEWAY=1" not in args:
+        sys.exit("Refusing to run the Hermes gateway as root inside the official Docker image.")
+    import subprocess
+    home = next(arg.removeprefix("HERMES_HOME=") for arg in args if arg.startswith("HERMES_HOME="))
+    subprocess.run(["bun", "-e",
+        "const text = require('node:fs').readFileSync(process.argv.at(-1), 'utf8');"
+        "const config = Bun.YAML.parse(text);"
+        "if (config?.agent?.run_budget_seconds !== 30) "
+        "throw new Error('Expected agent.run_budget_seconds to be the integer 30');",
+        str(pathlib.Path(home) / "config.yaml"),
+    ], check=True)
 '''
 
     def test_turn_runs_on_a_gateway_that_refuses_the_budget_flag_and_root_and_keeps_the_budget(self):
-        import re
         self.script.write_text(self.script.read_text().replace("base = ", self.GATEWAY_REFUSALS + "base = ", 1))
         second = hermes.turn(self.run, "again", 1)
         self.assertEqual(second["exit_code"], 0, Path(second["stderr"]).read_text())
-        config = (hermes.profile(self.run) / "config.yaml").read_text()
-        self.assertRegex(config, re.compile(r"^agent:\n(?:  .*\n)*  run_budget_seconds: 30\n", re.M))
 
 
 class AcquisitionReplayControls(_OwnerFixture):

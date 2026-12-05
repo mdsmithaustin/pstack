@@ -881,7 +881,7 @@ class HermesEvidence:
             if frame[8:16] != wal[16:24]:
                 if not committed or any(wal[position + 8:position + 16] == wal[16:24]
                                         for position in range(offset, len(wal), page + 24)):
-                    raise EvidenceRefused("decode-failed", "WAL stale tail has no committed prefix or mixes generations")
+                    raise EvidenceRefused("decode-failed", "WAL stale tail has no committed prefix or contains a current-generation frame")
                 # SQLite ignores the old generation after a committed restart prefix.
                 return
             sums = checksum(frame[:8] + frame[24:], sums)
