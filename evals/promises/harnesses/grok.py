@@ -448,6 +448,8 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
                             persona, persona_source = live.wrapped_persona(args.get("prompt") or "")
                         else:
                             persona = agent_type
+                    elif not persona:
+                        persona = live.briefed_persona(args.get("prompt") or "")
                     spawns.append({"seq": seq, **mark(), "tool": name, "persona": persona,
                                    **({"x_persona_source": persona_source} if persona_source else {}),
                                    "subagent_type": agent_type,

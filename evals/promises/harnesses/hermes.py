@@ -367,7 +367,8 @@ def _build_trace(evidence, skills=()):
                 line = PERSONA_LINE.search(reply or "")
                 spawns.append({
                     "seq": seq, "turn": spawn_turn, "tool": "delegate_task",
-                    "persona": live.briefed_persona(goal) or ("poteto-agent" if "poteto-agent" in brief else None),
+                    "persona": live.briefed_persona(goal) or live.briefed_persona(context)
+                               or ("poteto-agent" if "poteto-agent" in brief else None),
                     "model": child["model"] if child else None,
                     "effort": ((child or {}).get("model_config", {}).get("reasoning_config") or {}).get("effort"),
                     "prompt_head": live.brief_head(goal, context), **role_line_fields(brief),

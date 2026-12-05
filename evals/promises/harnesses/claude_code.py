@@ -803,6 +803,8 @@ def spawns(events, session_dir, evidence):
         persona, persona_source = (agent_type if agent_type and not agent_effort else None), None
         if agent_effort:
             persona, persona_source = live.wrapped_persona(prompt)
+        elif agent_type == "general-purpose":
+            persona = live.briefed_persona(prompt) or agent_type
         transcript = Path(str(meta_path).removesuffix(".meta.json") + ".jsonl") if meta_path else None
         child_path = Path(str(relative).removesuffix(".meta.json") + ".jsonl") if relative else None
         child = _jsonl(evidence[child_path]) if child_path in evidence else None
