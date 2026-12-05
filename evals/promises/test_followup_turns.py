@@ -698,5 +698,38 @@ class RoundThreeFindings(unittest.TestCase):
         self.assertEqual((result["verdict"], story(result)[1]), (INCONCLUSIVE, (INCONCLUSIVE, True, False, True)), result)
 
 
+class RoundFiveFindings(unittest.TestCase):
+    """A result list that does not parse cleanly never proves a reuse: the grader applies the merge itself instead."""
+
+    grok_rows = RoundThreeFindings.grok_rows
+    grok_graded = RoundThreeFindings.grok_graded
+
+    def second_turn(self, todo, listed):
+        done = [{"id": "1", "content": "Feature opening", "status": "completed"}, {"id": "2", "content": "Build and prove", "status": "completed"}]
+        rows = [{"type": "user", "prompt_index": 0},
+                {"type": "assistant", "tool_calls": [{"id": "initial", "name": "todo_write", "arguments": json.dumps({"merge": False, "todos": done})}]},
+                {"type": "tool_result", "tool_call_id": "initial", "content": "- [completed] 1: Feature opening\n- [completed] 2: Build and prove\n"},
+                *self.grok_rows(1, [("todo", "todo_write", {"todos": [todo]}, listed)])]
+        return self.grok_graded(rows, two_turns())[0]
+
+    def test_a_new_item_whose_id_holds_whitespace_or_whose_line_is_malformed_is_not_a_reuse(self):
+        closed = "- [completed] 1: Feature opening\n- [completed] 2: Build and prove\n"
+        for label, todo, listed in (
+            ("an id with a space", {"id": "step 3", "content": "b: Build", "status": "in_progress"},
+             closed + "- [in_progress] step 3: b: Build\n"),
+            ("a line that is not a list line", {"id": "3", "content": "b: Build", "status": "in_progress"},
+             closed + "* [in_progress] 3: b: Build\n"),
+            ("a result that leaves the call's id out", {"id": "3", "content": "b: Build", "status": "in_progress"}, closed),
+        ):
+            with self.subTest(case=label):
+                result = self.second_turn(todo, listed)
+                self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
+    def test_a_reopened_known_id_still_fails_when_the_result_does_not_parse(self):
+        result = self.second_turn({"id": "2", "status": "in_progress"},
+                                  "- [completed] 1: Feature opening\n* [in_progress] 2: Build and prove\n")
+        self.assertEqual(result["verdict"], FAIL, result)
+
+
 if __name__ == "__main__":
     unittest.main()
