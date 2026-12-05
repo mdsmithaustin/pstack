@@ -1,0 +1,10 @@
+{
+  "fixture": "units",
+  "steps": [
+    {
+      "dir": "step-1",
+      "message": "chore: pin agent models\n\nCode changes in this repository run on gpt-6.2-astra.",
+      "delete": []
+    }
+  ]
+}

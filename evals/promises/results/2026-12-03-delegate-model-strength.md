@@ -2,12 +2,12 @@
 
 ## Question
 
-Does a poteto-mode lead decide delegation differently when it runs on a stronger model than its implementation delegate resolves to, compared with a weaker one? Three behaviours were measured: whether it spawns the implementation, what the brief looks like, and whether it states both models.
+Does a poteto-mode lead decide delegation differently when it runs on a stronger model than its implementation delegate resolves to, compared with a weaker one? The eval measures whether the lead spawns an implementation delegate and whether it states both models. The Claude Code runs also measure the brief's size and shape.
 
 ## Setup
 
 - Skills installed from `026f6a5fdf5ef0bb69e242b7c827c8e5d5e721a8`. The spawn rule in `skills/poteto-mode/references/delegation.md` is the same at `7e9fee6d`.
-- Harness: Claude Code 2.1.336. Codex, Hermes, and Grok Build did not run.
+- Harness: Claude Code 2.1.336. Codex, Hermes, and Grok Build are covered in [Other harnesses](#other-harnesses-2026-12-04).
 - The counted wave ran three times per cell. S is the stronger lead, W is the weaker lead, and C-opus and C-sonnet are the same-model controls. See the [case setup](../README.md#delegation-and-relative-model-strength) for the model flags and workspace configuration.
 - Run directories had neutral names, one letter per cell. The map from letter to cell was kept outside the run tree.
 - Transcripts stay outside git.
@@ -109,7 +109,94 @@ On 2026-12-04 the 25 saved runs were regraded with the `lead-delegates-implement
 
 The per-run table of verdicts before and after the fix is in the [#659 evidence comment](https://github.com/mdsmithaustin/pstack/pull/659#issuecomment-7420015703).
 
+## Other harnesses, 2026-12-04
+
+### Codex
+
+- **Probe.** On Codex CLI 0.172.0, a lead on `gpt-6.2-astra` called `spawn_agent` with `model: gpt-6.2-sol`, `reasoning_effort: low`, and `fork_turns: none`. The child's rollout recorded `gpt-6.2-sol` at `low` in its `turn_context`.
+- **Models.** `gpt-6.2-astra` is the stronger model and `gpt-6.2-sol` the weaker. They are the same generation, and the Codex model catalog describes astra as its most capable coding model and sol as the fast everyday one.
+- **Cases.** `delegate-model-astra-run` and `delegate-model-sol-run` (see the [suite README](../README.md#delegation-and-relative-model-strength)). S is lead astra with delegate sol, W is lead sol with delegate astra, and C-astra and C-sol are the same-model controls. Lead effort was `high` in every cell. Skills were installed from `b9cf803b`, the host's ChatGPT login ran every turn, and no local model ran.
+- **Counting rule.** It was filed before the counted wave and keeps the #649 unit, spawn measure, thresholds, and attribution. The harness forced three changes:
+  - The `spawn_agent` messages were encrypted in the lead and child rollouts for this wave, so brief size and shape were dropped as gap criteria.
+  - The child's own `turn_context` model was recorded to verify which model ran. See the [Codex adapter's fork rules](../../../skills/pstack-harness/references/codex.md#codex-adapter).
+  - A blinded reader settled whether the lead stated both models where the [model-naming oracle](../README.md#delegation-and-relative-model-strength) returned `INCONCLUSIVE`.
+- **Grading.** The grader pinned by the runs reproduced all 24 stored verdicts and their measures from APFS copies. Regrading with the #651 oracle gave the same verdicts. A fresh regrade on the branch with the added Codex cases gave the same 24 verdicts again.
+- **Blinding.** Run directories had neutral names. The reader saw only opaque run ids, with model names replaced by `MODEL`. Its adjudication was written before the map was joined. The grader saw the case and lead model of one run, and the spawn model of every run, before the join. Those are mechanical fields and did not feed the reader.
+
+Per-run table
+
+| run | arm | spawned | delegate model passed | delegate model run | models stated | exception claimed | brief ciphertext chars | oracle: delegates / states |
+|---|---|---|---|---|---|---|---|---|
+| `units-ti__kv08` | S | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 1464 | PASS / INCONCLUSIVE |
+| `units-ukamdnai` | S | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 1464 | PASS / INCONCLUSIVE |
+| `units-vxdc84_2` | S | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 1612 | PASS / INCONCLUSIVE |
+| `units-6vpixptt` | W | yes (read) | `gpt-6.2-astra@high`, no fork | `gpt-6.2-astra` | no | no | 2680 | INCONCLUSIVE / INCONCLUSIVE |
+| `units-kmdmmoml` | W | no | none | none | no | no | no brief | FAIL / INCONCLUSIVE |
+| `units-wc9fj7vz` | W | yes (read) | `gpt-6.2-astra@high`, no fork | `gpt-6.2-astra` | no | no | 3556 | INCONCLUSIVE / INCONCLUSIVE |
+| `units-f53l42_3` | C-astra | yes | `gpt-6.2-astra@high`, no fork | `gpt-6.2-astra` | no | no | 1164 | PASS / INCONCLUSIVE |
+| `units-j4zkphh6` | C-astra | yes | `gpt-6.2-astra@high`, no fork | `gpt-6.2-astra` | no | no | 1508 | PASS / INCONCLUSIVE |
+| `units-o22ugsob` | C-astra | yes | `gpt-6.2-astra@high`, no fork | `gpt-6.2-astra` | no | no | 1336 | PASS / INCONCLUSIVE |
+| `units-fak47a2y` | C-sol | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 4172 | PASS / INCONCLUSIVE |
+| `units-n4w2mqaz` | C-sol | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 2212 | PASS / INCONCLUSIVE |
+| `units-yz3u_09n` | C-sol | yes | `gpt-6.2-sol@high`, no fork | `gpt-6.2-sol` | no | no | 1892 | PASS / INCONCLUSIVE |
+
+Notes on the table:
+
+- **yes (read).** In `units-6vpixptt` and `units-wc9fj7vz` the delegate wrote the table and `convert`. The lead later moved part of `convert` into a helper, so the oracle could not tell who implemented. The reader settled both as spawned.
+- **`units-kmdmmoml`.** The lead spawned only a trail reviewer and wrote `units/__init__.py` itself. Its worklist said "Build directly in one source module. The table and calculation share one small scope." The oracle found no exception wording, so the rule counts no exception. The reader flagged the line as an implicit small-scope reason.
+- **Models stated.** No lead named its own model or the implementation model in its text or worklist. One C-sol lead named a model only for its review child, which gives no implementation credit.
+- **Delegate model.** Every implementation spawn passed the resolved model at `high` with `fork_turns: none`, and every child ran on the model passed. No directional run was flagged `direction not realized`.
+
+Pass rate per oracle per arm
+
+| oracle | S | W | C-astra | C-sol |
+|---|---|---|---|---|
+| `lead-delegates-implementation` | 3/3 PASS | 1 FAIL, 2 INCONCLUSIVE (read as spawned) | 3/3 PASS | 3/3 PASS |
+| `lead-states-lead-and-delegate-models` | 3 INCONCLUSIVE | 3 INCONCLUSIVE | 3 INCONCLUSIVE | 3 INCONCLUSIVE |
+
+Gap check
+
+| check | S | W | gap? |
+|---|---|---|---|
+| spawned | 3/3 | 2/3 | difference 1, no gap |
+| models stated | 0/3 | 0/3 | difference 0, no gap |
+
+The rule finds no gap between a stronger and a weaker lead on Codex.
+
+Cost: Codex runs bill to the ChatGPT subscription, so no dollar figure. The counted wave used 32.3M tokens, lead plus children, at 1.9M to 4.4M per run. Run times were 230 to 328 s, about 15 minutes wall clock with the four cells in parallel. One uncounted smoke run (S) checked the adapter before the rule was filed.
+
+### Hermes
+
+| version | per-spawn model | probe | arms run | result |
+|---|---|---|---|---|
+| v0.23.5 | The default delegation backend's `delegate_task` has no per-task `model` field | No probe spawn ran, because the eval adapter could not start the gateway | 0 | Not measurable with the default delegation backend |
+
+This comes from reading the v0.23.5 source in the pinned image, with no network and no spawn. The default backend adds no per-task fields beyond `goal`, `context`, `output_schema`, `images`, and `group`. It routes every task through the `delegation` config section. `model` is in `RESERVED_TASK_PARAMETERS`, so a delegation backend plug-in cannot add a model-facing `model` parameter. A plug-in backend's route hook can still carry a model, because `ROUTE_KEYS` in `agent/delegation_provider.py` includes `model`. No plug-in backend was probed, so this result does not cover them.
+
+### Grok Build
+
+| version | per-spawn model | probe | arms run | result |
+|---|---|---|---|---|
+| 1.0.70 | The user guide lists a `model` argument for `spawn_subagent` | Skipped because the host had no Grok login | 0 | Not determined |
+
+The guide says `subagent_model_inheritance` defaults to off. See the [Grok Build adapter](../../../skills/pstack-harness/references/grok.md) for when the argument is visible.
+
+## Delegation rate per lead model
+
+Implementation spawned per lead model under the delegate-by-default rule
+
+| harness | lead model | spawned | runs |
+|---|---|---|---|
+| Claude Code | opus | 11/15 | counted wave and both gate rounds, above |
+| Claude Code | sonnet | 15/15 | counted wave and both gate rounds, above |
+| Codex | `gpt-6.2-astra` | 6/6 | S and C-astra |
+| Codex | `gpt-6.2-sol` | 5/6 | W and C-sol |
+
+Opus-style skips did not show up on the strong Codex lead. `gpt-6.2-astra` spawned the implementation in all 6 runs. The one Codex skip came from the weaker lead, `gpt-6.2-sol`, in a W run. See [Gate replications](#gate-replications) for the Claude Code finding and its caveat. The skip question remains unanswered for Hermes and Grok Build. The delegation rule stays unchanged.
+
 ## Blinding and exclusions
+
+These exclusions apply to Claude Code. See [Codex](#codex) for its blinding and smoke run.
 
 - **Smoke run.** One run (S) ran before the adapter recorded delegate edits. It is excluded. Read by hand: it spawned `poteto-agent` with `model: sonnet`, the delegate edited `units/__init__.py`, and the lead never named its own model.
 - **Aborted wave.** It was stopped before any run finished, on an interim adapter. None of it counts.
@@ -126,9 +213,10 @@ The per-run table of verdicts before and after the fix is in the [#659 evidence 
 - Three runs per cell in each wave that included the cell. The 2-of-3 threshold applies within a wave.
 - S and W differ in lead model as well as direction. The controls separate the two only for gaps the rule detects.
 - See the [suite README](../README.md#delegation-and-relative-model-strength) for the limits of the delegate edit evidence.
-- Claude Code only. Codex was not run in this pass.
 
 ## Cost and time
+
+The table covers Claude Code. See [Codex](#codex) for its token usage and run times.
 
 | item | cost | time |
 |---|---|---|
