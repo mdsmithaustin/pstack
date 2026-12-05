@@ -420,10 +420,35 @@ class NativeOwnerControls(_OwnerFixture):
         foreign_first[40:48] = old[16:24]
         with self.assertRaisesRegex(self.custody.EvidenceRefused, "no committed prefix"):
             self.owner._validate_wal(main, bytes(foreign_first))
-        mixed_tail = bytearray(wal)
-        mixed_tail[-512 - 16:-512 - 8] = wal[16:24]
-        with self.assertRaisesRegex(self.custody.EvidenceRefused, "mixes generations"):
-            self.owner._validate_wal(main, bytes(mixed_tail))
+        current_in_tail = bytearray(wal)
+        current_in_tail[-512 - 16:-512 - 8] = wal[16:24]
+        with self.assertRaisesRegex(self.custody.EvidenceRefused, "contains a current-generation frame"):
+            self.owner._validate_wal(main, bytes(current_in_tail))
+
+    def test_wal_restarted_several_times_keeps_older_generations_in_its_tail(self):
+        import sqlite3
+        from test_hermes import SESSION_COLUMNS, MESSAGE_COLUMNS
+        path = hermes.profile(self.run) / "state.db"
+        con = sqlite3.connect(path)
+        self.addCleanup(con.close)
+        con.execute("pragma page_size=512")
+        self.assertEqual(con.execute("pragma journal_mode=wal").fetchone(), ("wal",))
+        con.execute("pragma wal_autocheckpoint=0")
+        con.execute(f"create table sessions ({SESSION_COLUMNS})")
+        con.execute(f"create table messages ({MESSAGE_COLUMNS})")
+        con.execute("insert into sessions values ('root',null,'{}',1,'fixture',?,0,0,0,0)", (str(self.project),))
+        con.executemany("insert into messages(session_id,role,content) values ('root','assistant',?)", [("x" * 400,)] * 40)
+        con.commit()
+        for rows in (20, 1):
+            self.assertEqual(con.execute("pragma wal_checkpoint(restart)").fetchone()[0], 0)
+            con.execute(f"update messages set content='fresh {rows}' where id > {40 - rows}")
+            con.commit()
+        wal = path.with_name("state.db-wal").read_bytes()
+        tail = {wal[offset + 8:offset + 16] for offset in range(32, len(wal), 512 + 24)} - {wal[16:24]}
+        self.assertEqual(len(tail), 2)
+        trace = hermes.harvest(self.run)
+        self.assertIsNone(trace.get("x_harvest_error"))
+        self.assertEqual(trace["final_reply"], "fresh 1")
 
     def test_private_captures_and_first_resume_survive_mutable_legacy_records(self):
         outside = self.base / "outside"
@@ -595,6 +620,53 @@ os._exit(0)
         self.assertIn("pair-incomplete", hermes.build_trace(incomplete.read())["x_harvest_error"])
 
 
+class GatewayLaunchControls(_OwnerFixture):
+    GATEWAY_REFUSALS = '''def read_config(path):
+    config = {}
+    section = None
+    for line in path.read_text().splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        key, colon, value = line.strip().partition(":")
+        if not colon:
+            continue
+        if indent == 0:
+            section = config.setdefault(key, {}) if not value else None
+        elif indent == 2 and section is not None:
+            section[key] = value.strip()
+    return config
+
+if "chat" in args:
+    if "--run-budget" in args:
+        sys.exit("Error: Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.")
+    if "HERMES_ALLOW_ROOT_GATEWAY=1" not in args:
+        sys.exit("Refusing to run the Hermes gateway as root inside the official Docker image.")
+    home = next(arg.removeprefix("HERMES_HOME=") for arg in args if arg.startswith("HERMES_HOME="))
+    config = read_config(pathlib.Path(home) / "config.yaml")
+    try:
+        budget = json.loads(config.get("agent", {}).get("run_budget_seconds", "null"))
+    except json.JSONDecodeError:
+        budget = None
+    if type(budget) is not int or budget != 30:
+        sys.exit("Expected agent.run_budget_seconds to be the integer 30")
+'''
+
+    def setUp(self):
+        super().setUp()
+        self.script.write_text(self.script.read_text().replace("base = ", self.GATEWAY_REFUSALS + "base = ", 1))
+
+    def test_turn_runs_on_a_gateway_that_refuses_the_budget_flag_and_root_and_keeps_the_budget(self):
+        second = hermes.turn(self.run, "again", 1)
+        self.assertEqual(second["exit_code"], 0, Path(second["stderr"]).read_text())
+
+    def test_gateway_refuses_budget_in_another_section(self):
+        config = hermes.profile(self.run) / "config.yaml"
+        config.write_text("agent:\n  max_turns: 90\nterminal:\n  run_budget_seconds: 30\n")
+        second = hermes.turn(self.run, "again", 1)
+        self.assertEqual(second["exit_code"], 1)
+        self.assertEqual(Path(second["stderr"]).read_text().strip(),
+                         "Expected agent.run_budget_seconds to be the integer 30")
+
+
 class AcquisitionReplayControls(_OwnerFixture):
     case = {"entry": "how", "turns": ["first", "/how prepared second"]}
 
@@ -663,7 +735,7 @@ class AcquisitionReplayControls(_OwnerFixture):
         self.assertNotIn("x_harvest_error", trace, trace.get("x_harvest_error"))
         self.assertEqual((trace["duration_s"], trace["exit_code"]), (2.0, 0))
         self.assertEqual(trace["x_turn_argvs"], [["hermes", "chat", "-Q", "--query=first", "--format", "stream-json",
-            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "--run-budget", "30", "-s", "how"]])
+            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "-s", "how"]])
         self.assertEqual(trace["x_turn_entries"], [{"turn": 0, "skill": "how", "entry": "injected"}])
         self.assertEqual(trace["files_read"], [self.note])
         self.assertEqual(trace["x_path_evidence"], [{"requested": "note.txt", "cwd": str(self.project),
@@ -715,7 +787,7 @@ class AcquisitionReplayControls(_OwnerFixture):
         self.assertEqual(actual["events"][-2:], [{"seq": 8, "turn": 1, "kind": "user", "text": "actual second"},
             {"seq": 9, "turn": 1, "kind": "text", "text": "second reply"}])
         self.assertEqual(actual["x_turn_argvs"][1], ["hermes", "chat", "-Q", "--query=actual second", "--format", "stream-json",
-            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "--run-budget", "30", "-s", "how", "-s", "why", "--resume", "root"])
+            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "-s", "how", "-s", "why", "--resume", "root"])
         self.assertEqual(actual["files_read"], [])
         self.assertEqual(actual["x_path_evidence"][0]["kind"], "directory")
         self.assertEqual(actual["final_reply"], "second reply")
