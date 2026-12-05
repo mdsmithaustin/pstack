@@ -360,7 +360,7 @@ def _snapshot(path):
 ROUTE_MANIFEST = Path("poteto-mode/routes.json")
 
 
-def _copy_skill_inputs(source, destination):
+def _copy_skill_inputs(source, destination, *, list_files=False):
     root = _Root.open(source)
     try:
         paths = [Path("poteto-mode/SKILL.md")]
@@ -395,6 +395,8 @@ def _copy_skill_inputs(source, destination):
             target = destination / rel
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             target.write_bytes(root.read(rel))
+        if list_files:
+            return [path.relative_to(root.path).as_posix() for path in root.files(linked={})]
     finally:
         root.close()
 
@@ -1183,11 +1185,12 @@ def grade(authorization):
         finally:
             private.close()
         references = Path(state["private"]["path"]) / "references"
-        skills = Path(state["private"]["path"]) / "fallback" / "skills"
+        skills = skills_source = Path(state["private"]["path"]) / "fallback" / "skills"
+        skill_files = None
         relay = state.get("relay")
         relay_grade = relay is not None
         if relay_grade:
-            skills = references / "relay-policy"
+            skills = skills_source = references / "relay-policy"
         elif state["project"]["identity"] is not None:
             project = _Root.open(state["project"]["path"], state["project"]["identity"])
             try:
@@ -1197,8 +1200,10 @@ def grade(authorization):
                     except FileNotFoundError:
                         present = False
                     if present:
+                        skills_source = project.path / sub
                         skills = attempt / "installed" / "skills"
-                        _copy_skill_inputs(project.path / sub, skills)
+                        skill_files = _copy_skill_inputs(
+                            skills_source, skills, list_files=bool(state["trace"].get("x_uninterpreted_read_patterns")))
                         break
             finally:
                 project.close()
@@ -1209,8 +1214,8 @@ def grade(authorization):
         findings = decision.get("findings") if state.get("relay_packet_digest") == decision.get("packet_digest") else None
         config = {"invocation": uuid.uuid4().hex, "case": state["case"], "record": state["record"],
                   "trace": state["trace"], "project": state["project"]["path"], "roots": roots, "trees": trees,
-                  "skills": str(skills), "references": str(references),
-                  "scratch": str(scratch), "relay": relay, "relay_decision": findings}
+                  "skills": str(skills), "skills_source": str(skills_source), "references": str(references),
+                  "skill_files": skill_files, "scratch": str(scratch), "relay": relay, "relay_decision": findings}
         writes = [scratch] if relay_grade else [*(Path(r["path"]) for r in trees), scratch]
         profile = _policy([Path(state["private"]["path"]) / "code", references, skills], writes)
         (attempt / "profile.sb").write_text(profile)
@@ -1365,6 +1370,8 @@ def _worker(result_fd):
         import oracles
         oracles._IO = _Environment(config["roots"], config["trees"], config["skills"], config["scratch"],
                                    config["project"] if not config["trees"] else None)
+        oracles._IO.skills_source = Path(config["skills_source"])
+        oracles._IO.skill_files = config["skill_files"]
         oracles._IO.relay = config["relay"]
         oracles._IO.relay_decision = config["relay_decision"]
         oracles.HERE = Path(config["references"])

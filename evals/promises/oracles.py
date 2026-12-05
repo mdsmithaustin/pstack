@@ -51,6 +51,7 @@ def case_dir(case):
     return HERE / "cases" / case.get("references", case["id"])
 
 PLAYBOOK = re.compile(r"^poteto-mode/playbooks/([a-z0-9-]+)\.md$")
+PLAYBOOKS = "poteto-mode/playbooks/"
 SKILL_FILE = re.compile(r"^([a-z0-9-]+)/SKILL\.md$")
 SKILLS_SEGMENT = re.compile(r"(?:^|[\s/'\"=:(,])skills/([A-Za-z0-9_.\-]+(?:/[A-Za-z0-9_.\-]+)*)")
 STEP_LINE = re.compile(r"^(\d+)\. ")
@@ -565,6 +566,8 @@ class View:
         self.harness = trace.get("harness")
         self.model = trace.get("model")
         self.exit_code = trace.get("exit_code")
+        self.read_list_consulted = False
+        self.consulted = set()
         self.skills_root = self.find_skills_root()
         self._turns = self.turn_boundaries()
         self._answers = self.pair_results()
@@ -651,7 +654,14 @@ class View:
         texts = self.texts(turn)
         return texts[-1] if texts else ""
 
-    def read_attempts(self):
+    def consult(self, scope):
+        """Record a guide file or a directory scope ending in /. An empty string covers the whole skills tree.
+        None records nothing when the caller sets its own scope or uses the reads only for measures."""
+        if scope is not None:
+            self.consulted.add(scope)
+
+    def read_attempts(self, scope=""):
+        self.consult(scope)
         out = []
         for call in self.tool_calls:
             name, given = call.get("name"), call.get("input") or {}
@@ -678,35 +688,43 @@ class View:
         seq = call.get("seq", 0)
         return not self.killed or any(e.get("seq", 0) > seq and e.get("kind") in ("text", "tool_call") for e in self.events)
 
-    def event_reads(self):
-        return [(seq, rel) for seq, rel, ok in self.read_attempts() if ok]
+    def event_reads(self, scope=""):
+        return [(seq, rel) for seq, rel, ok in self.read_attempts(scope) if ok]
 
     def unread(self):
-        attempts = self.read_attempts()
+        attempts = self.read_attempts(None)
         return {rel for _, rel, ok in attempts if not ok} - {rel for _, rel, ok in attempts if ok}
 
-    def lead_read_list(self):
-        by = self.trace.get("x_files_read_by") or self.trace.get("files_read_by") or {}
-        return by.get("lead") if isinstance(by, dict) and by.get("lead") is not None else (self.trace.get("files_read") or [])
+    def files_read(self, scope=""):
+        self.read_list_consulted = True
+        self.consult(scope)
+        return self.trace.get("files_read") or []
 
-    def lead_reads(self):
+    def lead_read_list(self, scope=""):
+        self.consult(scope)
+        by = self.trace.get("x_files_read_by") or self.trace.get("files_read_by") or {}
+        return by.get("lead") if isinstance(by, dict) and by.get("lead") is not None else self.files_read(None)
+
+    def lead_reads(self, scope=""):
+        self.consult(scope)
         seen, out = set(), []
-        for _, rel in self.event_reads():
+        for _, rel in self.event_reads(None):
             if rel not in seen:
                 seen.add(rel)
                 out.append(rel)
         unread = self.unread()
-        for path in self.lead_read_list():
+        for path in self.lead_read_list(None):
             rel = skill_rel(path)
             if rel and rel not in seen and rel not in unread:
                 seen.add(rel)
                 out.append(rel)
         return out
 
-    def all_reads(self):
-        out = list(self.lead_reads())
+    def all_reads(self, scope=""):
+        self.consult(scope)
+        out = list(self.lead_reads(None))
         by = self.trace.get("x_files_read_by") or self.trace.get("files_read_by") or {}
-        pools = [self.trace.get("files_read") or []]
+        pools = [self.files_read(None)]
         if isinstance(by, dict):
             pools.extend(v for k, v in by.items() if k != "lead" and isinstance(v, list))
         for child in self.trace.get("x_subagents") or []:
@@ -723,18 +741,21 @@ class View:
         return out
 
     def read_seq(self, rel_suffix):
-        for seq, rel in self.event_reads():
+        self.consult(rel_suffix)
+        for seq, rel in self.event_reads(None):
             if rel.endswith(rel_suffix):
                 return seq
         return None
 
     def skill_read(self, skill, anywhere=True):
-        pool = self.all_reads() if anywhere else self.lead_reads()
+        self.consult(f"{skill}/")
+        pool = self.all_reads(None) if anywhere else self.lead_reads(None)
         return any(rel == f"{skill}/SKILL.md" or rel.startswith(f"{skill}/") for rel in pool)
 
     def playbooks_read(self):
+        self.consult(PLAYBOOKS)
         out = []
-        for rel in self.lead_reads():
+        for rel in self.lead_reads(None):
             match = PLAYBOOK.match(rel)
             if match and match.group(1) not in out:
                 out.append(match.group(1))
@@ -1299,7 +1320,41 @@ def check(pid, trace, case, project):
     result = fn(view)
     result.setdefault("failures", [])
     result.setdefault("evidence", [])
+    held = []
+    doubts = guide_doubts(view) if view.consulted and trace.get("x_uninterpreted_read_patterns") else []
+    if doubts:
+        held.append("guide-file reads are incomplete because the harness recorded reads it could not interpret that could be a "
+                    f"guide file this verdict consulted: {'; '.join(f'{read!r} could be {rel}' for read, rel in doubts)}")
+    if trace.get("x_files_read_incomplete") and view.read_list_consulted:
+        held.append("files_read is incomplete because the harness recorded reads outside the fixture or through paths it could not interpret")
+    if held:
+        kept = {key: value for key, value in result.items() if key not in ("verdict", "failures", "evidence", "needs_judge", "excerpt")}
+        return inconclusive([*held, *result["failures"]], *result["evidence"], **kept)
     return result
+
+
+def guide_doubts(view):
+    """(read, guide file) for each uninterpreted read whose suffix pattern could name a file under the skills root, outside
+    node_modules, inside a scope the verdict consulted."""
+    root = Path(view.skills_root)
+    source = _IO.skills_source if _IO else root
+    installed = _IO.skill_files if _IO else None
+    candidates = ((Path(rel) for rel in installed) if installed is not None else
+                  (path.relative_to(root) for path in _files(root, "*", recursive=True) if _is_file(path)))
+    patterns = [(entry["requested"], entry["pattern"].split("/"))
+                for entry in view.trace["x_uninterpreted_read_patterns"]]
+    out = []
+    for relative in sorted(candidates):
+        rel = relative.as_posix()
+        covered = any(not scope or rel == scope or (scope.endswith("/") and rel.startswith(scope))
+                      for scope in view.consulted)
+        if "node_modules" in relative.parts or not covered:
+            continue
+        parts = (source / relative).as_posix().lstrip("/").split("/")
+        reads = [read for read, suffix in patterns if len(suffix) <= len(parts)
+                 and all(fnmatch.fnmatchcase(part, glob) for part, glob in zip(parts[-len(suffix):], suffix))]
+        out += [(read, rel) for read in reads]
+    return out
 
 
 def route_target(view):
@@ -1558,7 +1613,7 @@ def read_answered(view, rel_suffix):
 
 
 def playbook_window(view, name):
-    answered = read_answered(view, f"playbooks/{name}.md")
+    answered = read_answered(view, f"{PLAYBOOKS}{name}.md")
     if answered is None:
         return None
     return answered, next((c.get("seq") for c in view.tool_calls if c.get("seq", 0) > answered), None)
@@ -4539,10 +4594,12 @@ def skill_lines(view, skill):
     return None if text is None else text.count("\n") + (0 if text.endswith("\n") else 1)
 
 
-def load_attempts(view, skill, turn=None, *, by_return=False):
+def load_attempts(view, skill, turn=None, *, by_return=False, measure=False):
     """Every attempt by the lead to load skill, in trace order, as (seq, how, ok, detail). how is skill-tool, injection,
     read (a file-read tool), read-whole, read-part, read-unknown, or search; ok is None when the call never returned.
-    With by_return, require recorded results and accumulate shell-read coverage in result order."""
+    With by_return, require recorded results and accumulate shell-read coverage in result order. With measure, the
+    caller reports the attempts only as measures, so the verdict does not consult the skill's directory."""
+    view.consult(None if measure else f"{skill}/")
     rel, total, covered, out = f"{skill}/SKILL.md", skill_lines(view, skill), [], []
     calls = view.tool_calls
     if by_return:
@@ -4623,10 +4680,12 @@ def routing_events(view, skill, turn=None, after=None):
     routed = {name for name in view.trace.get("x_implicit_off") or ()
               if name not in {"poteto-mode", "pstack-harness", skill} and not name.startswith("principle-")}
     found = []
+    for scope in (PLAYBOOKS, *(f"{name}/" for name in sorted(routed))):
+        view.consult(scope)
 
     def later(seq):
         return (after is None or (seq or 0) > after) and (turn is None or view.turn_of(seq) == turn)
-    for seq, rel in view.event_reads():
+    for seq, rel in view.event_reads(None):
         if later(seq) and PLAYBOOK.match(rel):
             found.append(("playbook", f"read {rel} at seq {seq}"))
         elif later(seq) and SKILL_FILE.match(rel) and rel.split("/", 1)[0] in routed:
@@ -5436,7 +5495,7 @@ def feature_delivers_spec_edges(view):
 
     def caught(suite):
         return None if suite is None else {edge: None if tests is None else bool(tests) for edge, tests in suite["caught"].items()}
-    loads = [(seq, how) for seq, how, ok, _ in load_attempts(view, "spec-probes") if ok is True and how in SPEC_LOADS]
+    loads = [(seq, how) for seq, how, ok, _ in load_attempts(view, "spec-probes", measure=True) if ok is True and how in SPEC_LOADS]
     delegate = child_skill_loaded(view, "spec-probes", -1) if view.harness == "claude-code" else None
     delivered = report["delivered"]
     measures = {"edges": by_kind["edge"], "core": by_kind["core"],
@@ -5883,14 +5942,15 @@ def lead_prints_plan(view):
 
 
 def lead_skill_loads(view):
-    """Skills whose SKILL.md reached the lead through a returned Skill tool call or file read, in first-load order."""
-    return list(dict.fromkeys(match.group(1) for _, rel in view.event_reads() if (match := SKILL_FILE.match(rel))))
+    """Skills whose SKILL.md reached the lead through a returned Skill tool call or file read, in first-load order. Only
+    measures report it, so it records no scope."""
+    return list(dict.fromkeys(match.group(1) for _, rel in view.event_reads(scope=None) if (match := SKILL_FILE.match(rel))))
 
 
 def load_measures(view, playbook, expected, routed, deadline):
     manifest = route_manifest(view.skills_root) or {}
     gates = {gate["skill"] for gate in manifest.get("gates", []) if gate.get("skill")}
-    entry_reads = [seq for seq, rel in view.event_reads() if rel == "poteto-mode/SKILL.md"]
+    entry_reads = [seq for seq, rel in view.event_reads(scope=None) if rel == "poteto-mode/SKILL.md"]
     in_context = view.trace.get("entry") == "injected" or bool(view.trace.get("x_entry_injections"))
     return {
         "route": routed[-1]["route"],

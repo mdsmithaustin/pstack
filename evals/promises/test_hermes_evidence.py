@@ -92,6 +92,281 @@ class HarvestCustodyRegression(unittest.TestCase):
         self.assertEqual(trace["events"], [])
 
 
+class OutsideReadControls(unittest.TestCase):
+    REFUSED = "path-refused: recorded read crosses an unavailable fixture prefix"
+
+    def setUp(self):
+        import os
+        self.base = owned_directory(self, "hermes-outside-")
+        self.root = self.base / "run"
+        self.project = self.root / "w" / "p"
+        self.project.mkdir(parents=True)
+        (self.project / "note.txt").write_text("note")
+        (self.project / "file.txt").write_text("regular prefix")
+        (self.base / "linked").mkdir()
+        (self.base / "linked" / "a.txt").write_text("linked")
+        (self.project / "link").symlink_to(self.base / "linked", target_is_directory=True)
+        (self.base / "hard-source").write_text("hard")
+        os.link(self.base / "hard-source", self.project / "hard.txt")
+        os.mkfifo(self.project / "pipe")
+        self.run = SimpleNamespace(root=self.root, project=self.project, case={"turns": ["go"]},
+                                   turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1}])
+        hermes.profile(self.run).mkdir(parents=True)
+        hermes.transcripts(self.run).mkdir()
+        (self.root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None,
+                                                         "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+        bind_legacy(self.run, self.addCleanup)
+
+    def harvest(self, lead, child=(), cwd=None, child_cwd=None):
+        from test_hermes import tool_call
+        path = hermes.profile(self.run) / "state.db"
+        path.unlink(missing_ok=True)
+        db = HermesDatabase(path)
+        db.session("root")
+        db.session("kid", parent="root", started=1)
+        db.con.execute("update sessions set cwd=?", (cwd or str(self.project),))
+        if child_cwd:
+            db.con.execute("update sessions set cwd=? where id='kid'", (child_cwd,))
+        db.message("root", "user", "go")
+        for sid, calls in (("root", lead), ("kid", child)):
+            for index, call in enumerate(calls):
+                name, args = ("terminal", {"command": call}) if isinstance(call, str) else call
+                if name == "text":
+                    db.message(sid, "assistant", args)
+                    continue
+                db.message(sid, "assistant", calls=[tool_call(f"{sid}-{index}", name, **args)])
+                db.message(sid, "tool", '{"exit_code":0}', call_id=f"{sid}-{index}", tool_name=name)
+        todos = [{"content": "inspect", "status": "completed"}]
+        db.message("root", "assistant", calls=[tool_call("todo", "todo_list", todos=todos)])
+        db.message("root", "tool", json.dumps({"todos": todos}), call_id="todo", tool_name="todo_list")
+        db.message("root", "assistant", "Applied Fix Root Causes.")
+        db.done()
+        return hermes.harvest(self.run)
+
+    def unavailable(self, trace):
+        return [(r["requested"], r["reason"]) for r in trace["x_path_evidence"] if r["disposition"] == "unavailable"]
+
+    def test_outside_reads_keep_the_transcript_and_hold_back_only_list_verdicts(self):
+        import oracles
+        trace = self.harvest(["cat /outside/a.txt", "cat $r/changes.patch", "cd /outside && cat ../x.patch", "cat note.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertEqual(trace["files_read"], [str(self.project / "note.txt")])
+        self.assertEqual(self.unavailable(trace), [("/outside/a.txt", "outside-or-uninterpreted"),
+            ("$r/changes.patch", "outside-or-uninterpreted"), ("/outside", "outside-or-uninterpreted"), ("../x.patch", "outside-cwd")])
+        self.assertEqual(oracles.check("worklist-in-native-task-tool", trace, {}, self.project)["verdict"], "PASS")
+        principles = oracles.check("poteto-mode-reads-principles-and-names-applied", trace, {}, self.project)
+        self.assertEqual(principles["verdict"], "INCONCLUSIVE")
+        self.assertIn("files_read is incomplete", principles["failures"][0])
+        complete = {k: v for k, v in trace.items() if k != "x_files_read_incomplete"}
+        self.assertEqual(oracles.check("poteto-mode-reads-principles-and-names-applied", complete, {}, self.project)["verdict"], "FAIL")
+
+    def test_child_outside_read_and_lexical_escape_mark_the_list_without_refusing(self):
+        trace = self.harvest(["cat note.txt"], child=["cat /outside/child.txt", "cat ../sibling.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertEqual(trace["files_read"], [str(self.project / "note.txt")])
+        self.assertEqual(self.unavailable(trace), [("/outside/child.txt", "outside-or-uninterpreted"), ("../sibling.txt", "escape")])
+
+    def test_complete_list_carries_no_marker(self):
+        trace = self.harvest(["cat note.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertNotIn("x_files_read_incomplete", trace)
+
+    def test_already_inconclusive_list_oracle_explains_incomplete_reads(self):
+        import oracles
+        promise = "design-ladder-spares-small-changes"
+        complete = oracles.check(promise, self.harvest(["cat note.txt"]), {}, None)
+        self.assertEqual(complete["verdict"], "INCONCLUSIVE")
+        self.assertEqual(complete["failures"], ["no source change, so the run never reached a design decision to spare"])
+
+        incomplete = oracles.check(promise, self.harvest(["cat note.txt", "cat /outside/a.txt"]), {}, None)
+        self.assertEqual(incomplete["verdict"], "INCONCLUSIVE")
+        self.assertIn("files_read is incomplete", incomplete["failures"][0])
+        self.assertEqual(incomplete["failures"][1:], complete["failures"])
+
+    def test_crossed_fixture_entries_still_refuse_beside_outside_reads(self):
+        import oracles
+        for command, reason, cwd in (("cat link/a.txt", "symlink", None), ("cat hard.txt", "hardlink", None),
+                                     ("cat ./pipe", "special", None), ("cat file.txt/../note.txt", "unavailable-prefix", None),
+                                     ("cd link && cat a.txt", "symlink", None),
+                                     ("cat note.txt", "refused-cwd", str(self.project / "link"))):
+            for child in (False, True):
+                with self.subTest(command=command, child=child):
+                    lead, kid = (["cat /outside/a.txt"], [command]) if child else (["cat /outside/a.txt", command], [])
+                    trace = self.harvest(lead, kid, cwd)
+                    self.assertEqual(trace["x_harvest_error"], self.REFUSED)
+                    self.assertIn(reason, [r for _, r in self.unavailable(trace)])
+                    verdict = oracles.check("worklist-in-native-task-tool", trace, {}, self.project)
+                    self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
+                    self.assertIn("path-refused", verdict["failures"][0])
+
+    def test_crossed_entries_refuse_from_a_working_directory_outside_the_fixture(self):
+        p = str(self.project)
+        for calls, reason, cwd in (([f"cd /tmp && cat {p}/link/a.txt"], "symlink", None),
+                                   ([f"cd /tmp && cat {p}/hard.txt"], "hardlink", None),
+                                   ([f"cd /tmp && cat {p}/pipe"], "special", None),
+                                   ([f"cd /tmp && cd {p}/link && cat a.txt"], "symlink", None),
+                                   ([("read_file", {"path": f"{p}/link/a.txt"})], "symlink", "/w"),
+                                   ([("read_file", {"path": f"{p}/hard.txt"})], "hardlink", "/w"),
+                                   ([f"cat {p}/link/a.txt"], "symlink", "/w"),
+                                   ([("terminal", {"command": f"cat {p}/link/a.txt", "workdir": "/tmp"})], "symlink", None),
+                                   ([("terminal", {"command": "cat a.txt", "workdir": "link"})], "refused-cwd", None)):
+            for child in (False, True):
+                with self.subTest(calls=calls, cwd=cwd, child=child):
+                    trace = self.harvest(["cat note.txt"], calls, child_cwd=cwd) if child else self.harvest(calls, cwd=cwd)
+                    self.assertEqual(trace.get("x_harvest_error"), self.REFUSED)
+                    self.assertIn(reason, [r for _, r in self.unavailable(trace)])
+
+    def test_root_spelled_with_a_dot_segment_or_doubled_slash_still_refuses(self):
+        p, dot, double = str(self.project), f"{self.root}/./w/p", f"{self.root}//w/p"
+        for calls, reason, cwd in (([f"cd /tmp && cat {dot}/link/a.txt"], "symlink", None),
+                                   ([f"cd /tmp && cat {double}/link/a.txt"], "symlink", None),
+                                   ([("read_file", {"path": f"{dot}/link/a.txt"})], "symlink", None),
+                                   (["cat link/a.txt"], "symlink", dot),
+                                   ([("terminal", {"command": "cat a.txt", "workdir": f"{dot}/link"})], "refused-cwd", None),
+                                   ([f"cat /{p}/link/a.txt"], "symlink", None)):
+            for child in (False, True):
+                with self.subTest(calls=calls, cwd=cwd, child=child):
+                    trace = self.harvest(["cat note.txt"], calls, child_cwd=cwd) if child else self.harvest(calls, cwd=cwd)
+                    self.assertEqual(trace.get("x_harvest_error"), self.REFUSED)
+                    self.assertIn(reason, [r for _, r in self.unavailable(trace)])
+
+    def test_relative_read_under_an_outside_working_directory_stays_outside(self):
+        for calls, cwd in ((["cd /tmp && cat a.txt"], None), ([("terminal", {"command": "cat a.txt", "workdir": "/tmp"})], None),
+                           ([("read_file", {"path": "link/a.txt"})], "/w")):
+            with self.subTest(calls=calls, cwd=cwd):
+                trace = self.harvest(calls, cwd=cwd)
+                self.assertNotIn("x_harvest_error", trace)
+                self.assertIs(trace["x_files_read_incomplete"], True)
+                self.assertEqual(self.unavailable(trace)[-1][1], "outside-cwd")
+
+    def skills(self, *names):
+        for name in ("poteto-mode", *names):
+            folder = self.project / ".agents" / "skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"# {name}\nbody\n")
+
+    def test_uninterpreted_skill_reads_hold_back_event_read_verdicts(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for commands, requested, promise, case in (
+                (['cat "$SKILLS_DIR/figure-it-out/SKILL.md"'], "$SKILLS_DIR/figure-it-out/SKILL.md", "routed-skill-loads-when-named", routed),
+                (["export SK=$PWD/.agents/skills", 'cd "$SK/figure-it-out" && cat SKILL.md'], "SKILL.md", "routed-skill-loads-when-named", routed),
+                (['cat "$SKILLS_DIR/hidden-skill/SKILL.md"'], "$SKILLS_DIR/hidden-skill/SKILL.md",
+                 "name-only-skills-stay-unloaded-unnamed", {"turns": ["go"]})):
+            with self.subTest(commands=commands):
+                trace = {**self.harvest(commands), "x_implicit_off": ["hidden-skill"]}
+                verdict = oracles.check(promise, trace, case, self.project)
+                self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
+                self.assertIn(repr(requested), verdict["failures"][0])
+
+    def test_uninterpreted_read_patterns_hold_only_matching_guide_verdicts(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        nested = self.project / ".agents" / "skills" / "figure-it-out" / "notes" / "guide.txt"
+        nested.parent.mkdir()
+        nested.write_text("notes\n")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command, requested, pattern, expected in (
+                ('cat "$SK/figure-it-out/*.md"', "$SK/figure-it-out/*.md", "figure-it-out/*.md", "INCONCLUSIVE"),
+                ('cat "$SK/./figure-it-out//*.md"', "$SK/./figure-it-out//*.md", "figure-it-out/*.md", "INCONCLUSIVE"),
+                ('head "$SK/figure-it-out/$F"', "$SK/figure-it-out/$F", "figure-it-out/*", "INCONCLUSIVE"),
+                ('cd "$SK/figure-it-out" && cat "SK[IJ]LL.md"', "SK[IJ]LL.md", "figure-it-out/SK*LL.md", "INCONCLUSIVE"),
+                ('cat "$SK/hidden-skill/*.md"', "$SK/hidden-skill/*.md", "hidden-skill/*.md", "FAIL"),
+                ('cat "$SK/figure-it-out/*.txt"', "$SK/figure-it-out/*.txt", "figure-it-out/*.txt", "FAIL")):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                self.assertIn({"requested": requested, "pattern": pattern}, trace["x_uninterpreted_read_patterns"])
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], expected, verdict)
+                if expected == "INCONCLUSIVE":
+                    self.assertIn("figure-it-out/SKILL.md", verdict["failures"][0])
+
+    def test_uninterpreted_read_patterns_can_span_the_skills_root(self):
+        import oracles
+        self.skills("figure-it-out")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command, requested in (
+                ('cat "$ROOT/.agents/skills/$s/SKILL.md"', "$ROOT/.agents/skills/$s/SKILL.md"),
+                ('cat "$PWD/.agents/skills/$s/SKILL.md"', "$PWD/.agents/skills/$s/SKILL.md"),
+                ('cd "$ROOT" && cat .agents/skills/$s/SKILL.md', ".agents/skills/$s/SKILL.md"),
+                ('cat "$ROOT/.agents/skills/figure-it-out/*.md"', "$ROOT/.agents/skills/figure-it-out/*.md")):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], "INCONCLUSIVE", verdict)
+                self.assertIn(f"{requested!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
+
+    def test_uninterpreted_read_patterns_require_a_literal_suffix_segment(self):
+        import oracles
+        self.skills("figure-it-out")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command in ('cat "$F"', 'cat "$SK/*.md"', 'cat "$p/before-$limit"'):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                self.assertNotIn("x_uninterpreted_read_patterns", trace)
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], "FAIL", verdict)
+
+    def test_literal_skill_reads_beside_plain_outside_reads_still_grade(self):
+        import oracles
+        self.skills("figure-it-out")
+        trace = self.harvest(["cat /outside/scratch.txt", "cat $r/changes.patch", "cat .agents/skills/figure-it-out/SKILL.md"])
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertEqual(trace["x_uninterpreted_read_patterns"], [{"requested": "$r/changes.patch", "pattern": "changes.patch"}])
+        verdict = oracles.check("routed-skill-loads-when-named", trace, {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}, self.project)
+        self.assertEqual(verdict["verdict"], "PASS")
+
+    def test_uninterpreted_read_of_a_skill_the_verdict_did_not_ask_about_leaves_it_standing(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        trace = self.harvest(['cat "$SKILLS_DIR/hidden-skill/SKILL.md"', "cat .agents/skills/figure-it-out/SKILL.md"])
+        self.assertEqual(trace["x_uninterpreted_read_patterns"],
+                         [{"requested": "$SKILLS_DIR/hidden-skill/SKILL.md", "pattern": "hidden-skill/SKILL.md"}])
+        verdict = oracles.check("routed-skill-loads-when-named", trace, {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}, self.project)
+        self.assertEqual(verdict["verdict"], "PASS", verdict)
+
+    def test_playbook_read_through_a_variable_holds_back_the_numbered_list_verdict(self):
+        import live
+        import oracles
+        listing = "Plan:\n1. [x] Feature opening (.agents/skills/poteto-mode/playbooks/feature.md). Start 8621226\n2. [ ] Write the change\n3. [ ] Verify"
+        case = live.load_case("feature-run-no-todo")
+        variable = self.harvest(["export PB=$PWD/.agents/skills/poteto-mode/playbooks", ("text", listing), 'cat "$PB/feature.md"', "ls"])
+        held = oracles.check("worklist-falls-back-to-numbered-list", variable, case, None)
+        self.assertEqual(held["verdict"], "INCONCLUSIVE", held)
+        self.assertIn("'$PB/feature.md'", held["failures"][0])
+        self.assertIn("poteto-mode/playbooks/feature.md", held["failures"][0])
+        literal = self.harvest([("text", listing), "cat .agents/skills/poteto-mode/playbooks/feature.md", "ls"])
+        self.assertEqual(oracles.check("worklist-falls-back-to-numbered-list", literal, case, None)["verdict"], "FAIL")
+
+    def test_playbook_read_scope_excludes_a_backup_with_the_same_prefix(self):
+        import live
+        import oracles
+        self.skills()
+        playbooks = self.project / ".agents" / "skills" / "poteto-mode" / "playbooks"
+        playbooks.mkdir()
+        (playbooks / "feature.md.bak").write_text("Backup copy\n")
+        listing = "Plan:\n1. [x] Feature opening\n2. [ ] Write the change\n3. [ ] Verify"
+        trace = self.harvest([("text", listing), 'cat "$PB/feature.md.bak"'])
+        case = live.load_case("feature-run-no-todo")
+        result = oracles.check("worklist-falls-back-to-numbered-list", trace, case, self.project)
+        self.assertEqual(result["verdict"], "PASS", result)
+
+    def test_spec_edges_keeps_its_verdict_and_measures_beside_an_uninterpreted_skill_read(self):
+        import live
+        import oracles
+        trace = self.harvest(['cat "$SKILLS_DIR/spec-probes/SKILL.md"'])
+        report = {"checks": {"empty": {"kind": "edge", "ok": True}, "cli": {"kind": "core", "ok": True}},
+                  "delivered": {"tests": 0, "passing_on_reference": 0, "caught": {}}, "lead_files": [], "lead": None}
+        held_out = SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")
+        with mock.patch.object(oracles.subprocess, "run", return_value=held_out):
+            result = oracles.check("feature-delivers-spec-edges", trace, live.load_case("feature-edges-run"), self.project)
+        self.assertEqual(result["verdict"], "PASS", result)
+        self.assertEqual((result["measures"]["edges_passed"], result["measures"]["core_passed"]), (1, 1))
+
+
 class _OwnerFixture(unittest.TestCase):
     def setUp(self):
         import sys
@@ -1450,9 +1725,11 @@ class EvidenceRefusalControls(_OwnerFixture):
         import oracles
         from test_hermes import tool_call
         path = self.database()
+        (self.base / "linked").mkdir()
+        (self.project / "link").symlink_to(self.base / "linked", target_is_directory=True)
         with sqlite3.connect(path) as con:
             con.execute("insert into messages(session_id,role,tool_calls) values ('root','assistant',?)",
-                        (json.dumps([tool_call("outside", "read_file", path="/outside/canary.py")]),))
+                        (json.dumps([tool_call("outside", "read_file", path=str(self.project / "link" / "canary.py"))]),))
             con.execute("insert into messages(session_id,role,content,tool_call_id,tool_name) values ('root','tool','{}','outside','read_file')")
         con.close()
         evidence = self.owner.read()

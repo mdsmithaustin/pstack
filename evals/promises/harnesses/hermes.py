@@ -19,6 +19,11 @@ SHARES_HOST_TMP = False
 PERSONA_LINE = re.compile(r"^persona: ([\w-]+)[ \t]*$", re.M)
 READ_COMMANDS = {"cat", "head", "tail", "sed", "nl", "less", "more", "awk", "bat", "wc", "grep", "rg", "diff", "cmp"}
 TODO_STATES = {"pending": "pending", "in_progress": "in progress", "completed": "completed"}
+OUTSIDE_READS = {"outside-cwd", "outside-or-uninterpreted", "escape"}
+UNINTERPRETED = re.compile(
+    r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$(?:[0-9$?#!@*\-]|\w+)?|`[^`]*`?|"
+    r"\[[!^]?(?:\]|(?=[^/\]]))(?:\[:[a-z]+:\]|[^/\]])*\]|[~*?]"
+)
 
 
 def toolsets(run):
@@ -75,16 +80,35 @@ def parse_json(text):
         return None
 
 
+def lexical(path):
+    """path without empty or "." segments, so a leading "//" reads as "/". ".." stays for the inventory walk."""
+    return ("/" if path.startswith("/") else "") + "/".join(part for part in path.split("/") if part not in ("", "."))
+
+
+def suffix_pattern(record):
+    path, cwd = record["requested"], record["cwd"]
+    if not isinstance(path, str):
+        return ""
+    target = path if path.startswith("/") or not isinstance(cwd, str) else posixpath.join(cwd, path)
+    first = UNINTERPRETED.search(target)
+    cut = target.find("/", first.end()) if first else -1
+    if cut < 0:
+        return ""
+    pattern = lexical(UNINTERPRETED.sub("*", target[cut + 1:]))
+    return pattern if any(part and "*" not in part for part in pattern.split("/")) else ""
+
+
 def classify_path(path, cwd, fixture):
     return _classify_path(path, cwd, fixture)
 
 
 def _classify_path(path, cwd, fixture, shell=False):
     inventory = {entry.components: entry.kind for entry in fixture.entries}
-    root = fixture.original_spelling.rstrip("/")
+    root = lexical(fixture.original_spelling)
     def components(value, patterns=False):
         if not isinstance(value, str):
             return None
+        value = lexical(value)
         if value == root:
             return []
         if not value.startswith(root + "/"):
@@ -115,17 +139,19 @@ def _classify_path(path, cwd, fixture, shell=False):
                     return None, "filtered"
                 return None, "unavailable-prefix"
         return stack, inventory.get(tuple(stack), "directory" if not stack else "missing")
-    base = components(cwd)
-    if base is None:
-        return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-cwd"}
-    stack, kind = walk(base, [])
-    if stack is None or kind != "directory":
-        return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "refused-cwd"}
     absolute = isinstance(path, str) and path.startswith("/")
+    stack = []
+    if not absolute:
+        base = components(cwd)
+        if base is None:
+            return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-cwd"}
+        stack, kind = walk(base, [])
+        if stack is None or kind != "directory":
+            return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "refused-cwd"}
     parts = components(path, shell) if absolute else components(root + "/" + path, shell) if isinstance(path, str) else None
     if parts is None:
         return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-or-uninterpreted"}
-    stack, kind = walk(parts, [] if absolute else stack, shell)
+    stack, kind = walk(parts, stack, shell)
     if shell and kind in ("filtered", "missing"):
         return None
     return {"requested": path, "cwd": cwd, "spelling": root + ("/" + "/".join(stack) if stack else "") if stack is not None else None,
@@ -152,7 +178,8 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
             file_path = args.get("file_path")
             classify(file_path if isinstance(file_path, str) and file_path else "SKILL.md", directory["spelling"])
     elif name == "terminal" and args.get("command"):
-        base = args.get("workdir") or cwd
+        workdir = args.get("workdir") or cwd
+        base = posixpath.join(cwd, workdir) if isinstance(workdir, str) else workdir
         for segment in re.split(r"&&|\|\||;|\||\n", args["command"]):
             try:
                 words = shlex.split(segment)
@@ -161,7 +188,9 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
             if words[:1] == ["cd"] and len(words) > 1:
                 record = classify_path(words[1], base, fixture)
                 evidence.append(record)
-                base = record["spelling"] if record["disposition"] != "unavailable" else ""
+                joined = posixpath.join(base, words[1]) if isinstance(base, str) else ""
+                base = (record["spelling"] if record["disposition"] != "unavailable"
+                        else joined if UNINTERPRETED.search(joined) else "")
                 continue
             if not words or posixpath.basename(words[0]) not in READ_COMMANDS:
                 continue
@@ -380,7 +409,8 @@ def _build_trace(evidence, skills=()):
                 files_read.extend(reads)
     else:
         error = f"{evidence.reason}: {evidence.detail}"
-    if any(p["disposition"] == "unavailable" for p in path_evidence):
+    unavailable = {p["reason"] for p in path_evidence if p["disposition"] == "unavailable"}
+    if unavailable - OUTSIDE_READS:
         error = "path-refused: recorded read crosses an unavailable fixture prefix"
     texts = [e["text"] for e in events if e["kind"] == "text"]
     argv = (turns[0].get("hermes_argv") if turns else None) or []
@@ -410,6 +440,14 @@ def _build_trace(evidence, skills=()):
         "x_turn_entries": turn_entries(skills, meta) if "preloads" in meta else [],
     }
     trace["x_path_evidence"] = path_evidence
+    if unavailable & OUTSIDE_READS:
+        trace["x_files_read_incomplete"] = True
+    patterns = dict.fromkeys((p["requested"], pattern) for p in path_evidence
+                             if p["disposition"] == "unavailable" and p["reason"] in OUTSIDE_READS
+                             and (pattern := suffix_pattern(p)))
+    if patterns:
+        trace["x_uninterpreted_read_patterns"] = [{"requested": requested, "pattern": pattern}
+                                                  for requested, pattern in patterns]
     trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"

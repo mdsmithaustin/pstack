@@ -978,6 +978,22 @@ class NativeParentBoundary(BoundaryFixtures):
         captured = {p.read_bytes() for p in (authority._controller.root.path / authority._id).glob("*/installed/skills/poteto-mode/SKILL.md")}
         self.assertEqual(captured, {b"candidate first admission\n", b"candidate edit before next admission\n"})
 
+    def test_hermes_suffix_patterns_match_installed_skill_paths(self):
+        case = live.load_case("name-only-route-figure-it-out")
+        for name in ("poteto-mode", "figure-it-out"):
+            skill = self.project / ".agents" / "skills" / name / "SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text(f"# {name}\n")
+        requested = "$ROOT/.agents/skills/$s/SKILL.md"
+        trace = {**self.trace(), "harness": "hermes", "files_read": [],
+                 "x_uninterpreted_read_patterns": [
+                     {"requested": requested, "pattern": ".agents/skills/*/SKILL.md"}]}
+        record = {**self.record(case), "harness": "hermes"}
+        result = live.grade(self.authority(case, trace, record=record))
+        verdict = result["promises"]["routed-skill-loads-when-named"]
+        self.assertEqual(verdict["verdict"], "INCONCLUSIVE", verdict)
+        self.assertIn(f"{requested!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
+
     def test_registered_cli_grade_uses_controller_lookup(self):
         case = live.load_case("no-comments-run")
         authority = self.authority(case)
