@@ -4858,7 +4858,7 @@ def merging_calls(view):
 def merge_opening(before, items, todos):
     """Classify a merge as `new`, `unknown`, or None. See the merge rules in README.md."""
     known = {item["id"] for item in before if item.get("id")}
-    named = {str(todo["id"]).strip(): todo for todo in todos if str(todo.get("id") or "").strip()}
+    named = {str(todo["id"]): todo for todo in todos if todo.get("id") not in (None, "")}
     hidden = any(item.get("id") and item["id"] not in known | set(named) for item in items)
     if hidden or (named and not any(item.get("id") for item in items)):
         return "unknown"
@@ -4868,7 +4868,7 @@ def merge_opening(before, items, todos):
         if item.get("id") in named and item["id"] not in known:
             kinds.add("new" if str(named[item["id"]].get("content") or "").strip() else "unknown")
         elif not item.get("id") and any(full_title(item) == full_title({"text": str(t.get("content") or "")})
-                                         for t in todos if not str(t.get("id") or "").strip()):
+                                         for t in todos if t.get("id") in (None, "")):
             kinds.add("unknown" if titles.get(full_title(item)) else "new")
     return "new" if "new" in kinds else "unknown" if kinds else None
 

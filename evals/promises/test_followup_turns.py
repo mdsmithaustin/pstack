@@ -718,6 +718,10 @@ class RoundFiveFindings(unittest.TestCase):
         for label, todo, listed in (
             ("an id with a space", {"id": "step 3", "content": "b: Build", "status": "in_progress"},
              closed + "- [in_progress] step 3: b: Build\n"),
+            ("an id with a trailing space", {"id": "step 3 ", "content": "b: Build", "status": "in_progress"},
+             closed + "- [in_progress] step 3 : b: Build\n"),
+            ("an id with a leading space", {"id": " step 3", "content": "b: Build", "status": "in_progress"},
+             closed + "- [in_progress]  step 3: b: Build\n"),
             ("a line that is not a list line", {"id": "3", "content": "b: Build", "status": "in_progress"},
              closed + "* [in_progress] 3: b: Build\n"),
             ("a result that leaves the call's id out", {"id": "3", "content": "b: Build", "status": "in_progress"}, closed),
