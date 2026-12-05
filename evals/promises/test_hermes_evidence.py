@@ -679,7 +679,7 @@ class AcquisitionReplayControls(_OwnerFixture):
         self.assertNotIn("x_harvest_error", trace, trace.get("x_harvest_error"))
         self.assertEqual((trace["duration_s"], trace["exit_code"]), (2.0, 0))
         self.assertEqual(trace["x_turn_argvs"], [["hermes", "chat", "-Q", "--query=first", "--format", "stream-json",
-            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "--run-budget", "30", "-s", "how"]])
+            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "-s", "how"]])
         self.assertEqual(trace["x_turn_entries"], [{"turn": 0, "skill": "how", "entry": "injected"}])
         self.assertEqual(trace["files_read"], [self.note])
         self.assertEqual(trace["x_path_evidence"], [{"requested": "note.txt", "cwd": str(self.project),
@@ -731,7 +731,7 @@ class AcquisitionReplayControls(_OwnerFixture):
         self.assertEqual(actual["events"][-2:], [{"seq": 8, "turn": 1, "kind": "user", "text": "actual second"},
             {"seq": 9, "turn": 1, "kind": "text", "text": "second reply"}])
         self.assertEqual(actual["x_turn_argvs"][1], ["hermes", "chat", "-Q", "--query=actual second", "--format", "stream-json",
-            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "--run-budget", "30", "-s", "how", "-s", "why", "--resume", "root"])
+            "--reasoning", "high", "-t", "delegation,file,skills,terminal,todo", "--yolo", "-s", "how", "-s", "why", "--resume", "root"])
         self.assertEqual(actual["files_read"], [])
         self.assertEqual(actual["x_path_evidence"][0]["kind"], "directory")
         self.assertEqual(actual["final_reply"], "second reply")

@@ -46,6 +46,7 @@ print(json.dumps({"loaded": loaded, "missing": missing, "chars": len(text)}))
 CONFIG = """{model}agent:
   max_turns: 90
   reasoning_effort: high
+  run_budget_seconds: {run_budget_seconds}
 terminal:
   backend: local
   cwd: {project}
@@ -109,6 +110,7 @@ class NativeSetup:
     todo_eager: bool
     todo_tools: Literal["on", "off"]
     plan_receipts: Literal["on", "off"]
+    run_budget_seconds: int
 
 
 @dataclass(frozen=True)
@@ -605,7 +607,9 @@ class HermesEvidence:
         root, project = self.binding.root, self.binding.project
         profile = root / "hroot/profiles/probe"
         env = {"HOME": root / "home", "HERMES_HOME": profile, "TERMINAL_CWD": project,
-               "HERMES_WRITE_SAFE_ROOT": f"{project}:{profile / 'cache'}", "TMPDIR": root / "tmp"}
+               "HERMES_WRITE_SAFE_ROOT": f"{project}:{profile / 'cache'}", "TMPDIR": root / "tmp",
+               # Hermes stream-json chat runs its gateway as root here; HERMES_HOME is this run's throwaway profile.
+               "HERMES_ALLOW_ROOT_GATEWAY": "1"}
         if self._meta is not None and thaw(self._meta).get("plan_receipts") == "on":
             env[plan_receipts.ENV] = plan_receipts.receipt_dir(root)
         flags = [v for k, value in env.items() for v in ("-e", f"{k}={value}")]
@@ -644,6 +648,7 @@ class HermesEvidence:
         self._write(self._profile, ".no-bundled-skills", b"")
         self._write(hroot, "auth.json", b"")
         self._write(self._profile, "config.yaml", CONFIG.format(model=setup.model_block, project=self.binding.project,
+             run_budget_seconds=setup.run_budget_seconds,
              toolsets="".join(f"    - {t}\n" for t in TOOLSETS if setup.todo_tools != "off" or t != "todo"),
              tools=EAGER_TOOLS if setup.todo_eager else "").encode())
         self._setup_files = [(d, name, _identity(os.stat(name, dir_fd=d.fd, follow_symlinks=False)))

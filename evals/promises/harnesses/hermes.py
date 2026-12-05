@@ -53,7 +53,8 @@ def prepare(run):
     eager = run.case.get("env", {}).get("todo_tools") is not False
     owner.prepare(NativeSetup(os.environ.get("HERMES_IMAGE"), user_model_block(), run.case.get("entry"),
                               skills, eager, "on" if eager else "off",
-                              "on" if plan_receipts.writes_receipts(run.project / SKILLS_DIR) else "off"))
+                              "on" if plan_receipts.writes_receipts(run.project / SKILLS_DIR) else "off",
+                              max(30, int(run.timeout_s * 0.9))))
 
 
 def turn(run, text, index):
@@ -61,7 +62,7 @@ def turn(run, text, index):
     entry = run.case.get("entry")
     query = rest or f"/{skill}"
     args = ["chat", "-Q", f"--query={query}", "--format", "stream-json", "--reasoning", "high",
-            "-t", ",".join(toolsets(run)), "--yolo", "--run-budget", str(max(30, int(run.timeout_s * 0.9)))]
+            "-t", ",".join(toolsets(run)), "--yolo"]
     for name in dict.fromkeys(n for n in (entry, skill) if n):
         args += ["-s", name]
     return run._hermes_evidence.turn(NativeTurn(index, tuple(args), skill))
