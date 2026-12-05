@@ -154,6 +154,27 @@ class SkillsRootFallback(unittest.TestCase):
         self.assertNotEqual(old.returncode, 0)
         self.assertIn("PSTACK_SKILLS_ROOT", old.stderr)
 
+    def test_the_spawn_recipe_runs_as_its_own_fill_rule_says_when_pstack_harness_is_linked_alone(self):
+        recipe = (SKILLS / "pstack-harness/SKILL.md").read_text(encoding="utf-8").split("## Spawn a role", 1)[1].split("\n## ", 1)[0]
+        prose = re.sub(r"```.*?```", "", recipe, flags=re.DOTALL)
+        logical = any("`<pstack-harness parent directory>`" in sentence and "without resolving symlinks" in sentence
+                      for sentence in re.split(r"(?<=\.)\s", prose))
+        commands = [command.replace("<claude-code|codex|grok|hermes> <role>", "claude-code default").replace("<persona>", "poteto-agent")
+                    for command in re.findall(r'python3 "\$\{PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>\}[^\n`]*', recipe)]
+        self.assertEqual(len(commands), 2, commands)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lone_link_install(Path(tmp), "pstack-harness")
+            parent = root if logical else (root / "pstack-harness").resolve().parent
+            home = Path(tmp) / "home"
+            home.mkdir()
+            for command in commands:
+                filled = command.replace("<pstack-harness parent directory>", str(parent)).replace("python3", f'"{sys.executable}"', 1)
+                for shell in SHELLS:
+                    with self.subTest(command=command.split("/scripts/", 1)[1], shell=shell[0]):
+                        done = subprocess.run(shell + [filled], capture_output=True, text=True, cwd=tmp, env=env(HOME=str(home)))
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        self.assertIn('"default"' if "check-models-config" in command else str(root), done.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
