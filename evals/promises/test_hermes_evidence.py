@@ -284,6 +284,21 @@ class OutsideReadControls(unittest.TestCase):
                 if expected == "INCONCLUSIVE":
                     self.assertIn("figure-it-out/SKILL.md", verdict["failures"][0])
 
+    def test_uninterpreted_read_patterns_can_span_the_skills_root(self):
+        import oracles
+        self.skills("figure-it-out")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command, requested in (
+                ('cat "$ROOT/.agents/skills/$s/SKILL.md"', "$ROOT/.agents/skills/$s/SKILL.md"),
+                ('cat "$PWD/.agents/skills/$s/SKILL.md"', "$PWD/.agents/skills/$s/SKILL.md"),
+                ('cd "$ROOT" && cat .agents/skills/$s/SKILL.md', ".agents/skills/$s/SKILL.md"),
+                ('cat "$ROOT/.agents/skills/figure-it-out/*.md"', "$ROOT/.agents/skills/figure-it-out/*.md")):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], "INCONCLUSIVE", verdict)
+                self.assertIn(f"{requested!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
+
     def test_uninterpreted_read_patterns_require_a_literal_suffix_segment(self):
         import oracles
         self.skills("figure-it-out")

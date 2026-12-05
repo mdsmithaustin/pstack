@@ -1337,18 +1337,21 @@ def guide_doubts(view):
     """(read, guide file) for each uninterpreted read whose suffix pattern could name a file under the skills root, outside
     node_modules, inside a scope the verdict consulted."""
     root = Path(view.skills_root)
+    source = _IO.skills_source if _IO else root
+    installed = _IO.skill_files if _IO else None
+    candidates = ((Path(rel) for rel in installed) if installed is not None else
+                  (path.relative_to(root) for path in _files(root, "*", recursive=True) if _is_file(path)))
     patterns = [(entry["requested"], entry["pattern"].split("/"))
                 for entry in view.trace["x_uninterpreted_read_patterns"]]
     out = []
-    for path in sorted(_files(root, "*", recursive=True)):
-        rel = path.relative_to(root).as_posix()
-        parts = rel.split("/")
-        if "node_modules" in parts or not any(rel.startswith(scope) for scope in view.consulted):
+    for relative in sorted(candidates):
+        rel = relative.as_posix()
+        if "node_modules" in relative.parts or not any(rel.startswith(scope) for scope in view.consulted):
             continue
+        parts = (source / relative).as_posix().lstrip("/").split("/")
         reads = [read for read, suffix in patterns if len(suffix) <= len(parts)
                  and all(fnmatch.fnmatchcase(part, glob) for part, glob in zip(parts[-len(suffix):], suffix))]
-        if reads and _is_file(path):
-            out += [(read, rel) for read in reads]
+        out += [(read, rel) for read in reads]
     return out
 
 
