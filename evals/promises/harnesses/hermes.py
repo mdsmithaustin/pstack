@@ -19,6 +19,7 @@ SHARES_HOST_TMP = False
 PERSONA_LINE = re.compile(r"^persona: ([\w-]+)[ \t]*$", re.M)
 READ_COMMANDS = {"cat", "head", "tail", "sed", "nl", "less", "more", "awk", "bat", "wc", "grep", "rg", "diff", "cmp"}
 TODO_STATES = {"pending": "pending", "in_progress": "in progress", "completed": "completed"}
+OUTSIDE_READS = {"outside-cwd", "outside-or-uninterpreted", "escape"}
 
 
 def toolsets(run):
@@ -380,7 +381,8 @@ def _build_trace(evidence, skills=()):
                 files_read.extend(reads)
     else:
         error = f"{evidence.reason}: {evidence.detail}"
-    if any(p["disposition"] == "unavailable" for p in path_evidence):
+    unavailable = {p["reason"] for p in path_evidence if p["disposition"] == "unavailable"}
+    if unavailable - OUTSIDE_READS:
         error = "path-refused: recorded read crosses an unavailable fixture prefix"
     texts = [e["text"] for e in events if e["kind"] == "text"]
     argv = (turns[0].get("hermes_argv") if turns else None) or []
@@ -410,6 +412,8 @@ def _build_trace(evidence, skills=()):
         "x_turn_entries": turn_entries(skills, meta) if "preloads" in meta else [],
     }
     trace["x_path_evidence"] = path_evidence
+    if unavailable & OUTSIDE_READS:
+        trace["x_files_read_incomplete"] = True
     trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"

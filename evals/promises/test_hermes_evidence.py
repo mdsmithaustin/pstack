@@ -1542,9 +1542,11 @@ class EvidenceRefusalControls(_OwnerFixture):
         import oracles
         from test_hermes import tool_call
         path = self.database()
+        (self.base / "linked").mkdir()
+        (self.project / "link").symlink_to(self.base / "linked", target_is_directory=True)
         with sqlite3.connect(path) as con:
             con.execute("insert into messages(session_id,role,tool_calls) values ('root','assistant',?)",
-                        (json.dumps([tool_call("outside", "read_file", path="/outside/canary.py")]),))
+                        (json.dumps([tool_call("outside", "read_file", path=str(self.project / "link" / "canary.py"))]),))
             con.execute("insert into messages(session_id,role,content,tool_call_id,tool_name) values ('root','tool','{}','outside','read_file')")
         con.close()
         evidence = self.owner.read()

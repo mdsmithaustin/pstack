@@ -565,6 +565,7 @@ class View:
         self.harness = trace.get("harness")
         self.model = trace.get("model")
         self.exit_code = trace.get("exit_code")
+        self.read_list_consulted = False
         self.skills_root = self.find_skills_root()
         self._turns = self.turn_boundaries()
         self._answers = self.pair_results()
@@ -685,9 +686,13 @@ class View:
         attempts = self.read_attempts()
         return {rel for _, rel, ok in attempts if not ok} - {rel for _, rel, ok in attempts if ok}
 
+    def files_read(self):
+        self.read_list_consulted = True
+        return self.trace.get("files_read") or []
+
     def lead_read_list(self):
         by = self.trace.get("x_files_read_by") or self.trace.get("files_read_by") or {}
-        return by.get("lead") if isinstance(by, dict) and by.get("lead") is not None else (self.trace.get("files_read") or [])
+        return by.get("lead") if isinstance(by, dict) and by.get("lead") is not None else self.files_read()
 
     def lead_reads(self):
         seen, out = set(), []
@@ -706,7 +711,7 @@ class View:
     def all_reads(self):
         out = list(self.lead_reads())
         by = self.trace.get("x_files_read_by") or self.trace.get("files_read_by") or {}
-        pools = [self.trace.get("files_read") or []]
+        pools = [self.files_read()]
         if isinstance(by, dict):
             pools.extend(v for k, v in by.items() if k != "lead" and isinstance(v, list))
         for child in self.trace.get("x_subagents") or []:
@@ -1299,6 +1304,9 @@ def check(pid, trace, case, project):
     result = fn(view)
     result.setdefault("failures", [])
     result.setdefault("evidence", [])
+    if trace.get("x_files_read_incomplete") and view.read_list_consulted and (result["verdict"] != INCONCLUSIVE or result.get("needs_judge")):
+        return inconclusive([f"files_read is incomplete: the harness recorded reads outside the fixture or through paths it cannot "
+                             f"interpret, and this {result['verdict']} verdict reads that list", *result["failures"]], *result["evidence"])
     return result
 
 
