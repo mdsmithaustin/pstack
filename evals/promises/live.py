@@ -180,6 +180,27 @@ def without_preamble(brief):
     return brief
 
 
+def opening_line(brief):
+    return without_preamble(brief).lstrip().partition("\n")[0].rstrip()
+
+
+PERSONA_HEADINGS = {opening_line(subagents.render_brief(role, ROOT / "skills")): role.id
+                    for role in subagents.load_roles(ROOT / "skills/pstack-harness")}
+
+
+def briefed_persona(brief):
+    return PERSONA_HEADINGS.get(opening_line(brief)) if isinstance(brief, str) else None
+
+
+def wrapped_persona(brief):
+    proven = briefed_persona(brief)
+    if proven:
+        return proven, None
+    opening = without_clauses(brief)[:2000]
+    named = next((p for p in ("poteto-agent", "comment-sicko") if p in opening), None)
+    return named, "brief substring" if named else None
+
+
 def brief_head(*parts):
     """What an adapter records as prompt_head: the start of the brief after its preamble, or of the brief as written when
     it is not text or holds nothing but the preamble. An empty head would read as a hidden brief."""

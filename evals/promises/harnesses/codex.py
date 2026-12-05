@@ -548,13 +548,16 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 if name == "spawn_agent":
                     briefs = (tool_input.get("message"), tool_input.get("prompt"), text_of(tool_input.get("items")))
                     message = next((brief for brief in briefs if brief and isinstance(brief, str)), "")
-                    persona = tool_input.get("agent_type")
+                    persona, persona_source = tool_input.get("agent_type"), None
                     if persona in (None, "default"):
-                        hit = PERSONA_LINE.search(message or "")
-                        persona = hit.group(1) if hit else persona
+                        proven = live.briefed_persona(message)
+                        hit = None if proven else PERSONA_LINE.search(message or "")
+                        persona = proven or (hit.group(1) if hit else persona)
+                        persona_source = "brief persona line" if hit else None
                     encrypted = (message or "").startswith("gAAAA")
                     spawn_by_call[payload.get("call_id")] = len(spawns)
-                    spawns.append({"seq": seq, "turn": events[seq].get("turn"), "tool": name, "persona": persona, "model": tool_input.get("model"),
+                    spawns.append({"seq": seq, "turn": events[seq].get("turn"), "tool": name, "persona": persona,
+                                   **({"x_persona_source": persona_source} if persona_source else {}), "model": tool_input.get("model"),
                                    "effort": tool_input.get("reasoning_effort"), "fork_turns": tool_input.get("fork_turns"),
                                    "prompt_head": None if encrypted else live.brief_head(message or ""),
                                    **role_line_fields(None if encrypted else message), "x_prompt_encrypted": encrypted,
@@ -732,9 +735,10 @@ def harvest(run):
     for spawn in trace["spawns"]:
         child = by_thread.get(spawn.get("x_thread_id"))
         spawn["x_child_first_reply"] = child["first_reply"] if child else None
-        spawn["x_persona_line"] = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
-        if child and spawn["persona"] in (None, "default") and child["persona_line"]:
-            spawn["persona"] = child["persona_line"].split(": ", 1)[1]
+        persona_line = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
+        spawn["x_persona_line"] = persona_line
+        if persona_line and (spawn["persona"] in (None, "default") or spawn.get("x_persona_source") == "brief persona line"):
+            spawn["persona"] = persona_line
             spawn["x_persona_source"] = "child first reply"
         if spawn["persona"] == "default":
             spawn["x_agent_role"], spawn["persona"] = "default", None

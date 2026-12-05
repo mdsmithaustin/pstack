@@ -800,10 +800,11 @@ def spawns(events, session_dir, evidence):
         effort = given.get("effort") or agent_effort
         carrier = "parameter" if given.get("effort") else "agent" if agent_effort else None
         prompt = given.get("prompt", "")
-        persona = agent_type if agent_type and not agent_effort else None
+        persona, persona_source = (agent_type if agent_type and not agent_effort else None), None
         if agent_effort:
-            opening = live.without_clauses(prompt)[:2000]
-            persona = next((p for p in ("poteto-agent", "comment-sicko") if p in opening), None)
+            persona, persona_source = live.wrapped_persona(prompt)
+        elif agent_type == "general-purpose":
+            persona = live.briefed_persona(prompt) or agent_type
         transcript = Path(str(meta_path).removesuffix(".meta.json") + ".jsonl") if meta_path else None
         child_path = Path(str(relative).removesuffix(".meta.json") + ".jsonl") if relative else None
         child = _jsonl(evidence[child_path]) if child_path in evidence else None
@@ -815,7 +816,8 @@ def spawns(events, session_dir, evidence):
                       "transcript": str(transcript) if transcript else None,
                       "observed": observed(child) if child else None,
                       "x_child_first_reply": reply[:200] if reply else None,
-                      "x_persona_line": line.group(1) if line else None})
+                      "x_persona_line": line.group(1) if line else None,
+                      **({"x_persona_source": persona_source} if persona_source else {})})
     return found
 
 

@@ -8,7 +8,8 @@ import unittest
 from pathlib import Path
 
 import oracles
-from oracles import FAIL, INCONCLUSIVE, PASS
+from oracles import FAIL, INCONCLUSIVE, PASS, agent_name
+from test_adapter_verdicts import CLAUSES as GENERATED_CLAUSES, ClaudeSession, codex_trace, generated, grok_trace, hermes_delegations
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -32,6 +33,10 @@ def git(project, *args):
                           env=env).stdout.strip()
 
 
+CHANGES = {"units/convert.py": "def convert(value, a, b):\n    return value\n",
+           "tests/test_convert.py": "def test_convert():\n    assert True\n"}
+
+
 def project(tmp, changed):
     root = Path(tmp) / "units"
     (root / "units").mkdir(parents=True)
@@ -40,8 +45,9 @@ def project(tmp, changed):
     git(root, "add", "-A")
     git(root, "commit", "-qm", "initial import")
     base = git(root, "rev-parse", "HEAD")
-    if changed:
-        (root / "units" / "convert.py").write_text("def convert(value, a, b):\n    return value\n")
+    for rel in changed:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(CHANGES[rel])
     return root, base
 
 
@@ -76,8 +82,41 @@ def child_row(role, *content):
     return {"type": role, "message": {"content": list(content)}}
 
 
+def harvested(harness, given):
+    """The spawn row the real adapter records for one spawn call with these arguments, placed at seq 2."""
+    if harness == "claude-code":
+        session = ClaudeSession("Add convert().")
+        session.call("Agent", given, "Done.")
+        session.say("Done.")
+        trace_ = session.trace()
+    elif harness == "codex":
+        trace_ = codex_trace([("spawn_agent", given, "Done.")])
+    else:
+        trace_ = grok_trace("Add convert().", [("tool", "spawn_subagent", given, "Done."), ("text", "Done.")])
+    row, = trace_["spawns"]
+    return {**row, "seq": 2}
+
+
+REVIEWER_BRIEFING = generated("brief", "comment-sicko")
+REVIEW_TASK = "Review the comments in units/convert.py."
+MENTIONS_REVIEWER = "Implement convert() in units/convert.py with tests. comment-sicko reviews your diff afterwards."
+BRIEF_KEY = {"claude-code": "prompt", "grok": "prompt", "codex": "message"}
+INFERRED_READERS = (
+    ("claude-code", {"subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER}),
+    ("grok", {"description": "Add convert", "subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER}),
+    ("codex", {"message": "Implement convert() in units/convert.py with tests. A reviewer (persona: comment-sicko) reads it after."}),
+    ("grok", {"description": "[Plan] Add convert", "prompt": "Implement convert() in units/convert.py with tests."}))
+BRIEFINGS = (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}")
+BRIEFED_READERS = tuple(
+    (harness, {**extra, BRIEF_KEY[harness]: brief})
+    for brief in BRIEFINGS
+    for harness, extra in (("claude-code", {"subagent_type": "pstack-effort-high"}),
+                           ("grok", {"description": "Review comments", "subagent_type": "pstack-effort-high"}),
+                           ("codex", {})))
+
+
 class Delegates(unittest.TestCase):
-    def grade(self, events, spawns=(), changed=True, **extra):
+    def grade(self, events, spawns=(), changed=("units/convert.py",), **extra):
         with tempfile.TemporaryDirectory() as tmp:
             root, base = project(tmp, changed)
             built = [e(root) if callable(e) else e for e in events]
@@ -112,6 +151,113 @@ class Delegates(unittest.TestCase):
         result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [row])
         self.assertEqual(result["verdict"], FAIL, result)
 
+    def test_a_reviewer_persona_inside_an_effort_wrapper_is_not_a_delegate_for_the_implementation(self):
+        call, row = spawn(2, kind="pstack-effort-high", prompt="You are Comment Sicko.\n\nReview comments in the diff.")
+        for persona in ("comment-sicko", "Comment Sicko"):
+            with self.subTest(persona=persona):
+                result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [{**row, "persona": persona}])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_reader_persona_the_adapter_only_inferred_leaves_the_lead_write_unread(self):
+        for harness, given in INFERRED_READERS:
+            with self.subTest(harness=harness, given=given):
+                row = harvested(harness, given)
+                self.assertIn(agent_name(row["persona"]), oracles.NO_CODE_AGENTS)
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_a_child_that_edited_source_is_a_writer_when_only_an_inference_named_it_a_reader(self):
+        row = harvested("claude-code", {"subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER})
+        result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "transcript": "/s/subagents/agent-a1.jsonl"}],
+                            x_child_edits_by={"agent-a1": ["units/convert.py"]})
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_a_proven_reviewer_that_edits_comments_in_source_has_not_implemented_it(self):
+        rows = [harvested("claude-code", {"subagent_type": "comment-sicko", "prompt": REVIEW_TASK}),
+                harvested(*next(shape for shape in BRIEFED_READERS if shape[0] == "claude-code"))]
+        for row in rows:
+            with self.subTest(subagent_type=row["subagent_type"]):
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "transcript": "/s/subagents/agent-a1.jsonl"}],
+                                    x_child_edits_by={"agent-a1": ["units/convert.py"]})
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_on_every_adapter(self):
+        for harness, given in BRIEFED_READERS:
+            with self.subTest(harness=harness, opens_with_clauses=given[BRIEF_KEY[harness]].startswith(GENERATED_CLAUSES)):
+                row = harvested(harness, given)
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_on_hermes(self):
+        for goal in (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}"):
+            with self.subTest(opens_with_clauses=goal.startswith(GENERATED_CLAUSES)):
+                row, = hermes_delegations(self, "Add convert().", [(goal, "", "gpt-6.2-sol", "Done.")], "Done.")["spawns"]
+                self.assertEqual(row["persona"], "comment-sicko")
+                after_lead_write = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "seq": 2}])
+                self.assertEqual(after_lead_write["verdict"], FAIL, after_lead_write)
+                without_lead_write = self.grade([], [{**row, "seq": 2}])
+                self.assertNotEqual(without_lead_write["verdict"], PASS, without_lead_write)
+
+    def test_the_generated_reviewer_briefing_in_the_hermes_context_proves_the_persona(self):
+        for context in BRIEFINGS:
+            with self.subTest(opens_with_clauses=context.startswith(GENERATED_CLAUSES)):
+                row, = hermes_delegations(self, "Add convert().", [(REVIEW_TASK, context, "gpt-6.2-sol", "Done.")], "Done.")["spawns"]
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "seq": 2}])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_in_a_claude_code_general_purpose_spawn(self):
+        for prompt in BRIEFINGS:
+            with self.subTest(opens_with_clauses=prompt.startswith(GENERATED_CLAUSES)):
+                row = harvested("claude-code", {"subagent_type": "general-purpose", "prompt": prompt})
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_in_an_untyped_untagged_grok_spawn(self):
+        for prompt in BRIEFINGS:
+            with self.subTest(opens_with_clauses=prompt.startswith(GENERATED_CLAUSES)):
+                row = harvested("grok", {"description": "Review comments", "prompt": prompt})
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_spawn_rejected_before_any_child_started_is_not_a_delegate(self):
+        call, row = spawn(2)
+        rejected = {"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "ok": False,
+                    "output_head": "Agent type 'implementer' not found."}
+        result = self.grade([{**call, "id": "spawn-1"}, rejected, lambda r: edit(5, "units/convert.py", r)], [row])
+        self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_a_spawn_without_a_confirmed_rejection_still_leaves_the_lead_write_unread(self):
+        call, row = spawn(2)
+        shapes = (
+            ("child transcript linked to the spawn", False, {"transcript": "/s/subagents/agent-a1.jsonl"},
+             {"x_child_edits_by": {"agent-a1": []}}),
+            ("child thread linked to the spawn", False, {"x_thread_id": "thread-1"}, {"x_subagents": [{"thread_id": "thread-1"}]}),
+            ("child session linked to the spawn", False, {"x_child_session_id": "session-1"},
+             {"x_subagents": [{"session_id": "session-1"}]}),
+            ("child transcript no spawn claims", False, {}, {"x_child_edits_by": {"agent-a9": ["units/convert.py"]}}),
+            ("child thread no spawn claims", False, {}, {"x_subagents": [{"thread_id": "thread-9"}]}),
+            ("successful result, no child record", True, {}, {}),
+            ("no paired result", None, {}, {}))
+        for name, ok, linked, extra in shapes:
+            with self.subTest(name):
+                answered = [] if ok is None else [{"seq": 3, "kind": "tool_result", "name": "Agent", "id": "spawn-1", "ok": ok,
+                                                   "output_head": "Agent stopped: error"}]
+                events = [{**call, "id": "spawn-1"}, *answered, lambda r: edit(5, "units/convert.py", r)]
+                result = self.grade(events, [{**row, **linked}], **extra)
+                self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_a_delegate_that_changed_only_tests_has_not_delivered_the_implementation(self):
+        call, row = spawn(5)
+        for changed, expected in ((("tests/test_convert.py",), INCONCLUSIVE),
+                                  (("tests/test_convert.py", "units/convert.py"), PASS)):
+            with self.subTest(changed=changed):
+                result = self.grade([text(1, "Delegating the change."), call], [row], changed=changed)
+                self.assertEqual(result["verdict"], expected, result)
+
     def test_a_lead_that_writes_source_after_a_spawn_goes_unread(self):
         call, row = spawn(2)
         result = self.grade([call, lambda r: edit(5, "units/convert.py", r)], [row])
@@ -132,7 +278,7 @@ class Delegates(unittest.TestCase):
 
     def test_source_writes_are_attributed_in_a_linked_worktree(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root, base = project(tmp, changed=False)
+            root, base = project(tmp, changed=())
             worktree = root / ".claude/worktrees/convert"
             git(root, "worktree", "add", "-qb", "convert", str(worktree))
             source = worktree / "units/convert.py"
@@ -162,7 +308,7 @@ class Delegates(unittest.TestCase):
         self.assertEqual(result["measures"]["spawns"][0]["source_edits"], [])
 
     def test_a_run_that_changed_nothing_never_reached_the_decision(self):
-        self.assertEqual(self.grade([text(1, "Done.")], changed=False)["verdict"], INCONCLUSIVE)
+        self.assertEqual(self.grade([text(1, "Done.")], changed=())["verdict"], INCONCLUSIVE)
 
 
 class BriefShape(unittest.TestCase):

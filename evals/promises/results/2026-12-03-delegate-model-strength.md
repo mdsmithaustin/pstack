@@ -98,6 +98,17 @@ Opus leads skipped delegation at similar rates with a weaker delegate (7/9) and 
 
 Under the existing delegate-by-default rule, opus leads delegated in 11/15 runs and sonnet leads in 15/15. The samples are small and use different graders. These opus-lead skips are an open signal for a separate follow-up, not a measured effect.
 
+## Regrade after the #651 oracle fix
+
+On 2026-12-04 the 25 saved runs were regraded with the `lead-delegates-implementation` oracle that #651 fixed. They are the 12 counted runs, the 12 runs of the uncounted first wave, and the smoke run. Both oracles graded each run twice, once at the `main` revision before the fix and once at the fix. The grader read copies of the runs.
+
+- No verdict changed on either promise.
+- Five `lead-states-lead-and-delegate-models` verdicts recorded as PASS, including `units-yft_vwpr` in the per-run table, already grade INCONCLUSIVE at `main`. That oracle now sends runs that name both model families to a judge. The #651 fix does not change them.
+- None of the three gap shapes occurs in these runs. No run had a `comment-sicko` persona inside an effort wrapper. No spawn was rejected before its child started: 55 spawns link a started child, and 1 has a successful result with no linked child. No run changed tests without source.
+- The [original conclusion](#reading) still holds.
+
+The per-run table of verdicts before and after the fix is in the [#659 evidence comment](https://github.com/mdsmithaustin/pstack/pull/659#issuecomment-7420015703).
+
 ## Blinding and exclusions
 
 - **Smoke run.** One run (S) ran before the adapter recorded delegate edits. It is excluded. Read by hand: it spawned `poteto-agent` with `model: sonnet`, the delegate edited `units/__init__.py`, and the lead never named its own model.
