@@ -299,25 +299,6 @@ class OutsideReadControls(unittest.TestCase):
                 self.assertEqual(verdict["verdict"], "INCONCLUSIVE", verdict)
                 self.assertIn(f"{requested!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
 
-    def test_plain_shell_globs_hold_only_verdicts_for_guides_they_can_name(self):
-        import oracles
-        self.skills("figure-it-out", "hidden-skill")
-        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
-        for operand, expected in (
-                (".agents/skills/*/SKILL.md", "INCONCLUSIVE"),
-                (".agents/skills/figure-it-out/*.md", "INCONCLUSIVE"),
-                (".agents/skills/figure-it-ou[t]/SKILL.md", "INCONCLUSIVE"),
-                (".agents/skills/hidden-skill/*.md", "FAIL")):
-            with self.subTest(operand=operand):
-                trace = self.harvest([f"cat {operand}"])
-                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
-                self.assertEqual(verdict["verdict"], expected, verdict)
-                if expected == "INCONCLUSIVE":
-                    self.assertIn(f"{operand!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
-                self.assertEqual(trace["files_read"], [])
-                self.assertNotIn("x_files_read_incomplete", trace)
-                self.assertNotIn("x_harvest_error", trace)
-
     def test_uninterpreted_read_patterns_require_a_literal_suffix_segment(self):
         import oracles
         self.skills("figure-it-out")
@@ -1554,15 +1535,7 @@ class InventoryInference(unittest.TestCase):
             (("src",), "directory"), (("src", "a.py"), "regular"), (("note.txt",), "regular")]))
         for command, expected in [(r'grep -n "\.py$" note.txt', ["/fixture/note.txt"]),
                                   (r'ls src | grep "\.py$"', []),
-                                  ('grep -E "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
-                                  ('rg -- "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
-                                  ('grep -e "^def .*:$" note.txt', ["/fixture/note.txt"]),
-                                  ('grep -ne"^def .*:$" src/a.py', ["/fixture/src/a.py"]),
-                                  ('rg --regexp="^def .*:$" note.txt', ["/fixture/note.txt"]),
-                                  ('grep -f note.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"]),
-                                  ('rg -nfnote.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"]),
-                                  ('rg -g "src/*.py" "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
-                                  ('rg --file=note.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"])]:
+                                  ('grep -E "^def .*:$" src/a.py', ["/fixture/src/a.py"])]:
             with self.subTest(command=command):
                 evidence = []
                 self.assertEqual(hermes.tool_reads("terminal", {"command": command}, {}, "/fixture", fixture, evidence), expected)

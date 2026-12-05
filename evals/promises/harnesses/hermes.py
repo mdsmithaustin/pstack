@@ -1,4 +1,3 @@
-import glob
 import json
 import os
 import re
@@ -21,10 +20,9 @@ PERSONA_LINE = re.compile(r"^persona: ([\w-]+)[ \t]*$", re.M)
 READ_COMMANDS = {"cat", "head", "tail", "sed", "nl", "less", "more", "awk", "bat", "wc", "grep", "rg", "diff", "cmp"}
 TODO_STATES = {"pending": "pending", "in_progress": "in progress", "completed": "completed"}
 OUTSIDE_READS = {"outside-cwd", "outside-or-uninterpreted", "escape"}
-GLOB_SEGMENT = r"\[[!^]?(?:\]|(?=[^/\]]))(?:\[:[a-z]+:\]|[^/\]])*\]|[*?]"
-SHELL_GLOB = re.compile(GLOB_SEGMENT)
 UNINTERPRETED = re.compile(
-    r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$(?:[0-9$?#!@*\-]|\w+)?|`[^`]*`?|~|" + GLOB_SEGMENT
+    r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$(?:[0-9$?#!@*\-]|\w+)?|`[^`]*`?|"
+    r"\[[!^]?(?:\]|(?=[^/\]]))(?:\[:[a-z]+:\]|[^/\]])*\]|[~*?]"
 )
 
 
@@ -88,8 +86,6 @@ def lexical(path):
 
 
 def suffix_pattern(record):
-    if record["disposition"] == "fixture-pattern":
-        return record["pattern"]
     path, cwd = record["requested"], record["cwd"]
     if not isinstance(path, str):
         return ""
@@ -132,10 +128,8 @@ def _classify_path(path, cwd, fixture, shell=False):
                     return None, "escape"
                 stack.pop()
                 continue
-            if operand and SHELL_GLOB.search(part):
-                if ".." in parts[index + 1:]:
-                    return None, "unavailable-prefix"
-                return [*map(glob.escape, stack), *parts[index:]], "fixture-pattern"
+            if operand and any(c in part for c in ("*", "?")):
+                return None, "unavailable-prefix" if ".." in parts[index + 1:] else "filtered"
             stack.append(part)
             kind = inventory.get(tuple(stack), "missing")
             if kind in ("symlink", "hardlink", "special", "unavailable"):
@@ -160,47 +154,9 @@ def _classify_path(path, cwd, fixture, shell=False):
     stack, kind = walk(parts, stack, shell)
     if shell and kind in ("filtered", "missing"):
         return None
-    if kind == "fixture-pattern":
-        return {"requested": path, "cwd": cwd, "spelling": None, "disposition": kind,
-                "reason": None, "pattern": "/".join([glob.escape(root.lstrip("/")), *stack])}
     return {"requested": path, "cwd": cwd, "spelling": root + ("/" + "/".join(stack) if stack else "") if stack is not None else None,
             "disposition": "unavailable" if stack is None else "fixture-missing" if kind == "missing" else "fixture-request",
             "reason": kind if stack is None else None, "kind": kind}
-
-
-def _search_file_operands(command, args):
-    operands = []
-    pattern_is_positional = True
-    options = True
-    value_flags = "ABCDdefm" if command == "grep" else "ABCdEefgjMmrtT"
-    args = iter(args)
-    for arg in args:
-        if not options or not arg.startswith("-") or arg == "-":
-            operands.append(arg)
-            continue
-        if arg == "--":
-            options = False
-            continue
-        if command == "rg" and arg == "--files":
-            pattern_is_positional = False
-            continue
-        if arg.startswith("--"):
-            flag, attached, value = arg.partition("=")
-            if flag not in ("--regexp", "--file"):
-                continue
-        else:
-            match = re.fullmatch(rf"-[^{value_flags}]*([{value_flags}])(.*)", arg, re.S)
-            if not match:
-                continue
-            flag, value = match.groups()
-            attached = bool(value)
-        if not attached:
-            value = next(args, "")
-        if flag in ("e", "f", "--regexp", "--file"):
-            pattern_is_positional = False
-        if flag in ("f", "--file"):
-            operands.append(value)
-    return operands[1:] if pattern_is_positional else operands
 
 
 def tool_reads(name, args, result, cwd, fixture, evidence):
@@ -236,13 +192,9 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
                 base = (record["spelling"] if record["disposition"] != "unavailable"
                         else joined if UNINTERPRETED.search(joined) else "")
                 continue
-            if not words:
+            if not words or posixpath.basename(words[0]) not in READ_COMMANDS:
                 continue
-            command = posixpath.basename(words[0])
-            if command not in READ_COMMANDS:
-                continue
-            operands = _search_file_operands(command, words[1:]) if command in ("grep", "rg") else words[1:]
-            for word in operands:
+            for word in words[1:]:
                 if word.startswith("-") or not re.search(r"[/.]", word):
                     continue
                 classify(word, base, shell=True)
@@ -491,7 +443,7 @@ def _build_trace(evidence, skills=()):
     if unavailable & OUTSIDE_READS:
         trace["x_files_read_incomplete"] = True
     patterns = dict.fromkeys((p["requested"], pattern) for p in path_evidence
-                             if (p["disposition"] == "fixture-pattern" or p["reason"] in OUTSIDE_READS)
+                             if p["disposition"] == "unavailable" and p["reason"] in OUTSIDE_READS
                              and (pattern := suffix_pattern(p)))
     if patterns:
         trace["x_uninterpreted_read_patterns"] = [{"requested": requested, "pattern": pattern}
