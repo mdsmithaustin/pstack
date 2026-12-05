@@ -1228,12 +1228,6 @@ class ShellReadCredit(unittest.TestCase):
         command = 'TMPDIR=/x; rm "${TMPDIR:-/tmp}/f"'
         self.assertEqual(oracles.expand_assignments(command), command)
 
-    def test_quoted_skills_root_assignment_takes_precedence_over_the_default(self):
-        for root in ("'/w/installed skills'", '"/w/installed skills"'):
-            command = f'export PSTACK_SKILLS_ROOT={root}; cat "${{{{PSTACK_SKILLS_ROOT:-/w/missing}}}}/poteto-mode/playbooks/feature.md"'
-            with self.subTest(root=root):
-                self.assertEqual(self.verdict(command), PASS)
-
     def test_the_adapter_read_list_credits_the_fallback_path(self):
         for root in ("/w/.claude/skills", "<poteto-mode parent directory>"):
             with self.subTest(root=root):

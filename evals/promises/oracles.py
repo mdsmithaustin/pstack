@@ -362,11 +362,7 @@ def expand_brace_lists(command):
     return SHELL_WORD.sub(lambda word: " ".join(brace_words(word[0])), command)
 
 
-ASSIGNMENT = re.compile(
-    r"""(?:^|[;&|\n])[ \t]*(?:export[ \t]+)?PSTACK_SKILLS_ROOT="""
-    r"""(?P<quoted_root>'[^'\n]+'|"[^"$`\\\n]+")(?=[ \t]*(?:[;\n]|&&|$))"""
-    r"""|(?:^|[;&|\s])(?P<name>[A-Za-z_][A-Za-z0-9_]*)=(?P<value>[^\s;&|$`'"]+)"""
-)
+ASSIGNMENT = re.compile(r"(?:^|[;&|\s])([A-Za-z_][A-Za-z0-9_]*)=([^\s;&|$`'\"]+)")
 
 
 FOR_LOOP = re.compile(r"\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;]+?)\s*;\s*do\s+(.*?)\s*;?\s*done\b", re.S)
@@ -383,14 +379,10 @@ def unroll_loops(command):
 def expand_assignments(command):
     command = unroll_loops(command)
     for match in ASSIGNMENT.finditer(command):
+        name, value = match.groups()
         tail = command[match.end():]
-        quoted_root = match["quoted_root"]
-        if quoted_root:
-            tail = SKILLS_ROOT_FALLBACK.sub(lambda _: quoted_root[1:-1], tail)
-        else:
-            name, value = match["name"], match["value"]
-            fallback = r"(?::-[^${}]*)?" if name == "PSTACK_SKILLS_ROOT" else ""
-            tail = re.sub(r"\$\{" + name + fallback + r"\}|\$" + name + r"\b", lambda _: value, tail)
+        fallback = r"(?::-[^${}]*)?" if name == "PSTACK_SKILLS_ROOT" else ""
+        tail = re.sub(r"\$\{" + name + fallback + r"\}|\$" + name + r"\b", lambda _: value, tail)
         command = command[:match.end()] + tail
     return skills_root_fallback_as_default(command)
 
