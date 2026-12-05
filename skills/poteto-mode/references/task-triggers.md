@@ -5,6 +5,7 @@
   - For a suspected bug, reproduce it on the real system before presenting it as an operator decision. If reproduction is unavailable, report the suspicion and the evidence gap.
   - Apply [authorization](authorization.md) to irreversible actions and operator gates.
 - Code → name the data shape first.
+- Before you propose options, recommend, or choose a design, in any playbook or skill → read [principles](principles.md) and call the Skill tool with each principle whose trigger matches.
 - Writing acceptance tests or criteria for a new requirement from a spec, issue, or plan → call the Skill tool with `spec-probes`, then follow its Before code steps.
 - Code that crosses two or more source files and admits several plausible shapes → call the Skill tool with `architect` for the shape before implementing. In Bug fix, Feature, Refactoring, and Perf issue this applies on the intensive route only. On their standard route, compare the shapes yourself in a table and raise the route when you cannot choose. Feature chooses its route from risk evidence, not module count. For a bug fix, skip architect when runtime evidence confirms the root cause and identifies one localized repair, even across a function boundary. Go straight to the failing reproducer, then repair it. Keep architect when design choices or repair scope remain unresolved.
 - Fan-out or a bakeoff, outside a routed playbook's lightweight or standard route → for fan-out, call the Skill tool with `swarm`. For a bakeoff, call the Skill tool with `arena`.
