@@ -5783,6 +5783,14 @@
    ],
    "text": "A swarm worker that reads and judges a diff runs on `trail reviewer` instead."
   },
+  "1d926cc9a178": {
+   "class": "context",
+   "file": "08-principles.md",
+   "sources": [
+    "port"
+   ],
+   "text": "See the [design trigger](../../skills/poteto-mode/references/task-triggers.md) and the [rules for applying a loaded principle](../../skills/pstack-harness/SKILL.md#universal-rules)."
+  },
   "1dd47905086a": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -7130,8 +7138,7 @@
    "class": "context",
    "file": "08-principles.md",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Each phrase lands because the rule behind it is specific."
   },
@@ -7314,6 +7321,15 @@
     "port"
    ],
    "text": "[Foundational Thinking](../../skills/principle-foundational-thinking/SKILL.md) chooses the core data structures before writing logic."
+  },
+  "43b679c6b49f": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "triggered-principle-loads-before-code",
+   "sources": [
+    "port"
+   ],
+   "text": "`/poteto-mode` loads a principle when a step or trigger calls for it."
   },
   "43d91940ae66": {
    "class": "promise",
@@ -8363,7 +8379,8 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "9448cfe4f24d"
+    "43b679c6b49f",
+    "cab05c45e73f"
    ],
    "sources": [
     "upstream"
@@ -10406,18 +10423,6 @@
    ],
    "text": "It also borrows terms from 2 or 3 neighboring fields that solved the same problem under other names, and says where each analogy breaks."
   },
-  "9448cfe4f24d": {
-   "also": [
-    "triggered-principle-loads-before-code"
-   ],
-   "class": "promise",
-   "file": "08-principles.md",
-   "promise": "poteto-mode-reads-principles-and-names-applied",
-   "sources": [
-    "port"
-   ],
-   "text": "`/poteto-mode` loads a principle when a step or trigger calls for it, and names each applied principle in its reply along with the decision it changed."
-  },
   "94abf5e9dc8f": {
    "class": "context",
    "file": "04-design.md",
@@ -12345,11 +12350,13 @@
    "text": "So candidate agents get an organic-looking task in sanitized directories, never the words \"eval\" or \"candidate\", and never each other's existence."
   },
   "c52d250f1580": {
-   "class": "context",
+   "class": "substituted",
    "file": "08-principles.md",
+   "ported_as": [
+    "1d926cc9a178"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "A principle citation with no decision behind it means the agent named the rule without applying it."
   },
@@ -12562,6 +12569,15 @@
     "port"
    ],
    "text": "It does not use the base-selection and grafting ceremony."
+  },
+  "cab05c45e73f": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "poteto-mode-reads-principles-and-names-applied",
+   "sources": [
+    "port"
+   ],
+   "text": "When a principle changes a decision, the agent names the principle and the decision in its reply."
   },
   "cabf270009e2": {
    "class": "promise",
@@ -14543,12 +14559,13 @@
    "text": "Human review isn't on the list."
   },
   "fba2285c57fe": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "poteto-mode-reads-principles-and-names-applied",
+   "ported_as": [
+    "cab05c45e73f"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The agent still has to say, in its reply, which decision the rule changed."
   },
