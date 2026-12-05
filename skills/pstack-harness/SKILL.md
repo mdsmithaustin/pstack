@@ -50,7 +50,7 @@ Read the role resolution and handoffs reference selected above before a role han
 Every pstack spawn runs a role from the models config, such as `feature` or `how explorer`, sometimes under a persona. A spawn outside any playbook step resolves the `default` role, unless a skill names another. The config is `~/.agents/pstack-models.md` plus the project's `.agents/pstack-models.md`. A section for the current CLI beats flat lines, and within each kind the project's file outranks the user's. Rule 1 of the models config reference in the **setup-pstack** skill gives the full order. The resolver is the only check for whether a config is loaded and what a role gets. Its `source` field names the file and section that set each value.
 
 1. Take the role from the skill or playbook step. A step that names none uses `default`. A `subagent_type` of `poteto-agent` or `comment-sicko` names a persona, and `general-purpose` names none.
-2. Resolve it once per task, and again after the harness or config changes. Run the resolver from the project root, or pass `--project <root>`, since it reads that directory's `.agents/pstack-models.md`. Do not read the config files to pick values.
+2. Resolve it once per task, and again after the harness or config changes. Run the resolver from the project root, or pass `--project <root>`. Fill `<pstack-harness parent directory>` without resolving symlinks. Do not read the config files to pick values.
 
    ```sh
    python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/setup-pstack/scripts/check-models-config.py" --resolve --harness <claude-code|codex|grok|hermes> <role>

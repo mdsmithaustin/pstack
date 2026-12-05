@@ -300,8 +300,17 @@ def identify_playbook(items, skills_root):
     return None
 
 
+SKILLS_ROOT_FALLBACK = re.compile(r"\$\{PSTACK_SKILLS_ROOT:-([^${}]*)\}")
+UNFILLED_SKILLS_ROOT = re.compile(r"<[^<>]*(?:parent directory>|base directory>/\.\.)(?=/)")
+
+
+def skills_root_fallback_as_default(text):
+    return SKILLS_ROOT_FALLBACK.sub(lambda word: word[1], text)
+
+
 def skill_rel(path):
-    hits = SKILLS_SEGMENT.findall(path or "")
+    path = UNFILLED_SKILLS_ROOT.sub("skills", skills_root_fallback_as_default(path or ""))
+    hits = SKILLS_SEGMENT.findall(path)
     return hits[-1] if hits else None
 
 
@@ -372,9 +381,9 @@ def expand_assignments(command):
     for match in ASSIGNMENT.finditer(command):
         name, value = match.groups()
         tail = command[match.end():]
-        tail = re.sub(r"\$\{" + name + r"\}|\$" + name + r"\b", lambda _: value, tail)
+        tail = re.sub(r"\$\{" + name + r"(?::-[^${}]*)?\}|\$" + name + r"\b", lambda _: value, tail)
         command = command[:match.end()] + tail
-    return command
+    return skills_root_fallback_as_default(command)
 
 
 SHELL_SEGMENT = re.compile(r"&&|\|\||[;|\n]")
