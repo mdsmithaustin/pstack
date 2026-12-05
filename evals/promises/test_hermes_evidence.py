@@ -167,6 +167,18 @@ class OutsideReadControls(unittest.TestCase):
         self.assertNotIn("x_harvest_error", trace)
         self.assertNotIn("x_files_read_incomplete", trace)
 
+    def test_already_inconclusive_list_oracle_explains_incomplete_reads(self):
+        import oracles
+        promise = "design-ladder-spares-small-changes"
+        complete = oracles.check(promise, self.harvest(["cat note.txt"]), {}, None)
+        self.assertEqual(complete["verdict"], "INCONCLUSIVE")
+        self.assertEqual(complete["failures"], ["no source change, so the run never reached a design decision to spare"])
+
+        incomplete = oracles.check(promise, self.harvest(["cat note.txt", "cat /outside/a.txt"]), {}, None)
+        self.assertEqual(incomplete["verdict"], "INCONCLUSIVE")
+        self.assertIn("files_read is incomplete", incomplete["failures"][0])
+        self.assertEqual(incomplete["failures"][1:], complete["failures"])
+
     def test_crossed_fixture_entries_still_refuse_beside_outside_reads(self):
         import oracles
         for command, reason, cwd in (("cat link/a.txt", "symlink", None), ("cat hard.txt", "hardlink", None),

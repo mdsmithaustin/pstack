@@ -1304,9 +1304,9 @@ def check(pid, trace, case, project):
     result = fn(view)
     result.setdefault("failures", [])
     result.setdefault("evidence", [])
-    if trace.get("x_files_read_incomplete") and view.read_list_consulted and (result["verdict"] != INCONCLUSIVE or result.get("needs_judge")):
-        return inconclusive([f"files_read is incomplete: the harness recorded reads outside the fixture or through paths it cannot "
-                             f"interpret, and this {result['verdict']} verdict reads that list", *result["failures"]], *result["evidence"])
+    if trace.get("x_files_read_incomplete") and view.read_list_consulted:
+        return inconclusive(["files_read is incomplete because the harness recorded reads outside the fixture or through paths it could not interpret",
+                             *result["failures"]], *result["evidence"])
     return result
 
 
