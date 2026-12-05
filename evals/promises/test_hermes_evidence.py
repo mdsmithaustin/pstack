@@ -425,6 +425,31 @@ class NativeOwnerControls(_OwnerFixture):
         with self.assertRaisesRegex(self.custody.EvidenceRefused, "mixes generations"):
             self.owner._validate_wal(main, bytes(mixed_tail))
 
+    def test_wal_restarted_several_times_keeps_older_generations_in_its_tail(self):
+        import sqlite3
+        from test_hermes import SESSION_COLUMNS, MESSAGE_COLUMNS
+        path = hermes.profile(self.run) / "state.db"
+        con = sqlite3.connect(path)
+        self.addCleanup(con.close)
+        con.execute("pragma page_size=512")
+        self.assertEqual(con.execute("pragma journal_mode=wal").fetchone(), ("wal",))
+        con.execute("pragma wal_autocheckpoint=0")
+        con.execute(f"create table sessions ({SESSION_COLUMNS})")
+        con.execute(f"create table messages ({MESSAGE_COLUMNS})")
+        con.execute("insert into sessions values ('root',null,'{}',1,'fixture',?,0,0,0,0)", (str(self.project),))
+        con.executemany("insert into messages(session_id,role,content) values ('root','assistant',?)", [("x" * 400,)] * 40)
+        con.commit()
+        for rows in (20, 1):
+            self.assertEqual(con.execute("pragma wal_checkpoint(restart)").fetchone()[0], 0)
+            con.execute(f"update messages set content='fresh {rows}' where id > {40 - rows}")
+            con.commit()
+        wal = path.with_name("state.db-wal").read_bytes()
+        tail = {wal[offset + 8:offset + 16] for offset in range(32, len(wal), 512 + 24)} - {wal[16:24]}
+        self.assertEqual(len(tail), 2)
+        trace = hermes.harvest(self.run)
+        self.assertIsNone(trace.get("x_harvest_error"))
+        self.assertEqual(trace["final_reply"], "fresh 1")
+
     def test_private_captures_and_first_resume_survive_mutable_legacy_records(self):
         outside = self.base / "outside"
         outside.write_text("owned canary")
