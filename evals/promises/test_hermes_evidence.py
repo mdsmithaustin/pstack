@@ -299,6 +299,25 @@ class OutsideReadControls(unittest.TestCase):
                 self.assertEqual(verdict["verdict"], "INCONCLUSIVE", verdict)
                 self.assertIn(f"{requested!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
 
+    def test_plain_shell_globs_hold_only_verdicts_for_guides_they_can_name(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for operand, expected in (
+                (".agents/skills/*/SKILL.md", "INCONCLUSIVE"),
+                (".agents/skills/figure-it-out/*.md", "INCONCLUSIVE"),
+                (".agents/skills/figure-it-ou[t]/SKILL.md", "INCONCLUSIVE"),
+                (".agents/skills/hidden-skill/*.md", "FAIL")):
+            with self.subTest(operand=operand):
+                trace = self.harvest([f"cat {operand}"])
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], expected, verdict)
+                if expected == "INCONCLUSIVE":
+                    self.assertIn(f"{operand!r} could be figure-it-out/SKILL.md", verdict["failures"][0])
+                self.assertEqual(trace["files_read"], [])
+                self.assertNotIn("x_files_read_incomplete", trace)
+                self.assertNotIn("x_harvest_error", trace)
+
     def test_uninterpreted_read_patterns_require_a_literal_suffix_segment(self):
         import oracles
         self.skills("figure-it-out")
@@ -340,6 +359,19 @@ class OutsideReadControls(unittest.TestCase):
         self.assertIn("poteto-mode/playbooks/feature.md", held["failures"][0])
         literal = self.harvest([("text", listing), "cat .agents/skills/poteto-mode/playbooks/feature.md", "ls"])
         self.assertEqual(oracles.check("worklist-falls-back-to-numbered-list", literal, case, None)["verdict"], "FAIL")
+
+    def test_playbook_read_scope_excludes_a_backup_with_the_same_prefix(self):
+        import live
+        import oracles
+        self.skills()
+        playbooks = self.project / ".agents" / "skills" / "poteto-mode" / "playbooks"
+        playbooks.mkdir()
+        (playbooks / "feature.md.bak").write_text("Backup copy\n")
+        listing = "Plan:\n1. [x] Feature opening\n2. [ ] Write the change\n3. [ ] Verify"
+        trace = self.harvest([("text", listing), 'cat "$PB/feature.md.bak"'])
+        case = live.load_case("feature-run-no-todo")
+        result = oracles.check("worklist-falls-back-to-numbered-list", trace, case, self.project)
+        self.assertEqual(result["verdict"], "PASS", result)
 
     def test_spec_edges_keeps_its_verdict_and_measures_beside_an_uninterpreted_skill_read(self):
         import live

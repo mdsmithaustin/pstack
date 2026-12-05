@@ -655,8 +655,8 @@ class View:
         return texts[-1] if texts else ""
 
     def consult(self, scope):
-        """Record that the verdict depends on reads of guide files under scope, a path prefix under the skills root, where
-        "" is the whole tree. None records nothing: the caller records its own scope or uses the reads only for measures."""
+        """Record a guide file or a directory scope ending in /. An empty string covers the whole skills tree.
+        None records nothing when the caller sets its own scope or uses the reads only for measures."""
         if scope is not None:
             self.consulted.add(scope)
 
@@ -1346,7 +1346,9 @@ def guide_doubts(view):
     out = []
     for relative in sorted(candidates):
         rel = relative.as_posix()
-        if "node_modules" in relative.parts or not any(rel.startswith(scope) for scope in view.consulted):
+        covered = any(not scope or rel == scope or (scope.endswith("/") and rel.startswith(scope))
+                      for scope in view.consulted)
+        if "node_modules" in relative.parts or not covered:
             continue
         parts = (source / relative).as_posix().lstrip("/").split("/")
         reads = [read for read, suffix in patterns if len(suffix) <= len(parts)
