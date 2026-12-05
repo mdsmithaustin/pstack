@@ -1554,7 +1554,15 @@ class InventoryInference(unittest.TestCase):
             (("src",), "directory"), (("src", "a.py"), "regular"), (("note.txt",), "regular")]))
         for command, expected in [(r'grep -n "\.py$" note.txt', ["/fixture/note.txt"]),
                                   (r'ls src | grep "\.py$"', []),
-                                  ('grep -E "^def .*:$" src/a.py', ["/fixture/src/a.py"])]:
+                                  ('grep -E "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
+                                  ('rg -- "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
+                                  ('grep -e "^def .*:$" note.txt', ["/fixture/note.txt"]),
+                                  ('grep -ne"^def .*:$" src/a.py', ["/fixture/src/a.py"]),
+                                  ('rg --regexp="^def .*:$" note.txt', ["/fixture/note.txt"]),
+                                  ('grep -f note.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"]),
+                                  ('rg -nfnote.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"]),
+                                  ('rg -g "src/*.py" "^def .*:$" src/a.py', ["/fixture/src/a.py"]),
+                                  ('rg --file=note.txt src/a.py', ["/fixture/note.txt", "/fixture/src/a.py"])]:
             with self.subTest(command=command):
                 evidence = []
                 self.assertEqual(hermes.tool_reads("terminal", {"command": command}, {}, "/fixture", fixture, evidence), expected)

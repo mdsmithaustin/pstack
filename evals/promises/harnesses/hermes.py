@@ -168,6 +168,41 @@ def _classify_path(path, cwd, fixture, shell=False):
             "reason": kind if stack is None else None, "kind": kind}
 
 
+def _search_file_operands(command, args):
+    operands = []
+    pattern_is_positional = True
+    options = True
+    value_flags = "ABCDdefm" if command == "grep" else "ABCdEefgjMmrtT"
+    args = iter(args)
+    for arg in args:
+        if not options or not arg.startswith("-") or arg == "-":
+            operands.append(arg)
+            continue
+        if arg == "--":
+            options = False
+            continue
+        if command == "rg" and arg == "--files":
+            pattern_is_positional = False
+            continue
+        if arg.startswith("--"):
+            flag, attached, value = arg.partition("=")
+            if flag not in ("--regexp", "--file"):
+                continue
+        else:
+            match = re.fullmatch(rf"-[^{value_flags}]*([{value_flags}])(.*)", arg, re.S)
+            if not match:
+                continue
+            flag, value = match.groups()
+            attached = bool(value)
+        if not attached:
+            value = next(args, "")
+        if flag in ("e", "f", "--regexp", "--file"):
+            pattern_is_positional = False
+        if flag in ("f", "--file"):
+            operands.append(value)
+    return operands[1:] if pattern_is_positional else operands
+
+
 def tool_reads(name, args, result, cwd, fixture, evidence):
     found = []
     def classify(path, base, shell=False):
@@ -201,9 +236,13 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
                 base = (record["spelling"] if record["disposition"] != "unavailable"
                         else joined if UNINTERPRETED.search(joined) else "")
                 continue
-            if not words or posixpath.basename(words[0]) not in READ_COMMANDS:
+            if not words:
                 continue
-            for word in words[1:]:
+            command = posixpath.basename(words[0])
+            if command not in READ_COMMANDS:
+                continue
+            operands = _search_file_operands(command, words[1:]) if command in ("grep", "rg") else words[1:]
+            for word in operands:
                 if word.startswith("-") or not re.search(r"[/.]", word):
                     continue
                 classify(word, base, shell=True)
