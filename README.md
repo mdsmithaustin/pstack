@@ -249,7 +249,7 @@ Both ship inside the installed `pstack-harness` skill, so they work without regi
 
 ## principles
 
-twenty-four short skills, one principle each. `poteto-mode` lists them in its [principles reference](./skills/poteto-mode/references/principles.md), and loads a leaf when a step or trigger calls for it. the standalone files are there so other skills can reference a principle by name, and so the index can point at the full rule for each.
+twenty-four short skills, one principle each. `poteto-mode` lists them in its [principles reference](./skills/poteto-mode/references/principles.md). the standalone files let other skills reference a principle by name. see the [principles guide](./docs/guide/08-principles.md) for when the agent loads them and how to steer with their names.
 
 <details>
 <summary>all twenty-four principles</summary>
