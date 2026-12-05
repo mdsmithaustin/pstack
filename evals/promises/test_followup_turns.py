@@ -704,13 +704,14 @@ class RoundFiveFindings(unittest.TestCase):
     grok_rows = RoundThreeFindings.grok_rows
     grok_graded = RoundThreeFindings.grok_graded
 
-    def second_turn(self, todo, listed):
+    def second_turn(self, todo, listed, parsed=False):
         done = [{"id": "1", "content": "Feature opening", "status": "completed"}, {"id": "2", "content": "Build and prove", "status": "completed"}]
         rows = [{"type": "user", "prompt_index": 0},
                 {"type": "assistant", "tool_calls": [{"id": "initial", "name": "todo_write", "arguments": json.dumps({"merge": False, "todos": done})}]},
                 {"type": "tool_result", "tool_call_id": "initial", "content": "- [completed] 1: Feature opening\n- [completed] 2: Build and prove\n"},
                 *self.grok_rows(1, [("todo", "todo_write", {"todos": [todo]}, listed)])]
-        return self.grok_graded(rows, two_turns())[0]
+        result, session = self.grok_graded(rows, two_turns())
+        return (result, session) if parsed else result
 
     def test_a_new_item_whose_id_holds_whitespace_or_whose_line_is_malformed_is_not_a_reuse(self):
         closed = "- [completed] 1: Feature opening\n- [completed] 2: Build and prove\n"
@@ -724,6 +725,11 @@ class RoundFiveFindings(unittest.TestCase):
             with self.subTest(case=label):
                 result = self.second_turn(todo, listed)
                 self.assertEqual((result["verdict"], story(result)[1]), (PASS, (PASS, True, True, True)), result)
+
+    def test_a_numeric_id_matches_the_printed_id(self):
+        _, session = self.second_turn({"id": 2, "status": "in_progress"},
+                                      "- [completed] 1: Feature opening\n- [in_progress] 2: Build and prove\n", parsed=True)
+        self.assertEqual(session["worklist"][-1]["items"][1], {"id": "2", "text": "Build and prove", "state": "in progress"})
 
     def test_a_reopened_known_id_still_fails_when_the_result_does_not_parse(self):
         result = self.second_turn({"id": "2", "status": "in_progress"},
