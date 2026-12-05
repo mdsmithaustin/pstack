@@ -235,6 +235,22 @@ test("lean CLI enforces --out safety for non-empty dir, existing file, broken li
   }
 });
 
+function extractorStopped(pid: number): boolean {
+  try {
+    if (process.platform === "linux") {
+      // A killed extractor can remain as a zombie until init reaps it.
+      const stat = read(`/proc/${pid}/stat`);
+      return stat[stat.lastIndexOf(")") + 2] === "Z";
+    }
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ESRCH") return true;
+    throw error;
+  }
+}
+
 for (const [sig, expectedCode] of [
   ["SIGINT", 130],
   ["SIGTERM", 143],
@@ -248,7 +264,7 @@ for (const [sig, expectedCode] of [
       const fakeExtractor = path.join(tmp, "slow-extract.mjs");
       fs.writeFileSync(
         fakeExtractor,
-        `import fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(marker)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`,
+        `import fs from "node:fs";\nconst marker = ${JSON.stringify(marker)};\nfs.writeFileSync(marker + ".tmp", String(process.pid));\nfs.renameSync(marker + ".tmp", marker);\nsetInterval(() => {}, 1000);\n`,
       );
       const out = path.join(tmp, "out");
       const child = spawn(process.execPath, [entryTs, leanPath, "t", "--out", out], {
@@ -264,21 +280,17 @@ for (const [sig, expectedCode] of [
       assert.ok(fs.existsSync(marker), "extractor did not start in time");
       const childPid = Number(read(marker).trim());
 
+      const closed = once(child, "close");
       child.kill(sig);
-      const [code] = await once(child, "exit");
+      const [code] = await closed;
       assert.equal(code, expectedCode);
       assert.match(stderrChunks.join(""), new RegExp(`${sig} stopped the check`));
       assert.equal(fs.existsSync(out), false);
       const leftovers = fs.readdirSync(tmp).filter((f) => f.includes(".statechart-"));
       assert.deepEqual(leftovers, []);
 
-      let alive = true;
-      try {
-        process.kill(childPid, 0);
-      } catch {
-        alive = false;
-      }
-      assert.equal(alive, false, "extractor process survived signal cleanup");
+      for (let i = 0; i < 250 && !extractorStopped(childPid); i++) await sleep(20);
+      assert.ok(extractorStopped(childPid), "extractor process survived signal cleanup");
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
