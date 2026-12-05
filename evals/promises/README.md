@@ -383,7 +383,7 @@ For [legacy shell grading](#legacy-shell-grading), the plan parser blanks shell 
 
 A heredoc body is input to the command that opens it. If that command is a shell, the grader can parse commands in the body. Paths are resolved against any earlier `cd`, so `cd skills/poteto-mode && sh <<'EOF'` followed by a body containing `cat playbooks/feature.md` earns read credit.
 
-For `${PSTACK_SKILLS_ROOT:-<default>}` in a shell read, the grader uses a recognized earlier assignment in the same command or takes the default. It leaves default expressions for other variables unexpanded. When matching a skill file, the grader treats an unfilled `<skill parent directory>` or legacy `<skill base directory>/..` placeholder as the skills root. The same path matching applies to the adapter's lead read list.
+For `${PSTACK_SKILLS_ROOT:-<default>}` in a shell read, the grader uses a recognized earlier assignment in the same shell call or takes the default. It recognizes standalone assignments with a nonempty literal path in single or double quotes, including `export PSTACK_SKILLS_ROOT='/w/installed skills'`. It leaves default expressions for other variables unexpanded. When matching a skill file, the grader treats an unfilled `<skill parent directory>` or legacy `<skill base directory>/..` placeholder as the skills root. The same path matching applies to the adapter's lead read list.
 
 In the legacy plan parser, an unquoted backslash followed by a newline at a word boundary preserves the next argument. This includes the playbook name and values for options such as `--harness` and `--step`. Quoted whitespace remains part of the argument.
 
