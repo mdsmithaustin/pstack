@@ -92,6 +92,98 @@ class HarvestCustodyRegression(unittest.TestCase):
         self.assertEqual(trace["events"], [])
 
 
+class OutsideReadControls(unittest.TestCase):
+    REFUSED = "path-refused: recorded read crosses an unavailable fixture prefix"
+
+    def setUp(self):
+        import os
+        self.base = owned_directory(self, "hermes-outside-")
+        self.root = self.base / "run"
+        self.project = self.root / "w" / "p"
+        self.project.mkdir(parents=True)
+        (self.project / "note.txt").write_text("note")
+        (self.project / "file.txt").write_text("regular prefix")
+        (self.base / "linked").mkdir()
+        (self.base / "linked" / "a.txt").write_text("linked")
+        (self.project / "link").symlink_to(self.base / "linked", target_is_directory=True)
+        (self.base / "hard-source").write_text("hard")
+        os.link(self.base / "hard-source", self.project / "hard.txt")
+        os.mkfifo(self.project / "pipe")
+        self.run = SimpleNamespace(root=self.root, project=self.project, case={"turns": ["go"]},
+                                   turns=[{"session_id": "root", "exit_code": 0, "duration_s": 1}])
+        hermes.profile(self.run).mkdir(parents=True)
+        hermes.transcripts(self.run).mkdir()
+        (self.root / "hermes.json").write_text(json.dumps({"image": "img", "cli_version": "1", "entry": None,
+                                                         "preload": {}, "todo_eager": True, "todo_tools": "on"}))
+        bind_legacy(self.run, self.addCleanup)
+
+    def harvest(self, lead, child=(), cwd=None):
+        from test_hermes import tool_call
+        path = hermes.profile(self.run) / "state.db"
+        path.unlink(missing_ok=True)
+        db = HermesDatabase(path)
+        db.session("root")
+        db.session("kid", parent="root", started=1)
+        db.con.execute("update sessions set cwd=?", (cwd or str(self.project),))
+        db.message("root", "user", "go")
+        for sid, commands in (("root", lead), ("kid", child)):
+            for index, command in enumerate(commands):
+                db.message(sid, "assistant", calls=[tool_call(f"{sid}-{index}", "terminal", command=command)])
+                db.message(sid, "tool", '{"exit_code":0}', call_id=f"{sid}-{index}", tool_name="terminal")
+        todos = [{"content": "inspect", "status": "completed"}]
+        db.message("root", "assistant", calls=[tool_call("todo", "todo_list", todos=todos)])
+        db.message("root", "tool", json.dumps({"todos": todos}), call_id="todo", tool_name="todo_list")
+        db.message("root", "assistant", "Applied Fix Root Causes.")
+        db.done()
+        return hermes.harvest(self.run)
+
+    def unavailable(self, trace):
+        return [(r["requested"], r["reason"]) for r in trace["x_path_evidence"] if r["disposition"] == "unavailable"]
+
+    def test_outside_reads_keep_the_transcript_and_hold_back_only_list_verdicts(self):
+        import oracles
+        trace = self.harvest(["cat /outside/a.txt", "cat $r/changes.patch", "cd /outside && cat ../x.patch", "cat note.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertEqual(trace["files_read"], [str(self.project / "note.txt")])
+        self.assertEqual(self.unavailable(trace), [("/outside/a.txt", "outside-or-uninterpreted"),
+            ("$r/changes.patch", "outside-or-uninterpreted"), ("/outside", "outside-or-uninterpreted"), ("../x.patch", "outside-cwd")])
+        self.assertEqual(oracles.check("worklist-in-native-task-tool", trace, {}, self.project)["verdict"], "PASS")
+        principles = oracles.check("poteto-mode-reads-principles-and-names-applied", trace, {}, self.project)
+        self.assertEqual(principles["verdict"], "INCONCLUSIVE")
+        self.assertIn("files_read is incomplete", principles["failures"][0])
+        complete = {k: v for k, v in trace.items() if k != "x_files_read_incomplete"}
+        self.assertEqual(oracles.check("poteto-mode-reads-principles-and-names-applied", complete, {}, self.project)["verdict"], "FAIL")
+
+    def test_child_outside_read_and_lexical_escape_mark_the_list_without_refusing(self):
+        trace = self.harvest(["cat note.txt"], child=["cat /outside/child.txt", "cat ../sibling.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertEqual(trace["files_read"], [str(self.project / "note.txt")])
+        self.assertEqual(self.unavailable(trace), [("/outside/child.txt", "outside-or-uninterpreted"), ("../sibling.txt", "escape")])
+
+    def test_complete_list_carries_no_marker(self):
+        trace = self.harvest(["cat note.txt"])
+        self.assertNotIn("x_harvest_error", trace)
+        self.assertNotIn("x_files_read_incomplete", trace)
+
+    def test_crossed_fixture_entries_still_refuse_beside_outside_reads(self):
+        import oracles
+        for command, reason, cwd in (("cat link/a.txt", "symlink", None), ("cat hard.txt", "hardlink", None),
+                                     ("cat ./pipe", "special", None), ("cat file.txt/../note.txt", "unavailable-prefix", None),
+                                     ("cd link && cat a.txt", "symlink", None),
+                                     ("cat note.txt", "refused-cwd", str(self.project / "link"))):
+            for child in (False, True):
+                with self.subTest(command=command, child=child):
+                    lead, kid = (["cat /outside/a.txt"], [command]) if child else (["cat /outside/a.txt", command], [])
+                    trace = self.harvest(lead, kid, cwd)
+                    self.assertEqual(trace["x_harvest_error"], self.REFUSED)
+                    self.assertIn(reason, [r for _, r in self.unavailable(trace)])
+                    verdict = oracles.check("worklist-in-native-task-tool", trace, {}, self.project)
+                    self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
+                    self.assertIn("path-refused", verdict["failures"][0])
+
+
 class _OwnerFixture(unittest.TestCase):
     def setUp(self):
         import sys
