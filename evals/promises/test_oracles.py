@@ -1213,6 +1213,27 @@ class ShellReadCredit(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.verdict(command), FAIL)
 
+    def test_the_plan_printed_fallback_path_is_a_read(self):
+        tail = "/poteto-mode/playbooks/feature.md"
+        filled = f'cat "${{{{PSTACK_SKILLS_ROOT:-/w/.claude/skills}}}}{tail}"'
+        unfilled = f'cat "${{{{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}}}{tail}"'
+        for command, expected in ((filled, PASS), ("export PSTACK_SKILLS_ROOT=/w/.agents/skills; " + unfilled, PASS),
+                                  ("PSTACK_SKILLS_ROOT=/w/.agents/skills; " + filled.replace("/w/.claude/skills", "/w/elsewhere"), PASS),
+                                  (unfilled, PASS), (filled.replace("cat", "ls"), FAIL), (unfilled.replace("cat", "wc -l"), FAIL)):
+            with self.subTest(command=command):
+                self.assertEqual(self.verdict(command), expected)
+        self.assertEqual(self.verdict(filled, ok=False), FAIL)
+
+    def test_assignment_preserves_defaults_for_other_variables(self):
+        command = 'TMPDIR=/x; rm "${TMPDIR:-/tmp}/f"'
+        self.assertEqual(oracles.expand_assignments(command), command)
+
+    def test_the_adapter_read_list_credits_the_fallback_path(self):
+        for root in ("/w/.claude/skills", "<poteto-mode parent directory>"):
+            with self.subTest(root=root):
+                trace = minimal(final_reply="ok", files_read=["${PSTACK_SKILLS_ROOT:-" + root + "}/poteto-mode/playbooks/feature.md"])
+                self.assertEqual(grade("feature-prompt-routes-to-feature", trace, load_case("route-feature"))["verdict"], PASS)
+
     def test_the_adapter_read_list_does_not_restore_a_command_that_showed_nothing(self):
         for command in ("wc -l {p}", "grep -c step {p}"):
             with self.subTest(command=command):

@@ -33,8 +33,6 @@ if args.persona and args.action != 'spawn':
 selected = [actions[args.action]]
 if args.action in {'spawn', 'transcript'}:
     selected.append(runtimes[args.runtime].split(' | ')[0 if args.action == 'spawn' else 1])
-if args.action == 'persona':
-    selected.append(actions['portable-paths'])
 if args.persona:
     selected.append(actions['persona'])
 paths = [Path('SKILL.md')]

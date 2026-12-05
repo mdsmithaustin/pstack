@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 FALLBACK = re.compile(r"\$\{\{?PSTACK_SKILLS_ROOT:-([^}]+)\}\}?(/[^\"\s`\\]*)")
+ROOT_PATH = re.compile(r"\$\{PSTACK_SKILLS_ROOT[^}]*\}/[^\"\s`)]+")
 PLACEHOLDER_PATH = re.compile(r"\"(<[^<>\"]*directory>(?:/\.\.)?)(/[^\"\s`\\]+)\"")
 SHIPPED = {".md", ".json", ".py", ".ts", ".sh"}
 SHELLS = [argv for argv in (["bash", "--norc", "-c"], ["/bin/sh", "-c"], ["zsh", "-f", "-c"], ["dash", "-c"])
@@ -114,6 +115,28 @@ class SkillsRootFallback(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertIn("usage: preserve.py", done.stdout)
 
+    def test_each_root_path_the_plan_prints_reaches_the_installed_file_when_poteto_mode_is_linked_alone(self):
+        facts = [part for name in ("consequence", "reach", "uncertainty", "complexity", "reversibility")
+                 for part in (f"--{name}", f"low:checked the {name} in git log")]
+        plans = {"routed": ["bug-fix", *facts], "fixed": ["autopilot-stack"], "full read": ["opening-a-pr"],
+                 "one step": ["bug-fix", "--step", "1", "--route", "standard"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lone_link_install(Path(tmp), "poteto-mode")
+            for kind, args in plans.items():
+                for harness in ("claude-code", "codex"):
+                    printed = subprocess.run([sys.executable, str(SKILLS / "poteto-mode/scripts/plan.py"), *args, "--harness", harness],
+                                             capture_output=True, text=True, cwd=tmp, env=env())
+                    self.assertEqual(printed.returncode, 0, printed.stderr)
+                    paths = [path for path in ROOT_PATH.findall(printed.stdout) if "<name>" not in path]
+                    self.assertIn("/poteto-mode/playbooks/", " ".join(paths))
+                    for path in paths:
+                        filled = fill_logically(path, root, SKILLS / "poteto-mode/scripts/plan.py")
+                        for shell in SHELLS:
+                            with self.subTest(plan=kind, harness=harness, path=path, shell=shell[0]):
+                                done = subprocess.run(shell + [f'cat -- "{filled}"'], capture_output=True, text=True, cwd=tmp, env=env())
+                                self.assertEqual(done.returncode, 0, done.stderr)
+                                self.assertEqual(done.stdout, (SKILLS / path.split("}/", 1)[1]).read_text(encoding="utf-8"))
+
     def test_the_persona_brief_runs_from_another_directory_with_the_root_unset(self):
         doc = (SKILLS / "pstack-harness/references/named-roles.md").read_text(encoding="utf-8")
         command = next(line for line in re.findall(r"```sh\n(.*?)\n```", doc, re.DOTALL) if "subagents.py\" brief" in line)
@@ -130,6 +153,29 @@ class SkillsRootFallback(unittest.TestCase):
         self.assertIn("Comment Sicko", done.stdout)
         self.assertNotEqual(old.returncode, 0)
         self.assertIn("PSTACK_SKILLS_ROOT", old.stderr)
+
+    def test_the_spawn_recipe_requires_the_logical_parent_when_pstack_harness_is_linked_alone(self):
+        recipe = (SKILLS / "pstack-harness/SKILL.md").read_text(encoding="utf-8").split("## Spawn a role", 1)[1].split("\n## ", 1)[0]
+        commands = [command.replace("<claude-code|codex|grok|hermes> <role>", "claude-code default").replace("<persona>", "poteto-agent")
+                    for command in re.findall(r'python3 "\$\{PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>\}[^\n`]*', recipe)]
+        self.assertEqual(len(commands), 2, commands)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = lone_link_install(Path(tmp), "pstack-harness")
+            physical_parent = (root / "pstack-harness").resolve().parent
+            home = Path(tmp) / "home"
+            home.mkdir()
+            for command in commands:
+                command = command.replace("python3", f'"{sys.executable}"', 1)
+                logical = command.replace("<pstack-harness parent directory>", str(root))
+                physical = command.replace("<pstack-harness parent directory>", str(physical_parent))
+                for shell in SHELLS:
+                    with self.subTest(command=command.split("/scripts/", 1)[1], shell=shell[0], parent="logical"):
+                        done = subprocess.run(shell + [logical], capture_output=True, text=True, cwd=tmp, env=env(HOME=str(home)))
+                        self.assertEqual(done.returncode, 0, done.stderr)
+                        self.assertIn('"default"' if "check-models-config" in command else str(root), done.stdout)
+                    with self.subTest(command=command.split("/scripts/", 1)[1], shell=shell[0], parent="physical"):
+                        done = subprocess.run(shell + [physical], capture_output=True, text=True, cwd=tmp, env=env(HOME=str(home)))
+                        self.assertNotEqual(done.returncode, 0, done.stdout)
 
 
 if __name__ == "__main__":

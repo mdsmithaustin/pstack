@@ -17,13 +17,13 @@ Read each selected reference in full before its action. Select only the actions 
 |---|---|
 | `worklist` | [Worklist procedure](references/worklist.md) |
 | `question` | [Structured questions](references/questions.md) |
-| `spawn` | The **Spawn a role** recipe below, [Delegation and isolation](references/delegation.md), and the current runtime adapter below. Read [Role resolution and handoffs](references/roles.md) only for a handoff, a recovery, a `trail reviewer`, or a resolver that fails or prints a note, and [Portable resource path contract](references/portable-paths.md) only when `PSTACK_SKILLS_ROOT` is unset |
+| `spawn` | The **Spawn a role** recipe below, [Delegation and isolation](references/delegation.md), and the current runtime adapter below. Read [Role resolution and handoffs](references/roles.md) only for a handoff, a recovery, a `trail reviewer`, or a resolver that fails or prints a note |
 | `role-handoff` | [Role resolution and handoffs](references/roles.md) |
 | `persona` | [Persona contract](references/named-roles.md) when the spawn names a persona |
 | `loop` | [Loops and wake-ups](references/loops.md) |
 | `wait` | [Wait for a change](references/shell-and-processes.md#wait-for-a-change-not-a-tick) |
 | `transcript` | [Workspace transcripts](references/transcripts.md) and the current runtime adapter below |
-| `portable-paths` | [Portable resource path contract](references/portable-paths.md) when a command uses `PSTACK_SKILLS_ROOT`, `PSTACK_SOURCE_ROOT`, or `PROJECT_ROOT` |
+| `portable-paths` | [Portable resource path contract](references/portable-paths.md) when a command uses `PSTACK_SOURCE_ROOT` or `PROJECT_ROOT` |
 
 ## Runtime adapters
 
@@ -50,7 +50,7 @@ Read the role resolution and handoffs reference selected above before a role han
 Every pstack spawn runs a role from the models config, such as `feature` or `how explorer`, sometimes under a persona. A spawn outside any playbook step resolves the `default` role, unless a skill names another. The config is `~/.agents/pstack-models.md` plus the project's `.agents/pstack-models.md`. A section for the current CLI beats flat lines, and within each kind the project's file outranks the user's. Rule 1 of the models config reference in the **setup-pstack** skill gives the full order. The resolver is the only check for whether a config is loaded and what a role gets. Its `source` field names the file and section that set each value.
 
 1. Take the role from the skill or playbook step. A step that names none uses `default`. A `subagent_type` of `poteto-agent` or `comment-sicko` names a persona, and `general-purpose` names none.
-2. Resolve it once per task, and again after the harness or config changes. Run the resolver from the project root, or pass `--project <root>`, since it reads that directory's `.agents/pstack-models.md`. Do not read the config files to pick values.
+2. Resolve it once per task, and again after the harness or config changes. Run the resolver from the project root, or pass `--project <root>`. Fill `<pstack-harness parent directory>` without resolving symlinks. Do not read the config files to pick values.
 
    ```sh
    python3 "${PSTACK_SKILLS_ROOT:-<pstack-harness parent directory>}/setup-pstack/scripts/check-models-config.py" --resolve --harness <claude-code|codex|grok|hermes> <role>

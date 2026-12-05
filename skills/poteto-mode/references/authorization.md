@@ -6,7 +6,7 @@ Unnamed actions, operator-reserved decisions, and tool-enforced approvals still 
 
 If a real blocker needs the operator, retain the pending agent action and diagnostic evidence. In an unattended run, continue independent authorized work first. Preserve the blocked action and required decision when nothing else can proceed. Never report blocked work as complete. Already-authorized work and scheduled waiting with an actual wake owner need no operator question or helper invocation. Preserve the [usage-limit recovery procedure](usage-limit-recovery.md).
 
-For an operator dependency, invoke the installed [whole-reply helper](../scripts/operator-request.py). Resolve `PSTACK_SKILLS_ROOT` through the [portable resource contract](../../pstack-harness/references/portable-paths.md). Obtain the authoritative fields, outcomes, statuses, and examples needed for the request. A direct help call is available and reads no stdin.
+For an operator dependency, invoke the installed [whole-reply helper](../scripts/operator-request.py). Obtain the authoritative fields, outcomes, statuses, and examples needed for the request. A direct help call is available and reads no stdin.
 
 ```sh
 exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/operator-request.py" --help

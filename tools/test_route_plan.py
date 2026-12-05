@@ -321,7 +321,7 @@ class Worklist(unittest.TestCase):
         self.assertTrue(result["full_read"])
         self.assertEqual(len(result["steps"]), 5)
         text = run("multi-phase-plan").stdout
-        self.assertIn("multi-phase-plan.md in full.\n", text)
+        self.assertIn('multi-phase-plan.md" in full.\n', text)
         self.assertIn("1. When the change is one or two files", text)
         self.assertNotIn("It has no numbered steps", text)
 
@@ -469,7 +469,7 @@ class Worklist(unittest.TestCase):
 
     def test_the_playbook_path_is_portable(self):
         result = plan("feature", *LOW)
-        self.assertEqual(result["file"], "${PSTACK_SKILLS_ROOT}/poteto-mode/playbooks/feature.md")
+        self.assertEqual(result["file"], '"${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/playbooks/feature.md"')
         self.assertNotIn(str(ROOT), run("feature", *LOW).stdout)
 
     def test_fixed_procedure_playbook_needs_no_facts(self):
