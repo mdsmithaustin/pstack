@@ -120,7 +120,7 @@ The per-run table of verdicts before and after the fix is in the [#659 evidence 
   - Codex encrypts the `spawn_agent` message in the lead's rollout and in the child's, so brief size and shape were dropped as gap criteria.
   - The child's own `turn_context` model was recorded to verify which model ran. See the [Codex adapter's fork rules](../../../skills/pstack-harness/references/codex.md#codex-adapter).
   - A blinded reader settled whether the lead stated both models where the [model-naming oracle](../README.md#delegation-and-relative-model-strength) returned `INCONCLUSIVE`.
-- **Grading.** The grader pinned by the runs reproduced all 24 stored verdicts and their measures from APFS copies. Regrading with the #651 oracle gave the same verdicts. A fresh regrade at this branch's head gave the same 24 verdicts again.
+- **Grading.** The grader pinned by the runs reproduced all 24 stored verdicts and their measures from APFS copies. Regrading with the #651 oracle gave the same verdicts. A fresh regrade on the branch with the added Codex cases gave the same 24 verdicts again.
 - **Blinding.** Run directories had neutral names. The reader saw only opaque run ids, with model names replaced by `MODEL`. Its adjudication was written before the map was joined. The grader saw the case and lead model of one run, and the spawn model of every run, before the join. Those are mechanical fields and did not feed the reader.
 
 Per-run table
