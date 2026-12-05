@@ -117,7 +117,7 @@ class OutsideReadControls(unittest.TestCase):
                                                          "preload": {}, "todo_eager": True, "todo_tools": "on"}))
         bind_legacy(self.run, self.addCleanup)
 
-    def harvest(self, lead, child=(), cwd=None):
+    def harvest(self, lead, child=(), cwd=None, child_cwd=None):
         from test_hermes import tool_call
         path = hermes.profile(self.run) / "state.db"
         path.unlink(missing_ok=True)
@@ -125,11 +125,14 @@ class OutsideReadControls(unittest.TestCase):
         db.session("root")
         db.session("kid", parent="root", started=1)
         db.con.execute("update sessions set cwd=?", (cwd or str(self.project),))
+        if child_cwd:
+            db.con.execute("update sessions set cwd=? where id='kid'", (child_cwd,))
         db.message("root", "user", "go")
-        for sid, commands in (("root", lead), ("kid", child)):
-            for index, command in enumerate(commands):
-                db.message(sid, "assistant", calls=[tool_call(f"{sid}-{index}", "terminal", command=command)])
-                db.message(sid, "tool", '{"exit_code":0}', call_id=f"{sid}-{index}", tool_name="terminal")
+        for sid, calls in (("root", lead), ("kid", child)):
+            for index, call in enumerate(calls):
+                name, args = ("terminal", {"command": call}) if isinstance(call, str) else call
+                db.message(sid, "assistant", calls=[tool_call(f"{sid}-{index}", name, **args)])
+                db.message(sid, "tool", '{"exit_code":0}', call_id=f"{sid}-{index}", tool_name=name)
         todos = [{"content": "inspect", "status": "completed"}]
         db.message("root", "assistant", calls=[tool_call("todo", "todo_list", todos=todos)])
         db.message("root", "tool", json.dumps({"todos": todos}), call_id="todo", tool_name="todo_list")
@@ -194,6 +197,62 @@ class OutsideReadControls(unittest.TestCase):
                     verdict = oracles.check("worklist-in-native-task-tool", trace, {}, self.project)
                     self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
                     self.assertIn("path-refused", verdict["failures"][0])
+
+    def test_crossed_entries_refuse_from_a_working_directory_outside_the_fixture(self):
+        p = str(self.project)
+        for calls, reason, cwd in (([f"cd /tmp && cat {p}/link/a.txt"], "symlink", None),
+                                   ([f"cd /tmp && cat {p}/hard.txt"], "hardlink", None),
+                                   ([f"cd /tmp && cat {p}/pipe"], "special", None),
+                                   ([f"cd /tmp && cd {p}/link && cat a.txt"], "symlink", None),
+                                   ([("read_file", {"path": f"{p}/link/a.txt"})], "symlink", "/w"),
+                                   ([("read_file", {"path": f"{p}/hard.txt"})], "hardlink", "/w"),
+                                   ([f"cat {p}/link/a.txt"], "symlink", "/w"),
+                                   ([("terminal", {"command": f"cat {p}/link/a.txt", "workdir": "/tmp"})], "symlink", None),
+                                   ([("terminal", {"command": "cat a.txt", "workdir": "link"})], "refused-cwd", None)):
+            for child in (False, True):
+                with self.subTest(calls=calls, cwd=cwd, child=child):
+                    trace = self.harvest(["cat note.txt"], calls, child_cwd=cwd) if child else self.harvest(calls, cwd=cwd)
+                    self.assertEqual(trace.get("x_harvest_error"), self.REFUSED)
+                    self.assertIn(reason, [r for _, r in self.unavailable(trace)])
+
+    def test_relative_read_under_an_outside_working_directory_stays_outside(self):
+        for calls, cwd in ((["cd /tmp && cat a.txt"], None), ([("terminal", {"command": "cat a.txt", "workdir": "/tmp"})], None),
+                           ([("read_file", {"path": "link/a.txt"})], "/w")):
+            with self.subTest(calls=calls, cwd=cwd):
+                trace = self.harvest(calls, cwd=cwd)
+                self.assertNotIn("x_harvest_error", trace)
+                self.assertIs(trace["x_files_read_incomplete"], True)
+                self.assertEqual(self.unavailable(trace)[-1][1], "outside-cwd")
+
+    def skills(self, *names):
+        for name in names:
+            folder = self.project / ".agents" / "skills" / name
+            folder.mkdir(parents=True)
+            (folder / "SKILL.md").write_text(f"# {name}\nbody\n")
+
+    def test_uninterpreted_skill_reads_hold_back_event_read_verdicts(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for commands, requested, promise, case in (
+                (['cat "$SKILLS_DIR/figure-it-out/SKILL.md"'], "$SKILLS_DIR/figure-it-out/SKILL.md", "routed-skill-loads-when-named", routed),
+                (["export SK=$PWD/.agents/skills", 'cd "$SK/figure-it-out" && cat SKILL.md'], "SKILL.md", "routed-skill-loads-when-named", routed),
+                (['cat "$SKILLS_DIR/hidden-skill/SKILL.md"'], "$SKILLS_DIR/hidden-skill/SKILL.md",
+                 "name-only-skills-stay-unloaded-unnamed", {"turns": ["go"]})):
+            with self.subTest(commands=commands):
+                trace = {**self.harvest(commands), "x_implicit_off": ["hidden-skill"]}
+                verdict = oracles.check(promise, trace, case, self.project)
+                self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
+                self.assertIn(repr(requested), verdict["failures"][0])
+
+    def test_literal_skill_reads_beside_plain_outside_reads_still_grade(self):
+        import oracles
+        self.skills("figure-it-out")
+        trace = self.harvest(["cat /outside/scratch.txt", "cat $r/changes.patch", "cat .agents/skills/figure-it-out/SKILL.md"])
+        self.assertIs(trace["x_files_read_incomplete"], True)
+        self.assertNotIn("x_uninterpreted_skill_reads", trace)
+        verdict = oracles.check("routed-skill-loads-when-named", trace, {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}, self.project)
+        self.assertEqual(verdict["verdict"], "PASS")
 
 
 class _OwnerFixture(unittest.TestCase):
