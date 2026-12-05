@@ -1,6 +1,6 @@
 # Principles
 
-Read this reference for a design or scope decision that no playbook step covers. Each entry names when its leaf applies.
+Read this reference before you propose options, recommend, or choose a design or scope, inside a playbook step or outside one. Each entry names when its leaf applies.
 
 **Core**
 
