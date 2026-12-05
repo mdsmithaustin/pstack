@@ -1321,7 +1321,7 @@ def check(pid, trace, case, project):
     result.setdefault("failures", [])
     result.setdefault("evidence", [])
     held = []
-    doubts = guide_doubts(view) if view.consulted and trace.get("x_uninterpreted_read_tails") else []
+    doubts = guide_doubts(view) if view.consulted and trace.get("x_uninterpreted_read_patterns") else []
     if doubts:
         held.append("guide-file reads are incomplete because the harness recorded reads it could not interpret that could be a "
                     f"guide file this verdict consulted: {'; '.join(f'{read!r} could be {rel}' for read, rel in doubts)}")
@@ -1334,15 +1334,19 @@ def check(pid, trace, case, project):
 
 
 def guide_doubts(view):
-    """(read, guide file) for each uninterpreted read whose literal tail could name a file under the skills root, outside
+    """(read, guide file) for each uninterpreted read whose suffix pattern could name a file under the skills root, outside
     node_modules, inside a scope the verdict consulted."""
-    root, tails = Path(view.skills_root), view.trace["x_uninterpreted_read_tails"]
+    root = Path(view.skills_root)
+    patterns = [(entry["requested"], entry["pattern"].split("/"))
+                for entry in view.trace["x_uninterpreted_read_patterns"]]
     out = []
     for path in sorted(_files(root, "*", recursive=True)):
         rel = path.relative_to(root).as_posix()
-        if "node_modules" in rel.split("/") or not any(rel.startswith(scope) for scope in view.consulted):
+        parts = rel.split("/")
+        if "node_modules" in parts or not any(rel.startswith(scope) for scope in view.consulted):
             continue
-        reads = [tail["requested"] for tail in tails if rel == tail["tail"] or rel.endswith("/" + tail["tail"])]
+        reads = [read for read, suffix in patterns if len(suffix) <= len(parts)
+                 and all(fnmatch.fnmatchcase(part, glob) for part, glob in zip(parts[-len(suffix):], suffix))]
         if reads and _is_file(path):
             out += [(read, rel) for read in reads]
     return out

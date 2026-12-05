@@ -20,7 +20,10 @@ PERSONA_LINE = re.compile(r"^persona: ([\w-]+)[ \t]*$", re.M)
 READ_COMMANDS = {"cat", "head", "tail", "sed", "nl", "less", "more", "awk", "bat", "wc", "grep", "rg", "diff", "cmp"}
 TODO_STATES = {"pending": "pending", "in_progress": "in progress", "completed": "completed"}
 OUTSIDE_READS = {"outside-cwd", "outside-or-uninterpreted", "escape"}
-UNINTERPRETED = re.compile(r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$\w*|`[^`]*`?|[~*?]")
+UNINTERPRETED = re.compile(
+    r"\$\((?:[^()]|\([^()]*\))*\)?|\$\{[^}]*\}?|\$(?:[0-9$?#!@*\-]|\w+)?|`[^`]*`?|"
+    r"\[[!^]?(?:\]|(?=[^/\]]))(?:\[:[a-z]+:\]|[^/\]])*\]|[~*?]"
+)
 
 
 def toolsets(run):
@@ -82,16 +85,17 @@ def lexical(path):
     return ("/" if path.startswith("/") else "") + "/".join(part for part in path.split("/") if part not in ("", "."))
 
 
-def literal_tail(record):
-    """The lexical text after the last segment of a read's target that holds a variable, substitution, tilde or glob.
-    It is empty when the target holds none of them or nothing follows it. A relative read's target starts at its cwd."""
+def suffix_pattern(record):
     path, cwd = record["requested"], record["cwd"]
     if not isinstance(path, str):
         return ""
     target = path if path.startswith("/") or not isinstance(cwd, str) else posixpath.join(cwd, path)
-    ends = [found.end() for found in UNINTERPRETED.finditer(target)]
-    cut = target.find("/", max(ends)) if ends else -1
-    return lexical(target[cut + 1:]) if cut >= 0 else ""
+    first = UNINTERPRETED.search(target)
+    cut = target.find("/", first.end()) if first else -1
+    if cut < 0:
+        return ""
+    pattern = lexical(UNINTERPRETED.sub("*", target[cut + 1:]))
+    return pattern if any(part and "*" not in part for part in pattern.split("/")) else ""
 
 
 def classify_path(path, cwd, fixture):
@@ -438,10 +442,12 @@ def _build_trace(evidence, skills=()):
     trace["x_path_evidence"] = path_evidence
     if unavailable & OUTSIDE_READS:
         trace["x_files_read_incomplete"] = True
-    tails = dict.fromkeys((p["requested"], tail) for p in path_evidence
-                          if p["disposition"] == "unavailable" and p["reason"] in OUTSIDE_READS and (tail := literal_tail(p)))
-    if tails:
-        trace["x_uninterpreted_read_tails"] = [{"requested": requested, "tail": tail} for requested, tail in tails]
+    patterns = dict.fromkeys((p["requested"], pattern) for p in path_evidence
+                             if p["disposition"] == "unavailable" and p["reason"] in OUTSIDE_READS
+                             and (pattern := suffix_pattern(p)))
+    if patterns:
+        trace["x_uninterpreted_read_patterns"] = [{"requested": requested, "pattern": pattern}
+                                                  for requested, pattern in patterns]
     trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"

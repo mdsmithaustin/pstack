@@ -262,12 +262,45 @@ class OutsideReadControls(unittest.TestCase):
                 self.assertEqual(verdict["verdict"], "INCONCLUSIVE")
                 self.assertIn(repr(requested), verdict["failures"][0])
 
+    def test_uninterpreted_read_patterns_hold_only_matching_guide_verdicts(self):
+        import oracles
+        self.skills("figure-it-out", "hidden-skill")
+        nested = self.project / ".agents" / "skills" / "figure-it-out" / "notes" / "guide.txt"
+        nested.parent.mkdir()
+        nested.write_text("notes\n")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command, requested, pattern, expected in (
+                ('cat "$SK/figure-it-out/*.md"', "$SK/figure-it-out/*.md", "figure-it-out/*.md", "INCONCLUSIVE"),
+                ('cat "$SK/./figure-it-out//*.md"', "$SK/./figure-it-out//*.md", "figure-it-out/*.md", "INCONCLUSIVE"),
+                ('head "$SK/figure-it-out/$F"', "$SK/figure-it-out/$F", "figure-it-out/*", "INCONCLUSIVE"),
+                ('cd "$SK/figure-it-out" && cat "SK[IJ]LL.md"', "SK[IJ]LL.md", "figure-it-out/SK*LL.md", "INCONCLUSIVE"),
+                ('cat "$SK/hidden-skill/*.md"', "$SK/hidden-skill/*.md", "hidden-skill/*.md", "FAIL"),
+                ('cat "$SK/figure-it-out/*.txt"', "$SK/figure-it-out/*.txt", "figure-it-out/*.txt", "FAIL")):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                self.assertIn({"requested": requested, "pattern": pattern}, trace["x_uninterpreted_read_patterns"])
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], expected, verdict)
+                if expected == "INCONCLUSIVE":
+                    self.assertIn("figure-it-out/SKILL.md", verdict["failures"][0])
+
+    def test_uninterpreted_read_patterns_require_a_literal_suffix_segment(self):
+        import oracles
+        self.skills("figure-it-out")
+        routed = {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}
+        for command in ('cat "$F"', 'cat "$SK/*.md"', 'cat "$p/before-$limit"'):
+            with self.subTest(command=command):
+                trace = self.harvest([command])
+                self.assertNotIn("x_uninterpreted_read_patterns", trace)
+                verdict = oracles.check("routed-skill-loads-when-named", trace, routed, self.project)
+                self.assertEqual(verdict["verdict"], "FAIL", verdict)
+
     def test_literal_skill_reads_beside_plain_outside_reads_still_grade(self):
         import oracles
         self.skills("figure-it-out")
         trace = self.harvest(["cat /outside/scratch.txt", "cat $r/changes.patch", "cat .agents/skills/figure-it-out/SKILL.md"])
         self.assertIs(trace["x_files_read_incomplete"], True)
-        self.assertEqual(trace["x_uninterpreted_read_tails"], [{"requested": "$r/changes.patch", "tail": "changes.patch"}])
+        self.assertEqual(trace["x_uninterpreted_read_patterns"], [{"requested": "$r/changes.patch", "pattern": "changes.patch"}])
         verdict = oracles.check("routed-skill-loads-when-named", trace, {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}, self.project)
         self.assertEqual(verdict["verdict"], "PASS")
 
@@ -275,8 +308,8 @@ class OutsideReadControls(unittest.TestCase):
         import oracles
         self.skills("figure-it-out", "hidden-skill")
         trace = self.harvest(['cat "$SKILLS_DIR/hidden-skill/SKILL.md"', "cat .agents/skills/figure-it-out/SKILL.md"])
-        self.assertEqual(trace["x_uninterpreted_read_tails"],
-                         [{"requested": "$SKILLS_DIR/hidden-skill/SKILL.md", "tail": "hidden-skill/SKILL.md"}])
+        self.assertEqual(trace["x_uninterpreted_read_patterns"],
+                         [{"requested": "$SKILLS_DIR/hidden-skill/SKILL.md", "pattern": "hidden-skill/SKILL.md"}])
         verdict = oracles.check("routed-skill-loads-when-named", trace, {"expect": {"skill": "figure-it-out"}, "turns": ["go"]}, self.project)
         self.assertEqual(verdict["verdict"], "PASS", verdict)
 
