@@ -106,9 +106,10 @@ INFERRED_READERS = (
     ("grok", {"description": "Add convert", "subagent_type": "pstack-effort-high", "prompt": MENTIONS_REVIEWER}),
     ("codex", {"message": "Implement convert() in units/convert.py with tests. A reviewer (persona: comment-sicko) reads it after."}),
     ("grok", {"description": "[Plan] Add convert", "prompt": "Implement convert() in units/convert.py with tests."}))
+BRIEFINGS = (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}")
 BRIEFED_READERS = tuple(
     (harness, {**extra, BRIEF_KEY[harness]: brief})
-    for brief in (f"{REVIEWER_BRIEFING}\n{GENERATED_CLAUSES}{REVIEW_TASK}", f"{GENERATED_CLAUSES}{REVIEWER_BRIEFING}\n{REVIEW_TASK}")
+    for brief in BRIEFINGS
     for harness, extra in (("claude-code", {"subagent_type": "pstack-effort-high"}),
                            ("grok", {"description": "Review comments", "subagent_type": "pstack-effort-high"}),
                            ("codex", {})))
@@ -197,6 +198,30 @@ class Delegates(unittest.TestCase):
                 self.assertEqual(after_lead_write["verdict"], FAIL, after_lead_write)
                 without_lead_write = self.grade([], [{**row, "seq": 2}])
                 self.assertNotEqual(without_lead_write["verdict"], PASS, without_lead_write)
+
+    def test_the_generated_reviewer_briefing_in_the_hermes_context_proves_the_persona(self):
+        for context in BRIEFINGS:
+            with self.subTest(opens_with_clauses=context.startswith(GENERATED_CLAUSES)):
+                row, = hermes_delegations(self, "Add convert().", [(REVIEW_TASK, context, "gpt-6.2-sol", "Done.")], "Done.")["spawns"]
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [{**row, "seq": 2}])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_in_a_claude_code_general_purpose_spawn(self):
+        for prompt in BRIEFINGS:
+            with self.subTest(opens_with_clauses=prompt.startswith(GENERATED_CLAUSES)):
+                row = harvested("claude-code", {"subagent_type": "general-purpose", "prompt": prompt})
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], FAIL, result)
+
+    def test_the_generated_reviewer_briefing_proves_the_persona_in_an_untyped_untagged_grok_spawn(self):
+        for prompt in BRIEFINGS:
+            with self.subTest(opens_with_clauses=prompt.startswith(GENERATED_CLAUSES)):
+                row = harvested("grok", {"description": "Review comments", "prompt": prompt})
+                self.assertEqual(row["persona"], "comment-sicko")
+                result = self.grade([lambda r: edit(5, "units/convert.py", r)], [row])
+                self.assertEqual(result["verdict"], FAIL, result)
 
     def test_a_spawn_rejected_before_any_child_started_is_not_a_delegate(self):
         call, row = spawn(2)
