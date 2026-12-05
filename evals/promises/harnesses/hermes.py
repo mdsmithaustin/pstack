@@ -116,17 +116,19 @@ def _classify_path(path, cwd, fixture, shell=False):
                     return None, "filtered"
                 return None, "unavailable-prefix"
         return stack, inventory.get(tuple(stack), "directory" if not stack else "missing")
-    base = components(cwd)
-    if base is None:
-        return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-cwd"}
-    stack, kind = walk(base, [])
-    if stack is None or kind != "directory":
-        return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "refused-cwd"}
     absolute = isinstance(path, str) and path.startswith("/")
+    stack = []
+    if not absolute:
+        base = components(cwd)
+        if base is None:
+            return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-cwd"}
+        stack, kind = walk(base, [])
+        if stack is None or kind != "directory":
+            return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "refused-cwd"}
     parts = components(path, shell) if absolute else components(root + "/" + path, shell) if isinstance(path, str) else None
     if parts is None:
         return {"requested": path, "cwd": cwd, "spelling": None, "disposition": "unavailable", "reason": "outside-or-uninterpreted"}
-    stack, kind = walk(parts, [] if absolute else stack, shell)
+    stack, kind = walk(parts, stack, shell)
     if shell and kind in ("filtered", "missing"):
         return None
     return {"requested": path, "cwd": cwd, "spelling": root + ("/" + "/".join(stack) if stack else "") if stack is not None else None,
@@ -153,7 +155,8 @@ def tool_reads(name, args, result, cwd, fixture, evidence):
             file_path = args.get("file_path")
             classify(file_path if isinstance(file_path, str) and file_path else "SKILL.md", directory["spelling"])
     elif name == "terminal" and args.get("command"):
-        base = args.get("workdir") or cwd
+        workdir = args.get("workdir") or cwd
+        base = posixpath.join(cwd, workdir) if isinstance(workdir, str) else workdir
         for segment in re.split(r"&&|\|\||;|\||\n", args["command"]):
             try:
                 words = shlex.split(segment)
@@ -414,6 +417,11 @@ def _build_trace(evidence, skills=()):
     trace["x_path_evidence"] = path_evidence
     if unavailable & OUTSIDE_READS:
         trace["x_files_read_incomplete"] = True
+    skill_reads = [text for text in dict.fromkeys(p["requested"] for p in path_evidence if p["disposition"] == "unavailable"
+                                                  and p["reason"] in OUTSIDE_READS and isinstance(p["requested"], str))
+                   if text.endswith("SKILL.md") or "skills" in text.split("/")]
+    if skill_reads:
+        trace["x_uninterpreted_skill_reads"] = skill_reads
     trace.update(plan_receipts.trace_fields(receipts))
     trace["x_acquisition"] = evidence.acquisition.id if not isinstance(evidence, IncompleteEvidence) else evidence.acquisition_id
     trace["x_provenance"] = evidence.acquisition.provenance if not isinstance(evidence, IncompleteEvidence) else "incomplete"

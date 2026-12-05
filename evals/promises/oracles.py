@@ -566,6 +566,7 @@ class View:
         self.model = trace.get("model")
         self.exit_code = trace.get("exit_code")
         self.read_list_consulted = False
+        self.skill_reads_consulted = False
         self.skills_root = self.find_skills_root()
         self._turns = self.turn_boundaries()
         self._answers = self.pair_results()
@@ -653,6 +654,7 @@ class View:
         return texts[-1] if texts else ""
 
     def read_attempts(self):
+        self.skill_reads_consulted = True
         out = []
         for call in self.tool_calls:
             name, given = call.get("name"), call.get("input") or {}
@@ -1304,9 +1306,14 @@ def check(pid, trace, case, project):
     result = fn(view)
     result.setdefault("failures", [])
     result.setdefault("evidence", [])
+    held = []
+    if trace.get("x_uninterpreted_skill_reads") and view.skill_reads_consulted:
+        held.append(f"skill loads and reads are incomplete because the harness recorded reads it could not interpret whose paths "
+                    f"could name a skill file: {trace['x_uninterpreted_skill_reads']}")
     if trace.get("x_files_read_incomplete") and view.read_list_consulted:
-        return inconclusive(["files_read is incomplete because the harness recorded reads outside the fixture or through paths it could not interpret",
-                             *result["failures"]], *result["evidence"])
+        held.append("files_read is incomplete because the harness recorded reads outside the fixture or through paths it could not interpret")
+    if held:
+        return inconclusive([*held, *result["failures"]], *result["evidence"])
     return result
 
 
@@ -4551,6 +4558,7 @@ def load_attempts(view, skill, turn=None, *, by_return=False):
     """Every attempt by the lead to load skill, in trace order, as (seq, how, ok, detail). how is skill-tool, injection,
     read (a file-read tool), read-whole, read-part, read-unknown, or search; ok is None when the call never returned.
     With by_return, require recorded results and accumulate shell-read coverage in result order."""
+    view.skill_reads_consulted = True
     rel, total, covered, out = f"{skill}/SKILL.md", skill_lines(view, skill), [], []
     calls = view.tool_calls
     if by_return:
