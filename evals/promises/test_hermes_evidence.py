@@ -595,6 +595,22 @@ os._exit(0)
         self.assertIn("pair-incomplete", hermes.build_trace(incomplete.read())["x_harvest_error"])
 
 
+class GatewayLaunchControls(_OwnerFixture):
+    GATEWAY_REFUSALS = '''if "chat" in args and "--run-budget" in args:
+    sys.exit("Error: Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.")
+if "chat" in args and "HERMES_ALLOW_ROOT_GATEWAY=1" not in args:
+    sys.exit("Refusing to run the Hermes gateway as root inside the official Docker image.")
+'''
+
+    def test_turn_runs_on_a_gateway_that_refuses_the_budget_flag_and_root_and_keeps_the_budget(self):
+        import re
+        self.script.write_text(self.script.read_text().replace("base = ", self.GATEWAY_REFUSALS + "base = ", 1))
+        second = hermes.turn(self.run, "again", 1)
+        self.assertEqual(second["exit_code"], 0, Path(second["stderr"]).read_text())
+        config = (hermes.profile(self.run) / "config.yaml").read_text()
+        self.assertRegex(config, re.compile(r"^agent:\n(?:  .*\n)*  run_budget_seconds: 30\n", re.M))
+
+
 class AcquisitionReplayControls(_OwnerFixture):
     case = {"entry": "how", "turns": ["first", "/how prepared second"]}
 
