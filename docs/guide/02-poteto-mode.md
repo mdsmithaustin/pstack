@@ -114,7 +114,7 @@ To switch subjects while a playbook is still in progress, say so:
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. For new code requests, see [how the mode handles follow-ups](../../README.md#usage).
+"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. A follow-up that asks for new code gets its own plan and worklist, as [the README explains](../../README.md#usage).
 
 ## Give parallel work its own worktree
 

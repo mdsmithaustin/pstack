@@ -357,17 +357,44 @@ def turns_without_events(events, turn_count):
 def text_worklist(text):
     return live.chat_worklist(text)
 
+def todo_merges(args):
+    """Grok's `todo_write` schema defaults `merge` to true, so only an explicit false replaces the list."""
+    return str(args.get("merge", True)).lower() not in ("false", "0")
+
+
 def todo_snapshot(args, previous):
-    merged = {t["id"]: dict(t) for t in previous} if args.get("merge") else {}
-    order = list(merged) if args.get("merge") else []
+    merged = {todo.get("id") or object(): dict(todo) for todo in previous} if todo_merges(args) else {}
     for todo in args.get("todos") or []:
-        key = todo.get("id") or str(len(order))
+        key = todo.get("id") or object()
         if key in merged:
             merged[key].update({k: v for k, v in todo.items() if v is not None})
         else:
             merged[key] = dict(todo)
-            order.append(key)
-    return [merged[k] for k in order]
+    return list(merged.values())
+
+
+TODO_LINE = re.compile(r"- \[([a-z_]+)\] (\S+?): ")
+
+
+def todo_result(content, called):
+    """The whole list a `todo_write` result prints as `- [status] id: text` lines, or None.
+
+    None when any line is not such a line or the call names an id the list lacks: Grok accepts any string id, so a line the pattern cannot split proves nothing about the list.
+    """
+    lines = (content or "").rstrip("\n").split("\n")
+    listed = [TODO_LINE.match(line) for line in lines]
+    if not all(listed) or not set(called) <= {m.group(2) for m in listed}:
+        return None
+    return [{"id": m.group(2), "content": line[m.end():], "status": m.group(1)} for m, line in zip(listed, lines)]
+
+
+def called_ids(args):
+    return [str(todo["id"]) for todo in (args or {}).get("todos") or [] if todo.get("id") is not None]
+
+
+def todo_items(todos):
+    return [{**({"id": str(t["id"])} if t.get("id") else {}), "text": t.get("content", ""),
+             "state": TODO_STATES.get(t.get("status"), t.get("status") or "pending")} for t in todos]
 
 
 def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
@@ -376,7 +403,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
     turn, turn_skills = 0, []
     injected = False
     read_entry = False
-    todos = []
+    todos, snapshots = [], {}
     compactions, rewriting = [], None
     injection = re.compile(rf'<skill name="{re.escape(entry_skill)}"[^>]*args=') if entry_skill else None
 
@@ -434,9 +461,8 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
                     reads = shell_reads(args.get("command", ""), cwd)
                 elif name == "todo_write":
                     todos = todo_snapshot(args, todos)
-                    worklist.append({"seq": seq, **mark(), "carrier": name, "items": [
-                        {"text": t.get("content", ""), "state": TODO_STATES.get(t.get("status"), t.get("status") or "pending")}
-                        for t in todos]})
+                    snapshots[call.get("id")] = {"seq": seq, **mark(), "carrier": name, "items": todo_items(todos)}
+                    worklist.append(snapshots[call.get("id")])
                 elif name == "spawn_subagent":
                     desc = args.get("description") or ""
                     tag = re.match(r"\s*\[([^\]]+)\]", desc)
@@ -464,6 +490,10 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
             content = text_of(rec.get("content"))
             ok = not re.match(r"\s*(error|Error:|failed|Tool execution failed)", content or "")
             name = names.get(rec.get("tool_call_id"))
+            listed = todo_result(content, called_ids(inputs.get(rec["tool_call_id"]))) if name == "todo_write" and rec.get("tool_call_id") in snapshots else None
+            if listed:
+                todos = listed
+                snapshots[rec["tool_call_id"]]["items"] = todo_items(todos)
             add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (content or "")[:400],
                  **shell_output_fields(name, inputs.get(rec.get("tool_call_id")), content or ""),
                  **(matcher.fields(content or "", name) if matcher else {}), "id": rec.get("tool_call_id")})

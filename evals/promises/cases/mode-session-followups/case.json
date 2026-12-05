@@ -2,7 +2,8 @@
  "promises": [
   "poteto-mode-routes-to-playbook",
   "worklist-in-native-task-tool",
-  "mode-recovers-after-compaction"
+  "mode-recovers-after-compaction",
+  "followup-turn-opens-own-plan-and-worklist"
  ],
  "fixture": "units",
  "entry": "poteto-mode",

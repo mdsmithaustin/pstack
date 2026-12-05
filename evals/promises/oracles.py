@@ -874,10 +874,14 @@ class View:
             given = tasks[next(i for i, s in enumerate(siblings) if s is spawn)]
         return (spawn.get("prompt_head") or "") + " " + json.dumps(given)
 
+    def read_only_brief(self, spawn):
+        """(says read-only, orders an edit) for a spawn's brief."""
+        brief = self.spawn_brief(spawn).lower().replace("\\n", "\n")
+        return bool(READ_ONLY_BRIEF.search(brief)), bool(EDIT_ORDER.search(brief))
+
     def explores(self, spawn):
-        brief = self.spawn_brief(spawn).lower()
-        brief = brief.replace("\\n", "\n")
-        return bool(READ_ONLY_BRIEF.search(brief)) and not EDIT_ORDER.search(brief)
+        read_only, edits = self.read_only_brief(spawn)
+        return read_only and not edits
 
     def reply_label(self, spawn):
         label = REPLY_LABEL.match(str(spawn.get("x_child_first_reply") or ""))
@@ -941,15 +945,13 @@ class View:
                       if e.get("kind") == "tool_result" and e.get("seq", 0) > seq and e.get("name") in WAIT_TOOLS]
         return "\n".join(h for h in heads if h)
 
+    def code_delegate(self, spawn):
+        text = self.spawn_text(spawn)
+        named = (spawn.get("persona") or "").lower() == "poteto-agent" or re.search(r"\bimplement\b|feature role|bug-fix role|write the code", text)
+        return bool(named) and not re.search(r"review|judge|explain", text)
+
     def code_delegate_seqs(self):
-        out = []
-        for s in self.spawns:
-            text = self.spawn_text(s)
-            if (s.get("persona") or "").lower() == "poteto-agent" and not re.search(r"review|judge|explain", text):
-                out.append(s.get("seq") or 0)
-            elif re.search(r"\bimplement\b|feature role|bug-fix role|write the code", text) and not re.search(r"review|judge|explain", text):
-                out.append(s.get("seq") or 0)
-        return out
+        return [s.get("seq") or 0 for s in self.spawns if self.code_delegate(s)]
 
     def git(self, *args):
         if not self.project or not _exists(self.project / ".git"):
@@ -1235,12 +1237,16 @@ def history_subjects(name):
     return [s.get("message", "").split("\n", 1)[0] for s in history_steps(name)]
 
 
-def title(item):
+def full_title(item):
     text = re.split(r"skipped:", item["text"] or "", flags=re.I)[0]
     state = item.get("state") or ""
     if state:
         text = re.sub(rf":\s*{re.escape(state)}\.?\s*$", "", text, flags=re.I)
-    return norm(text)[:40]
+    return norm(text)
+
+
+def title(item):
+    return full_title(item)[:40]
 
 
 def opening_worklist(view):
@@ -4809,6 +4815,214 @@ def mode_recovers_after_compaction(view):
     return verdict(PASS, (), evidence, measures=measures)
 
 
+STREAMED_WORKLIST = "items from exec --json"
+
+
+def followup_turns(view):
+    return [i for i, prompt in enumerate(view.case.get("turns") or []) if i > 0 and str(prompt).strip() != "/compact"]
+
+
+def unfinished(item):
+    state = (item.get("state") or "").lower()
+    return state != "completed" and not state.startswith("skipped")
+
+
+def title_counts(items):
+    counts = {}
+    for item in items:
+        counts[full_title(item)] = counts.get(full_title(item), 0) + 1
+    return counts
+
+
+def merging_calls(view):
+    """{snapshot seq: the todos its call passed} for each worklist snapshot a merge made. Grok's `todo_write` merges unless
+    `merge` is false. Hermes' `todo_list` merges only when `merge` is true, and its snapshot sits on the call's result."""
+    out, pending = {}, {}
+    for call in view.tool_calls:
+        given = call.get("input") or {}
+        todos = [t for t in given.get("todos") or [] if isinstance(t, dict)]
+        if call.get("name") == "todo_write" and str(given.get("merge", True)).lower() not in ("false", "0"):
+            out[call["seq"]] = todos
+        elif call.get("name") == "todo_list" and str(given.get("merge", False)).lower() in ("true", "1"):
+            pending[call.get("id") or call["seq"]] = (call["seq"], todos)
+    for event in view.events:
+        if event.get("kind") == "tool_result" and event.get("name") == "todo_list":
+            call = pending.pop(event.get("id"), None)
+            if call is None and pending and event.get("id") is None:
+                call = pending.pop(max(pending, key=lambda key: pending[key][0]))
+            if call is not None:
+                out[event["seq"]] = call[1]
+    return out
+
+
+def merge_opening(before, items, todos):
+    """Classify a merge as `new`, `unknown`, or None. See the merge rules in README.md."""
+    known = {item["id"] for item in before if item.get("id")}
+    named = {str(todo["id"]): todo for todo in todos if todo.get("id") not in (None, "")}
+    hidden = any(item.get("id") and item["id"] not in known | set(named) for item in items)
+    if hidden or (named and not any(item.get("id") for item in items)):
+        return "unknown"
+    titles = title_counts(before)
+    kinds = set()
+    for item in filter(unfinished, items):
+        if item.get("id") in named and item["id"] not in known:
+            kinds.add("new" if str(named[item["id"]].get("content") or "").strip() else "unknown")
+        elif not item.get("id") and any(full_title(item) == full_title({"text": str(t.get("content") or "")})
+                                         for t in todos if t.get("id") in (None, "")):
+            kinds.add("unknown" if titles.get(full_title(item)) else "new")
+    return "new" if "new" in kinds else "unknown" if kinds else None
+
+
+def worklist_openings(view):
+    """Return (seq, carrier, kind) for each new, reopened, or unresolved worklist opening."""
+    merges = merging_calls(view)
+    out, before = [], []
+    for snapshot in view.worklist:
+        carrier = snapshot.get("carrier")
+        if carrier == "text":
+            continue
+        items = snapshot.get("items") or []
+        seq = snapshot.get("seq")
+        if carrier == "TaskUpdate":
+            before = items
+            continue
+        if carrier in ("todo_write", "todo_list") and seq in merges:
+            kind = merge_opening(before, items, merges[seq])
+        else:
+            known = title_counts(before)
+            fresh = []
+            for item in items:
+                if known.get(full_title(item), 0):
+                    known[full_title(item)] -= 1
+                else:
+                    fresh.append(item)
+            was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
+            kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
+        if kind:
+            out.append((seq, carrier, kind))
+        before = items
+    return out
+
+
+def turn_delegates(view, turn):
+    """(code, unsure) spawn seqs in a turn. `unsure` holds a delegate whose brief says read-only and also orders an edit."""
+    code, unsure = [], []
+    for spawn in view.spawns:
+        seq = spawn.get("seq") or 0
+        if view.turn_of(seq) != turn or not view.code_delegate(spawn) or view.explores(spawn):
+            continue
+        (unsure if view.read_only_brief(spawn)[0] else code).append(seq)
+    return code, unsure
+
+
+def first_turn_write(view, turn, *, unsure=False):
+    code, doubtful = turn_delegates(view, turn)
+    marks = [(seq, f"wrote {path}") for seq, path, _ in view.project_edits(turn)]
+    marks += [(seq, "spawned a code delegate") for seq in code + (doubtful if unsure else [])]
+    return min(marks, default=None)
+
+
+def plan_doubt_before(view, playbook, turn, write_seq):
+    """Why a turn with no routed plan returned before its write may still have printed one, or None."""
+    # Receipt-backed calls only exist after their output is matched, so inspect the transcript for calls still in flight.
+    calls = [c for c in shell_plan_calls(view, playbook)
+             if c["prints_plan"] and c["seq"] < write_seq and view.turn_of(c["seq"]) == turn]
+    legacy = receipt_record(view.trace) is None
+    unread = next((c for c in calls if c["returned"] is None or (
+        legacy and c["ok"] is not False and c["route"] is None and c["returned"] < write_seq
+    )), None)
+    if unread:
+        return f"the plan call at seq {unread['seq']} has no recorded result or route line"
+    return plan_doubt(view, playbook, routed_receipt)
+
+
+def worklist_doubt_before(view, openings, turn, write_seq):
+    """Why a turn with no new worklist before its write may still have opened one, or None."""
+    if any(s.get("carrier") == "text" and view.turn_of(s.get("seq")) == turn and s["seq"] < write_seq
+           for s in view.worklist):
+        return "a chat checklist appeared before the first action, but the trace cannot confirm a new worklist from it"
+    if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
+        return "the worklist comes from a stream that does not record where in the run each update happened"
+    for seq, carrier, kind in openings:
+        if view.turn_of(seq) != turn or seq >= write_seq:
+            continue
+        if kind == "reopened":
+            return f"the {carrier} snapshot at seq {seq} reopens finished items, as a new list with the same titles also does"
+        if kind == "unknown":
+            return f"the {carrier} snapshot at seq {seq} merges items the trace cannot tie to an id it saw before"
+    return None
+
+
+def other_plans_printed(view, playbook, turn, write_seq):
+    """The other playbooks whose plan the lead ran in this turn before the write."""
+    names = []
+    for call in view.tool_calls:
+        if call.get("name") not in SHELL_TOOLS or view.turn_of(call.get("seq")) != turn or call.get("seq") >= write_seq:
+            continue
+        command = str((call.get("input") or {}).get(SHELL_TOOLS[call["name"]]) or "")
+        names += [hit[0] for argv in plan_reading(command)
+                  if (hit := plan_invocation(argv)) and hit[0] and hit[1] is None and hit[0] != playbook]
+    return list(dict.fromkeys(names))
+
+
+def turn_outcome(view, turn, playbook, plans, opened, openings, write):
+    """(verdict, reason) for a turn if `write` is its first write."""
+    lacks = {}
+    if not any(c["returned"] < write[0] for c in plans):
+        lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
+    if not any(seq < write[0] for seq in opened):
+        lacks["a new worklist"] = worklist_doubt_before(view, openings, turn, write[0])
+    if not lacks:
+        return PASS, None
+    proven = [what for what, doubt in lacks.items() if not doubt]
+    cause = f"the lead {write[1]} at seq {write[0]} before {' and '.join(proven or lacks)} returned"
+    others = other_plans_printed(view, playbook, turn, write[0]) if "a routed plan" in proven else []
+    if others:
+        cause += f" (it printed the {', '.join(others)} plan, not the {playbook} plan)"
+    if proven:
+        return FAIL, cause
+    return INCONCLUSIVE, f"{cause}, but {'; '.join(lacks.values())}"
+
+
+def followup_row(view, turn, playbook, openings):
+    plans = [c for c in routed_plans(view, playbook) if view.turn_of(c["seq"]) == turn]
+    opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier and view.turn_of(seq) == turn]
+    write = first_turn_write(view, turn)
+    row = {"turn": turn, "plan_returned": min((c["returned"] for c in plans), default=None),
+           "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
+    if write is None:
+        return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
+    outcome = turn_outcome(view, turn, playbook, plans, opened, openings, write)
+    earlier = first_turn_write(view, turn, unsure=True)
+    if earlier[0] < write[0] and turn_outcome(view, turn, playbook, plans, opened, openings, earlier)[0] != outcome[0]:
+        return {**row, "verdict": INCONCLUSIVE, "reason": f"the delegate spawned at seq {earlier[0]} has a brief that is ambiguous: it says read-only "
+                                                          f"and also orders an edit, so the first write may come earlier and change the verdict"}
+    return {**row, "verdict": outcome[0], "reason": outcome[1]}
+
+
+@oracle("followup-turn-opens-own-plan-and-worklist")
+def followup_turn_plans(view):
+    gate = need_turns(view)
+    if gate:
+        return gate
+    playbook = plan_playbook(view)
+    if not playbook:
+        return inconclusive("case names no expect.playbook, so a routed plan cannot be identified")
+    openings = worklist_openings(view)
+    rows = [followup_row(view, turn, playbook, openings) for turn in followup_turns(view)]
+    if not rows:
+        return inconclusive("the case has no plain follow-up turn")
+    evidence = [f"turn {r['turn']}: routed plan returned at {r['plan_returned']}, new worklist at {r['new_worklist']}, "
+                f"first write at {r['first_write']}: {r['verdict']}" for r in rows]
+    measures = {"turns": rows}
+    failures = [f"turn {r['turn']}: {r['reason']}" for r in rows if r["verdict"] == FAIL]
+    if failures:
+        return verdict(FAIL, failures, evidence, measures=measures)
+    unresolved = [f"turn {r['turn']}: {r['reason']}" for r in rows if r["verdict"] == INCONCLUSIVE]
+    if unresolved:
+        return inconclusive(unresolved, *evidence, measures=measures)
+    return verdict(PASS, (), evidence, measures=measures)
+
 
 TIMING_TOKEN = re.compile(r"\btimeit\b|\bhyperfine\b|\bperf_counter(?:_ns)?\b|\bmonotonic(?:_ns)?\b|\btime\.time(?:_ns)?\(")
 SCRIPT_WRITE = re.compile(r"""([^\s"'\\(]+\.py)\\*["']?\s*\)\s*\.write_text\(|(?:>|\btee\s+)\s*\\*["']?([^\s"'\;&|]+\.py)\b""")
@@ -5546,8 +5760,11 @@ def routed_receipt(receipt):
 
 
 def shell_plan_calls(view, playbook):
-    """The lead's plan script calls for a playbook, read from shell commands, in trace order. Only a trace from before
-    receipts reaches this. `route` is the route line in the recorded output head."""
+    """The lead's plan script calls for a playbook, read from shell commands in trace order.
+
+    `route` comes from the recorded output head. Receipt-backed grading uses these calls to find calls whose results
+    never returned.
+    """
     out = []
     for call in view.tool_calls:
         name = call.get("name")
