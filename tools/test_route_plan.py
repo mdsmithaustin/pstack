@@ -357,7 +357,7 @@ class Worklist(unittest.TestCase):
         claude = run("feature", *LOW, "--harness", "claude-code").stdout
         codex = run("feature", *LOW, "--harness", "codex").stdout
         self.assertIn("Call the Skill tool with `spec-probes`", claude)
-        self.assertIn('read "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/spec-probes/SKILL.md" in full', codex)
+        self.assertIn('read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/spec-probes/SKILL.md" in full', codex)
 
     def test_only_a_playbook_that_changes_code_lists_its_loads_before_the_first_edit(self):
         for path in sorted((MODE / "playbooks").glob("*.md")):
@@ -437,7 +437,7 @@ class Worklist(unittest.TestCase):
                 self.assertIn("Delegate review of the diff to a subagent through the `trail reviewer` role.", item)
                 self.assertIn("run its resolver for `trail reviewer` with `--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints", item)
                 self.assertIn("Wait for the subagent's result before this item closes.", item)
-        self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/<name>/SKILL.md" in full', text)
+        self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full', text)
 
     def test_the_review_waits_in_the_item_of_the_step_that_briefs_the_reviewer(self):
         scrutinized = {name: entry["scrutiny_step"] for name, entry in MANIFEST["playbooks"].items() if entry.get("scrutiny_step")}
@@ -547,7 +547,7 @@ class RenderedRules(unittest.TestCase):
         self.assertIn("Raise the route when you cannot choose.", run("feature", *facts(reach="material:shared caller")).stdout)
 
     def test_the_plan_maps_the_skill_tool_phrase_off_claude_code(self):
-        mapped = 'On this harness, "Call the Skill tool with `<name>`" means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/<name>/SKILL.md" in full.'
+        mapped = 'On this harness, "Call the Skill tool with `<name>`" means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full.'
         self.assertIn(mapped, run("refactoring", *LOW, "--harness", "codex").stdout)
         for name in sorted(path.stem for path in (MODE / "playbooks").glob("*.md")):
             args = LOW if MANIFEST["playbooks"].get(name, {}).get("tiered") else []
@@ -649,8 +649,8 @@ class OneStep(unittest.TestCase):
 
     def test_step_maps_the_skill_tool_phrase_off_claude_code(self):
         codex = run("feature", "--step", "6", "--route", "standard", "--harness", "codex").stdout
-        self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/<name>/SKILL.md" in full.', codex)
-        self.assertIn('- documentation: read "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/documentation-impact/SKILL.md" in full', codex)
+        self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full.', codex)
+        self.assertIn('- documentation: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/documentation-impact/SKILL.md" in full', codex)
         self.assertNotIn("On this harness", run("feature", "--step", "6", "--route", "standard", "--harness", "claude-code").stdout)
 
     def test_lightweight_plan_says_item_numbers_are_not_step_numbers(self):

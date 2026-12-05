@@ -9,7 +9,7 @@ If a real blocker needs the operator, retain the pending agent action and diagno
 For an operator dependency, invoke the installed [whole-reply helper](../scripts/operator-request.py). Resolve `PSTACK_SKILLS_ROOT` through the [portable resource contract](../../pstack-harness/references/portable-paths.md). Obtain the authoritative fields, outcomes, statuses, and examples needed for the request. A direct help call is available and reads no stdin.
 
 ```sh
-exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/operator-request.py" --help
+exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/operator-request.py" --help
 ```
 
 Diagnostic consultation may use identifiable content actually observed in a tool display, attributed as an excerpt. Missing, truncated, ambiguous, or contradictory decision-relevant clauses remain unresolved until you obtain the needed authoritative information. Clean help is available, but is not an unconditional prerequisite for an independently valid reply. A displayed kind, status, error word, or excerpt proves no actual completion, source authenticity, complete channels, or genuine unavailability.

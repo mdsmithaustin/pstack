@@ -7,7 +7,7 @@ Read this reference before the first plan of a Bug fix, Feature, Refactoring, or
 Record each fact as `low`, `material`, or `unknown`, with one line of evidence. Find the evidence in normal investigation, before edits or fan-out. Use Git history, callers, static checks, and existing test results before your own judgment. For history, caller, and test evidence on the paths you will touch, run:
 
 ```sh
-python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/risk-facts.py" [--symbol <name>]... <path>...
+python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/risk-facts.py" [--symbol <name>]... <path>...
 ```
 
 | Fact | Flag | Evidence to look for |

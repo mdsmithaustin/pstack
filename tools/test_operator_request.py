@@ -466,7 +466,7 @@ class OperatorRequestCLI(unittest.TestCase):
         for required in [b"work", b"evidence", b"dependency", b"source", b"observed text",
                          b"operator_action", b"new_approval", b"fact_confirmation", b"empty", b"hexadecimal",
                          b"entire reply", b"Exit 2", b"Exit 69", b"Exit 70", b"Python 3.9",
-                         b"generated data", b"completed success", b"final outer LF", b"${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}"]:
+                         b"generated data", b"completed success", b"final outer LF", b"${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}"]:
             with self.subTest(required=required):
                 self.assertIn(required, text)
 
@@ -587,7 +587,7 @@ class OperatorRequestCLI(unittest.TestCase):
                 with self.subTest(example=example):
                     expected = re.search(r"^# Expected kind=(\w+); exit=(\d+)$", example, re.MULTILINE)
                     self.assertIsNotNone(expected)
-                    self.assertIn('exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode base directory>/..}/poteto-mode/scripts/operator-request.py"', example)
+                    self.assertIn('exec python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/operator-request.py"', example)
                     result = subprocess.run(["/bin/sh", "-c", example], stdin=subprocess.DEVNULL,
                                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=env, timeout=5)
                     kind, status = expected.groups()
