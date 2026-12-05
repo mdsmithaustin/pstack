@@ -373,16 +373,23 @@ def todo_snapshot(args, previous):
     return list(merged.values())
 
 
-TODO_LINE = re.compile(r"^- \[([a-z_]+)\] (\S+?): ", re.M)
+TODO_LINE = re.compile(r"- \[([a-z_]+)\] (\S+?): ")
 
 
-def todo_result(content):
-    """The whole list a `todo_write` result prints as `- [status] id: text` lines, or None when it prints something else."""
-    starts = list(TODO_LINE.finditer(content or ""))
-    if not starts or starts[0].start() != 0:
+def todo_result(content, called):
+    """The whole list a `todo_write` result prints as `- [status] id: text` lines, or None.
+
+    None when any line is not such a line or the call names an id the list lacks: Grok accepts any string id, so a line the pattern cannot split proves nothing about the list.
+    """
+    lines = (content or "").rstrip("\n").split("\n")
+    listed = [TODO_LINE.match(line) for line in lines]
+    if not all(listed) or not set(called) <= {m.group(2) for m in listed}:
         return None
-    ends = [m.start() for m in starts[1:]] + [len(content)]
-    return [{"id": m.group(2), "content": content[m.end():end].rstrip("\n"), "status": m.group(1)} for m, end in zip(starts, ends)]
+    return [{"id": m.group(2), "content": line[m.end():], "status": m.group(1)} for m, line in zip(listed, lines)]
+
+
+def called_ids(args):
+    return [str(todo["id"]) for todo in (args or {}).get("todos") or [] if todo.get("id") is not None]
 
 
 def todo_items(todos):
@@ -483,7 +490,7 @@ def parse_session(chat, cwd, entry_skill, lead=False, prompts=(), matcher=None):
             content = text_of(rec.get("content"))
             ok = not re.match(r"\s*(error|Error:|failed|Tool execution failed)", content or "")
             name = names.get(rec.get("tool_call_id"))
-            listed = todo_result(content) if name == "todo_write" and rec.get("tool_call_id") in snapshots else None
+            listed = todo_result(content, called_ids(inputs.get(rec["tool_call_id"]))) if name == "todo_write" and rec.get("tool_call_id") in snapshots else None
             if listed:
                 todos = listed
                 snapshots[rec["tool_call_id"]]["items"] = todo_items(todos)
