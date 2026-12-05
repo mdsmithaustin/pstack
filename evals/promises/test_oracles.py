@@ -1224,6 +1224,10 @@ class ShellReadCredit(unittest.TestCase):
                 self.assertEqual(self.verdict(command), expected)
         self.assertEqual(self.verdict(filled, ok=False), FAIL)
 
+    def test_assignment_preserves_defaults_for_other_variables(self):
+        command = 'TMPDIR=/x; rm "${TMPDIR:-/tmp}/f"'
+        self.assertEqual(oracles.expand_assignments(command), command)
+
     def test_the_adapter_read_list_credits_the_fallback_path(self):
         for root in ("/w/.claude/skills", "<poteto-mode parent directory>"):
             with self.subTest(root=root):

@@ -381,7 +381,8 @@ def expand_assignments(command):
     for match in ASSIGNMENT.finditer(command):
         name, value = match.groups()
         tail = command[match.end():]
-        tail = re.sub(r"\$\{" + name + r"(?::-[^${}]*)?\}|\$" + name + r"\b", lambda _: value, tail)
+        fallback = r"(?::-[^${}]*)?" if name == "PSTACK_SKILLS_ROOT" else ""
+        tail = re.sub(r"\$\{" + name + fallback + r"\}|\$" + name + r"\b", lambda _: value, tail)
         command = command[:match.end()] + tail
     return skills_root_fallback_as_default(command)
 
