@@ -1,5 +1,4 @@
 import json
-import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -621,28 +620,51 @@ os._exit(0)
         self.assertIn("pair-incomplete", hermes.build_trace(incomplete.read())["x_harvest_error"])
 
 
-@unittest.skipUnless(shutil.which("bun"), "gateway fixture parses YAML with Bun")
 class GatewayLaunchControls(_OwnerFixture):
-    GATEWAY_REFUSALS = '''if "chat" in args:
+    GATEWAY_REFUSALS = '''def read_config(path):
+    config = {}
+    section = None
+    for line in path.read_text().splitlines():
+        indent = len(line) - len(line.lstrip(" "))
+        key, colon, value = line.strip().partition(":")
+        if not colon:
+            continue
+        if indent == 0:
+            section = config.setdefault(key, {}) if not value else None
+        elif indent == 2 and section is not None:
+            section[key] = value.strip()
+    return config
+
+if "chat" in args:
     if "--run-budget" in args:
         sys.exit("Error: Unsupported gateway CLI options: --run-budget. No local fallback or policy changes were made.")
     if "HERMES_ALLOW_ROOT_GATEWAY=1" not in args:
         sys.exit("Refusing to run the Hermes gateway as root inside the official Docker image.")
-    import subprocess
     home = next(arg.removeprefix("HERMES_HOME=") for arg in args if arg.startswith("HERMES_HOME="))
-    subprocess.run(["bun", "-e",
-        "const text = require('node:fs').readFileSync(process.argv.at(-1), 'utf8');"
-        "const config = Bun.YAML.parse(text);"
-        "if (config?.agent?.run_budget_seconds !== 30) "
-        "throw new Error('Expected agent.run_budget_seconds to be the integer 30');",
-        str(pathlib.Path(home) / "config.yaml"),
-    ], check=True)
+    config = read_config(pathlib.Path(home) / "config.yaml")
+    try:
+        budget = json.loads(config.get("agent", {}).get("run_budget_seconds", "null"))
+    except json.JSONDecodeError:
+        budget = None
+    if type(budget) is not int or budget != 30:
+        sys.exit("Expected agent.run_budget_seconds to be the integer 30")
 '''
 
-    def test_turn_runs_on_a_gateway_that_refuses_the_budget_flag_and_root_and_keeps_the_budget(self):
+    def setUp(self):
+        super().setUp()
         self.script.write_text(self.script.read_text().replace("base = ", self.GATEWAY_REFUSALS + "base = ", 1))
+
+    def test_turn_runs_on_a_gateway_that_refuses_the_budget_flag_and_root_and_keeps_the_budget(self):
         second = hermes.turn(self.run, "again", 1)
         self.assertEqual(second["exit_code"], 0, Path(second["stderr"]).read_text())
+
+    def test_gateway_refuses_budget_in_another_section(self):
+        config = hermes.profile(self.run) / "config.yaml"
+        config.write_text("agent:\n  max_turns: 90\nterminal:\n  run_budget_seconds: 30\n")
+        second = hermes.turn(self.run, "again", 1)
+        self.assertEqual(second["exit_code"], 1)
+        self.assertEqual(Path(second["stderr"]).read_text().strip(),
+                         "Expected agent.run_budget_seconds to be the integer 30")
 
 
 class AcquisitionReplayControls(_OwnerFixture):
