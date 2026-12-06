@@ -9,7 +9,7 @@ color: yellow
 
 Once this whole entry is in your context, do not read its file again, except to recover.
 
-On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was cut, read the missing lines with a line range before you act.
+On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was cut, read the missing lines with a line range before you act. Recovery is complete when tool output has shown every omitted line verbatim.
 
 Call the Skill tool with `pstack-harness` before running plan.py. It names the carrier your worklist goes in.
 
