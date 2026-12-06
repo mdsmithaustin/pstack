@@ -34,6 +34,9 @@ COMPARISON_ACTIONS = {
     ),
     "architect runners": "so skip the comparison per arena Phase A step 3",
 }
+# pstack-harness's `subagents.py install --harness codex` registers this native agent for `trail reviewer`.
+REVIEWER_AGENT = "trail reviewer"
+REVIEWER_AGENT_FILE = Path("agents/trail-reviewer.toml")
 STEP_SETTING = "trail reviewer step"
 STEP_VALUES = ("on", "off")
 REFLECT_SHORTHANDS = {"divergent", "synthesizer", "tooling", "judgment"}
@@ -334,12 +337,15 @@ class ResolvedArm(NamedTuple):
     notes: tuple[str, ...] = ()
     step: str | None = None
     comparison: str | None = None
+    agent_type: str | None = None
 
     def to_json(self) -> str:
         record: dict = {
             "role": self.role, "arm": self.arm, "model": self.model,
             "effort": self.effort, "source": self.source,
         }
+        if self.agent_type:
+            record["agent_type"] = self.agent_type
         if self.notes:
             record["notes"] = list(self.notes)
         if self.step:
@@ -615,6 +621,11 @@ def _claude_alias_of(model: str, harness: str) -> str:
     return model
 
 
+def _registered_reviewer(project: Path) -> str | None:
+    directories = (project / ".codex", CLIS["codex"].catalog.parent)
+    return REVIEWER_AGENT if any((directory / REVIEWER_AGENT_FILE).is_file() for directory in directories) else None
+
+
 def _resolve_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="check-models-config.py", allow_abbrev=False)
     parser.add_argument("--resolve", action="store_true", required=True)
@@ -716,8 +727,9 @@ def _resolve_main(argv: list[str]) -> int:
         if role in COMPARISON_ACTIONS:
             arms[0] = mark_comparison(arms, resolve_role(JUDGE_POOL, args.harness, layers, listed), lead)
         arms[0] = _with_notes(arms[0], _panel_diversity_note(arms))
+        agent_type = _registered_reviewer(args.project) if (args.harness, role) == ("codex", "trail reviewer") else None
         for arm in arms:
-            print(arm.to_json())
+            print(arm._replace(agent_type=agent_type).to_json())
     return 0
 
 
