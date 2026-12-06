@@ -679,6 +679,21 @@ class Resolve(ResolveRunner, unittest.TestCase):
         # The resolver's agent_type must name an agent registered by Codex, whose TOML name sets the type.
         self.assertNotIn("agent_type", json.loads(result.stdout))
 
+    def test_codex_omits_the_agent_type_for_a_reviewer_with_a_numeric_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            register_reviewer(project / ".codex")
+            profile = project / ".codex" / "agents" / "trail-reviewer.toml"
+            with profile.open("a", encoding="utf-8") as agent:
+                agent.write("model = 123\n")
+            result = run_script([
+                "--resolve", "--harness", "codex", "--project", str(project),
+                "--user-file", str(project / "user-models.md"), "trail reviewer",
+            ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Codex excludes profiles with a numeric model from its native spawn catalog.
+        self.assertNotIn("agent_type", json.loads(result.stdout))
+
     def test_a_role_the_user_names_still_beats_the_shipped_section(self):
         [feature] = self.resolve("codex", "feature", user="feature, refactoring: sonnet@high\n")
         self.assertEqual(

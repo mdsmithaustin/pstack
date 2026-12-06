@@ -636,6 +636,8 @@ def _registered_reviewer(project: Path) -> str | None:
                     agent = load_toml(profile)
             except (OSError, ValueError):
                 continue
+            if "model" in agent and not isinstance(agent["model"], str):
+                continue
             if agent.get("name") == REVIEWER_AGENT and all(
                 isinstance(agent.get(field), str) for field in ("description", "developer_instructions")
             ):
