@@ -362,10 +362,10 @@ def write_codex_session(codex_home, contexts, thread=SESSION_THREAD):
     (day / f"rollout-2026-11-16T02-59-21-{thread}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def register_reviewer(codex_directory, name="trail reviewer"):
+def register_reviewer(codex_directory, name="trail reviewer", filename="trail-reviewer.toml"):
     """Write the native reviewer file that `subagents.py install --harness codex` writes."""
     (Path(codex_directory) / "agents").mkdir(parents=True)
-    (Path(codex_directory) / "agents" / "trail-reviewer.toml").write_text(
+    (Path(codex_directory) / "agents" / filename).write_text(
         f'name = {json.dumps(name)}\ndescription = "Review changes."\ndeveloper_instructions = "Review the diff."\n',
         encoding="utf-8",
     )
@@ -636,6 +636,17 @@ class Resolve(ResolveRunner, unittest.TestCase):
                 [reviewer] = self.resolve(harness, "trail reviewer", reviewer_registered="project")
                 self.assertNotIn("agent_type", reviewer)
         self.assertNotIn("agent_type", self.resolve("codex", "feature", reviewer_registered="project")[0])
+
+    def test_codex_resolves_a_reviewer_registered_under_another_filename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            register_reviewer(project / ".codex", filename="independent-diff-review.toml")
+            result = run_script([
+                "--resolve", "--harness", "codex", "--project", str(project),
+                "--user-file", str(project / "user-models.md"), "trail reviewer",
+            ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout).get("agent_type"), "trail reviewer")
 
     def test_reviewer_filename_does_not_register_a_different_agent_as_trail_reviewer(self):
         with tempfile.TemporaryDirectory() as tmp:
