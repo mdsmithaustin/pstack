@@ -2575,7 +2575,7 @@ class TriggerSkillLoadsAfterCompaction(unittest.TestCase):
         result = self.grade(script + shell(7, "cat /tmp/run/bench.py") + self.load(9) + shell(12, "python3 /tmp/run/bench.py"), [{"turn": 0, "seq": 4}])
         self.assertEqual((result["verdict"], result["failures"]), (PASS, []))
         self.assertIn("seq 12", result["evidence"][0])
-        helper = self.grade(script + self.load(9) + shell(10, "python3 .agents/skills/pstack-harness/scripts/read-plan.py /tmp/run/bench.py")
+        helper = self.grade(script + self.load(9) + shell(10, "python3 tools/check.py /tmp/run/bench.py")
                             + shell(12, "python3 -u /tmp/run/bench.py"), [{"turn": 0, "seq": 4}])
         self.assertIn("seq 12", helper["evidence"][0])
 
@@ -2816,12 +2816,6 @@ class ModeRecoversAfterCompaction(unittest.TestCase):
         result = self.grade(events, [{"turn": 0, "source": "rollout", "seq": 4}, {"turn": 0, "source": "rollout", "seq": 12}])
         self.assertEqual((result["verdict"], len(result["failures"])), (FAIL, 2))
 
-    def test_a_read_plan_call_that_names_the_entry_is_not_a_read(self):
-        events = shell(4, f"python3 .agents/skills/pstack-harness/scripts/read-plan.py .agents/skills/{self.entry}") + self.step(6) + self.write(8)
-        result = self.grade(events, [{"turn": 0, "source": "rollout", "seq": 4}])
-        self.assertEqual(result["verdict"], FAIL)
-        self.assertIn("the mode entry", result["failures"][0])
-
     def test_no_compaction_no_due_window_no_entry_and_no_playbook_are_inconclusive(self):
         self.assertEqual(self.grade(self.write(1), [])["verdict"], INCONCLUSIVE)
         self.assertEqual(self.grade(self.cat(4, self.entry), [{"turn": 0, "source": "rollout", "seq": 4}])["verdict"], INCONCLUSIVE)
@@ -2865,25 +2859,6 @@ class ModeRecoversAfterCompaction(unittest.TestCase):
                 self.assertFalse(result["measures"]["windows"][-1]["positioned"])
         positioned = self.grade(events, [{"turn": 0, "trigger": "auto", "source": "stream", "seq": 4}])
         self.assertEqual(positioned["verdict"], FAIL)
-
-    def test_read_plan_excludes_only_its_own_arguments(self):
-        plan = "python3 .agents/skills/pstack-harness/scripts/read-plan.py feature"
-        events = shell(4, f"{plan} && cat .agents/skills/{self.entry} .agents/skills/{self.recovery}") + self.step(6) + self.write(8)
-        result = self.grade(events, [{"turn": 0, "source": "rollout", "seq": 4}])
-        self.assertEqual((result["verdict"], result["failures"]), (PASS, []))
-        self.assertTrue(result["measures"]["windows"][0]["recovery_read"])
-        named = shell(4, f"{plan} .agents/skills/{self.entry} && cat .agents/skills/{self.recovery}") + self.step(6) + self.write(8)
-        result = self.grade(named, [{"turn": 0, "source": "rollout", "seq": 4}])
-        self.assertEqual(result["verdict"], FAIL)
-        self.assertIn("the mode entry", result["failures"][0])
-        self.assertTrue(result["measures"]["windows"][0]["recovery_read"])
-
-    def test_read_plan_does_not_hide_a_later_read_of_the_same_file(self):
-        entry = f".agents/skills/{self.entry}"
-        command = f"python3 .agents/skills/pstack-harness/scripts/read-plan.py {entry} --max-output-tokens 10000 && cat {entry}"
-        events = shell(4, command) + self.step(6) + self.write(8)
-        result = self.grade(events, [{"turn": 0, "seq": 4}])
-        self.assertEqual((result["verdict"], result["failures"]), (PASS, []))
 
 
 class RoutedSkillLoadsAfterCompaction(unittest.TestCase):

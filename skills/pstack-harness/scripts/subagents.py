@@ -102,18 +102,13 @@ HARNESS_SKILL_READ_RULE = (
     "A cut-off read is no read. A return that is shortened, warns that it was cut, or that you capped with "
     "`head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act."
 )
+READ_RULE_PREAMBLE = (
+    HARNESS_SKILL_READ_RULE,
+    "On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was "
+    "cut, read the missing lines with a line range before you act. Save a diff or other long command output to a "
+    "file outside the repository and read it the same way.",
+)
 CLAUSES_CLOSING = "Return a thin report: what changed, the evidence for each claim, and what is still open."
-
-
-def read_rule_preamble(skills_root: Path) -> list[str]:
-    plan = shlex.quote(str(skills_root / "pstack-harness/scripts/read-plan.py"))
-    return [
-        HARNESS_SKILL_READ_RULE,
-        "On Codex, a tool call cuts long output from the middle and keeps the start and the end. There, read a file "
-        f"with the commands that `python3 {plan} <file> --max-output-tokens <n>` prints, each in its own call and in "
-        "order. Set `<n>` to the lowest output cap on those calls, 10000 when you set none. Save a diff or other "
-        "long command output to a file outside the repository and read it the same way.",
-    ]
 
 
 def render_brief(role: Role, skills_root: Path) -> str:
@@ -129,7 +124,7 @@ def render_brief(role: Role, skills_root: Path) -> str:
         + json.dumps(str(skills_root), ensure_ascii=False) + ".\n"
     )
     guidance += "".join(f"- {name}: {json.dumps(str(path), ensure_ascii=False)}\n" for name, path in zip(role.skills, paths))
-    guidance += "".join(f"{line}\n" for line in read_rule_preamble(skills_root))
+    guidance += "".join(f"{line}\n" for line in READ_RULE_PREAMBLE)
     if role.signature is None and role.native_name is None:
         guidance += f"Put the exact line `persona: {role.id}` on its own line in your first reply.\n"
     return guidance + "\n" + role.body
@@ -303,7 +298,7 @@ CLEANUP = {
 
 def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
-    lines = read_rule_preamble(skills_root)
+    lines = list(READ_RULE_PREAMBLE)
     preserve = shlex.quote(str(skills_root / "pstack-harness/scripts/preserve.py"))
     lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
     lines += [f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred. "

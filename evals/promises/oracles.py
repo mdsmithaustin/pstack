@@ -415,10 +415,6 @@ def shell_path_verbs(command):
     return out
 
 
-def resolved_shell_paths(command):
-    return [path for _, path, _ in shell_path_verbs(command)]
-
-
 NO_CONTENT_VERBS = {"ls", "tree", "stat", "du", "rm", "mkdir", "rmdir", "touch", "test", "[", "wc", "file", "find", "cmp",
                     "shasum", "sha256sum", "md5", "md5sum", "cksum"}
 VIEWER_VERBS = {"cat", "head", "tail", "sed", "nl", "less", "more", "bat"}
@@ -4784,15 +4780,6 @@ def compaction_windows(view):
             for (seq, positioned, compaction), end in zip(starts, ends)]
 
 
-def files_only_planned(call):
-    command = str((call.get("input") or {}).get(SHELL_TOOLS[call["name"]]) or "")
-    planned, read = set(), set()
-    for argv in simple_commands(command):
-        paths = planned if any(os.path.basename(word) == "read-plan.py" for word in argv) else read
-        paths.update(rel for path in resolved_shell_paths(shlex.join(argv)) if (rel := skill_rel(path)))
-    return planned - read
-
-
 def closed_list(snapshot):
     """Whether a worklist snapshot has items and every one is completed or skipped, so its task reached its endpoint."""
     states = [(item.get("state") or "").lower() for item in (snapshot or {}).get("items") or []]
@@ -4811,11 +4798,9 @@ def mode_recovers_after_compaction(view):
     routes = sorted((call["returned"], name) for name, calls in calls_by_playbook.items() for call in calls
                     if call["prints_plan"] and call["ok"] is True and call["returned"] is not None
                     and call["route"] not in (None, "pending"))
-    only_planned = {call.get("seq"): files_only_planned(call) for call in view.tool_calls if call.get("name") in SHELL_TOOLS}
     returned = {call.get("seq"): answer for call in view.tool_calls
                 if (answer := view.results_for(call)) is not None and answer.get("ok") is True}
-    reads = [(seq, returned[seq]["seq"], rel) for seq, rel in view.event_reads()
-             if rel not in only_planned.get(seq, ()) and seq in returned]
+    reads = [(seq, returned[seq]["seq"], rel) for seq, rel in view.event_reads() if seq in returned]
     if view.trace.get("entry") != "injected" and not any(done < windows[0][1] and rel == MODE_ENTRY for _, done, rel in reads):
         return inconclusive("the mode entry was not in the lead's context before the first compaction")
     governed = sorted([(seq, f"wrote {path}") for seq, path, _ in view.project_edits()]

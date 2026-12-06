@@ -5,7 +5,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -15,6 +14,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CODEX_READ_RULE = ("On Codex, read one file per call, and never put two files or two reads in one call. "
+                   "If an output says it was cut, read the missing lines with a line range before you act.")
 
 
 class InstalledPersonaRegression(unittest.TestCase):
@@ -104,17 +105,6 @@ class SubagentCommands(unittest.TestCase):
         self.assertIn(rule, skill)
         self.assertLess(skill.index(rule), skill.index("## Select the action"), "the rule sits above the first table")
 
-    def test_brief_read_plan_command_runs_from_a_root_with_spaces(self):
-        brief = self.run_cli("brief", "poteto-agent").stdout
-        line = next(line for line in brief.splitlines() if line.startswith("On Codex"))
-        command = line.split("`")[1]
-        self.assertTrue(command.startswith("python3 "))
-        target = self.installed / "poteto-mode/SKILL.md"
-        filled = command.replace("python3", shlex.quote(sys.executable), 1).replace("<file>", shlex.quote(str(target))).replace("<n>", "400")
-        plan = subprocess.run(filled, shell=True, cwd=self.project, capture_output=True, text=True)
-        self.assertEqual(plan.returncode, 0, plan.stderr)
-        self.assertTrue(plan.stdout.startswith("sed -n '1,"), plan.stdout)
-
     def assert_read_preamble(self, body, heading):
         lines = body.lstrip().splitlines()
         self.assertEqual(lines[0], "Pstack installed skill paths")
@@ -122,8 +112,7 @@ class SubagentCommands(unittest.TestCase):
         paths = [i for i, line in enumerate(lines) if line.startswith("- ") and "SKILL.md" in line]
         self.assertTrue(paths)
         self.assertGreater(rule, max(paths))
-        self.assertTrue(lines[rule + 1].startswith("On Codex"), lines[rule + 1])
-        self.assertIn(shlex.quote(str(self.installed / "pstack-harness/scripts/read-plan.py")), lines[rule + 1])
+        self.assertTrue(lines[rule + 1].startswith(CODEX_READ_RULE), lines[rule + 1])
         self.assertLess(body.index(lines[rule + 1]), body.index(heading))
 
     def test_native_wrappers_carry_the_read_rule(self):
