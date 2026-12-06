@@ -19,18 +19,8 @@ Before each spawn, read [unattended runs](unattended.md) and carry the run's att
 **Pass the source, not a summary.** Write text that exists only in the conversation verbatim to a file, and pass it as `--source`. Put your notes after the source, each rule or test marked `quoted` with its sentence, `current behavior` with its file or test, or `inferred`.
 
 Start each brief with the clauses from `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/subagents.py" clauses --source <file>`. Pass `--failing-test-first` when a Bug fix delegate lands the reproducer before the repair. Then add scope and judgment.
-- Every brief that authorizes commits requires deslop's [Before each commit](../../deslop/SKILL.md#before-each-commit) check at the run's cleanup cadence, with one evidence reference per checked scope, and the preserve check: `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/preserve.py" --since <start commit>` with the start commit named in the brief, its last output returned per commit, and each failure fixed or, where the playbook allows an automatic-mode waiver, covered through `--reasons <file>` with the file returned. Follow [preservation modes](#preservation-modes) when a repository command is required. It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
+- Every brief that authorizes commits requires deslop's [Before each commit](../../deslop/SKILL.md#before-each-commit) check at the run's cleanup cadence, with one evidence reference per checked scope, and the preserve check: `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/preserve.py" --since <start commit>` with the start commit named in the brief, then the project's own test command, both outputs returned per commit, and each item the script lists restored or explained per [spec rows](spec-rows.md#the-preserve-check). It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
 
 You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [Delegation and isolation](../../pstack-harness/references/delegation.md).
 
 **Fresh subagents by default.** Give a fix round, a follow-up, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
-
-## Preservation modes
-
-The preserve script needs `python3` 3.9 or newer. When the script cannot start for that reason, run the project's own test command, confirm with `git diff --stat <start commit>` that no earlier test file changed, and say in the reply that the preserve gate did not run and why. Never report the gate as passed.
-
-When the script reports no Python test files, run the start commit's test files unedited with the project's own runner, and report that run as the gate.
-
-A repository task that requires its own selection or execution setup uses `--command <argv...>`. The selected command must pass before a commit.
-
-A playbook that permits an automatic-mode waiver uses `--reasons <file>`, one block per failure cause. Use this route only when automatic execution already meets the repository's required test task. When a required repository command needs a waiver, keep its selection and report preservation pending.

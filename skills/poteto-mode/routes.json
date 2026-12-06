@@ -17,7 +17,7 @@
     {
       "id": "preserve",
       "applies": "all",
-      "when": "before every commit",
+      "when": "before every commit, then run the project's own test command",
       "run": "python3 \"${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/preserve.py\" --since <start commit>"
     },
     {

@@ -13,7 +13,7 @@ On Codex, read one file per call, and never put two files or two reads in one ca
 
 Call the Skill tool with `pstack-harness` before running plan.py. It names the carrier your worklist goes in.
 
-Before finishing a code change, worklist or not, run `python3 "<this skill's parent directory>/pstack-harness/scripts/preserve.py" --since <start commit>`. Fix failures or give the playbook's allowed reason, per [preservation modes](references/delegation.md#preservation-modes).
+Before finishing a code change, worklist or not, run `python3 "<this skill's parent directory>/pstack-harness/scripts/preserve.py" --since <start commit>`, then the project's own test command. Restore or explain each item the script lists, per [spec rows](references/spec-rows.md#the-preserve-check).
 
 ## Recover after compaction or truncation
 
