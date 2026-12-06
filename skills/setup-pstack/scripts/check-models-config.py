@@ -12,11 +12,6 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import NamedTuple
 
-try:
-    import tomllib
-except ImportError:
-    tomllib = None
-
 ROLES = {
     "feature", "refactoring", "bug-fix", "perf-issue", "hillclimb",
     "judgment and prose", "hardest tasks", "how explorer", "how explainer",
@@ -626,28 +621,25 @@ def _claude_alias_of(model: str, harness: str) -> str:
 
 
 def _registered_reviewer(project: Path) -> str | None:
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        from _pstack_tomli import load as load_toml
+    else:
+        load_toml = tomllib.load
+
     directories = (project / ".codex", CLIS["codex"].catalog.parent)
     for directory in directories:
         for agent_file in (directory / "agents").glob("*.toml"):
             try:
-                text = agent_file.read_text(encoding="utf-8")
-                if tomllib is not None:
-                    agent = tomllib.loads(text)
-                    if agent.get("name") == REVIEWER_AGENT and all(
-                        isinstance(agent.get(field), str) for field in ("description", "developer_instructions")
-                    ):
-                        return REVIEWER_AGENT
-                else:
-                    # Python 3.9 and 3.10 recognize the installer's fixed TOML layout.
-                    quoted = r'"(?:[^"\\\x00-\x1f\x7f]|\\(?:["\\btnfr]|u[0-9a-fA-F]{4}))*"'
-                    if re.fullmatch(
-                        f'name = "{REVIEWER_AGENT}"\ndescription = {quoted}\ndeveloper_instructions = {quoted}\n'
-                        r"(?:\n# pstack-generated:v1:trail-reviewer:[0-9a-f]{64}\n)?",
-                        text,
-                    ):
-                        return REVIEWER_AGENT
+                with agent_file.open("rb") as profile:
+                    agent = load_toml(profile)
             except (OSError, ValueError):
                 continue
+            if agent.get("name") == REVIEWER_AGENT and all(
+                isinstance(agent.get(field), str) for field in ("description", "developer_instructions")
+            ):
+                return REVIEWER_AGENT
     return None
 
 

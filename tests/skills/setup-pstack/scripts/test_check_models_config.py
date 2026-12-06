@@ -648,6 +648,25 @@ class Resolve(ResolveRunner, unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout).get("agent_type"), "trail reviewer")
 
+    def test_codex_resolves_a_reviewer_with_description_before_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            agents = project / ".codex" / "agents"
+            agents.mkdir(parents=True)
+            # Codex loaded this field order and spawned the agent by its declared name.
+            (agents / "independent-diff-review.toml").write_text(
+                'description = "Read-only synthetic arithmetic reviewer."\n'
+                'name = "trail reviewer"\n'
+                'developer_instructions = "Review the supplied diff."\n',
+                encoding="utf-8",
+            )
+            result = run_script([
+                "--resolve", "--harness", "codex", "--project", str(project),
+                "--user-file", str(project / "user-models.md"), "trail reviewer",
+            ])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout).get("agent_type"), "trail reviewer")
+
     def test_reviewer_filename_does_not_register_a_different_agent_as_trail_reviewer(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
