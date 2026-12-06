@@ -362,8 +362,16 @@ def write_codex_session(codex_home, contexts, thread=SESSION_THREAD):
     (day / f"rollout-2026-11-16T02-59-21-{thread}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def run_script(args, codex_catalog=None, codex_session=None, thread=None):
+def register_reviewer(codex_directory):
+    """Write the native reviewer file that `subagents.py install --harness codex` writes."""
+    (Path(codex_directory) / "agents").mkdir(parents=True)
+    (Path(codex_directory) / "agents" / "trail-reviewer.toml").write_text('name = "trail reviewer"\n', encoding="utf-8")
+
+
+def run_script(args, codex_catalog=None, codex_session=None, thread=None, reviewer_in_codex_home=False):
     with tempfile.TemporaryDirectory() as codex_home:
+        if reviewer_in_codex_home:
+            register_reviewer(codex_home)
         if codex_catalog is not None:
             (Path(codex_home) / "models_cache.json").write_text(codex_catalog, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k != "CODEX_THREAD_ID"}
@@ -381,11 +389,13 @@ def run_script(args, codex_catalog=None, codex_session=None, thread=None):
 class ResolveRunner:
     def resolve(
         self, harness, *roles, user=None, workspace=None, codex_catalog=None, work_model=None, lead_model=None,
-        codex_session=None, thread=None,
+        codex_session=None, thread=None, reviewer_registered=None,
     ):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "project"
             project.mkdir()
+            if reviewer_registered == "project":
+                register_reviewer(project / ".codex")
             if workspace is not None:
                 (project / ".agents").mkdir()
                 (project / ".agents" / "pstack-models.md").write_text(workspace, encoding="utf-8")
@@ -402,6 +412,7 @@ class ResolveRunner:
                 codex_catalog,
                 codex_session,
                 thread,
+                reviewer_registered == "codex home",
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         return [json.loads(line) for line in result.stdout.splitlines()]
@@ -600,6 +611,28 @@ class Resolve(ResolveRunner, unittest.TestCase):
             reviewer,
             {"role": "trail reviewer", "arm": 1, "model": "gpt-6-astra", "effort": "high", "source": "skill default ## codex"},
         )
+
+    def test_a_registered_codex_reviewer_names_the_native_agent_type_it_spawns_as(self):
+        cases = {
+            "shipped default": (None, None, "project"),
+            "stepped up": (OPERATOR_FILE, "gpt-6.1-sol@high", "project"),
+            "inherits the parent": ("## codex\ntrail reviewer: auto\n", None, "project"),
+            "registered in CODEX_HOME": (None, None, "codex home"),
+        }
+        for case, (user, work_model, scope) in cases.items():
+            with self.subTest(case):
+                [reviewer] = self.resolve(
+                    "codex", "trail reviewer", user=user, work_model=work_model, reviewer_registered=scope,
+                )
+                self.assertEqual(reviewer["agent_type"], "trail reviewer")
+
+    def test_no_agent_type_where_the_native_reviewer_is_not_registered(self):
+        self.assertNotIn("agent_type", self.resolve("codex", "trail reviewer")[0])
+        for harness in ("claude-code", "grok", "hermes"):
+            with self.subTest(harness=harness):
+                [reviewer] = self.resolve(harness, "trail reviewer", reviewer_registered="project")
+                self.assertNotIn("agent_type", reviewer)
+        self.assertNotIn("agent_type", self.resolve("codex", "feature", reviewer_registered="project")[0])
 
     def test_a_role_the_user_names_still_beats_the_shipped_section(self):
         [feature] = self.resolve("codex", "feature", user="feature, refactoring: sonnet@high\n")
