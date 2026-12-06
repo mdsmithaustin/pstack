@@ -5,7 +5,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -113,17 +112,6 @@ class SubagentCommands(unittest.TestCase):
         codex = (ROOT / "skills/pstack-harness/references/codex.md").read_text()
         self.assertIn(CODEX_READ_RULE, codex.split("## Read files", 1)[1])
 
-    def test_brief_read_plan_command_runs_from_a_root_with_spaces(self):
-        brief = self.run_cli("brief", "poteto-agent").stdout
-        line = next(line for line in brief.splitlines() if line.startswith("On Codex"))
-        command = line.split("`")[1]
-        self.assertTrue(command.startswith("python3 "))
-        target = self.installed / "poteto-mode/SKILL.md"
-        filled = command.replace("python3", shlex.quote(sys.executable), 1).replace("<file>", shlex.quote(str(target))).replace("<n>", "400")
-        plan = subprocess.run(filled, shell=True, cwd=self.project, capture_output=True, text=True)
-        self.assertEqual(plan.returncode, 0, plan.stderr)
-        self.assertTrue(plan.stdout.startswith("sed -n '1,"), plan.stdout)
-
     def assert_read_preamble(self, body, heading):
         lines = body.lstrip().splitlines()
         self.assertEqual(lines[0], "Pstack installed skill paths")
@@ -132,7 +120,6 @@ class SubagentCommands(unittest.TestCase):
         self.assertTrue(paths)
         self.assertGreater(rule, max(paths))
         self.assertTrue(lines[rule + 1].startswith(CODEX_READ_RULE), lines[rule + 1])
-        self.assertNotIn("read-plan", body)
         self.assertLess(body.index(lines[rule + 1]), body.index(heading))
 
     def test_native_wrappers_carry_the_read_rule(self):

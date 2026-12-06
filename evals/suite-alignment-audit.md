@@ -176,7 +176,6 @@ their own corpora.
 | `setup-pstack/scripts/check-models-config.py --resolve` | Role to model and effort, per harness |
 | `pstack-harness/scripts/subagents.py brief` | A persona's complete briefing text |
 | `pstack-harness/scripts/preserve.py` | Whether the start commit's tests still pass |
-| `pstack-harness/scripts/read-plan.py` | Commands that read a file within an output cap |
 | `pstack-harness/scripts/save-diff.py` | Which files a range changed, with one saved patch for each |
 | `pstack-harness/scripts/loading-path.py` | Files and bytes one harness action loads |
 | `poteto-mode/scripts/watch-pr` | PR state, merge gate verdict, failed check evidence |

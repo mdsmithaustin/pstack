@@ -37,7 +37,6 @@ class BriefClauses(unittest.TestCase):
                 text = clauses(*arguments)[1]
                 self.assertTrue(text.startswith("- A cut-off read is no read. "), text)
                 self.assertTrue(text.splitlines()[1].startswith("- On Codex, read one file per call"), text)
-                self.assertNotIn("read-plan", text)
 
     def test_every_brief_points_at_worker_rules_before_the_source(self):
         worker = SCRIPT.parents[2] / "poteto-mode/worker.md"

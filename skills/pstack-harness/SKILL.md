@@ -5,7 +5,7 @@ description: Maps pstack's delegation and portable resource primitives to the cu
 
 # Harness adapters
 
-**A cut-off read is no read.** A return that is shortened, warns that it was cut, or that you capped with `head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act. This file too. On Codex, follow [Read files](references/codex.md#read-files).
+**A cut-off read is no read.** A return that is shortened, warns that it was cut, or that you capped with `head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act. This file too. On Codex, read one file per call, and never put two files or two reads in one call.
 
 Your tool inventory and CLI help are authoritative. Never invent a tool. Report the mechanism when it affects execution or evidence.
 
