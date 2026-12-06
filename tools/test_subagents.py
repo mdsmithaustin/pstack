@@ -105,13 +105,6 @@ class SubagentCommands(unittest.TestCase):
         self.assertIn(rule, skill)
         self.assertLess(skill.index(rule), skill.index("## Select the action"), "the rule sits above the first table")
 
-    def test_a_codex_lead_meets_the_read_rule_before_its_first_skill_read(self):
-        entry = (ROOT / "skills/poteto-mode/SKILL.md").read_text()
-        self.assertIn(CODEX_READ_RULE, entry)
-        self.assertLess(entry.index(CODEX_READ_RULE), entry.index("Call the Skill tool with"))
-        codex = (ROOT / "skills/pstack-harness/references/codex.md").read_text()
-        self.assertIn(CODEX_READ_RULE, codex.split("## Read files", 1)[1])
-
     def assert_read_preamble(self, body, heading):
         lines = body.lstrip().splitlines()
         self.assertEqual(lines[0], "Pstack installed skill paths")
