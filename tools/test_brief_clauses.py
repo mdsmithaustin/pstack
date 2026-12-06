@@ -36,8 +36,8 @@ class BriefClauses(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 text = clauses(*arguments)[1]
                 self.assertTrue(text.startswith("- A cut-off read is no read. "), text)
-                self.assertLess(text.index("read-plan.py"), text.index("Read the original task in full"))
-                self.assertIn(shlex.quote(str(SCRIPT.with_name("read-plan.py"))), text)
+                self.assertTrue(text.splitlines()[1].startswith("- On Codex, read one file per call"), text)
+                self.assertNotIn("read-plan", text)
 
     def test_every_brief_points_at_worker_rules_before_the_source(self):
         worker = SCRIPT.parents[2] / "poteto-mode/worker.md"
@@ -47,7 +47,7 @@ class BriefClauses(unittest.TestCase):
                 text = clauses(*arguments)[1]
                 pointer = f"- Read `{worker}` before anything else."
                 self.assertIn(pointer, text)
-                self.assertLess(text.index("read-plan.py"), text.index(pointer))
+                self.assertLess(text.index("On Codex, read one file per call"), text.index(pointer))
                 self.assertLess(text.index(pointer), text.index("Read the original task in full"))
 
     def test_cleanup_cadence_follows_the_run(self):

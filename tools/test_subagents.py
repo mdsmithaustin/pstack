@@ -15,6 +15,8 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CODEX_READ_RULE = ("On Codex, read one file per call, and never put two files or two reads in one call. "
+                   "If an output says it was cut, read the missing lines with a line range before you act.")
 
 
 class InstalledPersonaRegression(unittest.TestCase):
@@ -104,6 +106,13 @@ class SubagentCommands(unittest.TestCase):
         self.assertIn(rule, skill)
         self.assertLess(skill.index(rule), skill.index("## Select the action"), "the rule sits above the first table")
 
+    def test_a_codex_lead_meets_the_read_rule_before_its_first_skill_read(self):
+        entry = (ROOT / "skills/poteto-mode/SKILL.md").read_text()
+        self.assertIn(CODEX_READ_RULE, entry)
+        self.assertLess(entry.index(CODEX_READ_RULE), entry.index("Call the Skill tool with"))
+        codex = (ROOT / "skills/pstack-harness/references/codex.md").read_text()
+        self.assertIn(CODEX_READ_RULE, codex.split("## Read files", 1)[1])
+
     def test_brief_read_plan_command_runs_from_a_root_with_spaces(self):
         brief = self.run_cli("brief", "poteto-agent").stdout
         line = next(line for line in brief.splitlines() if line.startswith("On Codex"))
@@ -122,8 +131,8 @@ class SubagentCommands(unittest.TestCase):
         paths = [i for i, line in enumerate(lines) if line.startswith("- ") and "SKILL.md" in line]
         self.assertTrue(paths)
         self.assertGreater(rule, max(paths))
-        self.assertTrue(lines[rule + 1].startswith("On Codex"), lines[rule + 1])
-        self.assertIn(shlex.quote(str(self.installed / "pstack-harness/scripts/read-plan.py")), lines[rule + 1])
+        self.assertTrue(lines[rule + 1].startswith(CODEX_READ_RULE), lines[rule + 1])
+        self.assertNotIn("read-plan", body)
         self.assertLess(body.index(lines[rule + 1]), body.index(heading))
 
     def test_native_wrappers_carry_the_read_rule(self):
