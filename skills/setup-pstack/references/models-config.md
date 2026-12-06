@@ -6,7 +6,7 @@
 python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack parent directory>}/setup-pstack/scripts/check-models-config.py" --resolve --harness codex feature
 ```
 
-Failure signal: nonzero exit. It prints one JSON line per arm with `role`, `arm`, `model`, `effort`, `source`, and `notes` when it substituted a value or rule 8 applies. On Codex a `trail reviewer` arm also prints `agent_type` when setup-pstack registered that native agent in the project's `.codex/agents/` or in `agents/` under `$CODEX_HOME` (`~/.codex` when unset). Run it from the project root or pass `--project <root>`. With no roles it prints every role.
+Failure signal: nonzero exit. It prints one JSON line per arm with `role`, `arm`, `model`, `effort`, `source`, and `notes` when it substituted a value or rule 8 applies. On Codex a `trail reviewer` arm also prints `agent_type` when `trail-reviewer.toml` in the project's `.codex/agents/` or in `agents/` under `$CODEX_HOME` (`~/.codex` when unset) exactly matches the native installer output. For other profiles, check the live catalog as described in the [Codex adapter](../../pstack-harness/references/codex.md). Run it from the project root or pass `--project <root>`. With no roles it prints every role.
 
 ## Grammar
 

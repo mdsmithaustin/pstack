@@ -9,6 +9,7 @@ from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[4] / "skills" / "setup-pstack"
 SCRIPT = SKILL / "scripts" / "check-models-config.py"
+INSTALLER = SKILL.parent / "pstack-harness" / "scripts" / "subagents.py"
 EXAMPLE = SKILL / "examples" / "pstack-models.md"
 
 _spec = importlib.util.spec_from_file_location("check_models_config", SCRIPT)
@@ -362,19 +363,21 @@ def write_codex_session(codex_home, contexts, thread=SESSION_THREAD):
     (day / f"rollout-2026-11-16T02-59-21-{thread}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def register_reviewer(codex_directory, name="trail reviewer", filename="trail-reviewer.toml"):
-    """Write the native reviewer file that `subagents.py install --harness codex` writes."""
-    (Path(codex_directory) / "agents").mkdir(parents=True)
-    (Path(codex_directory) / "agents" / filename).write_text(
-        f'name = {json.dumps(name)}\ndescription = "Review changes."\ndeveloper_instructions = "Review the diff."\n',
-        encoding="utf-8",
+def install_reviewer(root, scope):
+    subprocess.run(
+        [sys.executable, str(INSTALLER), "install", "--harness", "codex", f"--{scope}", str(root)],
+        check=True,
+        capture_output=True,
+        text=True,
     )
 
 
 def run_script(args, codex_catalog=None, codex_session=None, thread=None, reviewer_in_codex_home=False):
-    with tempfile.TemporaryDirectory() as codex_home:
+    with tempfile.TemporaryDirectory() as home:
+        codex_home = Path(home) / ".codex"
+        codex_home.mkdir()
         if reviewer_in_codex_home:
-            register_reviewer(codex_home)
+            install_reviewer(home, "user")
         if codex_catalog is not None:
             (Path(codex_home) / "models_cache.json").write_text(codex_catalog, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k != "CODEX_THREAD_ID"}
@@ -385,7 +388,7 @@ def run_script(args, codex_catalog=None, codex_session=None, thread=None, review
             [sys.executable, str(SCRIPT), *args],
             capture_output=True,
             text=True,
-            env={**env, "CODEX_HOME": codex_home},
+            env={**env, "CODEX_HOME": str(codex_home)},
         )
 
 
@@ -398,7 +401,7 @@ class ResolveRunner:
             project = Path(tmp) / "project"
             project.mkdir()
             if reviewer_registered == "project":
-                register_reviewer(project / ".codex")
+                install_reviewer(project, "project")
             if workspace is not None:
                 (project / ".agents").mkdir()
                 (project / ".agents" / "pstack-models.md").write_text(workspace, encoding="utf-8")
@@ -637,62 +640,21 @@ class Resolve(ResolveRunner, unittest.TestCase):
                 self.assertNotIn("agent_type", reviewer)
         self.assertNotIn("agent_type", self.resolve("codex", "feature", reviewer_registered="project")[0])
 
-    def test_codex_resolves_a_reviewer_registered_under_another_filename(self):
+    def test_codex_defers_to_the_live_catalog_for_an_edited_reviewer(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
-            register_reviewer(project / ".codex", filename="independent-diff-review.toml")
-            result = run_script([
-                "--resolve", "--harness", "codex", "--project", str(project),
-                "--user-file", str(project / "user-models.md"), "trail reviewer",
-            ])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout).get("agent_type"), "trail reviewer")
-
-    def test_codex_resolves_a_reviewer_with_description_before_name(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            agents = project / ".codex" / "agents"
-            agents.mkdir(parents=True)
-            # Codex loaded this field order and spawned the agent by its declared name.
-            (agents / "independent-diff-review.toml").write_text(
-                'description = "Read-only synthetic arithmetic reviewer."\n'
-                'name = "trail reviewer"\n'
-                'developer_instructions = "Review the supplied diff."\n',
-                encoding="utf-8",
-            )
-            result = run_script([
-                "--resolve", "--harness", "codex", "--project", str(project),
-                "--user-file", str(project / "user-models.md"), "trail reviewer",
-            ])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(json.loads(result.stdout).get("agent_type"), "trail reviewer")
-
-    def test_reviewer_filename_does_not_register_a_different_agent_as_trail_reviewer(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            register_reviewer(project / ".codex", name="unrelated reviewer")
-            result = run_script([
-                "--resolve", "--harness", "codex", "--project", str(project),
-                "--user-file", str(project / "user-models.md"), "trail reviewer",
-            ])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        # The resolver's agent_type must name an agent registered by Codex, whose TOML name sets the type.
-        self.assertNotIn("agent_type", json.loads(result.stdout))
-
-    def test_codex_omits_the_agent_type_for_a_reviewer_with_a_numeric_model(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            project = Path(tmp)
-            register_reviewer(project / ".codex")
+            install_reviewer(project, "project")
             profile = project / ".codex" / "agents" / "trail-reviewer.toml"
-            with profile.open("a", encoding="utf-8") as agent:
-                agent.write("model = 123\n")
-            result = run_script([
-                "--resolve", "--harness", "codex", "--project", str(project),
-                "--user-file", str(project / "user-models.md"), "trail reviewer",
-            ])
-        self.assertEqual(result.returncode, 0, result.stderr)
-        # Codex excludes profiles with a numeric model from its native spawn catalog.
-        self.assertNotIn("agent_type", json.loads(result.stdout))
+            installed = profile.read_bytes()
+            for edit in (b"model_reasoning_effort = 123\n", b"# Local comment\n"):
+                with self.subTest(edit=edit):
+                    profile.write_bytes(installed + edit)
+                    result = run_script([
+                        "--resolve", "--harness", "codex", "--project", str(project),
+                        "--user-file", str(project / "user-models.md"), "trail reviewer",
+                    ])
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertNotIn("agent_type", json.loads(result.stdout))
 
     def test_a_role_the_user_names_still_beats_the_shipped_section(self):
         [feature] = self.resolve("codex", "feature", user="feature, refactoring: sonnet@high\n")

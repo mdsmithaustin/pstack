@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import runpy
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -34,8 +35,6 @@ COMPARISON_ACTIONS = {
     ),
     "architect runners": "so skip the comparison per arena Phase A step 3",
 }
-# pstack-harness's `subagents.py install --harness codex` registers this native agent for `trail reviewer`.
-REVIEWER_AGENT = "trail reviewer"
 STEP_SETTING = "trail reviewer step"
 STEP_VALUES = ("on", "off")
 REFLECT_SHORTHANDS = {"divergent", "synthesizer", "tooling", "judgment"}
@@ -621,27 +620,25 @@ def _claude_alias_of(model: str, harness: str) -> str:
 
 
 def _registered_reviewer(project: Path) -> str | None:
+    skills_root = Path(os.path.abspath(__file__)).parents[2]
+    harness_skill = skills_root / "pstack-harness"
+    installer = harness_skill / "scripts" / "subagents.py"
+    if not installer.is_file():
+        return None
     try:
-        import tomllib
-    except ModuleNotFoundError:
-        from _pstack_tomli import load as load_toml
-    else:
-        load_toml = tomllib.load
+        native = runpy.run_path(str(installer))
+        reviewer = native["trail_reviewer"](harness_skill)
+    except (OSError, ValueError):
+        return None
 
     directories = (project / ".codex", CLIS["codex"].catalog.parent)
     for directory in directories:
-        for agent_file in (directory / "agents").glob("*.toml"):
-            try:
-                with agent_file.open("rb") as profile:
-                    agent = load_toml(profile)
-            except (OSError, ValueError):
-                continue
-            if "model" in agent and not isinstance(agent["model"], str):
-                continue
-            if agent.get("name") == REVIEWER_AGENT and all(
-                isinstance(agent.get(field), str) for field in ("description", "developer_instructions")
-            ):
-                return REVIEWER_AGENT
+        try:
+            profile = native["inspect_native"](reviewer, "codex", directory / "agents", skills_root)
+        except (OSError, ValueError):
+            continue
+        if profile.status == "current":
+            return reviewer.native_name
     return None
 
 
