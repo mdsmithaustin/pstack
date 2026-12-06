@@ -1,6 +1,8 @@
+import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -74,6 +76,21 @@ class BriefClauses(unittest.TestCase):
 
     def test_source_is_required(self):
         self.assertEqual(clauses()[0], 2)
+
+    def test_every_documented_clauses_command_runs_as_written(self):
+        skills = SCRIPT.parents[2]
+        documented = [
+            (path, span)
+            for path in sorted(skills.rglob("*.md"))
+            for span in re.findall(r"`([^`]*subagents\.py\"? clauses[^`]*)`", path.read_text(encoding="utf-8"))
+        ]
+        self.assertGreaterEqual(len(documented), 2)
+        with tempfile.NamedTemporaryFile(suffix=".md") as source:
+            for path, span in documented:
+                with self.subTest(file=str(path.relative_to(skills)), command=span):
+                    arguments = re.sub(r"<[^>]+>", source.name, span.split(" clauses", 1)[1])
+                    code, _ = clauses(*shlex.split(arguments))
+                    self.assertEqual(code, 0)
 
 
 if __name__ == "__main__":

@@ -135,9 +135,9 @@ def render_brief(role: Role, skills_root: Path) -> str:
     return guidance + "\n" + role.body
 
 
-def render_native(role: Role, destination: Destination, brief: str) -> bytes:
+def render_native(role: Role, harness: str, brief: str) -> bytes:
     quote = lambda value: json.dumps(value, ensure_ascii=False)
-    if destination.harness == "claude-code":
+    if harness == "claude-code":
         content = f"---\nname: {role.id}\ndescription: {quote(role.description)}\n"
         if role.background:
             content += "background: true\n"
@@ -175,15 +175,15 @@ def installed_root(content: bytes, harness: str) -> Path | None:
     return Path(root) if isinstance(root, str) else None
 
 
-def render_from_installed_root(role: Role, destination: Destination, skills_root: Path, content: bytes) -> bytes | None:
-    root = installed_root(content, destination.harness)
+def render_from_installed_root(role: Role, harness: str, skills_root: Path, content: bytes) -> bytes | None:
+    root = installed_root(content, harness)
     if root is None or root == skills_root:
         return None
     for name in role.skills:
         sibling = root / name / "SKILL.md"
         if not sibling.is_file() or sibling.resolve() != (skills_root / name / "SKILL.md").resolve():
             return None
-    return render_native(role, destination, render_brief(role, root))
+    return render_native(role, harness, render_brief(role, root))
 
 
 def validate_destination(destination: Destination) -> None:
@@ -196,22 +196,31 @@ def validate_destination(destination: Destination) -> None:
             raise ValueError(f"destination must be a nonsymlink directory: {path}")
 
 
-def inspect_native(role: Role, destination: Destination, skills_root: Path) -> NativeFile:
-    suffix = ".md" if destination.harness == "claude-code" else ".toml"
-    path = destination.directory / (role.id + suffix)
-    expected = render_native(role, destination, render_brief(role, skills_root))
+def inspect_native(role: Role, harness: str, directory: Path, skills_root: Path) -> NativeFile:
+    suffix = ".md" if harness == "claude-code" else ".toml"
+    path = directory / (role.id + suffix)
+    expected = render_native(role, harness, render_brief(role, skills_root))
     if path.is_symlink() or (path.exists() and not path.is_file()):
         return NativeFile(path, expected, None, "conflict")
     if not path.exists():
         return NativeFile(path, expected, None, "missing")
     previous = path.read_bytes()
-    if previous == expected or previous == render_from_installed_root(role, destination, skills_root, previous):
+    if previous == expected or previous == render_from_installed_root(role, harness, skills_root, previous):
         status = "current"
-    elif managed(previous, role.id, destination.harness):
+    elif managed(previous, role.id, harness):
         status = "outdated-generated"
     else:
         status = "conflict"
     return NativeFile(path, expected, previous, status)
+
+
+def trail_reviewer(skill_directory: Path) -> Role:
+    return Role(
+        id="trail-reviewer", aliases=(), native_name="trail reviewer",
+        description="Independent read-only reviewer for a change or decision trail.",
+        body=(skill_directory / "references/subagents/trail-reviewer.md").read_text(encoding="utf-8"),
+        background=False, skills=("pstack-harness",), signature=None,
+    )
 
 
 def load_delegate(skill_directory: Path) -> str:
@@ -373,13 +382,7 @@ def main() -> int:
             sys.stdout.write(render_brief(role, skills_root))
             return 0
         if destination and destination.harness == "codex":
-            reviewer = skill_directory / "references/subagents/trail-reviewer.md"
-            roles += (Role(
-                id="trail-reviewer", aliases=(), native_name="trail reviewer",
-                description="Independent read-only reviewer for a change or decision trail.",
-                body=reviewer.read_text(encoding="utf-8"),
-                background=False, skills=("pstack-harness",), signature=None,
-            ),)
+            roles += (trail_reviewer(skill_directory),)
         for role in roles:
             render_brief(role, skills_root)
         delegate_body = load_delegate(skill_directory)
@@ -387,7 +390,7 @@ def main() -> int:
         if destination:
             validate_destination(destination)
         if destination and destination.harness != "hermes":
-            files = tuple(inspect_native(role, destination, skills_root) for role in roles)
+            files = tuple(inspect_native(role, destination.harness, destination.directory, skills_root) for role in roles)
             report["roles"] = [{"id": role.id, "native_file": item.status, "path": str(item.path)} for role, item in zip(roles, files)]
             if destination.harness == "claude-code":
                 effort_files = tuple(inspect_effort(level, destination, delegate_body) for level in EFFORT_LEVELS)

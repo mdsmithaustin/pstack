@@ -8,6 +8,8 @@ python3 "${PSTACK_SKILLS_ROOT:-<setup-pstack parent directory>}/setup-pstack/scr
 
 Failure signal: nonzero exit. It prints one JSON line per arm with `role`, `arm`, `model`, `effort`, `source`, and `notes` when it substituted a value or rule 8 applies. Run it from the project root or pass `--project <root>`. With no roles it prints every role.
 
+On Codex, a `trail reviewer` arm includes `"agent_type": "trail reviewer"` when `trail-reviewer.toml` is a regular file that exactly matches the current native installer output. The resolver checks `.codex/agents/` in the project and `agents/` under `$CODEX_HOME` (`~/.codex` when unset), and skips symlinked profiles. For other profiles, check the live catalog as described in the [Codex adapter](../../pstack-harness/references/codex.md).
+
 ## Grammar
 
 - A role line is `role: entry`, or `role, role: entry` to bind several roles at once. `reflect judgment, divergent, synthesizer` expands the bare labels to `reflect divergent` and `reflect synthesizer`.
