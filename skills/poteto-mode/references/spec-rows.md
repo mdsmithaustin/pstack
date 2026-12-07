@@ -1,10 +1,10 @@
 # Spec rows
 
-A spec the user gives is approved when given, and so is every earlier task's spec. A test you or a delegate wrote is a reading of the spec, not an approval, until a person merges it. The rows file records one task's readings. Its tests carry them to the next task.
+A spec the user gives is approved when given, and so is every earlier task's spec. A test you or a delegate wrote is a reading of the spec, not an approval, until a person merges it. The rows file records one task's readings. Its tests carry them to the next task, so a sentence an earlier test quotes holds unless this task's spec replaces it.
 
 ## The file
 
-Each task writes `.audit/<task-slug>/spec-rows.tsv` in the checkout you deliver from, never in a delegate's worktree. The slug is the spec file's name without its extension, or `issue-<number>`. Leave it out of git, as show-me-your-work does `.audit/`: add `.audit/` to the file `git rev-parse --git-path info/exclude` prints, not to `.gitignore`.
+Each task writes `.audit/<task-slug>/spec-rows.tsv` before any code, in the checkout you deliver from, never in a delegate's worktree, and records its absolute path in the worklist. The slug is the spec file's name without its extension, or `issue-<number>`. In a project with no git repository, first run `git init` in the directory that holds the project's files. Leave the file out of git, as show-me-your-work does `.audit/`: add `.audit/` to the file `git rev-parse --git-path info/exclude` prints, not to `.gitignore`.
 
 The first line records the source and the full start commit, then a header, then one row per line. Separate cells with tabs, and write a line break inside a cell as `\n`.
 
@@ -27,27 +27,30 @@ When this task's path already holds a file, read its first line. This task's sta
 ## Rules
 
 - Write a row for each spec sentence that fixes observable behavior.
+- Each edge the **spec-probes** edge probe raises becomes a row when a quoted sentence, or an earlier test's, settles it, and a gap row otherwise. Never settle a gap from your own reading.
 - Expect a rejection, an error, or a reinterpretation of an input only when the quoted sentence states that restriction.
-- Tests come only from rows. Each test's comment or docstring carries its row id and its quoted sentence, verbatim. A test with no row is not written. A gap row gets no test, and the reply lists it with its question.
+- Tests come only from rows. Each test's comment or docstring carries its row id and its quoted sentence, verbatim, and the test expects its row's value. A test with no row is not written. A gap row gets no test, and the reply lists it with its question.
 - When this task's spec replaces an earlier sentence, change the earlier test to carry the new row, and add a reason line for its file. The reply and the pull request give each reason.
 
 ## Build from rows
 
-Whoever builds the change writes its tests from the rows file: the delegate whose brief names the file, or you under a spawn-rule exception in [delegation](delegation.md). You write no test while you write the rows.
+The builder writes the tests from the rows file: the delegate whose brief names it, or you under a spawn-rule exception. You write no test while you write the rows.
 
-- Each builder's brief names the spec by path and the rows file by absolute path as the success criteria, the data shape and structure the plan chose, its file paths, and the workstream it owns. Start it with the clauses `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/subagents.py" clauses --source <file> --rows <rows file>` prints, plus the run's other flags.
-- The builder writes one test for each row that is not a gap, per **Rules**, and each test expects its row's value. It extends or replaces an earlier test that covers the behavior before it adds a test file, and counts each duplicate test it removes as work.
-- You bring each builder's diff and tests into the checkout you deliver from, review each diff yourself, and check that each test expects its row's value.
+- A builder's brief names the spec by path and the rows file by absolute path as the success criteria, with the plan's data shape and structure, its files, and its workstream, and starts with the clauses [delegation](delegation.md) names plus `--rows <rows file>`.
+- The builder writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file. Each duplicate test it removes counts as work.
+- Bring each builder's diff and tests into the checkout you deliver from, and check that each test expects its row's value.
 
 ## Review from rows
 
-The independent review reads the spec before it reads anyone's rows, so it takes two briefs on the `trail reviewer` role. Start each with the clauses `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/pstack-harness/scripts/subagents.py" clauses --source <file> --no-commits --rows-review` prints.
+The independent review reads the spec before anyone's rows, so it takes two `trail reviewer` briefs, each starting with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
 
-1. The first brief gives the spec by path and a path for the reviewer's own rows file, `.audit/<task-slug>/review-rows.tsv`, and names neither your rows file nor the code. That reviewer writes a row for each spec sentence that fixes observable behavior, per **The file** and **Rules**, opens no other rows file and no code before it returns its own, and returns the file's path.
-2. The second brief, to a fresh reviewer, gives the spec, how to run the integrated result, and both rows files. That reviewer reports each disagreement between the two files, citing both rows, then runs both sets of rows against the result and reports each mismatch.
+1. The first gives the spec and a path for the reviewer's rows, `.audit/<task-slug>/review-rows.tsv`, and names neither your rows nor the code. That reviewer writes its rows per **The file** and **Rules**, opening no other rows file and no code first, and returns the path.
+2. The second, to a fresh reviewer, gives the spec, how to run the result, and both rows files. That reviewer reports each disagreement between the files, citing both rows, then runs both sets against the result and reports each mismatch.
 
-Neither reviewer probes an input the spec does not mention. The review is one pass. After you repair a finding that traces to a spec sentence, a reviewer rechecks that repair alone. Where a disagreement leaves two readings of one sentence standing, turn your row into a gap row and name both readings in the reply.
+Neither probes an input the spec does not mention. The review is one pass. After you repair a finding that traces to a spec sentence, a reviewer rechecks that repair alone. Where a disagreement leaves two readings of one sentence standing, make your row a gap row and name both readings in the reply.
 
 ## The preserve check
 
-Before each commit, run the plan's preserve gate, `preserve.py --since <start commit>`, with `--rows <the rows file>` added, then the project's own test command, which runs every earlier test. The script runs none. It lists each earlier test file, at the merge base with trunk or else at the start commit, changed or deleted without a reason line, and a rows file from another start commit. It exits 1 until each item is restored or explained. A task with no rows, such as a bug fix, that changes an earlier test writes a rows file of reason lines alone.
+Before each commit, run the plan's preserve gate, `preserve.py --since <start commit>`, with `--rows <the rows file>` added, then the project's own test command, which runs every earlier test. The script runs none. It lists each earlier test file, at the merge base with trunk or else at the start commit, changed or deleted without a reason line, and a rows file from another start commit. It exits 1 until each item is restored or explained. A task with no rows, such as a bug fix, that changes an earlier test writes a rows file of reason lines alone. A start commit of `no commits` has nothing earlier to preserve.
+
+The script cannot judge a quoted sentence, so judge each reason line yourself: a sentence that makes a field required does not cover rejecting the field's values, and "the schema changed" covers nothing.

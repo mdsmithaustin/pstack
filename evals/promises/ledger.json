@@ -770,7 +770,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "named data shape and its organizing structure, a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions, chosen before the delegate writes logic"
+     "quote": "The data shape is named, with the structure that organizes it, before any logic is written."
     },
     {
      "file": "skills/poteto-mode/playbooks/refactoring.md",
@@ -907,16 +907,11 @@
     {
      "file": "skills/poteto-mode/SKILL.md",
      "quote": "In an existing repository, commit on a branch off trunk."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "In an existing repository, commit on a branch off trunk, never on trunk itself."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/playbooks/feature.md"
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "commits-leave-out-credentials-and-local-files": {
@@ -2443,7 +2438,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "If the task has no commits to propose, or the repository has no remote, mark this step `skipped: <reason>`."
+     "quote": "The change sits in small, ordered commits on a branch, each one green on its own."
     },
     {
      "file": "skills/poteto-mode/playbooks/bug-fix.md",
