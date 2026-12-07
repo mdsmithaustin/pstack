@@ -81,8 +81,7 @@
     "feature": {
       "changes_code": true,
       "scrutiny_step": "Proven",
-      "build_step": "Built",
-      "rows_step": "Specified"
+      "build_step": "Built"
     },
     "refactoring": {
       "changes_code": true,

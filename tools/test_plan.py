@@ -194,47 +194,63 @@ class Worklist(unittest.TestCase):
                 self.assertIn("Wait for the subagent's result before this item closes.", item)
         self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full', text)
 
-    def test_feature_items_carry_the_rows_file_and_the_delegated_build_on_every_harness(self):
+    def test_feature_lists_its_page_reads_with_its_loads_before_the_first_edit_on_every_harness(self):
         for harness in ("codex", "claude-code"):
             with self.subTest(harness=harness):
-                rows = run("feature", "--harness", harness).stdout.split("\n")
-                start = {row.split(".")[0]: index for index, row in enumerate(rows) if re.match(r"\d+\. \*\*", row)}
-                specified = [row for row in rows[start["4"]:start["5"]] if row.startswith("   rows file: ")]
-                built = [row for row in rows[start["6"]:start["7"]] if row.startswith("   implementation: ")]
-                self.assertEqual(len(specified), 1, rows[start["4"]:start["5"]])
-                self.assertEqual(len(built), 1, rows[start["6"]:start["7"]])
-                for phrase in ("Write `.audit/<task-slug>/spec-rows.tsv` in the project's own checkout",
-                               "never in a worktree made for a delegate", "Keep it out of git.",
-                               "A file there from another start commit is a leftover: start a fresh one beside it.",
-                               "Record the file's absolute path in this item."):
-                    self.assertIn(phrase, specified[0])
-                for phrase in ("A delegate builds the change through the `feature` role.",
-                               "follow its **Spawn a role** section",
-                               "one of the two exceptions in references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.",
-                               "The brief names the spec by path and the rows file by absolute path as the success criteria",
-                               "the delegate writes one test per row that is not a gap, carrying its row id and quoted sentence.",
-                               "Under an exception, you write those tests from the rows yourself.",
-                               "The delegate's diff and its tests land in the project's own checkout before this item closes",
-                               "the item stays open while the project has no test for a row that is not a gap."):
-                    self.assertIn(phrase, built[0])
+                text = run("feature", "--harness", harness).stdout
+                listed = text.split("Before your first edit, in order:\n")[1].split("\n\n")[0].split("\n")
+                spec_rows, delegation = "- read references/spec-rows.md in full", "- read references/delegation.md in full"
+                self.assertIn(spec_rows, listed)
+                self.assertIn(delegation, listed)
+                at = lambda skill: next(index for index, row in enumerate(listed) if f"{skill}`" in row or f"/{skill}/SKILL.md" in row)
+                self.assertLess(at("principle-model-the-domain"), listed.index(spec_rows))
+                self.assertLess(listed.index(spec_rows), at("spec-probes"))
+                self.assertLess(at("principle-separate-before-serializing-shared-state"), listed.index(delegation))
+                self.assertLess(listed.index(delegation), at("pstack-harness"))
+        self.assertIn({"read": "references/spec-rows.md"}, plan("feature")["before_first_edit"])
 
-    def test_only_a_playbook_with_a_build_step_prints_a_delegated_build_under_it(self):
+    def test_a_page_read_after_the_first_edit_prints_under_its_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mode = Path(tmp) / "skills/poteto-mode"
+            shutil.copytree(MODE, mode, ignore=shutil.ignore_patterns("node_modules"))
+            playbook = mode / "playbooks/feature.md"
+            text = playbook.read_text(encoding="utf-8")
+            playbook.write_text(text.replace("8. **Landed.** ", "8. **Landed.** Read [endpoint](../references/endpoint.md). ", 1), encoding="utf-8")
+            done = subprocess.run([sys.executable, str(mode / "scripts/plan.py"), "feature", "--harness", "codex", "--project", tmp],
+                                  capture_output=True, text=True, check=True).stdout
+        rows = done.split("\n")
+        landed = next(index for index, row in enumerate(rows) if row.startswith("8. **Landed.**"))
+        self.assertEqual(rows[landed + 1], "   load: read references/endpoint.md in full")
+        self.assertNotIn("endpoint.md", done.split("This output is not the worklist.")[0])
+
+    def test_a_playbook_that_changes_no_code_prints_a_page_read_under_its_step(self):
+        rows = run("code-review", "--harness", "claude-code").stdout.split("\n")
+        checked = next(index for index, row in enumerate(rows) if row.startswith("7. **Correctness checked.**"))
+        self.assertEqual(rows[checked + 1], '   load: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/interrogate/'
+                                            'references/code-quality-review.md" in full')
+
+    def test_a_read_behind_a_condition_is_not_a_load(self):
+        spec = importlib.util.spec_from_file_location("route_plan", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        text = "**Done.** It holds. If it is gated, read [gated publish](../references/gated-publish.md). Read [spec rows](../references/spec-rows.md)."
+        self.assertEqual(module.step_reads(text, MODE / "playbooks"), ["references/spec-rows.md"])
+
+    def test_the_plan_prints_no_rule_line_of_its_own_under_the_build_or_rows_step(self):
         for path in sorted((MODE / "playbooks").glob("*.md")):
-            entry = MANIFEST["playbooks"].get(path.stem, {})
-            rows = run(path.stem).stdout.split("\n")
-            held = [index for index, row in enumerate(rows) if row.startswith("   implementation: ")]
             with self.subTest(playbook=path.stem):
-                if not entry.get("build_step"):
-                    self.assertEqual(held, [])
-                    self.assertFalse(any(row.startswith("   rows file: ") for row in rows))
-                    continue
-                self.assertEqual(len(held), 1)
-                self.assertIn(f"through the `{path.stem}` role.", rows[held[0]])
-                self.assertEqual("the rows file by absolute path" in rows[held[0]], bool(entry.get("rows_step")))
-                item = next(row for row in reversed(rows[:held[0]]) if re.match(r"\d+\. ", row))
-                self.assertIn(f"**{entry['build_step']}.**", item)
+                rows = run(path.stem).stdout.split("\n")
+                self.assertFalse([row for row in rows if row.startswith(("   implementation: ", "   rows file: "))])
+        outcomes = {step["name"]: step["outcome"] for step in plan("feature")["steps"]}
+        self.assertIn("`.audit/<task-slug>/spec-rows.tsv`", outcomes["Specified"])
+        self.assertIn("A delegate built the change", outcomes["Built"])
+
+    def test_the_build_step_ends_the_reads_listed_before_the_first_edit(self):
         self.assertEqual({name for name, entry in MANIFEST["playbooks"].items() if entry.get("build_step")},
                          {"feature", "bug-fix", "refactoring"})
+        for name in ("bug-fix", "refactoring"):
+            with self.subTest(playbook=name):
+                self.assertIn({"read": "references/delegation.md"}, plan(name)["before_first_edit"])
 
     def test_the_review_waits_in_the_item_of_the_step_that_briefs_the_reviewer(self):
         scrutinized = {name: entry["scrutiny_step"] for name, entry in MANIFEST["playbooks"].items() if entry.get("scrutiny_step")}

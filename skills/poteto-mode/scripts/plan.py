@@ -3,9 +3,13 @@
 
 Each playbook has one procedure. Steps and their outcome sentences come from the playbook file,
 which owns them. Gates, the flags of code-changing playbooks, and the steps that hold a playbook's
-independent scrutiny, its delegated build, and its rows file come from routes.json beside the
-mode entry. Only a code-changing playbook lists its step loads before the first edit. Any other
-playbook prints each load under its step.
+independent scrutiny and its first edit come from routes.json beside the mode entry.
+
+A step loads a skill with "Call the Skill tool with `<name>`" and reads a page with
+"Read [<name>](<relative path>)". A sentence that opens with a condition loads nothing.
+A code-changing playbook lists every step's skill loads, and the page reads of every step up to
+its build step, before the first edit, and prints a later page read under its step. Any other
+playbook prints each load and read under its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
 to inspect another directory. DIR must exist and need not be in a Git repository.
@@ -44,6 +48,7 @@ MODE = Path(__file__).resolve().parents[1]
 STEP = re.compile(r"^(\d+)\. (.*)$")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
 LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
+READ = re.compile(r"\bread \[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)", re.I)
 NAMED = re.compile(r"(?:`([a-z0-9-]+)`|\*\*([a-z0-9-]+)\*\*) skill")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
 FULL_READ = "Read this playbook in full."
@@ -66,17 +71,6 @@ KEEP_COMMITS = "   still commit when the push or PR is skipped"
 SURROGATE = re.compile("[\udc80-\udcff]")
 ONLY_WHEN = "   only when its condition holds: "
 IN_ITEM_SCRUTINY = "   independent scrutiny: "
-IN_ITEM_BUILD = ("   implementation: A delegate builds the change through the `{role}` role. Call the Skill tool with `pstack-harness`, "
-                 "then follow its **Spawn a role** section. Keep the build yourself only under one of the two exceptions in "
-                 "references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.")
-ROW_TESTS = (" The brief names the spec by path and the rows file by absolute path as the success criteria, and the delegate "
-             "writes one test per row that is not a gap, carrying its row id and quoted sentence. Under an exception, you write "
-             "those tests from the rows yourself. The delegate's diff and its tests land in the project's own checkout before "
-             "this item closes, and the item stays open while the project has no test for a row that is not a gap.")
-IN_ITEM_ROWS = ("   rows file: Write `.audit/<task-slug>/spec-rows.tsv` in the project's own checkout, the one you deliver from, "
-                "never in a worktree made for a delegate, after `git init` in a project with no repository. Keep it out of git. "
-                "A file there from another start commit is a leftover: start a fresh one beside it. Record the file's absolute "
-                "path in this item.")
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
 NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "
@@ -133,6 +127,19 @@ def step_loads(text):
         target.extend(LOAD.findall(sentence))
     always = list(dict.fromkeys(always))
     return always, [skill for skill in dict.fromkeys(conditional) if skill not in always]
+
+
+def step_reads(text, base):
+    """The pages a step's sentences without a condition tell the lead to read, as the plan names them."""
+    links = [link for sentence in SENTENCE_END.split(text) if not OPENS_WITH_CONDITION.match(sentence)
+             for link in READ.findall(sentence)]
+    pages = [Path(os.path.normpath(base / link)) for link in links]
+    return list(dict.fromkeys(page_name(page) for page in pages if MODE.parent in page.parents))
+
+
+def page_name(page):
+    """A page in the mode's own directory by its path there, as the mode entry links it, else by its portable path."""
+    return page.relative_to(MODE).as_posix() if MODE in page.parents else display_path(page)
 
 
 def condition_sentences(text, skills):
@@ -306,6 +313,10 @@ def load_phrase(skill, harness):
     return f'read "${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/{skill}/SKILL.md" in full'
 
 
+def read_phrase(page):
+    return f"read {page} in full"
+
+
 def harness_note(harness):
     return f"On this harness, \"Call the Skill tool with `<name>`\" means: {load_phrase('<name>', harness)}."
 
@@ -324,20 +335,22 @@ def build(args, manifest, endpoint=None):
         named = [a or b for a, b in NAMED.findall(text)]
         uses = [s for s in dict.fromkeys(named) if s not in loads + conditional]
         planned.append({"number": number, "name": step_name(text), "outcome": outcome(text), "loads": loads,
-                        "conditional": conditional, "conditions": condition_sentences(text, conditional), "uses": uses,
+                        "reads": step_reads(text, path.parent), "conditional": conditional,
+                        "conditions": condition_sentences(text, conditional), "uses": uses,
                         "runs_pr": changes_code and bool(RUN_PR.search(text))})
 
     scrutiny_step = entry.get("scrutiny_step") if changes_code else None
-    item_lines = {}
-    if changes_code and entry.get("rows_step"):
-        item_lines[entry["rows_step"]] = [IN_ITEM_ROWS]
-    if changes_code and entry.get("build_step"):
-        item_lines[entry["build_step"]] = [IN_ITEM_BUILD.format(role=args.playbook) + (ROW_TESTS if entry.get("rows_step") else "")]
+    first_edit = next((step["number"] for step in planned if step["name"] == entry.get("build_step")),
+                      planned[-1]["number"] if planned else 0)
+    listed = []
+    for step in planned if changes_code else []:
+        listed += [("read", page) for page in step["reads"] if step["number"] <= first_edit]
+        listed += [("skill", skill) for skill in step["loads"]]
     return {
         "playbook": args.playbook, "file": display_path(path), "full_read": any(line.startswith(FULL_READ) for line in prose),
         "regime": regime(args.playbook, manifest), "opening": prose, "steps": planned,
         "gates": playbook_gates(manifest, args.playbook), "changes_code": changes_code, "scrutiny_step": scrutiny_step,
-        "item_lines": item_lines,
+        "before_first_edit": [{kind: name} for kind, name in dict.fromkeys(listed)],
         "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL).format(wait="this item closes" if scrutiny_step else "the reply")
                     if changes_code else None,
         "reply": reply, "reply_loads": LOAD.findall(reply),
@@ -348,10 +361,11 @@ def build(args, manifest, endpoint=None):
 def render(plan, harness):
     out = [f"playbook: {plan['playbook']} ({plan['file']})", ""]
     held = False
-    upfront = list(dict.fromkeys(skill for step in plan["steps"] for skill in step["loads"])) if plan["changes_code"] else []
-    if upfront:
+    upfront = [item["read"] for item in plan["before_first_edit"] if "read" in item]
+    if plan["before_first_edit"]:
         out.append("Before your first edit, in order:")
-        out += [f"- {load_phrase(skill, harness)}" for skill in upfront]
+        out += [f"- {read_phrase(item['read']) if 'read' in item else load_phrase(item['skill'], harness)}"
+                for item in plan["before_first_edit"]]
         out.append("")
     harness_load = load_phrase("pstack-harness", harness)
     out.append("This output is not the worklist. If pstack-harness is not in your context, " + harness_load[0].lower() + harness_load[1:]
@@ -374,9 +388,10 @@ def render(plan, harness):
             out.append(f"{step['number']}. {step['outcome']}")
             if step["runs_pr"]:
                 out.append(KEEP_COMMITS)
-            if step["loads"] and not plan["changes_code"]:
-                out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in step["loads"]))
-            out += plan["item_lines"].get(step["name"], [])
+            later = ([] if plan["changes_code"] else [load_phrase(skill, harness) for skill in step["loads"]]) \
+                + [read_phrase(page) for page in step["reads"] if page not in upfront]
+            if later:
+                out.append("   load: " + "; ".join(later))
             out += [ONLY_WHEN + sentence for sentence in step["conditions"]]
             if step["uses"]:
                 out.append("   also uses, as the step's text says: " + ", ".join(step["uses"]))
