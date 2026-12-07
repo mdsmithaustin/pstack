@@ -42,12 +42,13 @@ The builder writes the tests from the rows file: the delegate whose brief names 
 
 ## Review from rows
 
-The independent review reads the spec before anyone's rows, so it takes two `trail reviewer` briefs, each starting with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
+The independent review is one `trail reviewer` brief that never shows the reviewer your rows, so its rows are a second reading of the spec. Start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
 
-1. The first gives the spec and a path for the reviewer's rows, `.audit/<task-slug>/review-rows.tsv`, and names neither your rows nor the code. That reviewer writes its rows per **The file** and **Rules**, opening no other rows file and no code first, and returns the path.
-2. The second, to a fresh reviewer, gives the spec, how to run the result, and both rows files. That reviewer reports each disagreement between the files, citing both rows, then runs both sets against the result and reports each mismatch.
+- Copy the checkout you deliver from without `.audit/`, such as `rsync -a --exclude=.audit/ <checkout>/ <copy>/`. The brief names the spec by path, the copy, how to run the result there, and `.audit/<task-slug>/review-rows.tsv` in the copy for the reviewer's rows. It never names your rows file or its contents.
+- The reviewer writes its rows from the spec alone per **The file** and **Rules**. It runs each row that is not a gap against the result, and returns its rows file's path and each row whose `expect` the result does not produce, with the value it got. It probes no input the spec does not mention.
+- Then compare its rows with yours by quoted sentence. Each row the result fails is a finding. So is a sentence its rows and yours expect different values for. Settle it from the spec text, or make your row a gap row and name both readings in the reply. List in the reply each sentence only one of the two files has a row for.
 
-Neither probes an input the spec does not mention. The review is one pass. After you repair a finding that traces to a spec sentence, a reviewer rechecks that repair alone. Where a disagreement leaves two readings of one sentence standing, make your row a gap row and name both readings in the reply.
+The review is one pass. After you repair a finding that traces to a spec sentence, a reviewer rechecks that repair alone.
 
 ## The preserve check
 

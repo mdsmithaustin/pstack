@@ -85,7 +85,8 @@ class BriefClauses(unittest.TestCase):
     def test_a_review_brief_reads_the_spec_rows_page_and_names_no_rows_file(self):
         page = SCRIPT.parents[2] / "poteto-mode/references/spec-rows.md"
         text = clauses("--source", "t.md", "--no-commits", "--rows-review")[1]
-        self.assertIn(f"Read `{page}` in full before any other work, then review as its Review from rows section says.", text)
+        self.assertIn(f"Read `{page}` in full before any other work, then review as its Review from rows section says. "
+                      "Open no rows file but your own.", text)
         self.assertNotIn("spec-rows.tsv", text)
         self.assertNotIn("spec-rows.md", clauses("--source", "t.md")[1])
         self.assertEqual(clauses("--source", "t.md", "--rows", "r.tsv", "--rows-review")[0], 2)
