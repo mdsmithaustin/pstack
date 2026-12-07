@@ -194,6 +194,46 @@ class Worklist(unittest.TestCase):
                 self.assertIn("Wait for the subagent's result before this item closes.", item)
         self.assertIn('means: read "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/<name>/SKILL.md" in full', text)
 
+    def test_feature_items_carry_the_rows_file_and_the_delegated_build_on_every_harness(self):
+        for harness in ("codex", "claude-code"):
+            with self.subTest(harness=harness):
+                rows = run("feature", "--harness", harness).stdout.split("\n")
+                start = {row.split(".")[0]: index for index, row in enumerate(rows) if re.match(r"\d+\. \*\*", row)}
+                specified = [row for row in rows[start["4"]:start["5"]] if row.startswith("   rows file: ")]
+                built = [row for row in rows[start["6"]:start["7"]] if row.startswith("   implementation: ")]
+                self.assertEqual(len(specified), 1, rows[start["4"]:start["5"]])
+                self.assertEqual(len(built), 1, rows[start["6"]:start["7"]])
+                for phrase in ("Write `.pstack/spec-rows.md` in the project's own checkout",
+                               "never in a worktree made for a delegate", "commit it there before the build"):
+                    self.assertIn(phrase, specified[0])
+                for phrase in ("A delegate builds the change through the `feature` role.",
+                               "follow its **Spawn a role** section",
+                               "one of the two exceptions in references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.",
+                               "The brief names the spec by path and `.pstack/spec-rows.md` as the success criteria",
+                               "the delegate writes one test per row that is not a gap, citing its row id.",
+                               "Under an exception, you write those tests from the rows yourself.",
+                               "The delegate's diff, its tests, and the rows land in the project's own checkout before this item closes",
+                               "the item stays open while the project has no test for a row that is not a gap."):
+                    self.assertIn(phrase, built[0])
+
+    def test_only_a_playbook_with_a_build_step_prints_a_delegated_build_under_it(self):
+        for path in sorted((MODE / "playbooks").glob("*.md")):
+            entry = MANIFEST["playbooks"].get(path.stem, {})
+            rows = run(path.stem).stdout.split("\n")
+            held = [index for index, row in enumerate(rows) if row.startswith("   implementation: ")]
+            with self.subTest(playbook=path.stem):
+                if not entry.get("build_step"):
+                    self.assertEqual(held, [])
+                    self.assertFalse(any(row.startswith("   rows file: ") for row in rows))
+                    continue
+                self.assertEqual(len(held), 1)
+                self.assertIn(f"through the `{path.stem}` role.", rows[held[0]])
+                self.assertEqual(".pstack/spec-rows.md" in rows[held[0]], bool(entry.get("rows_step")))
+                item = next(row for row in reversed(rows[:held[0]]) if re.match(r"\d+\. ", row))
+                self.assertIn(f"**{entry['build_step']}.**", item)
+        self.assertEqual({name for name, entry in MANIFEST["playbooks"].items() if entry.get("build_step")},
+                         {"feature", "bug-fix", "refactoring"})
+
     def test_the_review_waits_in_the_item_of_the_step_that_briefs_the_reviewer(self):
         scrutinized = {name: entry["scrutiny_step"] for name, entry in MANIFEST["playbooks"].items() if entry.get("scrutiny_step")}
         self.assertEqual(set(scrutinized), {"feature", "bug-fix", "refactoring", "perf-issue"})

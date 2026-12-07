@@ -2,9 +2,10 @@
 """Print the worklist, skill loads, and gates for one poteto-mode playbook.
 
 Each playbook has one procedure. Steps and their outcome sentences come from the playbook file,
-which owns them. Gates, the flags of code-changing playbooks, and the step that holds a playbook's
-independent scrutiny come from routes.json beside the mode entry. Only a code-changing playbook
-lists its step loads before the first edit. Any other playbook prints each load under its step.
+which owns them. Gates, the flags of code-changing playbooks, and the steps that hold a playbook's
+independent scrutiny, its delegated build, and its spec-rows file come from routes.json beside the
+mode entry. Only a code-changing playbook lists its step loads before the first edit. Any other
+playbook prints each load under its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
 to inspect another directory. DIR must exist and need not be in a Git repository.
@@ -65,6 +66,16 @@ KEEP_COMMITS = "   still commit when the push or PR is skipped"
 SURROGATE = re.compile("[\udc80-\udcff]")
 ONLY_WHEN = "   only when its condition holds: "
 IN_ITEM_SCRUTINY = "   independent scrutiny: "
+IN_ITEM_BUILD = ("   implementation: A delegate builds the change through the `{role}` role. Call the Skill tool with `pstack-harness`, "
+                 "then follow its **Spawn a role** section. Keep the build yourself only under one of the two exceptions in "
+                 "references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.")
+ROW_TESTS = (" The brief names the spec by path and `.pstack/spec-rows.md` as the success criteria, and the delegate writes one "
+             "test per row that is not a gap, citing its row id. Under an exception, you write those tests from the rows "
+             "yourself. The delegate's diff, its tests, and the rows land in the project's own checkout before this item "
+             "closes, and the item stays open while the project has no test for a row that is not a gap.")
+IN_ITEM_ROWS = ("   rows file: Write `.pstack/spec-rows.md` in the project's own checkout, the one you deliver from, never in a "
+                "worktree made for a delegate, and commit it there before the build, after `git init` in a project with no "
+                "repository.")
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
 NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "
@@ -316,10 +327,16 @@ def build(args, manifest, endpoint=None):
                         "runs_pr": changes_code and bool(RUN_PR.search(text))})
 
     scrutiny_step = entry.get("scrutiny_step") if changes_code else None
+    item_lines = {}
+    if changes_code and entry.get("rows_step"):
+        item_lines[entry["rows_step"]] = [IN_ITEM_ROWS]
+    if changes_code and entry.get("build_step"):
+        item_lines[entry["build_step"]] = [IN_ITEM_BUILD.format(role=args.playbook) + (ROW_TESTS if entry.get("rows_step") else "")]
     return {
         "playbook": args.playbook, "file": display_path(path), "full_read": any(line.startswith(FULL_READ) for line in prose),
         "regime": regime(args.playbook, manifest), "opening": prose, "steps": planned,
         "gates": playbook_gates(manifest, args.playbook), "changes_code": changes_code, "scrutiny_step": scrutiny_step,
+        "item_lines": item_lines,
         "scrutiny": (SCRUTINY_REMOTE if found[2] else SCRUTINY_LOCAL).format(wait="this item closes" if scrutiny_step else "the reply")
                     if changes_code else None,
         "reply": reply, "reply_loads": LOAD.findall(reply),
@@ -358,6 +375,7 @@ def render(plan, harness):
                 out.append(KEEP_COMMITS)
             if step["loads"] and not plan["changes_code"]:
                 out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in step["loads"]))
+            out += plan["item_lines"].get(step["name"], [])
             out += [ONLY_WHEN + sentence for sentence in step["conditions"]]
             if step["uses"]:
                 out.append("   also uses, as the step's text says: " + ", ".join(step["uses"]))

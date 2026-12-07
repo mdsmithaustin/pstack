@@ -75,15 +75,19 @@
   "playbooks": {
     "bug-fix": {
       "changes_code": true,
-      "scrutiny_step": "Proven"
+      "scrutiny_step": "Proven",
+      "build_step": "Repaired"
     },
     "feature": {
       "changes_code": true,
-      "scrutiny_step": "Proven"
+      "scrutiny_step": "Proven",
+      "build_step": "Built",
+      "rows_step": "Specified"
     },
     "refactoring": {
       "changes_code": true,
-      "scrutiny_step": "Proven"
+      "scrutiny_step": "Proven",
+      "build_step": "Moved"
     },
     "perf-issue": {
       "changes_code": true,
