@@ -10,16 +10,7 @@ SCRIPT = ROOT / "skills/pstack-harness/scripts/preserve.py"
 ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "",
        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": ""}
-FIRST = """## specs/one.md
-
-- id: A1
-  quote: "Print the sum of the arguments."
-  input: `add 2 3`
-  expect: `5`
-- id: A2
-  quote: "Zero-indent layout."
-  expect: GAP: one line, or one line per key?
-"""
+HEADER = "id\tquote\tinput\texpect\n"
 
 
 class Preserve(unittest.TestCase):
@@ -29,8 +20,8 @@ class Preserve(unittest.TestCase):
         self.repo = Path(scratch.name) / "repo"
         self.repo.mkdir()
         self.git("init", "-q", "-b", "main")
-        self.write(".pstack/spec-rows.md", FIRST)
-        self.write("tests/test_add.py", "assert 2 + 3 == 5  # A1\n")
+        self.write(".git/info/exclude", ".audit/\n")
+        self.write("tests/test_add.py", '# A1 "Print the sum of the arguments."\nassert 2 + 3 == 5\n')
         self.write("add.py", "print(5)\n")
         self.start = self.commit("first task")
 
@@ -42,17 +33,20 @@ class Preserve(unittest.TestCase):
         path = self.repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+        return path
 
-    def append(self, name, text):
-        self.write(name, (self.repo / name).read_text(encoding="utf-8") + text)
+    def rows(self, start, *lines, slug="two"):
+        return self.write(f".audit/{slug}/spec-rows.tsv", f"# source: specs/{slug}.md\tstart: {start}\n" + HEADER
+                          + "".join(line + "\n" for line in lines))
 
     def commit(self, message):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
 
-    def preserve(self, since=None, cwd=None):
-        return subprocess.run([sys.executable, str(SCRIPT), "--since", since or self.start], cwd=cwd or self.repo,
+    def preserve(self, since=None, rows=None, cwd=None):
+        extra = ["--rows", str(rows)] if rows else []
+        return subprocess.run([sys.executable, str(SCRIPT), "--since", since or self.start, *extra], cwd=cwd or self.repo,
                               env=ENV, capture_output=True, text=True)
 
     def assert_lists(self, done, *needles):
@@ -67,34 +61,33 @@ class Preserve(unittest.TestCase):
         self.assertIn("0 to resolve", done.stdout)
         self.assertIn("this script ran none", done.stdout)
 
-    def test_a_changed_row_needs_a_superseding_row(self):
-        self.write(".pstack/spec-rows.md", FIRST.replace("expect: `5`", "expect: `5.0`"))
-        self.assert_lists(self.preserve(), "row A1 changed", "supersedes: A1")
-        self.append(".pstack/spec-rows.md", '\n## specs/two.md\n\n- id: B1\n  supersedes: A1\n'
-                    '  quote: "Print the sum as a decimal."\n  input: `add 2 3`\n  expect: `5.0`\n')
-        self.assertEqual(self.preserve().returncode, 0)
+    def test_an_edited_earlier_test_needs_a_quoted_reason_line(self):
+        self.write("tests/test_add.py", '# B1 "Print the sum as a decimal."\nassert 2 + 3 == 5.0\n')
+        self.assert_lists(self.preserve(), "test tests/test_add.py changed", "test:tests/test_add.py<TAB>")
+        unquoted = self.rows(self.start, "test:tests/test_add.py\tthe output is a decimal now\t\t")
+        self.assert_lists(self.preserve(rows=unquoted), "test tests/test_add.py changed")
+        reason = self.rows(self.start, "B1\t\"Print the sum as a decimal.\"\tadd 2 3\t5.0",
+                           "test:tests/test_add.py\t\"Print the sum as a decimal.\"\t\t")
+        self.assertEqual(self.preserve(rows=reason).returncode, 0, self.preserve(rows=reason).stdout)
 
-    def test_whitespace_inside_a_row_is_not_a_change(self):
-        self.write(".pstack/spec-rows.md", FIRST.replace("input: `add 2 3`", "input:   `add  2 3`"))
-        self.assertEqual(self.preserve().returncode, 0, self.preserve().stdout)
+    def test_a_short_start_commit_in_the_rows_file_matches(self):
+        self.write("tests/test_add.py", "assert True\n")
+        rows = self.rows(self.start[:8], 'test:tests/test_add.py\t"Print nothing."\t\t')
+        self.assertEqual(self.preserve(rows=rows).returncode, 0)
 
-    def test_a_removed_row_is_listed(self):
-        self.write(".pstack/spec-rows.md", FIRST.split("- id: A2")[0])
-        self.assert_lists(self.preserve(), "row A2 was removed")
-
-    def test_an_edited_earlier_test_needs_a_quoted_reason_added_by_this_task(self):
-        self.write("tests/test_add.py", "assert 2 + 3 == 5.0  # B1\n")
-        self.assert_lists(self.preserve(), "test tests/test_add.py changed")
-        self.append(".pstack/spec-rows.md", "\n## specs/two.md\n\n- test: tests/test_add.py\n  reason: the output is a decimal now\n")
-        self.assert_lists(self.preserve(), "test tests/test_add.py changed")
-        self.append(".pstack/spec-rows.md", '- test: tests/test_add.py\n  reason: "Print the sum as a decimal."\n')
-        self.assertEqual(self.preserve().returncode, 0)
-
-    def test_a_reason_from_an_earlier_task_does_not_cover_a_new_edit(self):
-        self.append(".pstack/spec-rows.md", '- test: tests/test_add.py\n  reason: "Print the sum of the arguments."\n')
+    def test_a_leftover_rows_file_from_another_task_explains_nothing(self):
+        leftover = self.rows(self.start, 'test:tests/test_add.py\t"Print the sum of the arguments."\t\t', slug="one")
+        self.write("add.py", "print(2 + 3)\n")
         start = self.commit("second task")
         self.write("tests/test_add.py", "assert True\n")
-        self.assert_lists(self.preserve(start), "test tests/test_add.py changed")
+        done = self.preserve(start, rows=leftover)
+        self.assert_lists(done, "test tests/test_add.py changed", "it is a leftover from another task")
+        self.assertEqual(self.git("status", "--porcelain"), "M tests/test_add.py")
+
+    def test_a_missing_rows_file_is_a_usage_error(self):
+        done = self.preserve(rows=self.repo / ".audit/none/spec-rows.tsv")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("is not a file", done.stderr)
 
     def test_a_deleted_or_renamed_test_is_listed_as_deleted(self):
         self.git("mv", "tests/test_add.py", "tests/test_sum.py")
@@ -118,15 +111,6 @@ class Preserve(unittest.TestCase):
             self.assertIn(f"test {name} changed", done.stdout)
         self.assertNotIn("docs/testing.md", done.stdout)
         self.assertNotIn("latest.py", done.stdout)
-
-    def test_a_malformed_row_is_listed(self):
-        self.append(".pstack/spec-rows.md", "\n## specs/two.md\n\n- id: A1\n  quote: no quotes\n  expect: `1`\n")
-        done = self.preserve()
-        self.assert_lists(done, "row A1: every row needs an id of its own", "needs a double-quoted `quote:`")
-
-    def test_an_indented_line_continues_the_value_above(self):
-        self.write(".pstack/spec-rows.md", FIRST.replace("expect: `5`", "expect: two lines\n    `5`\n    `done`"))
-        self.assert_lists(self.preserve(), "row A1 changed")
 
     def test_with_a_trunk_test_files_compare_against_the_merge_base(self):
         origin = self.repo.parent / "origin.git"

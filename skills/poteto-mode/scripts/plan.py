@@ -3,7 +3,7 @@
 
 Each playbook has one procedure. Steps and their outcome sentences come from the playbook file,
 which owns them. Gates, the flags of code-changing playbooks, and the steps that hold a playbook's
-independent scrutiny, its delegated build, and its spec-rows file come from routes.json beside the
+independent scrutiny, its delegated build, and its rows file come from routes.json beside the
 mode entry. Only a code-changing playbook lists its step loads before the first edit. Any other
 playbook prints each load under its step.
 
@@ -69,13 +69,14 @@ IN_ITEM_SCRUTINY = "   independent scrutiny: "
 IN_ITEM_BUILD = ("   implementation: A delegate builds the change through the `{role}` role. Call the Skill tool with `pstack-harness`, "
                  "then follow its **Spawn a role** section. Keep the build yourself only under one of the two exceptions in "
                  "references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.")
-ROW_TESTS = (" The brief names the spec by path and `.pstack/spec-rows.md` as the success criteria, and the delegate writes one "
-             "test per row that is not a gap, citing its row id. Under an exception, you write those tests from the rows "
-             "yourself. The delegate's diff, its tests, and the rows land in the project's own checkout before this item "
-             "closes, and the item stays open while the project has no test for a row that is not a gap.")
-IN_ITEM_ROWS = ("   rows file: Write `.pstack/spec-rows.md` in the project's own checkout, the one you deliver from, never in a "
-                "worktree made for a delegate, and commit it there before the build, after `git init` in a project with no "
-                "repository.")
+ROW_TESTS = (" The brief names the spec by path and the rows file by absolute path as the success criteria, and the delegate "
+             "writes one test per row that is not a gap, carrying its row id and quoted sentence. Under an exception, you write "
+             "those tests from the rows yourself. The delegate's diff and its tests land in the project's own checkout before "
+             "this item closes, and the item stays open while the project has no test for a row that is not a gap.")
+IN_ITEM_ROWS = ("   rows file: Write `.audit/<task-slug>/spec-rows.tsv` in the project's own checkout, the one you deliver from, "
+                "never in a worktree made for a delegate, after `git init` in a project with no repository. Keep it out of git. "
+                "A file there from another start commit is a leftover: start a fresh one beside it. Record the file's absolute "
+                "path in this item.")
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
 NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "

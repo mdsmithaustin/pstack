@@ -203,16 +203,18 @@ class Worklist(unittest.TestCase):
                 built = [row for row in rows[start["6"]:start["7"]] if row.startswith("   implementation: ")]
                 self.assertEqual(len(specified), 1, rows[start["4"]:start["5"]])
                 self.assertEqual(len(built), 1, rows[start["6"]:start["7"]])
-                for phrase in ("Write `.pstack/spec-rows.md` in the project's own checkout",
-                               "never in a worktree made for a delegate", "commit it there before the build"):
+                for phrase in ("Write `.audit/<task-slug>/spec-rows.tsv` in the project's own checkout",
+                               "never in a worktree made for a delegate", "Keep it out of git.",
+                               "A file there from another start commit is a leftover: start a fresh one beside it.",
+                               "Record the file's absolute path in this item."):
                     self.assertIn(phrase, specified[0])
                 for phrase in ("A delegate builds the change through the `feature` role.",
                                "follow its **Spawn a role** section",
                                "one of the two exceptions in references/delegation.md's spawn rule, work tied to a live environment or a trivial edit, and record which.",
-                               "The brief names the spec by path and `.pstack/spec-rows.md` as the success criteria",
-                               "the delegate writes one test per row that is not a gap, citing its row id.",
+                               "The brief names the spec by path and the rows file by absolute path as the success criteria",
+                               "the delegate writes one test per row that is not a gap, carrying its row id and quoted sentence.",
                                "Under an exception, you write those tests from the rows yourself.",
-                               "The delegate's diff, its tests, and the rows land in the project's own checkout before this item closes",
+                               "The delegate's diff and its tests land in the project's own checkout before this item closes",
                                "the item stays open while the project has no test for a row that is not a gap."):
                     self.assertIn(phrase, built[0])
 
@@ -228,7 +230,7 @@ class Worklist(unittest.TestCase):
                     continue
                 self.assertEqual(len(held), 1)
                 self.assertIn(f"through the `{path.stem}` role.", rows[held[0]])
-                self.assertEqual(".pstack/spec-rows.md" in rows[held[0]], bool(entry.get("rows_step")))
+                self.assertEqual("the rows file by absolute path" in rows[held[0]], bool(entry.get("rows_step")))
                 item = next(row for row in reversed(rows[:held[0]]) if re.match(r"\d+\. ", row))
                 self.assertIn(f"**{entry['build_step']}.**", item)
         self.assertEqual({name for name, entry in MANIFEST["playbooks"].items() if entry.get("build_step")},
