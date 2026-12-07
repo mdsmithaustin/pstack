@@ -44,7 +44,7 @@ The builder writes the tests from the rows file: the delegate whose brief names 
 
 The independent review is one `trail reviewer` brief that never shows the reviewer your rows, so its rows are a second reading of the spec. Start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
 
-- Copy the checkout you deliver from without `.audit/`, such as `rsync -a --exclude=.audit/ <checkout>/ <copy>/`. The brief names the spec by path, the copy, how to run the result there, and `.audit/<task-slug>/review-rows.tsv` in the copy for the reviewer's rows. It never names your rows file or its contents.
+- Copy the checkout you deliver from and delete the copy's `.audit/`: `cp -R <checkout> <copy> && rm -rf <copy>/.audit`. The brief names the spec by path, the copy, how to run the result there, and `.audit/<task-slug>/review-rows.tsv` in the copy for the reviewer's rows. It never names your rows file or its contents.
 - The reviewer writes its rows from the spec alone per **The file** and **Rules**. It runs each row that is not a gap against the result, and returns its rows file's path and each row whose `expect` the result does not produce, with the value it got. It probes no input the spec does not mention.
 - Then compare its rows with yours by quoted sentence. Each row the result fails is a finding. So is a sentence its rows and yours expect different values for. Settle it from the spec text, or make your row a gap row and name both readings in the reply. List in the reply each sentence only one of the two files has a row for.
 
