@@ -38,7 +38,7 @@ The builder writes the tests from the rows file: the delegate whose brief names 
 
 - A builder's brief names the spec by path and the rows file by absolute path as the success criteria, with the plan's data shape and structure, its files, and its workstream, and starts with the clauses [delegation](delegation.md) names plus `--rows <rows file>`.
 - The builder writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file. Each duplicate test it removes counts as work.
-- Bring each builder's diff and tests into the checkout you deliver from, and check that each test expects its row's value.
+- Bring each builder's diff and tests into the checkout you deliver from, the tests where the project's test runner finds them and never under `.audit/`, and check that each test expects its row's value.
 
 ## Review from rows
 
