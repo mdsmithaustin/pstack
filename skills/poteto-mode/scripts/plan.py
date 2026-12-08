@@ -8,7 +8,7 @@ independent scrutiny and its first edit come from routes.json beside the mode en
 A step loads a skill with "Call the Skill tool with `<name>`" and reads a page with
 "Read [<name>](<relative path>)". A sentence that opens with a condition loads nothing.
 A code-changing playbook lists every step's skill loads, and the page reads of every step up to
-its build step, before the first edit, and prints a later page read under its step. Any other
+its build step, before step 1, and prints a later page read under its step. Any other
 playbook prints each load and read under its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
@@ -363,7 +363,7 @@ def render(plan, harness):
     held = False
     upfront = [item["read"] for item in plan["before_first_edit"] if "read" in item]
     if plan["before_first_edit"]:
-        out.append("Before your first edit, in order:")
+        out.append("Before step 1, in order:")
         out += [f"- {read_phrase(item['read']) if 'read' in item else load_phrase(item['skill'], harness)}"
                 for item in plan["before_first_edit"]]
         out.append("")

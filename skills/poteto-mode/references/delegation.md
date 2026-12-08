@@ -1,8 +1,9 @@
 # Delegate a playbook unit
 
-**Spawn rule.** Delegate implementation. Two exceptions keep it with you, and you record which one applies:
+**Spawn rule.** Delegate implementation. Three exceptions keep it with you, and you record which one applies:
 - Work tied to a live environment: driving a UI, restarting a service, or debugging a live process.
 - A trivial edit, meaning one edit to one file with no new logic to work through, such as a one-line change whose test you already wrote.
+- Higher-priority instructions or actual tool limits that prevent the spawn. Own the diff, keep the independent review a delegate's diff would get, and record the prohibition or limit.
 
 Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself. The models config picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
