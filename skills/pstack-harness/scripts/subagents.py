@@ -325,7 +325,7 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
         since = f"python3 {preserve} --since {shlex.quote(args.start_commit)}"
         command = f"`{since} --rows {shlex.quote(rows)}`," if rows else f"`{since}`, with `--rows <the rows file>` added when a later line names one,"
         lines.append(f"Before every commit, run {command} then the project's own test command, and return both outputs for each commit. "
-                     "Restore each earlier test file the script lists, or add the quoted reason line it asks for to that rows file.")
+                     "Restore each earlier test the script lists, or add the quoted reason line it asks for to that rows file.")
         lines.append(f"Complete deslop's Before each commit check, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return one evidence reference for each checked scope.")
         if args.failing_test_first:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
