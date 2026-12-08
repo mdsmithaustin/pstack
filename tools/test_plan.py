@@ -138,9 +138,9 @@ class Worklist(unittest.TestCase):
             loads = any(step["loads"] for step in plan(path.stem)["steps"])
             steps = run(path.stem).stdout.split("\ngates:")[0]
             with self.subTest(playbook=path.stem):
-                self.assertEqual("Before your first edit, in order:" in steps, bool(entry.get("changes_code")) and loads)
+                self.assertEqual("Before step 1, in order:" in steps, bool(entry.get("changes_code")) and loads)
                 self.assertEqual("\n   load: " in steps, not entry.get("changes_code") and loads)
-        self.assertIn("Before your first edit, in order:", run("feature").stdout)
+        self.assertIn("Before step 1, in order:", run("feature").stdout)
         rows = run("code-review", "--harness", "claude-code").stdout.split("\n")
         slop = next(index for index, row in enumerate(rows) if row.startswith("8. **Slop checked.**"))
         self.assertEqual(rows[slop + 1], "   load: Call the Skill tool with `deslop`")
@@ -198,7 +198,7 @@ class Worklist(unittest.TestCase):
         for harness in ("codex", "claude-code"):
             with self.subTest(harness=harness):
                 text = run("feature", "--harness", harness).stdout
-                listed = text.split("Before your first edit, in order:\n")[1].split("\n\n")[0].split("\n")
+                listed = text.split("Before step 1, in order:\n")[1].split("\n\n")[0].split("\n")
                 spec_rows, delegation = "- read references/spec-rows.md in full", "- read references/delegation.md in full"
                 self.assertIn(spec_rows, listed)
                 self.assertIn(delegation, listed)
@@ -244,6 +244,12 @@ class Worklist(unittest.TestCase):
         outcomes = {step["name"]: step["outcome"] for step in plan("feature")["steps"]}
         self.assertIn("`.audit/<task-slug>/spec-rows.tsv`", outcomes["Specified"])
         self.assertIn("A delegate built the change", outcomes["Built"])
+
+    def test_the_proof_step_prints_where_its_review_brief_is(self):
+        rows = run("feature").stdout.split("\n")
+        proven = next(row for row in rows if row.startswith("7. **Proven.**"))
+        self.assertIn("Review from rows", proven)
+        self.assertIn("references/spec-rows.md", proven)
 
     def test_the_build_step_ends_the_reads_listed_before_the_first_edit(self):
         self.assertEqual({name for name, entry in MANIFEST["playbooks"].items() if entry.get("build_step")},
