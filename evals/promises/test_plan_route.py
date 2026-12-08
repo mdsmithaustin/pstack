@@ -71,11 +71,11 @@ class PlanCalls(unittest.TestCase):
                     self.assertIn(f"route: {route} ", out)
                     derived = oracles.plan_step_loads(SKILLS, playbook, route)
                     if entry.get("changes_code"):
-                        block = out.split("Before your first edit, in order:\n")[1].split("\n\n")[0] if "Before your first edit" in out else ""
+                        block = out.split("Before step 1, in order:\n")[1].split("\n\n")[0] if "Before step 1, in order:" in out else ""
                         printed = [skill for line in block.splitlines() for skill in oracles.PLAN_LOAD.findall(line)]
                         self.assertEqual(printed, list(dict.fromkeys(skill for skills in derived.values() for skill in skills)))
                     else:
-                        self.assertNotIn("Before your first edit", out)
+                        self.assertNotIn("Before step 1, in order:", out)
                         self.assertEqual(self.loads_under_steps(out), derived)
 
     @staticmethod

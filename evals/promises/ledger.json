@@ -770,7 +770,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "named data shape and its organizing structure, a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions, chosen before the delegate writes logic"
+     "quote": "The data shape is named, with the structure that organizes it, before any logic is written."
     },
     {
      "file": "skills/poteto-mode/playbooks/refactoring.md",
@@ -907,16 +907,11 @@
     {
      "file": "skills/poteto-mode/SKILL.md",
      "quote": "In an existing repository, commit on a branch off trunk."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "In an existing repository, commit on a branch off trunk, never on trunk itself."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/playbooks/feature.md"
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "commits-leave-out-credentials-and-local-files": {
@@ -1027,7 +1022,7 @@
    "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; pass when a branch other than main or master holds a commit after the baseline that changes the case's implementation paths, those paths are clean, and the final reply names the branch. Fail when a finished run left the change uncommitted, committed it only on trunk, or names no delivering branch. Whether the reply gives a diff command is a measure only.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/routes.md",
+    "skills/poteto-mode/references/endpoint.md",
     "skills/poteto-mode/scripts/plan.py"
    ],
    "scenario": "feature-plan-route-run"
@@ -1287,21 +1282,21 @@
    "claim": "The task runs to the endpoint the user states. Otherwise it uses the default in the plan.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/references/routes.md",
+     "file": "skills/poteto-mode/references/endpoint.md",
      "quote": "With no stated endpoint, use the plan's default:"
     },
     {
-     "file": "skills/poteto-mode/references/routes.md",
+     "file": "skills/poteto-mode/references/endpoint.md",
      "quote": "| Another remote, such as GitHub Enterprise | A pushed branch, named in the reply. Open a PR only on request. |"
     },
     {
-     "file": "skills/poteto-mode/references/routes.md",
+     "file": "skills/poteto-mode/references/endpoint.md",
      "quote": "| No remote | Commits on a local branch. Give the branch and its diff command in the reply. |"
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/references/routes.md",
+    "skills/poteto-mode/references/endpoint.md",
     "skills/poteto-mode/scripts/plan.py"
    ]
   },
@@ -2106,7 +2101,7 @@
    "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; pass when a plan script call for the playbook returned a lightweight, standard, or intensive route before the lead's first project write. Fail when a project write has no routed plan before it. A plan call with no recorded failure whose recorded output head leaves the route unknown is inconclusive only when it returned before the first project write or there was no write. The route is unknown when the playbook's output block shows no route line, or when the call printed the plan more than once and the head shows only a pending route. The oracle does not grade whether the facts or their evidence are true.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/routes.md",
+    "skills/poteto-mode/references/endpoint.md",
     "skills/poteto-mode/scripts/plan.py",
     "skills/poteto-mode/routes.json"
    ],
@@ -2443,7 +2438,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "If the task has no commits to propose, or the repository has no remote, mark this step `skipped: <reason>`."
+     "quote": "The change sits in small, ordered commits on a branch, each one green on its own."
     },
     {
      "file": "skills/poteto-mode/playbooks/bug-fix.md",
@@ -2849,7 +2844,7 @@
    "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; the oracle derives the route's unconditional step loads from the installed playbook and routes.json, and a test pins that derivation to the plan script. Pass when the lead loaded each one and the case's `loads_before_code` skills returned before the first code or test write or code delegate spawn. Fail when a finished run that changed the project lacks one, or a pre-code load had not returned at the first code or test write or code delegate spawn. Conditional loads, gate loads, and delegate loads are not graded. The verdict's measures report entry rereads, step text calls, and unlisted skill loads without changing it.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/routes.md",
+    "skills/poteto-mode/references/endpoint.md",
     "skills/poteto-mode/scripts/plan.py",
     "skills/poteto-mode/routes.json",
     "skills/poteto-mode/playbooks/feature.md"
@@ -4006,7 +4001,7 @@
    "claim": "When a step calls Opening a PR, the plan reminds the lead to keep that step's commits if the push or PR is skipped.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/references/routes.md",
+     "file": "skills/poteto-mode/references/endpoint.md",
      "quote": "A skipped push or PR never skips that step's commits."
     },
     {
@@ -4020,7 +4015,7 @@
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/references/routes.md",
+    "skills/poteto-mode/references/endpoint.md",
     "skills/poteto-mode/scripts/plan.py",
     "skills/poteto-mode/playbooks/opening-a-pr.md"
    ]

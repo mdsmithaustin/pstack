@@ -25,7 +25,8 @@ class BriefClauses(unittest.TestCase):
         self.assertIn("This run is attended.", text)
         self.assertIn("Commit on branch feat/x, off trunk", text)
         self.assertIn("credential files such as `.env`", text)
-        self.assertIn(f"`python3 {shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since abc123`", text)
+        self.assertIn(f"`python3 {shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since abc123`, with `--rows <the rows file>` added", text)
+        self.assertIn("add the quoted reason line it asks for to that rows file.", text)
         self.assertNotIn("PSTACK_SKILLS_ROOT", text)
         self.assertIn(f"Complete deslop's Before each commit check, in `{SCRIPT.parents[2] / 'deslop/SKILL.md'}`, before every commit", text)
         self.assertIn("before every commit or amend", text)
@@ -72,6 +73,28 @@ class BriefClauses(unittest.TestCase):
         self.assertIn("Land the failing reproducer in its own commit before the fix", text)
         self.assertNotIn("Commit the tests with the code that passes them.", text)
         self.assertIn("Commit the tests with the code that passes them.", clauses("--source", "t.md")[1])
+
+    def test_a_builder_brief_reads_the_spec_rows_page_and_names_its_rows_file(self):
+        page = SCRIPT.parents[2] / "poteto-mode/references/spec-rows.md"
+        text = clauses("--source", "t.md", "--start-commit", "abc123", "--rows", "/work/.audit/x/spec-rows.tsv")[1]
+        self.assertIn(f"Read `{page}` in full before any code or test, then build from the rows file "
+                      "`/work/.audit/x/spec-rows.tsv` as its Build from rows section says.", text)
+        self.assertIn(f"{shlex.quote(str(SCRIPT.with_name('preserve.py')))} --since abc123 --rows /work/.audit/x/spec-rows.tsv`, then", text)
+        self.assertLess(text.index("Read the original task in full"), text.index(f"Read `{page}`"))
+
+    def test_a_review_brief_reads_the_spec_rows_page_and_names_no_rows_file(self):
+        page = SCRIPT.parents[2] / "poteto-mode/references/spec-rows.md"
+        text = clauses("--source", "t.md", "--no-commits", "--rows-review")[1]
+        self.assertIn(f"Read `{page}` in full before any other work, then review as its Review from rows section says. "
+                      "Open no rows file but your own.", text)
+        self.assertNotIn("spec-rows.tsv", text)
+        self.assertNotIn("spec-rows.md", clauses("--source", "t.md")[1])
+        self.assertEqual(clauses("--source", "t.md", "--rows", "r.tsv", "--rows-review")[0], 2)
+
+    def test_every_section_a_clause_names_exists_in_the_page(self):
+        page = (SCRIPT.parents[2] / "poteto-mode/references/spec-rows.md").read_text(encoding="utf-8")
+        for section in ("Build from rows", "Review from rows"):
+            self.assertIn(f"\n## {section}\n", page)
 
     def test_source_is_required(self):
         self.assertEqual(clauses()[0], 2)

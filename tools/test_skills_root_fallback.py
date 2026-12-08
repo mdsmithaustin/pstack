@@ -116,10 +116,8 @@ class SkillsRootFallback(unittest.TestCase):
                     self.assertIn("usage: preserve.py", done.stdout)
 
     def test_each_root_path_the_plan_prints_reaches_the_installed_file_when_poteto_mode_is_linked_alone(self):
-        facts = [part for name in ("consequence", "reach", "uncertainty", "complexity", "reversibility")
-                 for part in (f"--{name}", f"low:checked the {name} in git log")]
-        plans = {"routed": ["bug-fix", *facts], "fixed": ["autopilot-stack"], "full read": ["opening-a-pr"],
-                 "one step": ["bug-fix", "--step", "1", "--route", "standard"]}
+        plans = {"code": ["bug-fix"], "fixed": ["autopilot-stack"], "full read": ["opening-a-pr"],
+                 "one step": ["bug-fix", "--step", "1"]}
         with tempfile.TemporaryDirectory() as tmp:
             root = lone_link_install(Path(tmp), "poteto-mode")
             for kind, args in plans.items():

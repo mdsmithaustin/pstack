@@ -304,6 +304,12 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     lines += [f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred. "
              "Build what you can trace to the source or to the file a mark names. "
              "Report what you cannot trace with the work. Stop without building only when it decides what to build."]
+    rows, spec_rows = getattr(args, "rows", None), skills_root / "poteto-mode/references/spec-rows.md"
+    if rows:
+        lines.append(f"Read `{spec_rows}` in full before any code or test, then build from the rows file `{rows}` as its Build from rows section says.")
+    if getattr(args, "rows_review", False):
+        lines.append(f"Read `{spec_rows}` in full before any other work, then review as its Review from rows section says. "
+                     "Open no rows file but your own.")
     if args.unattended:
         lines.append("This run is unattended. Do not wait for a human reply. Say so in every brief you write.")
     else:
@@ -316,8 +322,10 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
         else:
             lines.append("The project has no repository trunk yet, so commit on its first branch.")
         lines.append("Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.")
-        lines.append(f"Before every commit, run `python3 {preserve} --since {shlex.quote(args.start_commit)}` and return its last output for each commit. "
-                     "Fix each failure in code. Use `--reasons <file>` only where the playbook allows a waiver, and return the file.")
+        since = f"python3 {preserve} --since {shlex.quote(args.start_commit)}"
+        command = f"`{since} --rows {shlex.quote(rows)}`," if rows else f"`{since}`, with `--rows <the rows file>` added when a later line names one,"
+        lines.append(f"Before every commit, run {command} then the project's own test command, and return both outputs for each commit. "
+                     "Restore each earlier test the script lists, or add the quoted reason line it asks for to that rows file.")
         lines.append(f"Complete deslop's Before each commit check, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return one evidence reference for each checked scope.")
         if args.failing_test_first:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
@@ -342,6 +350,9 @@ def main() -> int:
     clauses.add_argument("--no-commits", action="store_true", help="The lead keeps the commits")
     clauses.add_argument("--failing-test-first", action="store_true",
                          help="Bug fix: the failing reproducer lands in a commit before the fix")
+    rows = clauses.add_mutually_exclusive_group()
+    rows.add_argument("--rows", metavar="FILE", help="Feature: the rows file a builder writes its tests from")
+    rows.add_argument("--rows-review", action="store_true", help="Feature: a reviewer that writes its own rows and never sees the lead's")
     for command in ("check", "install"):
         subparser = commands.add_parser(command)
         subparser.add_argument("--harness", choices=("claude-code", "codex", "hermes"))

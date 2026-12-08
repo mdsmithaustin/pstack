@@ -13,7 +13,7 @@ On Codex, read one file per call, and never put two files or two reads in one ca
 
 Call the Skill tool with `pstack-harness` before running plan.py. It names the carrier your worklist goes in.
 
-Before finishing a code change, worklist or not, run `python3 "<this skill's parent directory>/pstack-harness/scripts/preserve.py" --since <start commit>`. Fix failures or give the playbook's allowed reason, per [preservation modes](references/delegation.md#preservation-modes).
+Before finishing a code change, worklist or not, run `python3 "<this skill's parent directory>/pstack-harness/scripts/preserve.py" --since <start commit>`, then the project's own test command. Restore or explain each item the script lists, per [spec rows](references/spec-rows.md#the-preserve-check).
 
 ## Recover after compaction or truncation
 
@@ -27,12 +27,10 @@ Match the task to a playbook below. Before task-specific work, print its plan:
 python3 "<this skill's base directory>/scripts/plan.py" <file-stem> --harness <claude-code|codex|grok|hermes|other>
 ```
 
-Bug fix, Feature, Refactoring, and Perf issue also need the five risk facts in [routes](references/routes.md). Read it, record the facts, and pass all five in that command. Without them the plan has no steps. To open the worklist before you investigate, first run the command with no facts. That plan makes the facts its first item.
+The plan is not the worklist. Create the worklist in pstack-harness's carrier from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the endpoint, the budget, and the run state. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
+- Mark a step `completed` only when its outcome holds, with the evidence in the item. If the script cannot run, copy the playbook's opening prose and then its steps as the worklist items.
 
-The plan is not the worklist. Create the worklist in pstack-harness's carrier from the plan's items, in its order. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the route, the endpoint, the budget, and the run state. The in-progress item is the current step. The plan's gates at their stated times and its loads before a step's first edit bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
-- Mark a step `completed` only when its outcome holds, with the evidence in the item. If the script cannot run, copy the playbook's opening prose and then its steps as the worklist items, and use the standard route.
-
-The endpoint the user or host states governs. Without one, the plan prints the default.
+The endpoint the user or host states governs. Without one, the plan prints the default from [endpoint and budget](references/endpoint.md).
 - Up to that endpoint, run the commit, push, and PR steps without being asked. In an existing repository, commit on a branch off trunk. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
 - Another review pass needs a named unresolved concern.

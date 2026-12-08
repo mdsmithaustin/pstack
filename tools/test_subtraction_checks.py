@@ -79,12 +79,6 @@ class RouteBytes(unittest.TestCase):
         done = subprocess.run([sys.executable, str(BYTES)], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout)
 
-    def test_a_lighter_route_never_loads_more_than_a_heavier_one(self):
-        report = load(BYTES, "check_route_bytes").measure(ROOT)
-        for playbook in ("bug-fix", "feature", "refactoring", "perf-issue"):
-            sizes = [report[f"{playbook}:{route}"]["markdown"] for route in ("lightweight", "standard", "intensive")]
-            self.assertEqual(sizes, sorted(sizes), playbook)
-
     def test_context_counts_plan_output_and_linked_reads_but_no_script_source(self):
         report = load(BYTES, "check_route_bytes").measure(ROOT)
         review = report["code-review"]
@@ -99,11 +93,10 @@ class RouteBytes(unittest.TestCase):
     def test_conditional_and_non_read_mentions_are_not_counted(self):
         report = load(BYTES, "check_route_bytes").measure(ROOT)
         self.assertNotIn("skills/poteto-mode/playbooks/opening-a-pr.md", report["code-review"]["files"])
-        self.assertNotIn("skills/pstack-harness/references/loops.md", report["bug-fix:standard"]["files"])
-        self.assertNotIn("skills/poteto-mode/references/delegation.md", report["feature:lightweight"]["files"])
-        self.assertIn("skills/poteto-mode/references/delegation.md", report["feature:standard"]["files"])
+        self.assertNotIn("skills/pstack-harness/references/loops.md", report["bug-fix"]["files"])
+        self.assertIn("skills/poteto-mode/references/delegation.md", report["feature"]["files"])
 
-    def test_the_gated_reference_is_not_counted_on_any_route(self):
+    def test_the_gated_reference_is_not_counted_for_any_playbook(self):
         report = load(BYTES, "check_route_bytes").measure(ROOT)
         for key, value in report.items():
             self.assertNotIn("skills/poteto-mode/references/gated-publish.md", value["files"], key)
@@ -140,7 +133,7 @@ class RouteBytes(unittest.TestCase):
             subprocess.run(["git", "-C", str(root / "repo"), "remote", "add", "origin", "https://github.com/o/r.git"], check=True, env=env)
             done = subprocess.run([sys.executable, str(ROOT / "skills/poteto-mode/scripts/plan.py"), "feature",
                                    "--project", str(root / "repo"), "--json"], capture_output=True, text=True, env=env)
-        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
         self.assertEqual((result["default_endpoint"], result["default_endpoint_reason"]), fixed[:2])
 
