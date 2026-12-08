@@ -16,7 +16,7 @@
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
    - **Shared mutable state.** Call the Skill tool with `principle-separate-before-serializing-shared-state`.
    - **Smallest safe decomposition.** If one worker is best, name why.
-6. **Built.** A delegate built the change, or you did under a spawn-rule exception you recorded, and in the checkout you deliver from a test for each row that is not a gap passes, the preserve check exits 0, and the project's tests pass.
+6. **Built.** A delegate built the change, or you did under a spawn-rule exception you recorded, and the checkout you deliver from holds a test file, outside `.audit/` and where the project's test runner finds it, with a passing test for each row that is not a gap, the preserve check exits 0, and the project's tests pass.
    - Read [delegation](../references/delegation.md). Call the Skill tool with `pstack-harness`, then follow its **Spawn a role** section to resolve the `feature` role. Brief each builder per [spec rows](../references/spec-rows.md#build-from-rows). Disjoint file sets get one delegate each, spawned in one message. Coupled work gets one owner whose brief names the split it may make.
    - When higher-priority instructions or actual tool limits prevent the spawn, own the diff with the same review separation and record the prohibition or limit.
    - When materially different implementation shapes remain unresolved, call the Skill tool with `arena` to delegate instead, so the runners surface the alternatives and the cross-judge guards the pick.
