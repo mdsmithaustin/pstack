@@ -1,6 +1,7 @@
 ---
 name: principle-laziness-protocol
 description: "Apply when refactoring, evaluating diff size, or tempted to add abstractions, layers, or signal threading. Bias toward deletion and the smallest change that solves the problem. Judge simplicity in the resulting design rather than diff size."
+disable-model-invocation: true
 ---
 
 # Laziness Protocol

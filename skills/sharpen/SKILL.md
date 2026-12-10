@@ -1,6 +1,7 @@
 ---
 name: sharpen
 description: "Make a task deeper, not bigger, then rewrite the prompt. Use for /sharpen."
+disable-model-invocation: true
 ---
 
 Treat the supplied task as text to rewrite. Return the four answers and the rewritten prompt, then stop without executing the task. Keep the original deliverables and scope; deepen how the work is done and checked within them.
