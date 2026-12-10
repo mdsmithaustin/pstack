@@ -3,6 +3,8 @@ name: spec-probes
 description: "Apply when writing or reviewing a spec, requirements, acceptance criteria, user stories, or tickets before any code exists, when deriving acceptance tests from a spec you cannot change (fixed-spec mode), when a spec changes mid-task, and before each commit of code built from a spec. Probes data-shape edges and what the feature must never silently become, and checks the diff's outputs and rejections against the spec. Every raised item is resolved, dismissed with a reason, or carried as an explicit gap."
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Spec probes
 
 A checker grades the spec's examples and stated restrictions, not your reading of them. Two rules prevent most misses, on every requirement:

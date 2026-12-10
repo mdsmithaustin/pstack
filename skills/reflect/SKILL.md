@@ -4,6 +4,8 @@ description: Mine the active transcript for durable learnings and route each to 
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Reflect
 
 Mine this conversation for durable learnings and route each to an edit on an existing skill.

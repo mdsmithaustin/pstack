@@ -4,6 +4,8 @@ description: "Apply when writing stateful logic, or when code branches a lot or 
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Model the Domain
 
 Encode the real domain in a data structure instead of scattering it across conditionals. The right structure makes invalid states unrepresentable and deletes branches.

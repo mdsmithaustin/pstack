@@ -4,6 +4,8 @@ description: "Keep a reviewable decision trail for explicit requests, unattended
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Show me your work
 
 Keep one canonical log.

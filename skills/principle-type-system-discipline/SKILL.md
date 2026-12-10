@@ -4,6 +4,8 @@ description: "Apply when designing types, reviewing a function signature, or wri
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Type System Discipline
 
 Make the compiler reject impossible states, mismatched primitives, and unhandled variants.

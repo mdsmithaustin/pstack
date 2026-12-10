@@ -5,6 +5,8 @@ paths: ["**/*.ts", "**/*.tsx"]
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # TypeScript best practices
 
 Call the Skill tool with `principle-type-system-discipline` first.

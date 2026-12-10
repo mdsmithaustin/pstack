@@ -4,6 +4,8 @@ description: "Apply to multi-step work (sweeps, migrations, runs of similar edit
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Sequence work into verifiable units
 
 Order work as small units that each end in a state you can check, and do not advance until the current one is green.

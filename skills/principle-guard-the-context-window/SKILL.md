@@ -4,6 +4,8 @@ description: "Apply before a large read, a long command output, or a subagent br
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Guard the Context Window
 
 The context window is finite and non-renewable within a session. Every token should be worth its cost.

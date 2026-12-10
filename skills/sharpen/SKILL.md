@@ -4,6 +4,8 @@ description: "Make a task deeper, not bigger, then rewrite the prompt. Use for /
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 Treat the supplied task as text to rewrite. Return the four answers and the rewritten prompt, then stop without executing the task. Keep the original deliverables and scope; deepen how the work is done and checked within them.
 
 I want a deeper version of this task, not a bigger one. Before rewriting it, do four things:

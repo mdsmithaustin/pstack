@@ -4,6 +4,8 @@ description: "Apply when sequencing an addition, refactor, or rewrite. Remove de
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Subtract Before You Add
 
 When evolving a system, remove complexity first, then build. Default to subtraction.

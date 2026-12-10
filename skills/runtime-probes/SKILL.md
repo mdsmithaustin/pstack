@@ -3,6 +3,8 @@ name: runtime-probes
 description: "Apply when explicitly asked to probe, stress, fuzz, or chaos-test a product, feature, or PR for unreported bugs, including preparing a source-grounded handoff when the runtime is unavailable. Do not apply to ordinary static review or investigation of a known defect unless the request also asks for exploratory runtime probing. Two passes: a closed probe taxonomy, then a promotion gate that keeps only caller-reachable findings."
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Runtime probes
 
 The twin of the **spec-probes** skill on the other side of the code. That one probes a requirement before anything runs. This one probes a running system or prepares a bounded runtime handoff when the target is not yet reachable.

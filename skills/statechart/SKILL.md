@@ -4,6 +4,8 @@ description: "Check a TLA+ model with TLC or a Lean 4 proof and draw it as Merma
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Statechart
 
 Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words.
