@@ -54,7 +54,7 @@ During executed runtime work, an entry point with no matching shape gets one sof
 
 ## Pass 2: promote
 
-Every finding is a hypothesis. Judge each on your configured `judgment and prose` model and its configured effort. Call the Skill tool with `pstack-harness` to resolve them. A finding promotes only when all three hold.
+Every finding is a hypothesis. Judge each in a @default@judgment and prose spawn. A finding promotes only when all three hold.
 
 1. **It reproduces.** For live work, the harness replays it from a clean start and it fails again. For a disposition-only task, task-supplied completed observations are the execution evidence the task authorizes; do not demand a replay the task forbids. A finding with neither a clean replay nor supplied completed evidence does not promote.
 2. **A real caller can reach it.** Name the caller and the path from a real entry point to the failure. A supplied source statement that maps the executed driver or operation to that caller path is reachability evidence; do not require the probe to invoke the real entry point again or ask the maintainer to reconfirm a mapping the source already states. Strict reachability still means a defect behind a guard no caller gets past does not promote. Escalate when the source leaves the caller mapping or an applicable guard unresolved, not when it states the mapping directly.

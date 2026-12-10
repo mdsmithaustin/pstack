@@ -36,7 +36,6 @@ BUDGETS = Path(__file__).with_name("route-byte-budgets.json")
 ALWAYS = [
     "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/references/task-triggers.md",
-    "skills/poteto-mode/references/writing.md",
     "skills/pstack-harness/SKILL.md",
     "skills/pstack-harness/references/worklist.md",
 ]

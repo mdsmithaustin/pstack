@@ -5,7 +5,6 @@
 **Choosing between the autopilots.** Autopilot-full when the run may merge. Autopilot-stack when the operator lands the PRs.
 
 1. **Run the owner loop unchanged.** In a gated repository, owners and the root follow the gated publish rules in `playbooks/opening-a-pr.md`.
-   - Call the Skill tool with `pstack-harness` to resolve the portable roots. Keep their concrete values in private, untracked run state and pass them to every owner.
    - Resolve the forge once for the program. GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr ...` for PR create, edit, view, watch, and merge operations. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`).
    - One background agent per PR (its own isolated worktree) owns its change end to end: build, first push, a ready PR opened before self-proof, self-proof (gates, CI, receipts), skeptical Bugbot triage per `../references/bugbot-triage.md`, the **deslop** skill before every commit or amend, a comment review with the **no-comments** skill, and babysit to green per `playbooks/babysit.md`.
    - Owners parallelize when the work is self-contained, and those items branch off trunk per Autopilot-full step 3. When an item builds on another, its owner branches from that item's branch, not from trunk.
