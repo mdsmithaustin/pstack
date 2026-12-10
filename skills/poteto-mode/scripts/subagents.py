@@ -93,7 +93,7 @@ EFFORT_LEVELS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 EFFORT_AGENT_PREFIX = "pstack-effort-"
 EFFORT_DESCRIPTION = (
     "pstack delegate at {level} reasoning effort. Spawn it only when the spawn tool has no "
-    "effort parameter and the role's effort resolves to {level} per the pstack-harness skill. "
+    "effort parameter and the role's effort resolves to {level} per the anyharness adapter. "
     "It stands in for general-purpose or a pstack persona, with the persona's briefing at the "
     "top of the prompt and the role's model in the call."
 )
@@ -214,7 +214,7 @@ def trail_reviewer(skill_directory: Path) -> Role:
         id="trail-reviewer", aliases=(), native_name="trail reviewer",
         description="Independent read-only reviewer for a change or decision trail.",
         body=(skill_directory / "references/subagents/trail-reviewer.md").read_text(encoding="utf-8"),
-        background=False, skills=("pstack-harness",), signature=None,
+        background=False, skills=("poteto-mode",), signature=None,
     )
 
 
@@ -299,7 +299,7 @@ CLEANUP = {
 def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = list(READ_RULE_PREAMBLE)
-    preserve = shlex.quote(str(skills_root / "pstack-harness/scripts/preserve.py"))
+    preserve = shlex.quote(str(skills_root / "poteto-mode/scripts/preserve.py"))
     lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
     lines += [f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred. "
              "Build what you can trace to the source or to the file a mark names. "

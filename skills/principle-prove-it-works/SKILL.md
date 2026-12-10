@@ -9,4 +9,4 @@ Verify every output by checking the real thing directly: run the feature, read t
 
 ## Script the check when you can
 
-A deterministic script that reruns the comparison beats a one-time look. Keep its output where the human can see it. Call the Skill tool with `show-me-your-work` for trail storage and evidence-retention rules.
+A deterministic script that reruns the comparison beats a one-time look. Keep its output where the human can see it. $show-me-your-work for trail storage and evidence-retention rules.

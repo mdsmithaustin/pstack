@@ -43,7 +43,7 @@ The builder writes the tests from the rows file: the delegate whose brief names 
 
 ## Review from rows
 
-The independent review is one `trail reviewer` brief that never shows the reviewer your rows, so its rows are a second reading of the spec. Start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
+The independent review is one `@trail-reviewer@trail reviewer` spawn whose brief never shows the reviewer your rows, so its rows are a second reading of the spec. Start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
 
 - Copy the checkout you deliver from and delete the copy's `.audit/`: `cp -R <checkout> <copy> && rm -rf <copy>/.audit`. The brief names the spec by path, the copy, how to run the result there, and `.audit/<task-slug>/review-rows.tsv` in the copy for the reviewer's rows. It never names your rows file or its contents.
 - The reviewer writes its rows from the spec alone per **The file** and **Rules**. It runs each row that is not a gap against the result, and returns its rows file's path and each row whose `expect` the result does not produce, with the value it got. It probes no input the spec does not mention.

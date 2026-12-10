@@ -5,11 +5,9 @@ Each playbook has one procedure. Steps and their outcome sentences come from the
 which owns them. Gates, the flags of code-changing playbooks, and the steps that hold a playbook's
 independent scrutiny and its first edit come from routes.json beside the mode entry.
 
-A step loads a skill with "Call the Skill tool with `<name>`" and reads a page with
-"Read [<name>](<relative path>)". A sentence that opens with a condition loads nothing.
-A code-changing playbook lists every step's skill loads, and the page reads of every step up to
-its build step, before step 1, and prints a later page read under its step. Any other
-playbook prints each load and read under its step.
+A step loads a skill with a `$<name>` token and reads a page with a markdown link, as the
+anyharness adapter defines them. The plan prints neither. It names the playbook file as a
+link, so the lead reads the playbook and each link and token applies at its step.
 
 A plan inspects the current directory for its default endpoint. Pass --project DIR
 to inspect another directory. DIR must exist and need not be in a Git repository.
@@ -23,8 +21,7 @@ a repository. A step rejects --json. For a code-changing playbook, a step that r
 Opening a PR includes the reminder to commit even when the push or PR is skipped.
 
 Supply --step, --harness, and --project at most once. Arguments must be valid UTF-8.
-Without --harness, text output shows loads as file reads. The script writes a
-one-line notice to stderr only after rendering a text plan or step.
+--harness is accepted for callers that pass it and changes nothing in the output.
 The opening item in a text plan asks whether the run is attended or unattended.
 For work that commits, the item also says where to start and when to check
 whether the repository is gated.
@@ -47,7 +44,7 @@ from urllib.parse import urlsplit
 MODE = Path(__file__).resolve().parents[1]
 STEP = re.compile(r"^(\d+)\. (.*)$")
 BOLD = re.compile(r"\*\*(.+?)\*\*")
-LOAD = re.compile(r"call the Skill tool with `([a-z0-9-]+)`", re.I)
+LOAD = re.compile(r"(?<![\w`$])\$([a-z][a-z0-9-]*)")
 READ = re.compile(r"\bread \[[^\]]*\]\(([^)#\s]+\.md)(?:#[^)]*)?\)", re.I)
 NAMED = re.compile(r"(?:`([a-z0-9-]+)`|\*\*([a-z0-9-]+)\*\*) skill")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s")
@@ -55,10 +52,8 @@ FULL_READ = "Read this playbook in full."
 REPLY = "**Reply:**"
 OPENS_WITH_CONDITION = re.compile(r"^\W*(If|When|Where|For|In|On the|Once|Unless|Otherwise|Only)\b")
 RECEIPTS = "PSTACK_PLAN_RECEIPTS"
-DELEGATE_REVIEW = ("delegate review of the diff to a subagent through the `trail reviewer` role. Call the Skill tool with "
-                   "`pstack-harness`, then follow its **Spawn a role** section: run its resolver for `trail reviewer` with "
-                   "`--work-model` set to your own model and effort (on Codex, omit it), and spawn with what it prints and "
-                   "the review brief the step gives. Wait for the subagent's result before {wait}. The review is one pass. "
+DELEGATE_REVIEW = ("delegate review of the diff to a subagent in the `trail reviewer` role, with the review brief the "
+                   "playbook's step gives. Wait for the subagent's result before {wait}. The review is one pass. "
                    "Recheck only a repair of a finding that traces to a spec sentence.")
 SCRUTINY_REMOTE = ("Credit an existing independent review of the current revision. Or name human PR review as the scrutiny, "
                    "record the revision it must cover, and report delivery as pending review. Otherwise " + DELEGATE_REVIEW)
@@ -73,8 +68,6 @@ ONLY_WHEN = "   only when its condition holds: "
 IN_ITEM_SCRUTINY = "   independent scrutiny: "
 NO_CHANGE_ENDPOINT = ("what this playbook's Reply line names", "this playbook does not produce a code change")
 LOOKUP_SECONDS = 5
-NO_HARNESS = ("plan.py: no --harness given, so each load prints as a file read. On a CLI with a Skill tool, such as "
-              "Claude Code, pass --harness.")
 RUN_STATE = ("   run state: attended or unattended, per references/unattended.md. New work that commits starts in a git "
              "worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout "
              "holds no unrelated changes, branch off trunk there. Before the first commit, record whether the "
@@ -191,9 +184,7 @@ def render_step(args, manifest):
     joined = dict(read_playbook(path)[1])[args.step]
     out = [f"{args.playbook} step {args.step}, from {display_path(path)}", ""]
     out += [text, *([KEEP_COMMITS] if entry.get("changes_code") and RUN_PR.search(joined) else []), ""]
-    if args.harness != "claude-code":
-        out += [harness_note(args.harness), ""]
-    out += ["gates, which still bind:", *render_gates(playbook_gates(manifest, args.playbook), args.harness), ""]
+    out += ["gates, which still bind, each a condition and what to load or run when it holds:", *render_gates(playbook_gates(manifest, args.playbook), args.harness), ""]
     out += [regime(args.playbook, manifest), "Mark the item completed only with its evidence."]
     return "\n".join(out)
 
@@ -205,9 +196,19 @@ def playbook_gates(manifest, playbook):
             if (gate["applies"] != "code" or changes_code) and playbook in gate.get("playbooks", [playbook])]
 
 
+PORTABLE_ROOT = '"${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/'
+
+
 def render_gates(gates, harness):
-    return [f"- {gate['id']}: {load_phrase(gate['skill'], harness) if gate['skill'] else 'run `' + gate['run'] + '`'}, {gate['when']}."
-            for gate in gates]
+    """Each gate as its condition, then what to load or run when it holds, so nothing loads before its time."""
+    lines = []
+    for gate in gates:
+        if gate["skill"]:
+            action = load_phrase(gate["skill"], harness)
+        else:
+            action = "run `" + gate["run"].replace(PORTABLE_ROOT, '"' + str(MODE.parent) + "/") + "`"
+        lines.append(f"- When: {gate['when']}. Then: {action}. ({gate['id']})")
+    return lines
 
 
 def step_name(text):
@@ -303,22 +304,13 @@ def ssh_hostname(alias, deadline):
 
 
 def display_path(path):
-    """The playbook path as a lead can use it on any machine."""
-    return f'"${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/{path.relative_to(MODE.parent).as_posix()}"'
+    """The path as it is on this machine, where the lead reads it."""
+    return str(path)
 
 
 def load_phrase(skill, harness):
-    if harness == "claude-code":
-        return f"Call the Skill tool with `{skill}`"
-    return f'read "${{PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}}/{skill}/SKILL.md" in full'
-
-
-def read_phrase(page):
-    return f"read {page} in full"
-
-
-def harness_note(harness):
-    return f"On this harness, \"Call the Skill tool with `<name>`\" means: {load_phrase('<name>', harness)}."
+    """A skill load as the anyharness adapter reads it, on every harness."""
+    return f"${skill}"
 
 
 def build(args, manifest, endpoint=None):
@@ -359,47 +351,32 @@ def build(args, manifest, endpoint=None):
 
 
 def render(plan, harness):
-    out = [f"playbook: {plan['playbook']} ({plan['file']})", ""]
+    playbook = plan["file"]
+    out = [f"playbook: {plan['playbook']}. Read [{plan['playbook']}]({playbook}). Each link and `$name` token in a step "
+           "applies when you reach that step.", ""]
     held = False
-    upfront = [item["read"] for item in plan["before_first_edit"] if "read" in item]
-    if plan["before_first_edit"]:
-        out.append("Before step 1, in order:")
-        out += [f"- {read_phrase(item['read']) if 'read' in item else load_phrase(item['skill'], harness)}"
-                for item in plan["before_first_edit"]]
-        out.append("")
-    harness_load = load_phrase("pstack-harness", harness)
-    out.append("This output is not the worklist. If pstack-harness is not in your context, " + harness_load[0].lower() + harness_load[1:]
-               + ". Then create these items in its carrier, in this order. Keep one in progress.")
+    worklist = MODE / "references" / "worklist.md"
+    out.append(f"This output is not the worklist. Create these items in the carrier [worklist]({worklist}) names, in this "
+               "order. Keep one in progress.")
     out.append(f"First item: `{plan['playbook']} playbook opening`. Record these fields in it:")
-    out.append(f"   playbook: {plan['file']}")
+    out.append(f"   playbook: {playbook}")
     out.append("   start commit: the output of `git rev-parse HEAD`, or `no commits`")
     out.append(f"   endpoint: the user's stated endpoint, else {plan['default_endpoint']} ({plan['default_endpoint_reason']})")
     out.append("   budget: what would make you change approach, such as two failed attempts on one premise")
     out.append(RUN_STATE)
-    if plan["full_read"] and not plan["steps"]:
-        out.append(f"Then: Read {plan['file']} in full. It has no numbered steps.")
-    elif plan["opening"]:
+    if plan["opening"] and plan["steps"]:
         out.append("   opening prose, kept with the first item: " + " ".join(plan["opening"]))
     if plan["steps"]:
-        if plan["full_read"]:
-            out.append(f"Then: Read {plan['file']} in full.")
         out.append("Then one item per step:")
         for step in plan["steps"]:
             out.append(f"{step['number']}. {step['outcome']}")
             if step["runs_pr"]:
                 out.append(KEEP_COMMITS)
-            later = ([] if plan["changes_code"] else [load_phrase(skill, harness) for skill in step["loads"]]) \
-                + [read_phrase(page) for page in step["reads"] if page not in upfront]
-            if later:
-                out.append("   load: " + "; ".join(later))
-            out += [ONLY_WHEN + sentence for sentence in step["conditions"]]
-            if step["uses"]:
-                out.append("   also uses, as the step's text says: " + ", ".join(step["uses"]))
             if step["name"] == plan["scrutiny_step"]:
                 out.append(IN_ITEM_SCRUTINY + plan["scrutiny"])
                 held = True
     out.append("")
-    out.append("gates:")
+    out.append("gates, each a condition and what to load or run when it holds:")
     out += render_gates(plan["gates"], harness)
     if plan["scrutiny"] and not held:
         out.append("")
@@ -407,10 +384,6 @@ def render(plan, harness):
     if plan["reply"]:
         out.append("")
         out.append("Last item, the reply. " + plan["reply"])
-        if plan["reply_loads"]:
-            out.append("   load: " + "; ".join(load_phrase(skill, harness) for skill in plan["reply_loads"]))
-    if harness != "claude-code" and "call the skill tool" in "\n".join(out).lower():
-        out += ["", harness_note(harness)]
     out.append("")
     out.append(plan["regime"])
     if plan["steps"]:
@@ -439,7 +412,6 @@ def main(argv=None):
         print(f"plan.py: {undecodable!r} is not valid UTF-8.", file=sys.stderr)
         return 2
     args = parser.parse_args(argv)
-    harness_given = args.harness is not None
     args.harness = args.harness or "other"
     if args.step is not None:
         if args.json:
@@ -462,8 +434,6 @@ def main(argv=None):
             return 2
         raise
     leave_receipt(args, text)
-    if not harness_given and not args.json:
-        print(NO_HARNESS, file=sys.stderr)
     print(text)
     return 0
 
