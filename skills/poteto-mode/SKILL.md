@@ -78,11 +78,13 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 ## Playbooks
 
-Match the task to one line in the list below and read the playbook it links, before task-specific work. A line's link applies only when its condition is true, so one playbook loads. Then use it this way:
+Match the task to one line in the list below and read the playbook it links. A playbook is a numbered list of steps and a closing **Reply** line. Before task-specific work, create a %worklist from it:
 
-- Create a %worklist: an opening item that records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint, then one item per playbook step, in the playbook's order. The in-progress item is the current step.
-- Each link and `$name` token in a step applies when you reach that step.
-- Mark a step `completed` only when its outcome holds, with the evidence in the item.
+- The first item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint.
+- Then one item per numbered step, in order, written "Read and follow <playbook> step <n>: <the step's bold name>".
+- The last item is to write the reply the **Reply** line describes.
+
+Work the items in order. Each link and `$name` token in a step applies when you reach that step. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
 The list:
 
@@ -97,7 +99,6 @@ The list:
 - When the task is a prototype, a throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it instead of asking the human ("prototype", "mock it up", "try this layout", "sketch it to decide"), [prototype](playbooks/prototype.md).
 - When the task is to babysit, driving a PR or stack to merge-ready through conflicts, review threads, and CI, [babysit](playbooks/babysit.md).
 - When the task is shipping, the half after Babysit, independently verifying a green stack and then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available, [shipping](playbooks/shipping.md).
-- When the matched playbook produces a PR, [opening-a-pr](playbooks/opening-a-pr.md).
 - When the task is research, external, domain, or dependency evidence for a decision (check current support, compare documented approaches, or investigate an unfamiliar domain), [research](playbooks/research.md).
 - When the task is a hillclimb, sustained, scientific improvement of one metric against a target with before/after measurement, a decision log, and one commit per accepted win, [hillclimb](playbooks/hillclimb.md). A one-off fix is Perf issue.
 - When the task is runtime forensics, diagnosing a runtime symptom (leak, idle-CPU spin, glitch) from live instrumentation, [runtime-forensics](playbooks/runtime-forensics.md). The deliverable is a diagnosis, not a fix.
@@ -116,7 +117,8 @@ When no bundled playbook fits, $figure-it-out.
 
 When no endpoint is stated, choose one per [endpoint and budget](references/endpoint.md).
 - Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
-- Before the first commit, record in the opening item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
+- When a step opens a PR, [opening-a-pr](playbooks/opening-a-pr.md). It is a reference a step runs, with no worklist of its own.
+- Before the first commit, record in the first item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
 - A playbook that changes code (Bug fix, Feature, Refactoring, Perf issue, Hillclimb, Visual parity, Authoring a skill, Babysit, Autonomous run, and Opening a PR) gets independent scrutiny of its diff: at the Proven step in Bug fix, Feature, and Refactoring, at Compared in Perf issue, and before the reply in the others. When a pull request is the endpoint, credit an existing independent review of the current revision, or name human PR review as the scrutiny, record the revision it must cover, and report delivery as pending review. Otherwise, and whenever no pull request opens, delegate review of the diff to a subagent in the `trail-reviewer` role, with the review brief the playbook's step gives, and wait for its result before that step closes or the reply goes out. The review is one pass. Recheck only a repair of a finding that traces to a spec sentence.
 - Another review pass needs a named unresolved concern.
