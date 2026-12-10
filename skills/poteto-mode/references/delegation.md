@@ -10,7 +10,7 @@ Spawn any other delegate when separate ownership advances independent work or re
 Before each spawn, read [unattended runs](unattended.md) and carry the run's attended or unattended state into the brief. The delegate takes that state from its brief, not its own tools.
 
 **Spawn a playbook step's subagent as the `poteto-agent` agent**, written `@poteto-agent@<role>` with the step's role, unless the step names another agent. The main conversation runs the playbook itself.
-- The agent name sets the subagent's instructions. The role sets its model and effort through the models file, as the adapter's spawn steps say. When your session lists no agent of that name, spawn the default agent and open its brief with what `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/subagents.py" brief poteto-agent` prints. A `trail-reviewer` agent your session does not list is the default agent with the review brief alone.
+- The agent name sets the subagent's instructions. The role sets its model and effort through the models file, as the adapter's spawn steps say. When your session lists no agent of that name, spawn the default agent and open its brief with what `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/subagents.py" brief poteto-agent` prints. A `trail-reviewer` agent your session does not list gets the same treatment, with `brief trail-reviewer`.
 - Routed skills (`how`, `why`, `interrogate`, `swarm`) choose their own persona. Respect it.
 - For a narrow role whose output cannot land in the project, such as a judge, a reviewer, or a design runner, name the role and the files it reads in the brief, and put in it every rule from this suite it needs.
 

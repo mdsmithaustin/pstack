@@ -8,13 +8,14 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-OUTPUT = Path("skills/pstack-harness/references/subagents/roles.json")
+OUTPUT = Path("skills/poteto-mode/references/subagents/roles.json")
 ROLE_SKILLS = {
     "comment-sicko": ["how", "why"],
     "poteto-agent": ["poteto-mode", "deslop"],
+    "trail-reviewer": ["poteto-mode"],
 }
 ROLE_SIGNATURES = {"comment-sicko": "Yes... Ha ha ha... Yes!"}
-LEGACY_ALIASES = {"comment-sicko": ["Comment Sicko"]}
+LEGACY_ALIASES = {"comment-sicko": ["Comment Sicko"], "trail-reviewer": ["trail reviewer"]}
 
 
 def generate(root: Path) -> str:
@@ -64,7 +65,7 @@ def main() -> int:
         if args.check:
             if not output.is_file() or output.read_bytes() != expected.encode("utf-8"):
                 raise ValueError(f"{OUTPUT} is stale; run python3 tools/generate-subagents.py")
-            print("Subagent bundle matches both upstream agents.")
+            print("Subagent bundle matches agents/*.md.")
         else:
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(expected, encoding="utf-8")

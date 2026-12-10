@@ -80,7 +80,8 @@ def load_roles(skill_directory: Path) -> tuple[Role, ...]:
         if any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill) for skill in item["skills"]):
             raise ValueError(f"{item['id']}: invalid sibling skill name")
         aliases.update(item["aliases"])
-        roles.append(Role(item["id"], tuple(item["aliases"]), item["description"], item["body"], item["background"], tuple(item["skills"]), signature))
+        native_name = "trail reviewer" if item["id"] == "trail-reviewer" else None
+        roles.append(Role(item["id"], tuple(item["aliases"]), item["description"], item["body"], item["background"], tuple(item["skills"]), signature, native_name))
     if not {"poteto-agent", "Comment Sicko", "comment-sicko"}.issubset(aliases):
         raise ValueError("role bundle lacks required pstack aliases")
     return tuple(roles)
@@ -202,15 +203,6 @@ def inspect_native(role: Role, harness: str, directory: Path, skills_root: Path)
     else:
         status = "conflict"
     return NativeFile(path, expected, previous, status)
-
-
-def trail_reviewer(skill_directory: Path) -> Role:
-    return Role(
-        id="trail-reviewer", aliases=(), native_name="trail reviewer",
-        description="Independent read-only reviewer for a change or decision trail.",
-        body=(skill_directory / "references/subagents/trail-reviewer.md").read_text(encoding="utf-8"),
-        background=False, skills=("poteto-mode",), signature=None,
-    )
 
 
 def load_delegate(skill_directory: Path) -> str:
@@ -344,7 +336,7 @@ def main() -> int:
     rows = clauses.add_mutually_exclusive_group()
     rows.add_argument("--rows", metavar="FILE", help="Feature: the rows file a builder writes its tests from")
     rows.add_argument("--rows-review", action="store_true", help="Feature: a reviewer that writes its own rows and never sees the lead's")
-    for command in ("check", "install"):
+    for command in ("install",):
         subparser = commands.add_parser(command)
         subparser.add_argument("--harness", choices=("claude-code", "codex", "hermes"))
         scope = subparser.add_mutually_exclusive_group()
@@ -378,8 +370,8 @@ def main() -> int:
                 parser.error(f"unknown pstack persona: {args.persona}")
             sys.stdout.write(render_brief(role, skills_root))
             return 0
-        if destination and destination.harness == "codex":
-            roles += (trail_reviewer(skill_directory),)
+        if not (destination and destination.harness == "codex"):
+            roles = tuple(role for role in roles if role.id != "trail-reviewer")
         for role in roles:
             render_brief(role, skills_root)
         delegate_body = load_delegate(skill_directory)
