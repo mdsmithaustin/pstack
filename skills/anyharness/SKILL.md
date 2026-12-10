@@ -1,7 +1,7 @@
 ---
 disable-model-invocation: true
 name: anyharness
-description: Set up or check the anyharness models file, which says what model each role's subagents run on in each harness. Use for /anyharness or $anyharness.
+description: Set up or check the anyharness models file, which says what model each role's subagents run on in each harness, and check each harness's tool settings. Use for /anyharness or $anyharness.
 ---
 
 # anyharness setup
@@ -20,4 +20,7 @@ Other skills do not load this file. They load `references/harness-adapter.md` in
    - Under `## fx`, `## hermes` and `## pi`, an arm without `<provider>/` runs on whatever provider the session started on. Point out each such arm, since the model it names may not exist there.
 5. **Place Grok's effort agents.** When `grok` is installed, copy each file in `assets/grok-agents/` in this folder to `~/.grok/agents/`, creating that folder if needed. Skip a file that is already there with the same content. Grok's subagent tool has no effort setting, so the adapter spawns these agent types instead.
 6. **Check Hermes.** When `hermes` is installed, [hermes-setup.md](references/hermes-setup.md)
-7. **Reply** with the supported harnesses that are installed, the supported harnesses that are not installed, the files found or created, the lines that failed a check or that none did, the Grok agent files you placed, and what the Hermes check found.
+7. **Check each installed harness's tools.** Report each setting that is off, with the change that turns it on. Make the change only when the user agrees.
+   - Claude Code: the task tools are on when `CLAUDE_CODE_ENABLE_TODO_TOOLS` is `1` in the environment or in the `env` block of `~/.claude/settings.json`, or of the project's `.claude/settings.json` or `.claude/settings.local.json`.
+   - Codex: the plan tool is on when `config.toml` under `$CODEX_HOME` or `~/.codex/` holds `[tools.update_plan]` followed by `enabled = true`. Subagents are on when `codex features list` shows `multi_agent` or `multi_agent_v2` as `true`.
+8. **Reply** with the supported harnesses that are installed, the supported harnesses that are not installed, the files found or created, the lines that failed a check or that none did, the Grok agent files you placed, what the Hermes check found, and each harness tool setting as on or off.
