@@ -123,7 +123,7 @@ def render_brief(role: Role, skills_root: Path) -> str:
     guidance += "".join(f"{line}\n" for line in READ_RULE_PREAMBLE)
     if role.signature is None and role.native_name is None:
         guidance += f"Put the exact line `persona: {role.id}` on its own line in your first reply.\n"
-    return guidance + "\n" + role.body
+    return guidance + "\n" + role.body.replace("](../skills/", f"]({skills_root}/")
 
 
 def render_native(role: Role, harness: str, brief: str) -> bytes:
