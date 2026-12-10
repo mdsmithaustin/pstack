@@ -13,46 +13,54 @@ Once this whole entry is in your context, do not read its file again, except to 
 
 On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was cut, read the missing lines with a line range before you act.
 
-Before running plan.py, read [worklist](references/worklist.md). It names the carrier your worklist goes in.
-
-Before finishing a code change, worklist or not, run `python3 "<this skill's base directory>/scripts/preserve.py" --since <start commit>`, then the project's own test command. Restore or explain each item the script lists, per [spec rows](references/spec-rows.md#the-preserve-check).
+Before every commit of a code change, and before finishing one, worklist or not, run `python3 "<this skill's base directory>/scripts/preserve.py" --since <start commit>`, then the project's own test command. Restore or explain each item the script lists, per [spec rows](references/spec-rows.md#the-preserve-check).
 
 ## Recover after compaction or truncation
 
-When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It rebuilds the current step from the worklist with `plan.py --step`, or starts a new task once the last one finished.
+When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It finds the current step from the worklist and reads that playbook again, or starts a new task once the last one finished.
 
 ## Playbooks
 
-Match the task to a playbook below. Before task-specific work, print its plan:
+Match the task to one line below and read the playbook it links, before task-specific work. A line's link applies only when its condition is true, so one playbook loads.
 
-```sh
-python3 "<this skill's base directory>/scripts/plan.py" <file-stem> --harness <claude-code|codex|grok|hermes|other>
-```
-
-The plan is not the worklist. Create the worklist in that carrier from the plan's items, in its order. The plan names the playbook file as a link. Read it. Each link and `$name` token in a step applies when you reach that step. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the endpoint, the budget, and the run state. The in-progress item is the current step. The plan's gates at their stated times bind. So does every prohibition, authorization limit, and confidentiality rule in a step.
-- Mark a step `completed` only when its outcome holds, with the evidence in the item. If the script cannot run, copy the playbook's opening prose and then its steps as the worklist items.
-
-The endpoint the user or host states governs. Without one, the plan prints the default. When an endpoint or budget is in question, [endpoint and budget](references/endpoint.md).
-- Up to that endpoint, run the commit, push, and PR steps without being asked. In an existing repository, commit on a branch off trunk. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
-- Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
-- Another review pass needs a named unresolved concern.
-
-- **Plan only.** Use Multi-phase plan alone, even if the user steps away. `playbooks/multi-phase-plan.md`.
+- When the task is a plan only, [multi-phase-plan](playbooks/multi-phase-plan.md), alone, even if the user steps away.
 - **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. When the task matches this entry, $figure-it-out, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
-- **Investigation.** Read-only question about current code or its history: how does X work, why was Y built this way, are we sure about Z, should we do X or Y. A pull request review starts in Code review. `playbooks/investigation.md`.
-- **Code review.** Reviewing someone else's pull request, branch, or diff before it merges ("review this PR", "code review", "look over this diff"). `playbooks/code-review.md`.
-- **Bug fix.** A reported defect to reproduce, root-cause, and fix with runtime evidence. `playbooks/bug-fix.md`.
-- **Perf issue.** A measured slowness to trace and improve against a baseline. `playbooks/perf-issue.md`.
-- **Feature.** New or changed behavior, built from a named data shape. `playbooks/feature.md`.
-- **Refactoring.** A behavior-preserving change to structure or shape (rename, extract, inline, dedupe, move). `playbooks/refactoring.md`.
-- **Prototype.** A throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it instead of asking the human ("prototype", "mock it up", "try this layout", "sketch it to decide"). `playbooks/prototype.md`.
-- **Babysit.** Driving a PR or stack to merge-ready: conflicts, review threads, CI. `playbooks/babysit.md`.
-- **Shipping.** The half after Babysit. Independently verifying a green stack, then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available. `playbooks/shipping.md`.
-- **Opening a PR.** Use when the matched playbook produces a PR. `playbooks/opening-a-pr.md`.
-
-When the task is one of these, or none above fits, [more playbooks](references/playbooks.md) and match there: Research (external or dependency evidence), Hillclimb (sustained gains on one metric), Runtime forensics (a live symptom), Trace forensics (a captured profile), Visual parity, Authoring or modifying a skill, Eval (testing a skill or prompt change), Autonomous run ("run until done"), Autopilot-full and Autopilot-stack (a PR queue), Session pickup, Pause safely, Worktree and simulator cleanup.
+- When the task is an investigation, a read-only question about current code or its history (how does X work, why was Y built this way, are we sure about Z, should we do X or Y), [investigation](playbooks/investigation.md). A pull request review starts in Code review.
+- When the task is a code review, reviewing someone else's pull request, branch, or diff before it merges ("review this PR", "code review", "look over this diff"), [code-review](playbooks/code-review.md).
+- When the task is a bug fix, a reported defect to reproduce, root-cause, and fix with runtime evidence, [bug-fix](playbooks/bug-fix.md).
+- When the task is a perf issue, a measured slowness to trace and improve against a baseline, [perf-issue](playbooks/perf-issue.md).
+- When the task is a feature, new or changed behavior built from a named data shape, [feature](playbooks/feature.md).
+- When the task is a refactoring, a behavior-preserving change to structure or shape (rename, extract, inline, dedupe, move), [refactoring](playbooks/refactoring.md).
+- When the task is a prototype, a throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it instead of asking the human ("prototype", "mock it up", "try this layout", "sketch it to decide"), [prototype](playbooks/prototype.md).
+- When the task is to babysit, driving a PR or stack to merge-ready through conflicts, review threads, and CI, [babysit](playbooks/babysit.md).
+- When the task is shipping, the half after Babysit, independently verifying a green stack and then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available, [shipping](playbooks/shipping.md).
+- When the matched playbook produces a PR, [opening-a-pr](playbooks/opening-a-pr.md).
+- When the task is research, external, domain, or dependency evidence for a decision (check current support, compare documented approaches, or investigate an unfamiliar domain), [research](playbooks/research.md).
+- When the task is a hillclimb, sustained, scientific improvement of one metric against a target with before/after measurement, a decision log, and one commit per accepted win, [hillclimb](playbooks/hillclimb.md). A one-off fix is Perf issue.
+- When the task is runtime forensics, diagnosing a runtime symptom (leak, idle-CPU spin, glitch) from live instrumentation, [runtime-forensics](playbooks/runtime-forensics.md). The deliverable is a diagnosis, not a fix.
+- When the task is trace forensics, diagnosing a captured profiling artifact (cpuprofile, trace, spindump, heap snapshot) handed to you after the fact, [trace-forensics](playbooks/trace-forensics.md). The deliverable is a diagnosis, not a fix.
+- When the task is visual parity, pixel-exact UI equivalence when matching two implementations or migrating a styling system, [visual-parity](playbooks/visual-parity.md).
+- When the task is authoring or modifying a skill, writing or editing a SKILL.md, [authoring-a-skill](playbooks/authoring-a-skill.md).
+- When the task is an eval, testing how a skill, structure, or prompt change affects agent behavior before promoting it, [eval](playbooks/eval.md).
+- When the task is an autonomous run, a long task to drive to completion without stopping ("run until done", "/loop until X") while the user stays in the conversation, [autonomous-run](playbooks/autonomous-run.md). When the user steps away ("im stepping away", "going to bed") or the work is program-scale (multi-day, many PRs, many subagents), $figure-it-out instead, which designs the run's phases.
+- When the task is Autopilot-full, a queue of independent PRs run to merged with full autonomy, where one owner per PR carries build through merge and the root swarm-verifies each PR before its owner merges ("autopilot this queue", "full autopilot", one-owner-per-PR programs), [autopilot-full](playbooks/autopilot-full.md).
+- When the task is Autopilot-stack, a queue of PRs built and verified with full autonomy and then handed to the operator to land ("autopilot-stack", "autopilot, don't merge", "stack them, don't ship", "build the stack, I'll land it"), [autopilot-stack](playbooks/autopilot-stack.md).
+- When the task is a session pickup, resuming or taking over a prior agent's in-flight work from a transcript, cloud-agent URL, or pushed branch, [session-pickup](playbooks/session-pickup.md).
+- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a CLI restart, or imminent context compaction, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup.
+- When the task is worktree and simulator cleanup, reclaiming local disk by pruning merged or abandoned git worktrees and stale iOS simulators ("what's using my disk", "clean up worktrees", "prune safe-to-prune worktrees", "free up space", "delete old simulators"), [worktree-cleanup](playbooks/worktree-cleanup.md).
 
 When no bundled playbook fits, $figure-it-out.
+
+Create the worklist from the playbook's steps, in their order, in the carrier [worklist](references/worklist.md) names: an opening item, then one item per step named by the step's bold outcome, then the reply its **Reply** line describes. Each link and `$name` token in a step applies when you reach that step. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the endpoint, the budget, which is what would make you change approach, such as two failed attempts on one premise, and whether the run is attended or unattended. Keep the playbook's opening prose with that item. The in-progress item is the current step.
+- Mark a step `completed` only when its outcome holds, with the evidence in the item.
+- In Feature, Bug fix, Refactoring, Investigation, Research, Code review, Prototype, Perf issue, Hillclimb, Runtime forensics, and Trace forensics, each step's bold outcome and its defining sentence bind. The step's other sentences are a default route, and another route that reaches the outcome with evidence is fine. Follow every other playbook's steps as written. Every prohibition, authorization limit, and confidentiality rule in a step binds in all of them.
+
+The endpoint the user or host states governs. When none is stated, or an endpoint or budget is in question, [endpoint and budget](references/endpoint.md).
+- Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
+- Before the first commit, record in the opening item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
+- Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
+- A playbook that changes code (Bug fix, Feature, Refactoring, Perf issue, Hillclimb, Visual parity, Authoring a skill, Babysit, Autonomous run, and Opening a PR) gets independent scrutiny of its diff: at the Proven step in Bug fix, Feature, and Refactoring, at Compared in Perf issue, and before the reply in the others. When a pull request is the endpoint, credit an existing independent review of the current revision, or name human PR review as the scrutiny, record the revision it must cover, and report delivery as pending review. Otherwise, and whenever no pull request opens, delegate review of the diff to a subagent in the `trail reviewer` role, with the review brief the playbook's step gives, and wait for its result before that step closes or the reply goes out. The review is one pass. Recheck only a repair of a finding that traces to a spec sentence.
+- Another review pass needs a named unresolved concern.
 
 ## Apply the mode
 
