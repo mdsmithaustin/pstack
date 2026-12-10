@@ -124,6 +124,9 @@ def render_brief(role: Role, skills_root: Path) -> str:
         + json.dumps(str(skills_root), ensure_ascii=False) + ".\n"
     )
     guidance += "".join(f"- {name}: {json.dumps(str(path), ensure_ascii=False)}\n" for name, path in zip(role.skills, paths))
+    adapter = skills_root / "anyharness/references/harness-adapter.md"
+    guidance += (f"Before continuing, read [harness-adapter.md]({adapter}) if it is not already in this conversation, "
+                 "then apply it fresh for this invocation.\n")
     guidance += "".join(f"{line}\n" for line in READ_RULE_PREAMBLE)
     if role.signature is None and role.native_name is None:
         guidance += f"Put the exact line `persona: {role.id}` on its own line in your first reply.\n"
