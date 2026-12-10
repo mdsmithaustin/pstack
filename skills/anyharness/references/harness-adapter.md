@@ -53,7 +53,7 @@ When neither file has a line for the role, use the `default:` line the same way.
 To spawn a defined `arm` use its <provider>, <model> and <effort> with the first matching mechanism:
 
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
-   - Pass the arm's model and effort in the call. Grok's tool takes neither. There, when the arm's model is the one your session is on, pass the agent type `anyharness-<effort>`, such as `anyharness-high`. For any other model, run the `grok` command under **Subprocess lines**.
+   - Put the arm's model and effort in the spawn call itself, every time, even when the call also names an agent type. An agent type does not carry them. Grok's tool takes neither. There, when the arm's model is the one your session is on, pass the agent type `anyharness-<effort>`, such as `anyharness-high`. For any other model, run the `grok` command under **Subprocess lines**.
    - In hermes, every arm that names a provider is also the name of a model route. Pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task in `delegate_task`.
 2. Your harness connects to several providers (fx, hermes, pi) and has this one configured → stay in your harness and pass <provider> as the model provider: its native delegation tool when that takes a provider, otherwise its own command under **Subprocess lines**.
 3. <provider> matches a CLI on this machine (`claude`, `codex`, `grok`) → run that CLI as a subprocess with its command under **Subprocess lines**.
