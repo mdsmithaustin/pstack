@@ -10,15 +10,7 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Once this whole entry is in your context, do not read its file again, except to recover.
-
-On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was cut, read the missing lines with a line range before you act.
-
-Before every commit of a code change, and before finishing one, worklist or not, run `python3 "<this skill's base directory>/scripts/preserve.py" --since <start commit>`, then the project's own test command. Restore or explain each item the script lists, per [spec rows](references/spec-rows.md#the-preserve-check).
-
-## Recover after compaction or truncation
-
-When your context holds a summary of earlier work or a truncation notice, follow [recovery](references/recovery.md) before any action other than reading files. It finds the current step from the worklist and reads that playbook again, or starts a new task once the last one finished.
+Once this whole entry is in your context, do not read its file again.
 
 ## Playbooks
 
