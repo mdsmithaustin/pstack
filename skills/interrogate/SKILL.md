@@ -12,17 +12,15 @@ Adversaries try to break a change or a design. A finding survives only when a ru
 
 ## Frame
 
-The scope is what the user names. Otherwise it is the branch diff from its merge base with the base branch, through the working tree. State the intent. $in-your-own-words. Take the intent from the user's message, the commits, and the PR description. Ask the user when the intent is unclear.
+The scope is what the user names. Otherwise it is the branch diff from its merge base with the base branch, through the working tree. State the intent with $in-your-own-words, from the user's message, the commits, and the PR description. Ask the user when the intent is unclear.
 
 ## Fan out
 
-$arena. Run its Phase A steps 3 and 4 and its Phase B, with four changes. Use the `interrogate reviewers` role in place of `arena runners`, one adversary per entry. Its default is one each on `fable`, `opus`, `sonnet`. Label the adversaries Adversary A, B, and so on to match the entry count, and put each label in its brief, so arms stay distinct when they share a model. Copy the scope's uncommitted changes into each worktree. Spawn each adversary as `general-purpose`. In place of the arena task and rationale, give each adversary the scope, the intent, and this brief:
+Run Phase A step 3 and Phase B of $arena, with three changes. Spawn @default@interrogate reviewers in place of the arena runners. Copy the scope's uncommitted changes into each worktree. In place of the arena task and rationale, give each adversary the scope, the intent, and this brief:
 
 > Break this change. Prove each finding with a run against the real code, such as a failing test, a repro script, or command output that shows the wrong behavior. For a design or plan, run a prototype or probe the current tree. Keep repros in your own worktree. Report each finding with a title, the exact command, the output it printed, and the output the intent requires. Leave out anything you did not run. That covers style, naming, structure, and risks that need a future change to matter. No findings is a valid result.
 
 When the scope's context declares threats, add each declared threat to the brief and ask the adversaries to break its mitigation.
-
-If a spawn rejects a default entry, also open a separate PR to update this step's default and `skills/anyharness/examples/anyharness-models.md` in the pstack repository. Do not block the review on the slug issue. Never treat an alias entry as a rejected slug.
 
 ## Verify
 
