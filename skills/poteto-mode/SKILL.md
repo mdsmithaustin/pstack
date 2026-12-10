@@ -10,8 +10,6 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Once this whole entry is in your context, do not read its file again.
-
 ## Playbooks
 
 Match the task to one line below and read the playbook it links, before task-specific work. A line's link applies only when its condition is true, so one playbook loads.
