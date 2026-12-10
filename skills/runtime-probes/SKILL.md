@@ -7,7 +7,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Runtime probes
 
-The twin of the **spec-probes** skill on the other side of the code. That one probes a requirement before anything runs. This one probes a running system or prepares a bounded runtime handoff when the target is not yet reachable.
+The twin of the spec-probes skill on the other side of the code. That one probes a requirement before anything runs. This one probes a running system or prepares a bounded runtime handoff when the target is not yet reachable.
 
 Two failure modes shape the design. An unbounded probe run burns budget and returns noise. A promoted finding no caller can reach wastes a maintainer's day. Pass 1 bounds the search. Pass 2 bounds what escapes it.
 
@@ -17,7 +17,7 @@ Name the scope, the surface, and the stop predicate, in that order.
 
 **Scope.** A PR diff, one feature, or a whole product. For a diff, $blast-radius for the change map, and probe what it names rather than re-deriving it.
 
-**Surface.** Probes run against the real thing through the project's `verify-<app>` driver, which the **create-verification-skill** skill builds when the project has none. If that driver is absent, report the required verification surface as a blocker instead of inventing another route. A probe that never reached the running surface is `not run`, never a pass.
+**Surface.** Probes run against the real thing through the project's `verify-<app>` driver, which the create-verification-skill skill builds when the project has none. If that driver is absent, report the required verification surface as a blocker instead of inventing another route. A probe that never reached the running surface is `not run`, never a pass.
 
 **Stop predicate.** Bound execution before it starts. Open-ended live exploration needs a task- or project-supplied budget and consequence floor. Report those two limits separately, preserving supplied values and naming either one that is absent.
 - A caller-supplied finite action list is already bounded when its invocation count and termination condition or timeout are explicit. Never treat probes you selected or their count as a task-supplied budget, invocation limit, or finite authorization; a plan cannot supply its own execution limits.
@@ -54,7 +54,7 @@ During executed runtime work, an entry point with no matching shape gets one sof
 
 ## Pass 2: promote
 
-Every finding is a hypothesis. Judge each in a @default@judgment and prose spawn. A finding promotes only when all three hold.
+Every finding is a hypothesis. Judge each in a @default@judgment-and-prose spawn. A finding promotes only when all three hold.
 
 1. **It reproduces.** For live work, the harness replays it from a clean start and it fails again. For a disposition-only task, task-supplied completed observations are the execution evidence the task authorizes; do not demand a replay the task forbids. A finding with neither a clean replay nor supplied completed evidence does not promote.
 2. **A real caller can reach it.** Name the caller and the path from a real entry point to the failure. A supplied source statement that maps the executed driver or operation to that caller path is reachability evidence; do not require the probe to invoke the real entry point again or ask the maintainer to reconfirm a mapping the source already states. Strict reachability still means a defect behind a guard no caller gets past does not promote. Escalate when the source leaves the caller mapping or an applicable guard unresolved, not when it states the mapping directly.
@@ -67,7 +67,7 @@ Each finding ends the run in exactly one state.
 - **promoted** (`fix`): it clears all three conditions. It earns a regression test and a row in the issue list.
 - **dismissed** (`dismiss`), with a reason. "Unreachable, the one caller validates this field against a bounded enum" is valid. Silence is not.
 - **gap**: it reproduces but fails condition 2, and the row names the guard that makes it unreachable. Strict reachability buys a finding list nobody has to re-litigate. It costs you this row. Delete that guard later and the gap goes live, so the guard's name is the whole value of keeping the row. This state is produced by condition 2, not by the rubric, so it carries no rubric tag.
-- **escalated** (`ask`): you cannot settle condition 2 or 3 yourself, and the finding touches security, privacy, auth, billing, data retention, or a permission boundary. Ask the user. Never spend an unsure call on a dismissal in those categories, which is that rubric's own standing rule. The run ends here for that finding, not the finding itself. Once the answer comes back it becomes promoted, dismissed, or a gap.
+- **escalated** (`ask`): you cannot settle condition 2 or 3 yourself, and the finding touches security, privacy, auth, billing, data retention, or a permission boundary. %ask the user. Never spend an unsure call on a dismissal in those categories, which is that rubric's own standing rule. The run ends here for that finding, not the finding itself. Once the answer comes back it becomes promoted, dismissed, or a gap.
 
 ## Residue
 

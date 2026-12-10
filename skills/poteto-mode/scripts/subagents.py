@@ -80,7 +80,7 @@ def load_roles(skill_directory: Path) -> tuple[Role, ...]:
         if any(not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", skill) for skill in item["skills"]):
             raise ValueError(f"{item['id']}: invalid sibling skill name")
         aliases.update(item["aliases"])
-        native_name = "trail reviewer" if item["id"] == "trail-reviewer" else None
+        native_name = "trail-reviewer" if item["id"] == "trail-reviewer" else None
         roles.append(Role(item["id"], tuple(item["aliases"]), item["description"], item["body"], item["background"], tuple(item["skills"]), signature, native_name))
     if not {"poteto-agent", "Comment Sicko", "comment-sicko"}.issubset(aliases):
         raise ValueError("role bundle lacks required pstack aliases")
@@ -309,7 +309,7 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
             lines.append("The project has no repository trunk yet, so commit on its first branch.")
         lines.append("Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.")
         lines.append("Before every commit, run the project's own test command and return its output for each commit.")
-        lines.append(f"Complete deslop's Before each commit check, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return one evidence reference for each checked scope.")
+        lines.append(f"Run deslop, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return its report.")
         if args.failing_test_first:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
         else:

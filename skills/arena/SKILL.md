@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Arena
 
-List one worklist entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
+List one %worklist entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 ## Phase A: Frame
 
@@ -20,13 +20,13 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 ## Phase B: Fan out
 
-Spawn @default@arena runners in one message, each with the task, the path to the shared grounding, its own output path, and instructions to produce the artifact and a short rationale naming the alternatives it considered and what it rejected. Send a running runner or judge only a correction to the source or scope or a stop order, never your tests, reading, or pick. If the question changes, reframe and re-run. Spawn more for multiple design directions.
+Spawn @default@arena-runners in one message, each with the task, the path to the shared grounding, its own output path, and instructions to produce the artifact and a short rationale naming the alternatives it considered and what it rejected. Send a running runner or judge only a correction to the source or scope or a stop order, never your tests, reading, or pick. If the question changes, reframe and re-run. Spawn more for multiple design directions.
 
 If a candidate produces no output, proceed with N-1 and note the dropout.
 
 ## Phase C: Cross-judge
 
-After all Phase B candidates complete, spawn one read-only judge from @default@arena cross-judge pool, using only the first arm whose model differs from yours. If none differs, skip the judge and say so. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
+After all Phase B candidates complete, spawn one read-only judge from @default@arena-cross-judge-pool, using only the first arm whose model differs from yours. If none differs, skip the judge and say so. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
 
 ## Phase D: Pick a base
 

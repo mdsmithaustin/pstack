@@ -68,14 +68,14 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn @trail-reviewer@trail reviewer, a reviewer on another vendor's model than the one that did the work. When your session lists no agent named `trail-reviewer`, spawn the default agent and open its brief with what `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief trail-reviewer` prints. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
+Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. When your session lists no agent named `trail-reviewer`, spawn the default agent and open its brief with what `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief trail-reviewer` prints. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.
 - Choices that look risky in hindsight (premature, scope-creeping, papering over a symptom).
 - Gaps the user would otherwise miss on a casual skim.
 
-Every reply for a run that produced a trail ends with an "Attention" section. Lead with the reviewer's model and effort on its own line (`reviewed by <model>@<effort>`, and the role it came from when it was not `trail reviewer`), then list unresolved material flags with pointers to specific rows or moments. "No flags" is a valid value. The model name is not.
+Every reply for a run that produced a trail ends with an "Attention" section. Lead with the reviewer's model and effort on its own line (`reviewed by <model>@<effort>`, and the role it came from when it was not `trail-reviewer`), then list unresolved material flags with pointers to specific rows or moments. "No flags" is a valid value. The model name is not.
 
 ## Reviewing the trail
 

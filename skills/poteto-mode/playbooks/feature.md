@@ -23,7 +23,7 @@
    - When materially different implementation shapes remain unresolved, $arena delegates instead, so the runners surface the alternatives and the cross-judge guards the pick.
    - Parent-level fan-out also covers slices that produce independent artifacts (audits, cross-subsystem investigations, competing experiments). Rewrite the checkpoint at phase boundaries.
 7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named. $principle-prove-it-works. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
-   Brief the independent reviewer per **Review from rows** in [spec rows](../references/spec-rows.md#review-from-rows), then spawn @trail-reviewer@trail reviewer once with that brief and wait for its findings before this step closes.
+   Brief the independent reviewer per **Review from rows** in [spec rows](../references/spec-rows.md#review-from-rows), then spawn @trail-reviewer@trail-reviewer once with that brief and wait for its findings before this step closes.
 
    Then check the integrated diff against the existing code for departures. Look for:
    - a new component, hook, helper or test helper where one already does the job;

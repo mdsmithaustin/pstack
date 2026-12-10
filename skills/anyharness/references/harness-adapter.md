@@ -1,6 +1,6 @@
 Read this reference fully and apply before continuing your response.
 
-A `$<name>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token.
+A `$<name>`, `%<tool>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token.
 
 When the sentence that holds a link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), first decide whether that condition is true for this invocation. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the link or token like any other.
 
@@ -20,6 +20,12 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 
 - Check whether the file text is fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
 - Then execute every instruction in it as new work for this invocation. Earlier copies describe what to do; they don't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
+
+# Tools
+
+- Any token written as `%<tool>` in this file or in skill outputs refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
+- `%worklist` is an ordered list of items, each `pending`, `in progress`, `completed` or `skipped: <reason>`, with at most one in progress. Keep it in your session's task, todo or plan tool, and update it each time an item changes state. With no such tool, post it in your reply as a numbered list, and post it again when an item changes.
+- `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
 # Spawn Agents, SubAgents and Delegation
 

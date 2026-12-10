@@ -12,7 +12,7 @@ When the task matches no playbook, design one. The deliverable before any code i
 
 ## Start
 
-Open a worklist whose first item is to read the Principles section of the **poteto-mode** skill. Record the start commit, the endpoint, the budget, and the run state in that item, as the poteto-mode opening item does. Then add the phases below as items.
+Open a %worklist whose first item is to read the Principles section of the poteto-mode skill. Record the start commit, the endpoint, the budget, and the run state in that item, as the poteto-mode opening item does. Then add the phases below as items.
 
 ## Phase A: Frame
 

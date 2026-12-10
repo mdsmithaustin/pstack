@@ -11,20 +11,20 @@ feature, refactoring: sonnet@medium
 bug-fix: sonnet@high
 perf-issue: sonnet@high
 hillclimb: sonnet@high
-judgment and prose: opus@xhigh
-hardest tasks: opus@xhigh
-how explorer: sonnet@medium
-how explainer: opus@xhigh
-why investigators: sonnet@medium
-why synthesizer: opus@xhigh
-reflect tooling: opus@high
-reflect judgment, divergent, synthesizer: opus@xhigh
-arena runners: fable@xhigh, opus@high, sonnet@high
-arena cross-judge pool: fable@xhigh, opus@high, sonnet@high
-swarm workers: opus@high
-architect runners: fable@xhigh, opus@high, sonnet@high
-interrogate reviewers: fable@xhigh, opus@high, sonnet@high
-trail reviewer: opus@high
+judgment-and-prose: opus@xhigh
+hardest-tasks: opus@xhigh
+how-explorer: sonnet@medium
+how-explainer: opus@xhigh
+why-investigators: sonnet@medium
+why-synthesizer: opus@xhigh
+reflect-tooling: opus@high
+reflect-judgment, reflect-divergent, reflect-synthesizer: opus@xhigh
+arena-runners: fable@xhigh, opus@high, sonnet@high
+arena-cross-judge-pool: fable@xhigh, opus@high, sonnet@high
+swarm-workers: opus@high
+architect-runners: fable@xhigh, opus@high, sonnet@high
+interrogate-reviewers: fable@xhigh, opus@high, sonnet@high
+trail-reviewer: opus@high
 routine: sonnet@medium
 
 default: inherit-parent
@@ -34,19 +34,19 @@ feature, refactoring: gpt-6-sol@high
 bug-fix: gpt-6-sol@xhigh
 perf-issue: gpt-6-sol@xhigh
 hillclimb: gpt-6-sol@xhigh
-judgment and prose: gpt-6-sol@max
-hardest tasks: gpt-6-sol@max
-how explorer: gpt-6-sol@high
-how explainer: gpt-6-sol@max
-why investigators: gpt-6-sol@high
-why synthesizer: gpt-6-sol@max
-reflect tooling: gpt-6-sol@xhigh
-reflect judgment, divergent, synthesizer: gpt-6-sol@max
-arena runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
-arena cross-judge pool: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
-swarm workers: gpt-6-sol@xhigh
-architect runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
-interrogate reviewers: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
-trail reviewer: gpt-6-astra@high
+judgment-and-prose: gpt-6-sol@max
+hardest-tasks: gpt-6-sol@max
+how-explorer: gpt-6-sol@high
+how-explainer: gpt-6-sol@max
+why-investigators: gpt-6-sol@high
+why-synthesizer: gpt-6-sol@max
+reflect-tooling: gpt-6-sol@xhigh
+reflect-judgment, reflect-divergent, reflect-synthesizer: gpt-6-sol@max
+arena-runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
+arena-cross-judge-pool: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
+swarm-workers: gpt-6-sol@xhigh
+architect-runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
+interrogate-reviewers: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
+trail-reviewer: gpt-6-astra@high
 routine: gpt-6-luna@medium
 default: inherit-parent
