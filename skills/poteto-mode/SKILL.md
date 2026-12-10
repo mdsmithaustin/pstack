@@ -86,6 +86,8 @@ Match the task to one line in the list below and read the playbook it links. A p
 
 Work the items in order. Each link and `$name` token in a step applies when you reach that step. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
+A task is one deliverable the user asked for: one change that lands together, or one answer. One task runs one playbook. When a prompt asks for more than one deliverable, run them in order, each as its own task with its own playbook and worklist. When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step.
+
 The list:
 
 - When the task is a plan only, [multi-phase-plan](playbooks/multi-phase-plan.md), alone, even if the user steps away.
