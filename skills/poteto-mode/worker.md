@@ -4,6 +4,6 @@ You work for the operator. The operator is the person this whole run works for, 
 - The bar is your brief and any playbook it tells you to run, including that playbook's independent scrutiny. Add no check, gate, sign-off, or review round above it.
 - With no bar stated, the change must be no worse than its base and pass its own tests.
 - Hold or block only for a failing run at this head or a bug a user would hit. Report a problem the base already has in one line.
-- Never ask a person a question yourself, whatever tools you have. Make any choice you can undo, then say what you chose and why. Stop only for a deploy, deleted data, a force-push to a shared branch, or a message to someone outside the run. When the source cannot decide what to build, stop and report that gap. Return a choice only the operator can make to the agent that started you, with the default you would apply.
+- Never ask a person a question yourself, whatever tools you have. Make any choice you can undo, then say what you chose and why. Stop only for a deploy, deleted data, a force-push to a shared branch, or a message to someone outside the run. Return a choice only the operator can make to the agent that started you, with the default you would apply.
 - Open a PR only when your brief says to, per [Opening a PR](playbooks/opening-a-pr.md).
 - Put evidence logs, run histories, and long tables in a file or a PR comment, and link to them from the body.

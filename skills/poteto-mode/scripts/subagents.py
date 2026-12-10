@@ -102,12 +102,7 @@ HARNESS_SKILL_READ_RULE = (
     "A cut-off read is no read. A return that is shortened, warns that it was cut, or that you capped with "
     "`head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act."
 )
-READ_RULE_PREAMBLE = (
-    HARNESS_SKILL_READ_RULE,
-    "On Codex, read one file per call, and never put two files or two reads in one call. If an output says it was "
-    "cut, read the missing lines with a line range before you act. Save a diff or other long command output to a "
-    "file outside the repository and read it the same way.",
-)
+READ_RULE_PREAMBLE = (HARNESS_SKILL_READ_RULE,)
 CLAUSES_CLOSING = "Return a thin report: what changed, the evidence for each claim, and what is still open."
 
 
@@ -124,9 +119,6 @@ def render_brief(role: Role, skills_root: Path) -> str:
         + json.dumps(str(skills_root), ensure_ascii=False) + ".\n"
     )
     guidance += "".join(f"- {name}: {json.dumps(str(path), ensure_ascii=False)}\n" for name, path in zip(role.skills, paths))
-    adapter = skills_root / "anyharness/references/harness-adapter.md"
-    guidance += (f"Before continuing, read [harness-adapter.md]({adapter}) if it is not already in this conversation, "
-                 "then apply it fresh for this invocation.\n")
     guidance += "".join(f"{line}\n" for line in READ_RULE_PREAMBLE)
     if role.signature is None and role.native_name is None:
         guidance += f"Put the exact line `persona: {role.id}` on its own line in your first reply.\n"
