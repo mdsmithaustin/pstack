@@ -15,7 +15,7 @@ Two failure modes shape the design. An unbounded probe run burns budget and retu
 
 Name the scope, the surface, and the stop predicate, in that order.
 
-**Scope.** A PR diff, one feature, or a whole product. For a diff, call the Skill tool with `blast-radius` for the change map, and probe what it names rather than re-deriving it.
+**Scope.** A PR diff, one feature, or a whole product. For a diff, $blast-radius for the change map, and probe what it names rather than re-deriving it.
 
 **Surface.** Probes run against the real thing through the project's `verify-<app>` driver, which the **create-verification-skill** skill builds when the project has none. If that driver is absent, report the required verification surface as a blocker instead of inventing another route. A probe that never reached the running surface is `not run`, never a pass.
 
@@ -25,7 +25,7 @@ Name the scope, the surface, and the stop predicate, in that order.
 - A plan for an unavailable runtime may proceed, but it must say which execution limits are still absent.
 - The budget caps the search; the consequence floor defines which effects merit continued investigation and promotion. When a loop-governance suite is installed, hand it the outer loop and keep this skill as the method that loop runs.
 
-Keep one runtime-probes-owned record outside the tree, with one row per probe. Each row names the entry point, category, probe, status, and either its observation and evidence IDs or the reason it did not run. A completed invocation needs its own evidence ID; a count is not evidence. If writes are forbidden, keep the same facts in the reply instead of creating the file. Call the Skill tool with `show-me-your-work` separately for its decision log.
+Keep one runtime-probes-owned record outside the tree, with one row per probe. Each row names the entry point, category, probe, status, and either its observation and evidence IDs or the reason it did not run. A completed invocation needs its own evidence ID; a count is not evidence. If writes are forbidden, keep the same facts in the reply instead of creating the file. $show-me-your-work separately for its decision log.
 
 ## Pass 1: probe
 
@@ -46,7 +46,7 @@ After a task-supplied finite work unit, disposition only the supplied work. Trea
 | Dependency slowness | `boundary`, `resource` | What happens when a call takes ten seconds instead of ten milliseconds? |
 | Concurrent actors | `concurrency`, `state` | What happens when two actors touch the same record, file, or key at once? |
 
-For an open-ended run, call the Skill tool with `swarm` to fan the probes out, partitioned by entry point. That skill resolves its own worker model and effort, so do not restate the choice here. Workers report `PASS`, `ISSUES`, or `BLOCKED` with evidence, which is swarm's own contract. Do not mint a second one.
+For an open-ended run, $swarm to fan the probes out, partitioned by entry point. That skill resolves its own worker model and effort, so do not restate the choice here. Workers report `PASS`, `ISSUES`, or `BLOCKED` with evidence, which is swarm's own contract. Do not mint a second one.
 
 For caller-supplied finite work, run only the supplied effectful actions and preserve their order and meaning. Read-only inspection of supplied files is allowed, but it is not probe evidence and cannot expand scope, add a replay, or support an adjacent disposition. Unless concurrency is explicit, issue one action, observe its result, then decide whether the next action remains authorized. A literal command is the entire invocation, not a prefix: run it as written, once. If its required execution context is unavailable, report the blocker instead of trying a wrapper, substitute, or retry. Record each invocation separately.
 
@@ -73,8 +73,8 @@ Each finding ends the run in exactly one state.
 
 After an executed run, the probe harness is the artifact. Commit it when the task authorizes repository changes so a reviewer can rerun it. For plan-only, unavailable, or read-only work, do not create or commit a harness; leave the bounded handoff in `findings.tsv` unless file changes are forbidden.
 
-With explicit authority to add regression coverage, call the Skill tool with `poteto-tdd`. Each promoted finding becomes one failing test staged before its fix. With explicit authority to implement the fix, run the Bug fix playbook (`../poteto-mode/playbooks/bug-fix.md`), one finding at a time. Do not stage a test or begin a fix without that authority, and do not batch fixes into one commit.
+With explicit authority to add regression coverage, $poteto-tdd. Each promoted finding becomes one failing test staged before its fix. With explicit authority to implement the fix, run the Bug fix playbook (`../poteto-mode/playbooks/bug-fix.md`), one finding at a time. Do not stage a test or begin a fix without that authority, and do not batch fixes into one commit.
 
-A promoted test asserts an invariant, not a transcript. "Rejects a quantity below zero" survives a refactor. "Returns this exact error string for this exact byte sequence" does not. Call the Skill tool with `verify-commands` on every promoted test before it lands, because a generated test that passes green while measuring nothing is worse than no test at all.
+A promoted test asserts an invariant, not a transcript. "Rejects a quantity below zero" survives a refactor. "Returns this exact error string for this exact byte sequence" does not. $verify-commands on every promoted test before it lands, because a generated test that passes green while measuring nothing is worse than no test at all.
 
 Report the scope, surface, stop condition, work performed or left `not run`, evidence IDs, and final dispositions. When neither executed nor task-supplied completed evidence exists, report the blocker and missing facts without claiming a pass, finding, reproduction, or Pass 2 outcome. Name whether the probe record was written or kept inline.
