@@ -42,11 +42,13 @@ Match the task to one line below and read the playbook it links, before task-spe
 
 When no bundled playbook fits, $figure-it-out.
 
-Create the worklist from the playbook's steps, in their order, in the carrier [worklist](references/worklist.md) names: an opening item, then one item per step named by the step's bold outcome, then the reply its **Reply** line describes. Each link and `$name` token in a step applies when you reach that step. The opening item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), the endpoint, the budget, which is what would make you change approach, such as two failed attempts on one premise, and whether the run is attended or unattended. Keep the playbook's opening prose with that item. The in-progress item is the current step.
-- Mark a step `completed` only when its outcome holds, with the evidence in the item.
-- In Feature, Bug fix, Refactoring, Investigation, Research, Code review, Prototype, Perf issue, Hillclimb, Runtime forensics, and Trace forensics, each step's bold outcome and its defining sentence bind. The step's other sentences are a default route, and another route that reaches the outcome with evidence is fine. Follow every other playbook's steps as written. Every prohibition, authorization limit, and confidentiality rule in a step binds in all of them.
+## Using a playbook
 
-The endpoint the user or host states governs. When none is stated, or an endpoint or budget is in question, [endpoint and budget](references/endpoint.md).
+- Create the worklist in the carrier [worklist](references/worklist.md) names: an opening item that records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint, then one item per playbook step, in the playbook's order. The in-progress item is the current step.
+- Each link and `$name` token in a step applies when you reach that step.
+- Mark a step `completed` only when its outcome holds, with the evidence in the item.
+
+When no endpoint is stated, [endpoint and budget](references/endpoint.md).
 - Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
 - Before the first commit, record in the opening item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
@@ -65,7 +67,46 @@ The Principles section below grounds every trigger. Name each principle that cha
 
 ## Principles
 
-Load each skill a `$name` token names yourself, even when the listing shows only the name. When you are about to make a design or scope decision, [principles](references/principles.md) for each leaf's trigger. When you apply a principle, load its leaf skill the way the adapter loads a `$name` token.
+Each line's skill loads only when its condition is true.
+
+**Core**
+
+- When you refactor, size a diff, or are tempted to add abstractions, layers, or signal threading, $principle-laziness-protocol. Bias to deletion and the smallest change that solves the problem.
+- When you are about to write logic, $principle-foundational-thinking. Core types and data structures, scaffold-vs-feature sequencing, what concurrent actors share.
+- When a new requirement lands in an existing design, $principle-redesign-from-first-principles. Redesign as if it had been foundational from day one.
+- When two or more fixes that share one premise have failed the same gate, $principle-attack-the-premise. Write the premise down and test it directly before you write another fix that assumes it.
+- When you sequence an addition, refactor, or rewrite, $principle-subtract-before-you-add. Remove dead weight first, then build on the simpler base.
+- When you review or shape code that's hard to trace, $principle-minimize-reader-load. Count layers and hidden state, collapse one-caller wrappers, shrink mutable scope.
+- When you plan a rewrite or migration with explicit phase boundaries, $principle-outcome-oriented-execution. Converge on the target architecture, don't preserve throwaway compatibility states.
+- When you face a product, UX, or feature-scope tradeoff, $principle-experience-first. Choose user delight over implementation convenience.
+- When a novel interaction or architectural decision has no precedent, $principle-exhaust-the-design-space. Build 2-3 competing prototypes and compare before committing.
+- When the work is non-trivial, $principle-build-the-lever. Build the tool that does or proves it (codemod, script, generator), not by hand. The tool is the artifact a reviewer reruns.
+
+**Architecture**
+
+- When you write stateful logic, or code that branches a lot or repeats a shape assumption across files, $principle-model-the-domain. Encode the domain in a structure (state machine, typed model, table or registry, reducer, boundary, the right collection) instead of scattered conditionals.
+- When you wire validation, error handling, or framework adapters, $principle-boundary-discipline. Guards at system boundaries, trust internal types, keep business logic pure.
+- When you design types or a signature in any typed language, $principle-type-system-discipline. Make illegal states unrepresentable, brand primitives, parse external data at boundaries.
+- When you design commands, lifecycle steps, or loops that run amid crashes and retries, $principle-make-operations-idempotent. Converge to the same end state.
+- When you introduce a new internal API while old callers exist, $principle-migrate-callers-then-delete-legacy-apis. Migrate and delete in one wave.
+- When concurrent actors might write the same file, branch, key, or object, $principle-separate-before-serializing-shared-state. Eliminate the sharing first.
+
+**Verification**
+
+- When a task is done and you are about to declare it so, $principle-prove-it-works. Verify against the real artifact, not a proxy or "it compiles".
+- When you debug, $principle-fix-root-causes. Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate.
+- When the work has several steps (sweeps, migrations, runs of similar edits), or you stack commits and PRs, $principle-sequence-verifiable-units. Break work into small units that each end in a check, verify each before the next, and order delivery so the sequence proves itself.
+- When you write, change, or keep a test, $principle-test-behavior-not-implementation. Assert what the code's users can observe, so the test fails when that behavior breaks and keeps passing when only the internals change.
+- When you are about to measure, or to trust, report, or act on a number you measured (a speedup, a regression, a throughput, a latency, or an eval result), $principle-explain-the-number. Find what limits it, and rule out that it measured something other than the work you think.
+
+**Delegation**
+
+- When context fills up (large outputs, long files, repeated reads, fan-out planning), $principle-guard-the-context-window. Route bulk to subagents, keep summaries in the main thread.
+- When you are tempted to ask "should I do X?" on reversible work, $principle-never-block-on-the-human. Proceed, present the result, let the human course-correct.
+
+**Meta**
+
+- When you catch yourself writing the same instruction a second time, $principle-encode-lessons-in-structure. Encode it as a lint, metadata flag, runtime check, or script instead of more text.
 
 ## Autonomy
 

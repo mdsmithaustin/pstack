@@ -30,7 +30,6 @@ SHIPPED = ("skills", "agents")
 TEXT = {".md", ".json", ".py", ".ts", ".mjs", ".sh", ".yaml", ".yml", ".toml", ".txt"}
 LISTINGS = {
     "skills/setup-pstack/scripts/skill-listing.py",
-    "skills/poteto-mode/references/principles.md",
     "skills/poteto-help/SKILL.md",
     "skills/poteto-help/references/recipes.md",
 }

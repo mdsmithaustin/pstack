@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Test Behavior, Not Implementation
 
-A test is a claim about what users of the code can observe through its interface: return values, errors, state they can read back, and effects on outside systems. Private helpers, internal call order, and intermediate data are implementation.
+A test is a claim about what users of the code can observe through its interface: return values, errors, state they can read back, and effects on outside systems. Private helpers, internal call order, and intermediate data are implementation. Use Given–When–Then where it clarifies the scenario, in Gherkin or ordinary test code. Make Then verify the outcome it names. Use contract tests to check guarantees at API and service boundaries.
 
 Judge each test against two imagined edits:
 
@@ -16,5 +16,3 @@ Judge each test against two imagined edits:
 - **Change the internals** and keep every observable result. If the test fails, it is pinned to the implementation.
 
 Keep a test that catches the first edit and survives the second. Rewrite or delete the rest. Drive the code through its public interface with a concrete input, and derive the expected value from the requirement. What an external service receives is behavior. A call to an internal helper is not. Pair "this never happens" with a case where it does happen. Assert the error type that callers branch on, not the message.
-
-**Notation, not a runtime.** Write Given, When, Then or Gherkin-style tests in the project's existing framework. Do not add Cucumber, a Gherkin runner, or `.feature` files unless the project already runs one or the user explicitly asks for one of them. A request for Gherkin-style tests is not such a request.

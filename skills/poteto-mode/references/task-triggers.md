@@ -7,13 +7,13 @@ Each line is a condition, then what to do when it holds. A link or `$name` token
   - For a suspected bug, reproduce it on the real system before presenting it as an operator decision. If reproduction is unavailable, report the suspicion and the evidence gap.
   - Apply [authorization](authorization.md) to irreversible actions and operator gates.
 - Code → name the data shape first.
-- Before you propose options, recommend, or choose a design, in any playbook or skill → [principles](principles.md), then load each principle whose trigger matches the way the adapter loads a `$name` token.
+- Before you propose options, recommend, or choose a design, in any playbook or skill → check the mode entry's Principles list and load each principle whose condition is true.
 - Writing acceptance tests or criteria for a new requirement from a spec, issue, or plan → $spec-probes, then follow its Before code steps.
 - Code that crosses two or more source files and admits several plausible shapes → $architect for the shape before implementing. For a bug fix, skip architect when runtime evidence confirms the root cause and identifies one localized repair, even across a function boundary. Go straight to the failing reproducer, then repair it. Keep architect when design choices or repair scope remain unresolved.
 - Fan-out or a bakeoff → for fan-out, $swarm. For a bakeoff, $arena.
 - About to wait for a human reply, or to answer a no-mistakes gate → read [unattended runs](unattended.md) first.
 - Contested design → $interrogate.
-- Prose, your reply included → $unslop. Before a PR title or body is published, run `python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/check-writing.py"` on it and fix what it reports.
+- Prose, your reply included → $unslop.
 - Docs, PR descriptions, or commit messages → $technical-writing.
 - Before reporting a substantive code or public workflow change complete → $documentation-impact in `author` mode. This applies without a PR. Status-only workflows report a missing or stale author result or a missing or stale required independent review verdict as pending without starting either pass.
 - Before each push or published head → $deslop. In a playbook that changes code, in a playbook the mode entry says to follow as written, and wherever a brief says so, do this before every commit or amend instead, with $unslop on the comments and prose the commit adds. Complete its [Before each commit](../../deslop/SKILL.md#before-each-commit) check over the commits in that scope, including the evidence. Then $unslop over code comments, names, and messages, which are prose surfaces too.
