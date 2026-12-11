@@ -1,7 +1,5 @@
 # Unattended runs
 
-Read this reference before you wait for a human reply, and before you answer a no-mistakes gate.
-
 A run is unattended when any of these is true:
 
 - The operator gave the go for Autopilot-full or Autopilot-stack.

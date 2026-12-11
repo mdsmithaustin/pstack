@@ -1,7 +1,5 @@
 # Endpoint and budget
 
-Read this reference when an endpoint or budget is in question.
-
 ## Endpoint
 
 The endpoint is how far the task goes. The user's stated endpoint governs, and so does a host instruction such as "do not open a pull request unless asked". This holds for every playbook, including one whose last step says to run Opening a PR. A skipped push or PR never skips that step's commits. An endpoint is one of evidence, local commits, a pushed branch, a reviewable PR, or merge. Merge always needs its own authorization.

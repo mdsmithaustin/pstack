@@ -33,7 +33,7 @@ Each line is a condition, then what to do when it holds.
 
 ## Principles
 
-Principles are standing rules too. Load each principle's skill when its condition is, or becomes, true. Name each principle that changed a decision in the reply and state the choice it changed.
+Principles are standing rules too. Load each principle's skill when its condition is, or becomes, true.
 
 **Core**
 
@@ -86,7 +86,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 ## Writing the reply
 
-Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
+Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run. Name each principle that changed a decision and state the choice it changed.
 
 ## Playbooks
 
@@ -133,5 +133,5 @@ When no endpoint is stated, choose one per [endpoint and budget](references/endp
 - Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
 - Before the first commit, record in the first item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
-- A playbook that changes code (Bug fix, Feature, Refactoring, Perf issue, Hillclimb, Visual parity, Authoring a skill, Babysit, Autonomous run, and Opening a PR) gets independent scrutiny of its diff: at the Proven step in Bug fix, Feature, and Refactoring, at Compared in Perf issue, and before the reply in the others. When a pull request is the endpoint, credit an existing independent review of the current revision, or name human PR review as the scrutiny, record the revision it must cover, and report delivery as pending review. Otherwise, and whenever no pull request opens, delegate review of the diff to a subagent in the `trail-reviewer` role, with the review brief the playbook's step gives, and wait for its result before that step closes or the reply goes out. The review is one pass. Recheck only a repair of a finding that traces to a spec sentence.
+- A playbook that changes code (Bug fix, Feature, Refactoring, Perf issue, Hillclimb, Visual parity, Authoring a skill, Babysit, Autonomous run, and Opening a PR) gets independent scrutiny of its diff: at the Proven step in Bug fix, Feature, and Refactoring, at Compared in Perf issue, and before the reply in the others. When a pull request is the endpoint, credit an existing independent review of the current revision, or name human PR review as the scrutiny, record the revision it must cover, and report delivery as pending review. Otherwise, and whenever no pull request opens, spawn @trail-reviewer@trail-reviewer to review the diff, with the review brief the playbook's step gives, and wait for its result before that step closes or the reply goes out. The review is one pass. Recheck only a repair of a finding that traces to a spec sentence.
 - Another review pass needs a named unresolved concern.

@@ -1,8 +1,8 @@
 ### Feature
 
-**You own the design. Plan, review, verify.** Each step opens with its required outcome. Keep unmet outcomes pending, and publish only after every outcome holds. When human PR review is the scrutiny, committing and publishing an authorized reviewable PR may run before that review closes. Skip a step only as the Playbooks paragraph of the poteto-mode skill allows, and mark it `skipped: <reason>` with a reason that covers that step alone. Where a step says how to run in a new project, run it that way instead of skipping it.
+**You own the design. Plan, review, verify.** Each step opens with its required outcome. When human PR review is the scrutiny, committing and publishing an authorized reviewable PR may run before that review closes. Where a step says how to run in a new project, run it that way instead of skipping it.
 
-**Gate.** When you are about to commit code built from a spec, $spec-probes and run its **Check the diff against the spec** section.
+**Gate.** When you are about to commit code built from a spec, run the **Check the diff against the spec** section of $spec-probes.
 
 1. **Preserved.** Everything the task does not explicitly change still behaves as it does today, for every caller of each shared piece the change extends, and the step records what that is, with the start commit.
    - Trace the affected subsystem, and list the components, hooks, helpers, and UI patterns the repository already has for this job, the tests that already cover this behavior, and the inputs the program accepts today. Reuse them in the design and in every brief. Give the reason for each new one.
@@ -10,10 +10,10 @@
    - Read the earlier tests that cover this behavior.
    - In an empty or new project, record `no existing code` as the outcome and keep the step `completed`.
 2. **Shaped.** The data shape is named, with the structure that organizes it, before any logic is written. $principle-model-the-domain chooses that structure.
-3. **Designed.** The shape of the change is chosen, and when the change crosses two or more source files and admits several plausible shapes, the alternatives were compared before any code. When the change crosses two or more source files and admits several plausible shapes, $architect runs the comparison. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
+3. **Designed.** The shape of the change is chosen. When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
 4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, `.audit/<task-slug>/spec-rows.tsv` in the checkout you deliver from, and each sentence the spec text cannot settle is a gap row. Read [spec rows](../references/spec-rows.md), then write the file.
-   - $spec-probes, and run its edge probe on each new requirement.
-5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen, each as its own throughput-checkpoint item in the worklist, done or marked `skipped: <reason>`.
+   - Run the edge probe of $spec-probes on each new requirement.
+5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
    - **Shared mutable state.** Apply $principle-separate-before-serializing-shared-state to it.
@@ -33,6 +33,6 @@
 
    Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, $interrogate before shipping.
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
-9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. Run [Opening a PR](opening-a-pr.md).
+9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
 **Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.

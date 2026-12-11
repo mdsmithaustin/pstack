@@ -1,6 +1,6 @@
 # Gated publish
 
-Read this reference in full when the repository is gated by no-mistakes, as **Gated publish** in [Opening a PR](../playbooks/opening-a-pr.md) defines. It replaces that playbook's push, rebase, PR creation, and retarget steps. The forge, body format, and title rules it names are in that playbook.
+In a repository gated by no-mistakes, as **Gated publish** in [Opening a PR](../playbooks/opening-a-pr.md) defines, this page replaces that playbook's push, rebase, PR creation, and retarget steps. The forge, body format, and title rules it names are in that playbook.
 
 **Gated publish.**
 
