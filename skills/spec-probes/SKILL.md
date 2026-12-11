@@ -7,7 +7,9 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Spec probes
 
-A checker grades the spec's examples and stated restrictions, not your reading of them. Two rules prevent most misses, on every requirement:
+Probe the spec in front of you now. Run the section below that matches where you are, then resolve every item you raised and report them.
+
+The spec's examples and stated restrictions decide what is correct, not your reading of them. Apply these two rules to every requirement:
 
 - **Examples fix how each value is written.** Where a worked example shows an output value, write it in that form character for character, even where the prose allows others. An example that prints `"total": 1.50` means `1.50`, not `1.5`, though the prose says only "a decimal". Compare as text, never through a parser or normalizer. An example does not fix order, counts, or behavior that the prose defines. Where an example and the prose disagree, follow the prose and report the conflict with both sentences.
 - **Accept what no requirement forbids.** Reject, error on, or reinterpret an input only when a requirement states the restriction. Examples that all show `https://` URLs do not make an `ftp://` URL an error. A stated type, range, or format is such a requirement.
@@ -31,17 +33,19 @@ A checker grades the spec's examples and stated restrictions, not your reading o
 | Variant coverage | variants | Does each raised edge behave the same in every variant? Probe each, or record why one covers the rest. |
 | Look-alike terms | look-alike | Which input gets different results from the two terms? Expect both, so a test fails whichever is implemented like the other. |
 
-A requirement with prose but no matching shape gets one "unclassified, review by hand" item, not silence.
+When a requirement fits none of these shapes, raise one item for it named `unclassified` and work out its edges yourself, without the table. Do not skip it.
 
-**2. Prohibition probe.** Ask what the feature could silently become that the author would not want and the spec does not forbid. Cast wide, then keep only values, fairness, privacy, transparency, and safety items, such as "must not use shaming framing". Drop routine engineering, which belongs to the edge probe or review. Point anything a security or compliance tool owns to that step. Two or three items per feature is normal, and a pure utility yields zero.
+**2. Prohibition probe.** List the ways the feature could meet the spec and still do something its author would object to, where the spec does not forbid it. Keep only the ones about values, fairness, privacy, transparency or safety, such as "must not use shaming framing". Leave ordinary engineering faults to the edge probe and to review, and leave anything a security or compliance tool checks to that tool. Expect two or three items for a feature and none for a plain utility.
 
 ## When the spec changes
 
 When a new checkpoint, revision, or ticket adds or changes requirements, run Before code on those requirements only. Add their examples to the fixtures and keep every earlier fixture. Record the probed requirements and each item's state in the worklist item. If the change contradicts an earlier fixture, report both spec sentences and leave the fixture alone.
 
-## Before each commit
+## Check the diff against the spec
 
-Check the diff against the spec. List every rejection, error, or reinterpretation of input that the diff adds or changes, and every output it formats.
+Run this before each commit of code built from a spec. It needs the spec text, so read it again from where the task saved it. If it is gone, say so and skip this check.
+
+List every rejection, error, or reinterpretation of input that the diff adds or changes, and every output it formats.
 
 - Quote the requirement that states each rejection. Remove a rejection with no such requirement, so the input takes the permissive path.
 - Compare how each formatted value is written with the example of that value, as text, and fix a mismatch.
@@ -50,7 +54,7 @@ Report the list in the reply, one line per path.
 
 ## Resolve every raised item
 
-Each item ends in exactly one state:
+Put each item in exactly one state:
 
 - **resolved**: the spec or today's behavior states the answer (`explicit`, checked by an ordinary test), a held-out or property-based test stands in for an edge you cannot fully write down (`backstop`), or a prohibition needs human judgment (`judgment`).
 - **dismissed**, with a reason, such as "N/A, input is a bounded enum". Silence is not a reason.

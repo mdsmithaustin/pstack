@@ -2,7 +2,7 @@
 
 **You own the design. Plan, review, verify.** Each step opens with its required outcome. Keep unmet outcomes pending, and publish only after every outcome holds. When human PR review is the scrutiny, committing and publishing an authorized reviewable PR may run before that review closes. Skip a step only as the Playbooks paragraph of the poteto-mode skill allows, and mark it `skipped: <reason>` with a reason that covers that step alone. Where a step says how to run in a new project, run it that way instead of skipping it.
 
-**Gate.** When you are about to commit code built from a spec, $spec-probes and run its Before each commit pass.
+**Gate.** When you are about to commit code built from a spec, $spec-probes and run its **Check the diff against the spec** section.
 
 1. **Preserved.** Everything the task does not explicitly change still behaves as it does today, for every caller of each shared piece the change extends, and the step records what that is, with the start commit.
    - Trace the affected subsystem, and list the components, hooks, helpers, and UI patterns the repository already has for this job, the tests that already cover this behavior, and the inputs the program accepts today. Reuse them in the design and in every brief. Give the reason for each new one.
