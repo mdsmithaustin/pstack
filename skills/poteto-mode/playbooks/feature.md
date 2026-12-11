@@ -6,7 +6,7 @@
 
 1. **Preserved.** Everything the task does not explicitly change still behaves as it does today, for every caller of each shared piece the change extends, and the step records what that is, with the start commit.
    - Trace the affected subsystem, and list the components, hooks, helpers, and UI patterns the repository already has for this job, the tests that already cover this behavior, and the inputs the program accepts today. Reuse them in the design and in every brief. Give the reason for each new one.
-   - $principle-redesign-from-first-principles
+   - Apply $principle-redesign-from-first-principles to the change the task asks for.
    - Read the earlier tests that cover this behavior.
    - In an empty or new project, record `no existing code` as the outcome and keep the step `completed`.
 2. **Shaped.** The data shape is named, with the structure that organizes it, before any logic is written. $principle-model-the-domain chooses that structure.
@@ -16,13 +16,13 @@
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen, each as its own throughput-checkpoint item in the worklist, done or marked `skipped: <reason>`.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
-   - **Shared mutable state.** $principle-separate-before-serializing-shared-state
+   - **Shared mutable state.** Separate it per $principle-separate-before-serializing-shared-state.
    - **Smallest safe decomposition.** If one worker is best, name why.
 6. **Built.** A delegate built the change, or you did under a spawn-rule exception you recorded, and the checkout you deliver from holds a test file, outside `.audit/` and where the project's test runner finds it, with a passing test for each row that is not a gap, and the project's tests pass.
    - Read [delegation](../references/delegation.md). Brief each builder per [spec rows](../references/spec-rows.md#build-from-rows), then spawn @poteto-agent@feature once for each builder. Disjoint file sets get one delegate each, spawned in one message. Coupled work gets one owner whose brief names the split it may make.
    - When materially different implementation shapes remain unresolved, $arena delegates instead, so the runners surface the alternatives and the cross-judge guards the pick.
    - Parent-level fan-out also covers slices that produce independent artifacts (audits, cross-subsystem investigations, competing experiments). Rewrite the checkpoint at phase boundaries.
-7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named. $principle-prove-it-works. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
+7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named, per $principle-prove-it-works. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
    Brief the independent reviewer per **Review from rows** in [spec rows](../references/spec-rows.md#review-from-rows), then spawn @trail-reviewer@trail-reviewer once with that brief and wait for its findings before this step closes.
 
    Then check the integrated diff against the existing code for departures. Look for:

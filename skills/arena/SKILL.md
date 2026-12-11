@@ -42,13 +42,13 @@ Start no graft, and spawn no implementation of the result, before you pick the b
 
 ## Phase E: Graft
 
-Walk each losing candidate once more for what is worth porting into the base, usually one or two things per candidate, not most of it. Fold each graft in by hand, so the result stays coherent under one mental model. $principle-redesign-from-first-principles. Don't paste mechanically.
+Walk each losing candidate once more for what is worth porting into the base, usually one or two things per candidate, not most of it. Fold each graft in by hand, so the result stays coherent under one mental model, per $principle-redesign-from-first-principles. Don't paste mechanically.
 
 If the candidates converge on one shape, note the convergence and ship the consensus shape. No graft is needed. If they wildly diverge, Phase A was under-specified. Reframe and re-run rather than averaging the divergence.
 
 ## Phase F: Verify
 
-Verify the synthesized artifact like any other output. $principle-prove-it-works. If verification finds a problem the arena missed, either Phase A was wrong (re-frame and re-run) or a candidate caught it and you missed the graft (go back to Phase E). Don't paper over it. Once verification passes, remove the candidate worktrees and the scratch directory.
+Verify the synthesized artifact like any other output, per $principle-prove-it-works. If verification finds a problem the arena missed, either Phase A was wrong (re-frame and re-run) or a candidate caught it and you missed the graft (go back to Phase E). Don't paper over it. Once verification passes, remove the candidate worktrees and the scratch directory.
 
 ## Outputs
 

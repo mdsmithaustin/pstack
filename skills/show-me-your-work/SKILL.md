@@ -54,7 +54,7 @@ Commit it only when the work is ambitious enough that a reviewer needs the trail
 ## Rules
 
 - Append-only. A wrong call gets a new row that supersedes it. Never edit or delete history.
-- Prefer evidence produced by committed scripts over hand-made one-offs. $principle-encode-lessons-in-structure.
+- Prefer evidence produced by committed scripts over hand-made one-offs, per $principle-encode-lessons-in-structure.
 
 ## Audit the log against the transcript
 
@@ -68,7 +68,11 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. When your session lists no agent named `trail-reviewer`, spawn the default agent and open its brief with what `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief trail-reviewer` prints. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
+Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. When your session lists no agent named `trail-reviewer`, spawn the default agent and open its brief with what the command below prints. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
+
+```sh
+python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief trail-reviewer
+```
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.

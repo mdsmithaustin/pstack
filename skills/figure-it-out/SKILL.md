@@ -18,19 +18,19 @@ Open a %worklist whose first item is to read the Principles section of the potet
 
 Ground first, then commit. Don't start the run until you can state:
 
-- The definition of done as a falsifiable predicate. $principle-prove-it-works.
+- The definition of done as a falsifiable predicate, per $principle-prove-it-works.
 - Scope, quantified: rough units and effort, plus the blockers grounding surfaced.
 - The rigor level, biased high. One-way doors and high blast radius get more. Reversible low-stakes steps get less. Rigor is gates and artifacts, not "try harder".
 
-Present the framing and tradeoffs before committing to a long run. Reversible work proceeds, but a multi-hour run earns one checkpoint. $principle-never-block-on-the-human.
+Present the framing and tradeoffs before committing to a long run. Reversible work proceeds, but a multi-hour run earns one checkpoint, per $principle-never-block-on-the-human.
 
 ## Phase B: Design the workflow
 
-Decompose into atomic, independently-landable units. Sequence riskiest-unknown-first. Scaffold and verification come before features. $principle-foundational-thinking.
+Decompose into atomic, independently-landable units. Sequence riskiest-unknown-first. Scaffold and verification come before features, per $principle-foundational-thinking.
 
 - Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
-- For one-way design decisions, $architect. It sketches both shapes itself and uses arena only for a large or contested design. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design. $principle-laziness-protocol.
-- Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch. $principle-separate-before-serializing-shared-state. Don't over-fan.
+- For one-way design decisions, $architect. It sketches both shapes itself and uses arena only for a large or contested design. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
+- Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch, per $principle-separate-before-serializing-shared-state. Don't over-fan.
 - Write the designed phase list down. That list is what the human reviews.
 
 Then execute the design. Add its steps to the worklist as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
@@ -38,7 +38,7 @@ Then execute the design. Add its steps to the worklist as concrete items between
 ## Phase C: Run the loop
 
 Each unit is an experiment. State the hypothesis, make the smallest change, measure against the predicate on the real artifact, keep it if it advanced, revert it if it didn't.
-$principle-sequence-verifiable-units. Verify each unit before starting the next instead of batching checks at the end.
+Per $principle-sequence-verifiable-units, verify each unit before starting the next instead of batching checks at the end.
 
 - Verify by inspecting the artifact, never a self-report. When something passes too easily, suspect the observation method before the system.
 - Pair delegated work with a judge. If a worker games the gate, reset and harden the contract. If the gate itself is wrong, fix the gate in its own change rather than routing around it.
@@ -50,6 +50,6 @@ $show-me-your-work to log the run. Give its trail reviewer the diff too, so one 
 
 ## Phase E: Verify and hand back
 
-Check the whole against the Phase A predicate on the real product, not just the harness. Encode any recurring correction as a gate, a lint rule, a check, or a script. $principle-encode-lessons-in-structure.
+Check the whole against the Phase A predicate on the real product, not just the harness. Encode any recurring correction as a gate, a lint rule, a check, or a script, per $principle-encode-lessons-in-structure.
 
 **Reply:** the playbook you designed, the rigor level and why, the decision-trail path, what's verified against the predicate, and what's still open.
