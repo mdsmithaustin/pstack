@@ -43,7 +43,7 @@ When a new checkpoint, revision, or ticket adds or changes requirements, run Bef
 
 ## Check the diff against the spec
 
-Run this before each commit of code built from a spec. It needs the spec text, so read it again from where the task saved it. If it is gone, say so and skip this check.
+This section applies to a diff of code built from a spec, at the point it is about to be committed. It needs the spec text, so read it again from where the task saved it. If it is gone, say so and skip this check.
 
 List every rejection, error, or reinterpretation of input that the diff adds or changes, and every output it formats.
 

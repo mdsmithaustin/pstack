@@ -24,15 +24,15 @@ Open a worklist with one entry per phase before launching anything.
 1. State the done predicate and the artifact or report the swarm must return.
 2. Choose the shape. Partition into slices, race N workers on identical briefs, or mix both. For a race or mixed shape, declare `first pass`, `rank all`, or `best-of` before spawning.
 3. Set N from the user or derive it from the shape.
-4. Pick each worker's role by what it does. Spawn each as `@<agent-name>@<role>`, which the anyharness adapter resolves and turns into this CLI's spawn call.
-   - A worker that runs something and reports what it saw uses the `swarm-workers` role, default `opus@high`. Its `PASS` or `ISSUES` comes from a command's output or an observed result. Gate, live, regression, and perf lanes, coverage slices, and exploration partitions are this kind.
-   - A worker that reads code, a diff, or another artifact and judges it uses the `trail-reviewer` role, default `opus`. Audit and review lanes are this kind, and so is a worker that both runs something and judges the work. Before you spawn it, find the model that wrote the work, because **Spawn a role** passes it as `--work-model` and the resolver picks a higher tier in the work model's family for this role when the config allows one and `trail reviewer step` is not `off`. When that model is unknown, run the role as resolved and say so in the report.
+4. Pick each worker's spawn by what it does.
+   - A worker that runs something and reports what it saw is a @default@swarm-workers spawn. Its `PASS` or `ISSUES` comes from a command's output or an observed result. Gate, live, regression, and perf lanes, coverage slices, and exploration partitions are this kind.
+   - A worker that reads code, a diff, or another artifact and judges it is a @default@trail-reviewer spawn. Audit and review lanes are this kind, and so is a worker that both runs something and judges the work.
    - For a model race, name each arm's model up front. A named arm overrides both roles.
 5. Give each worker its own writable output when it writes. When workers verify or measure commits, each brief names the exact SHAs. A measurement brief also names the method (sample count, what one sample is, order). The worker records both in its result.
 
 ## Phase B: Fan out
 
-Spawn all N workers in one message with no persona, in the background, and with the spawn call **Spawn a role** builds from each worker's step 4 role.
+Spawn all N workers in one message, in the background, each as its step 4 spawn.
 
 A worker that must start from another pushed branch gets a worktree at that branch's SHA, named in its brief.
 

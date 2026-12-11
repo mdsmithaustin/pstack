@@ -25,6 +25,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 
 - Any token written as `%<tool>` in this file or in skill outputs refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
 - `%worklist` is an ordered list of items, each `pending`, `in progress`, `completed` or `skipped: <reason>`, with at most one in progress. Keep it in your session's task, todo or plan tool, and update it each time an item changes state. With no such tool, post it in your reply as a numbered list, and post it again when an item changes.
+- `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
 # Spawn Agents, SubAgents and Delegation

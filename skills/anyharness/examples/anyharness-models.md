@@ -26,6 +26,7 @@ architect-runners: fable@xhigh, opus@high, sonnet@high
 interrogate-reviewers: fable@xhigh, opus@high, sonnet@high
 trail-reviewer: opus@high
 routine: sonnet@medium
+pr-recap-reader: codex/gpt-6-sol@medium
 
 default: inherit-parent
 
@@ -49,4 +50,5 @@ architect-runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
 interrogate-reviewers: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
 trail-reviewer: gpt-6-astra@high
 routine: gpt-6-luna@medium
+pr-recap-reader: claude/sonnet@medium
 default: inherit-parent

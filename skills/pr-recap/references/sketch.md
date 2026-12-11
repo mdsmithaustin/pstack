@@ -76,13 +76,7 @@ It prints a JSON report and exits 0 when the image is clean, 1 when it lists `pr
 
 Then open `sketch.png` and look at it yourself. The tool cannot see a crowded corner, an arrow that points the wrong way, or a ✕ that hides its arrow. Fix what you see and render again.
 
-Last, have another model read it as a reviewer would. Put the two story sentences in `story.txt` next to the PNG, then give a fresh reader only [the reader prompt](reader.md), `story.txt`, and the PNG. Pick a reader from a different model family when you can:
-
-Run both commands from the same work folder that holds `sketch.png` and `story.txt`, using the same absolute `<skill>` path:
-
-- On Claude Code, run `codex exec -s read-only --skip-git-repo-check -i sketch.png -- - < "<skill>/references/reader.md"` when `codex` is on PATH.
-- On Codex, run `claude -p --model sonnet --allowedTools Read < "<skill>/references/reader.md"` when `claude` is on PATH.
-- Otherwise use a subagent of your own family, and say so in your reply.
+Last, have another model read it as a reviewer would. Put the two story sentences in `story.txt` next to the PNG, then spawn @default@pr-recap-reader with only [the reader prompt](reader.md) and the absolute paths of `story.txt` and the PNG. Its line in the models file names a model from another family. When it resolves to your own model, say so in your reply.
 
 Then fix the sketch from its answer. Change at most two labels per read, and make every word you add replace one, so the sketch gets clearer instead of busier:
 
