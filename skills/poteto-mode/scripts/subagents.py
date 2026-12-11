@@ -278,7 +278,7 @@ def install_files(files: tuple[NativeFile, ...], destination: Destination) -> No
 
 
 CLEANUP = {
-    "commit": "before every commit or amend",
+    "task": "once on your whole diff, when your unit is built and before you report",
     "push": "before each push, over every commit not yet pushed",
 }
 
@@ -328,7 +328,7 @@ def main() -> int:
     clauses.add_argument("--source", required=True, help="Path to the original task text, spec, or issue")
     clauses.add_argument("--start-commit", default="<start commit>")
     clauses.add_argument("--branch", help="Branch off trunk to commit on. Omit in a project with no repository yet")
-    clauses.add_argument("--cleanup", choices=tuple(CLEANUP), default="commit", help="The run's cleanup cadence")
+    clauses.add_argument("--cleanup", choices=tuple(CLEANUP), default="task", help="When the delegate runs deslop")
     clauses.add_argument("--unattended", action="store_true")
     clauses.add_argument("--no-commits", action="store_true", help="The lead keeps the commits")
     clauses.add_argument("--failing-test-first", action="store_true",

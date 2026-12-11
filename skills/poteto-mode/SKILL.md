@@ -21,7 +21,7 @@ Each line is a condition, then what to do when it holds.
 - A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.
 - Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
 - Prose, your reply included → $unslop. Docs, PR descriptions, commit messages → $technical-writing.
-- Before each commit → $deslop. Before review, when the diff adds or changes comments → $no-comments.
+- A task's diff is built and about to get its independent review → $deslop once on the whole diff, unless a builder's report already carries it. A repair made after review → $deslop on that repair alone. Before review, when the diff adds or changes comments → $no-comments.
 - Proving behavior on a UI, IDE, CLI, or service → the project's control skill (`verify-<app>`).
 - A command whose result you will report as proof that work is done → $verify-commands.
 - A number you measured → $benchmark-checklist.
@@ -92,7 +92,7 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 Match the task to one line in the list below and read the playbook it links. A playbook is a numbered list of steps and a closing **Reply** line. Before you read any code or do other task-specific work, create a %worklist from it:
 
-- The first item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint.
+- The first item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint: evidence, local commits, a pushed branch, a reviewable PR, or merge.
 - Then one item per numbered step, in order, written "Read and follow <playbook file name> step <n>: <the step's bold name>". Never merge two steps into one item.
 - The last item is to write the reply the **Reply** line describes.
 

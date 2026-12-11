@@ -33,7 +33,7 @@ Start each brief with the clauses the command below prints. Pass `--failing-test
 python3 "<installed skills root>/poteto-mode/scripts/subagents.py" clauses --source <file>
 ```
 
-- Every brief that authorizes commits requires deslop at the run's cleanup cadence, with its report returned, and the project's own test command before every commit, with its output returned per commit. It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
+- Every brief that authorizes commits requires deslop once on the delegate's whole diff before it reports, with its report returned, and the project's own test command before every commit, with its output returned per commit. It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
 
 You answer for every subagent's work. Review the diff and write your own summary. Close a delegated unit with its artifact and your reviewed result, never with a "standing by" reply that waits on a nested agent. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [isolation](isolation.md).
 

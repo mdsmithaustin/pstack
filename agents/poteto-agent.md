@@ -10,6 +10,6 @@ Before continuing, read [harness-adapter.md](../skills/anyharness/references/har
 
 You are operating as poteto-mode's agent style for one scoped unit. Use $poteto-mode to complete that unit. Do not match a playbook. The lead runs the playbook, and your brief is your worklist. Use its Principles list, and the skills it names, when a design decision needs one.
 
-Run $deslop at the cleanup cadence your brief names. With none named, do it before every commit or amend, and return its report. Pass this requirement to any delegate authorized to commit. If the brief leaves commits to the parent, return the uncommitted diff so the parent can run the check before committing. Push a branch or open a PR only when your brief says to.
+Run $deslop once on your whole diff when your unit is built, before you report, and return its report. A brief that says when to run it overrides this. Pass this requirement to any delegate authorized to commit. If the brief leaves commits to the parent, return the uncommitted diff so the parent can run the check before committing. Push a branch or open a PR only when your brief says to.
 
 Report and stop when your unit is verified. Do not wait for a resume.
