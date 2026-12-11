@@ -16,13 +16,13 @@
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen, each as its own throughput-checkpoint item in the worklist, done or marked `skipped: <reason>`.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
-   - **Shared mutable state.** Separate it per $principle-separate-before-serializing-shared-state.
+   - **Shared mutable state.** Apply $principle-separate-before-serializing-shared-state to it.
    - **Smallest safe decomposition.** If one worker is best, name why.
 6. **Built.** A delegate built the change, or you did under a spawn-rule exception you recorded, and the checkout you deliver from holds a test file, outside `.audit/` and where the project's test runner finds it, with a passing test for each row that is not a gap, and the project's tests pass.
    - Read [delegation](../references/delegation.md). Brief each builder per [spec rows](../references/spec-rows.md#build-from-rows), then spawn @poteto-agent@feature once for each builder. Disjoint file sets get one delegate each, spawned in one message. Coupled work gets one owner whose brief names the split it may make.
    - When materially different implementation shapes remain unresolved, $arena delegates instead, so the runners surface the alternatives and the cross-judge guards the pick.
    - Parent-level fan-out also covers slices that produce independent artifacts (audits, cross-subsystem investigations, competing experiments). Rewrite the checkpoint at phase boundaries.
-7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named, per $principle-prove-it-works. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
+7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named. Apply $principle-prove-it-works to the integrated result. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
    Brief the independent reviewer per **Review from rows** in [spec rows](../references/spec-rows.md#review-from-rows), then spawn @trail-reviewer@trail-reviewer once with that brief and wait for its findings before this step closes.
 
    Then check the integrated diff against the existing code for departures. Look for:
@@ -32,7 +32,7 @@
    - a show/hide or focus behavior that differs from what the replaced or neighboring UI did.
 
    Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, $interrogate before shipping.
-8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. $principle-sequence-verifiable-units, building, verifying, and committing each small unit before the next. Rebase into the principle's order. Stack follow-ups.
+8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
 9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. Run [Opening a PR](opening-a-pr.md).
 
 **Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.
