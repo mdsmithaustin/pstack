@@ -370,8 +370,6 @@ def main() -> int:
                 parser.error(f"unknown pstack persona: {args.persona}")
             sys.stdout.write(render_brief(role, skills_root))
             return 0
-        if not (destination and destination.harness == "codex"):
-            roles = tuple(role for role in roles if role.id != "trail-reviewer")
         for role in roles:
             render_brief(role, skills_root)
         delegate_body = load_delegate(skill_directory)
