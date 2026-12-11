@@ -93,7 +93,7 @@ Write short declarative sentences with no long dash and no colon as a connector.
 Match the task to one line in the list below and read the playbook it links. A playbook is a numbered list of steps and a closing **Reply** line. Before task-specific work, create a %worklist from it:
 
 - The first item records the playbook path, the start commit (`git rev-parse HEAD`, or `no commits` in a new project), and the endpoint.
-- Then one item per numbered step, in order, written "Read and follow <playbook> step <n>: <the step's bold name>".
+- Then one item per numbered step, in order, written "Read and follow <playbook> step <n>: <the step's bold name>". Never merge two steps into one item.
 - The last item is to write the reply the **Reply** line describes.
 
 Work the items in order. Each link and `$name` token in a step applies when you reach that step. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
