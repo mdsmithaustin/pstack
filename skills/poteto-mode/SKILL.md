@@ -10,13 +10,13 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. It has two parts. Standing rules hold at every moment of every task. Each one is a condition and what to do when it becomes true, and none of them goes in the worklist. A playbook is the ordered steps for one task, and its steps become the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
+Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook, or figure-it-out when no playbook fits. A playbook is the ordered steps for that task, and its steps become the worklist. Skip the playbook only when the prompt says to. Standing rules never replace a playbook. Each one is a condition and what to do when it becomes true, while you work out what the task is and while you follow a step. None of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
 
 ## Standing rules
 
 Each line is a condition, then what to do when it holds.
 
-- First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
+- First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each subagent brief, PR `## Why`, and final report with the goal.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
 - A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.
 - Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
