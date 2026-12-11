@@ -10,10 +10,10 @@ When in doubt, delete. Keep only prose that changes a decision. Match tone to sc
 - **Delegate by name.** To delegate to another skill, write the target skill's name after a dollar sign in plain text, never in code font, as $how is here. Don't restate its content.
 - A workflow you keep hitting but isn't captured → propose a new skill.
 
-1. Author the `SKILL.md` per the [agentskills.io](https://agentskills.io) format: YAML frontmatter with `name` (kebab-case, matching the directory) and a `description` that names the concrete triggers — the words a user or task would actually contain — not generic keywords; then a body that opens with when-to-use, keeps steps imperative, and pushes bulk detail into `references/` files read on demand. Place project skills in `.agents/skills/<name>/`, personal ones in `~/.agents/skills/<name>/`, then link each project skill into whatever directories the CLIs in use discover skills from (what `npx skills` maintains on install) so every CLI finds it.
+1. **Authored.** Author the `SKILL.md` per the [agentskills.io](https://agentskills.io) format: YAML frontmatter with `name` (kebab-case, matching the directory) and a `description` that names the concrete triggers — the words a user or task would actually contain — not generic keywords; then a body that opens with when-to-use, keeps steps imperative, and pushes bulk detail into `references/` files read on demand. Place project skills in `.agents/skills/<name>/`, personal ones in `~/.agents/skills/<name>/`, then link each project skill into whatever directories the CLIs in use discover skills from (what `npx skills` maintains on install) so every CLI finds it.
    Write each step for an agent to execute. $technical-writing, then follow its STE layer.
-2. Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words. Where the repository has its own skill checks, such as `tools/gate-check.sh lint` in pstack, run them here.
-3. Test cases if structural. Skip if subjective.
-4. Run **Opening a PR**.
+2. **Validated.** Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words. Where the repository has its own skill checks, such as `tools/gate-check.sh lint` in pstack, run them here.
+3. **Tested.** Test cases if structural. Skip if subjective.
+4. **Published.** Run [Opening a PR](opening-a-pr.md).
 
 **Reply:** summary of the skill, key design decisions, validation notes.

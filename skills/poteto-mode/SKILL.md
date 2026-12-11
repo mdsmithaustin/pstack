@@ -10,18 +10,30 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-## Apply the mode
+Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. It has two parts. Standing rules hold at every moment of every task. Each one is a condition and what to do when it becomes true, and none of them goes in the worklist. A playbook is the ordered steps for one task, and its steps become the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
 
-Start every task a playbook matches with its worklist, before you read the code. Once invoked, the mode governs every later request in this conversation until the user ends it. Each new code-changing request is a new task, even one that reads as a follow-up.
+## Standing rules
 
-The Principles section below grounds every trigger. Name each principle that changed a decision in the reply and state the choice it changed.
+Each line is a condition, then what to do when it holds.
 
-- On every invocation, resume, new request, and task scope change, read and apply [task triggers](references/task-triggers.md).
-- When you are about to spawn, brief, recover, or review a delegate, [delegation](references/delegation.md).
+- First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
+- About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
+- A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.
+- Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
+- Prose, your reply included → $unslop. Docs, PR descriptions, commit messages → $technical-writing.
+- Before each commit → $deslop. Before review, when the diff adds or changes comments → $no-comments.
+- Proving behavior on a UI, IDE, CLI, or service → the project's control skill (`verify-<app>`).
+- A command whose result you will report as proof that work is done → $verify-commands.
+- A number you measured → $benchmark-checklist.
+- A change that affects user, operator, or developer instructions → $documentation-impact in `author` mode before you report it complete.
+- PR status → the Babysit playbook. Landing a green stack → the Shipping playbook.
+- The user or the repository's contributor instructions ask for PR recaps → $pr-recap after a PR opens or its diff changes.
+- Bot review comments → judge each on its merits.
+- Long or unattended work → $show-me-your-work.
 
 ## Principles
 
-Load each principle's skill when its condition is, or becomes, true.
+Principles are standing rules too. Load each principle's skill when its condition is, or becomes, true. Name each principle that changed a decision in the reply and state the choice it changed.
 
 **Core**
 
@@ -86,7 +98,7 @@ Match the task to one line in the list below and read the playbook it links. A p
 
 Work the items in order. Each link and `$name` token in a step applies when you reach that step. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
-A task is one deliverable the user asked for: one change that lands together, or one answer. One task runs one playbook. When a prompt asks for more than one deliverable, run them in order, each as its own task with its own playbook and worklist. When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step.
+A task is one deliverable the user asked for: one change that lands together, or one answer. One task runs one playbook. When a prompt asks for more than one deliverable, run them in order, each as its own task with its own playbook and worklist. When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step. Each new code-changing request is a new task, even one that reads as a follow-up.
 
 The list:
 
@@ -119,7 +131,6 @@ When no bundled playbook fits, $figure-it-out.
 
 When no endpoint is stated, choose one per [endpoint and budget](references/endpoint.md).
 - Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk, and a playbook that names a branch keeps it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.
-- When a step opens a PR, [opening-a-pr](playbooks/opening-a-pr.md). It is a reference a step runs, with no worklist of its own.
 - Before the first commit, record in the first item whether the repository is gated: your brief says so, `NO_MISTAKES_GATE` is set, it commits `.no-mistakes.yaml`, or `git remote get-url no-mistakes` succeeds. When the repository is gated, [gated publish](references/gated-publish.md) first.
 - Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote. A skip waives only the actions its reason rules out.
 - A playbook that changes code (Bug fix, Feature, Refactoring, Perf issue, Hillclimb, Visual parity, Authoring a skill, Babysit, Autonomous run, and Opening a PR) gets independent scrutiny of its diff: at the Proven step in Bug fix, Feature, and Refactoring, at Compared in Perf issue, and before the reply in the others. When a pull request is the endpoint, credit an existing independent review of the current revision, or name human PR review as the scrutiny, record the revision it must cover, and report delivery as pending review. Otherwise, and whenever no pull request opens, delegate review of the diff to a subagent in the `trail-reviewer` role, with the review brief the playbook's step gives, and wait for its result before that step closes or the reply goes out. The review is one pass. Recheck only a repair of a finding that traces to a spec sentence.

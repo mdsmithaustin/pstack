@@ -1,6 +1,6 @@
 ### Code review
 
-**You own the verdict.** This playbook reviews someone else's pull request, branch, or diff. The deliverable is findings, not edits. Do not push to the author's branch. Your own PR goes through **Opening a PR** and **Babysit** instead.
+**You own the verdict.** This playbook reviews someone else's pull request, branch, or diff. The deliverable is findings, not edits. Do not push to the author's branch. Your own PR goes through Opening a PR and Babysit instead.
 
 Steps 3 to 6 are design checks. Each names the principle skill that governs it. Use that skill before the step, and open [`../references/review-lens.md`](../references/review-lens.md) for the questions, the evidence each one needs, and when to leave it.
 

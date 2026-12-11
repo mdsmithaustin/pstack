@@ -3,7 +3,7 @@
 Use when the matched playbook produces a PR. When another playbook's step runs it, it needs no worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 Read this playbook in full.
 
-Work from a git worktree off trunk, and keep unrelated work out of it. Put it under `.worktrees/<slug>` in the main checkout, and add `.worktrees/` to that checkout's `.git/info/exclude` when the repository does not ignore it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk. Rebase into small, landable commits. Before each push or published head, $deslop. In a playbook that changes code, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead. Run it over that scope's commits and keep its report. A machine-consumed playbook is one the mode entry says to follow as written.
+Work from a git worktree off trunk, and keep unrelated work out of it. Put it under `.worktrees/<slug>` in the main checkout, and add `.worktrees/` to that checkout's `.git/info/exclude` when the repository does not ignore it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk. Rebase into small, landable commits. Before each push or published head, $deslop. In a playbook that changes code, or when a brief says so, do it before every commit or amend instead. Run it over that scope's commits and keep its report.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 
