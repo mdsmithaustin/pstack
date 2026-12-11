@@ -10,7 +10,7 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook, or figure-it-out when no playbook fits. A playbook is the ordered steps for that task, and its steps become the worklist. Skip the playbook only when the prompt says to. Standing rules never replace a playbook. Each one is a condition and what to do when it becomes true, while you work out what the task is and while you follow a step. None of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
+Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook from **Playbooks** below, or figure-it-out when no playbook fits. Skip the playbook only when the prompt says to. **Standing rules** never replace a playbook. They apply while you work out what the task is and while you follow a step, and none of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
 
 ## Standing rules
 
