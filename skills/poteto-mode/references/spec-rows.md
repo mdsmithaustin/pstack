@@ -9,13 +9,13 @@ Each task writes `.audit/<task-slug>/spec-rows.tsv` before any code, in the chec
 The first line records the source and the full start commit, then a header, then one row per line. Separate cells with tabs, and write a line break inside a cell as `\n`.
 
 ```tsv
-# source: specs/checkpoint_2.md	start: 4c46682dbe168f90fcfdb8903295df6119c44b78
+# source: specs/shift-report.md	start: 4c46682dbe168f90fcfdb8903295df6119c44b78
 id	quote	input	expect
-C2-1	"Strip each result and collapse internal whitespace runs to single spaces."	xq --text a doc.xml, where doc.xml is <r><a> x  y </a></r>	x y
-C2-2	"`--text-all`: descendant text extraction from matched elements."		GAP: one line per text node, or one per matched element? DEFAULT: one line per matched element, per "Strip each result and collapse internal whitespace runs to single spaces."
+SR-1	"Round each shift's length to the nearest quarter hour."	shifts report day.csv, where day.csv holds one shift from 09:00 to 10:07	1.00
+SR-2	"`--by-role`: totals for each role."		GAP: is a role with no shifts listed with a zero total, or left out? DEFAULT: left out, per "The report lists only what the file holds."
 ```
 
-- `id`: unique in the file, prefixed with the task, such as `C2-`.
+- `id`: unique in the file, prefixed with the task, such as `SR-`.
 - `quote`: one spec sentence, verbatim, in double quotes.
 - `input`: one concrete input someone else can run.
 - `expect`: what the quoted sentence gives that input, written as the spec's examples write it.
