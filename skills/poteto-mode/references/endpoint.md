@@ -2,7 +2,7 @@
 
 ## Endpoint
 
-The endpoint is how far the task goes. The user's stated endpoint governs, and so does a host instruction such as "do not open a pull request unless asked". This holds for every playbook, including one whose last step says to run Opening a PR. A skipped push or PR never skips that step's commits. An endpoint is one of evidence, local commits, a pushed branch, a reviewable PR, or merge. Merge always needs its own authorization.
+The endpoint is how far the task goes. The user's stated endpoint governs, and so does a host instruction such as "do not open a pull request unless asked". This holds for every playbook, including one whose last step says to run Opening a PR. A skipped push or PR never skips that step's commits. An endpoint is one of evidence, local commits, a pushed branch, a reviewable PR, or merge. Merge always needs its own authorization. A worktree the task made stays until its branch is merged. Short of a merge, leave it and name its path in the reply. After a merge, remove it per **Remove a writer's worktree** in [isolation](isolation.md).
 
 With no stated endpoint, use this default. A playbook that produces no code change ends at what its **Reply** line names.
 
@@ -10,7 +10,7 @@ With no stated endpoint, use this default. A playbook that produces no code chan
 |---|---|
 | A github.com remote, or a network remote and Origin | A reviewable PR. Without `gh` or Origin, use a built-in PR tool or push a branch. |
 | Another remote, such as GitHub Enterprise | A pushed branch, named in the reply. Open a PR only on request. |
-| No remote | Commits on a local branch. Give the branch and its diff command in the reply. |
+| No remote | Commits on a local branch. Give the branch, its diff command and the worktree path in the reply. |
 | No Git repository | Run `git init`, then use the row above. |
 
 ## Budget and stopping
