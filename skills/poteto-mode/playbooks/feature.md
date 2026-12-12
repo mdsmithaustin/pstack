@@ -11,7 +11,7 @@
    - In an empty or new project, record `no existing code` as the outcome and keep the step `completed`.
 2. **Shaped.** The data shape is named, with the structure that organizes it, before any logic is written. $principle-model-the-domain chooses that structure.
 3. **Designed.** The shape of the change is chosen. When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
-4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, `.audit/<task-slug>/spec-rows.tsv` in the checkout you deliver from, and each sentence the spec text cannot settle is a gap row. Read [spec rows](../references/spec-rows.md), then write the file.
+4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, and each sentence the spec text cannot settle is a gap row. Read [spec rows](../references/spec-rows.md), then write the file.
    - Run the edge probe of $spec-probes on each new requirement.
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
    - **Blocking first steps.**
@@ -35,4 +35,4 @@
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
 9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
-**Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.
+**Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, each sentence the reviewer and you read differently with both readings, each sentence only one of you wrote a row for, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.
