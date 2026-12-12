@@ -44,7 +44,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 2. **Permission check:** If your environment restricts reading files outside the current project directory, or requires approval to run a shell command to access it:
    - Stop and ask the user for permission before proceeding.
    - State the exact file path you need to read and why it is needed for this task.
-3. Check whether the located files text are fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
+3. Check both paths directly. File searches can skip hidden directories. Read each existing map in full in its own result unless its full text is already verbatim in this conversation.
 4. **Fallback:** If the user declines or your harness cannot access paths outside the workspace, ask them to either paste the relevant contents directly or copy the file into the project's local `.agents/` directory.
 
 ## 2. Identify model and provider
