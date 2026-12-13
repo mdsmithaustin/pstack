@@ -9,7 +9,7 @@ This page is for the agent that delegates. The agent it starts follows `worker.m
 
 Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself. The models file picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
-Before each spawn, read [unattended runs](unattended.md) and carry the run's attended or unattended state into the brief. The delegate takes that state from its brief, not its own tools.
+Carry the run's attended or unattended state into each brief. When you are unsure which it is, read [unattended runs](unattended.md). The delegate takes that state from its brief, not its own tools.
 
 **Spawn a playbook step's subagent as the `poteto-agent` agent**, written `@poteto-agent@<role>` with the step's role, unless the step names another agent. The main conversation runs the playbook itself.
 - The agent name sets the subagent's instructions. The role sets its model and effort through the models file, as the adapter's spawn steps say. When your session lists no agent of that name, spawn the default agent and open its brief with what the command below prints. A `trail-reviewer` agent your session does not list gets the same treatment, with `brief trail-reviewer`. Say in your reply that the agent is not registered and that the same script's `install --harness <harness> --user ~` registers it.

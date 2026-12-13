@@ -33,16 +33,10 @@ When this task's path already holds a file, read its first line. When it holds t
 
 ## Build from rows
 
-The builder writes the tests from the rows file: the delegate whose brief names it, or you under a spawn-rule exception. You write no test while you write the rows.
+The builder writes the tests from the rows file: the delegate whose brief names it, or the lead under a spawn-rule exception. The lead writes no test while writing the rows.
 
-- When you write a builder's brief, name the spec by path and the rows file by absolute path as the success criteria, with the plan's data shape and structure, its files, and its workstream, and start it with the clauses [delegation](delegation.md) names plus `--rows <rows file>`.
-- The builder implements each gap row's default, writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file.
-- You bring each builder's diff and tests into the checkout you deliver from, the tests where the project's test runner finds them and never under `.audit/`, and check that each test expects its row's value.
+The builder implements each gap row's default, writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file.
 
 ## Second reading
 
-A second reader writes its own rows from the spec alone, before anything is built, so a wrong reading is caught while it is cheap to change.
-
-- When you write the second reader's brief, name the spec by path and `.audit/<task-slug>/second-rows.tsv` for its rows, and start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`. The brief never names your rows file or its contents.
-- The second reader writes its rows per **The file** and **Rules**, without an edge probe, in the file its brief names, before it opens any other file under `.audit/`. It returns that file's path.
-- Then you reconcile the two files into yours. Two rows match when they quote the same sentence and give the same input. Where matching rows expect different values, or two gap rows give different defaults, settle it from the spec text or make the row a gap row. Add each row only the second reader wrote, after checking it against its quoted sentence. Leave the second reader's file as it wrote it.
+A second reader writes its own rows from the spec alone, before anything is built, so a wrong reading is caught while it is cheap to change. It writes them per **The file** and **Rules**, without an edge probe, in the file its brief names, before it opens any other file under `.audit/`, and returns that file's path.
