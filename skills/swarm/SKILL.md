@@ -12,7 +12,7 @@ Fan out N parallel workers. They may cover separate slices, race the same brief,
 
 ## Start
 
-Open a worklist with one entry per phase before launching anything.
+Open a %worklist with one entry per phase before launching anything.
 
 1. Frame
 2. Fan out

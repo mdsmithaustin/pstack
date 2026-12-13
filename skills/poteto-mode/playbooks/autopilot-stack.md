@@ -1,6 +1,6 @@
 ### Autopilot-stack
 
-**You own the verdicts, never the landing. Run Autopilot-full without the merge. Build and verify the queue with full autonomy, then hand the operator the verified PRs to review and land. A PR stacks only on a PR it builds on.** **Autopilot-full** holds except for how verified work leaves. Each tick re-reads both playbooks from trunk, and this one wins where they differ.
+**You own the verdicts, never the landing. Run Autopilot-full without the merge. Build and verify the queue with full autonomy, then hand the operator the verified PRs to review and land. A PR stacks only on a PR it builds on.** **Autopilot-full** holds except for how verified work leaves. Each tick re-reads both playbooks, and this one wins where they differ.
 
 **Choosing between the autopilots.** Autopilot-full when the run may merge. Autopilot-stack when the operator lands the PRs.
 

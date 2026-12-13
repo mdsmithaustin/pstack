@@ -39,4 +39,4 @@ The builder implements each gap row's default, writes the tests per **Rules**, a
 
 ## Second reading
 
-A second reader writes its own rows from the spec alone, before anything is built, so a wrong reading is caught while it is cheap to change. It writes them per **The file** and **Rules**, without an edge probe, in the file its brief names, before it opens any other file under `.audit/`, and returns that file's path.
+A second reader writes its own rows from the spec alone, before anything is built, so a wrong reading is caught while it is cheap to change. It writes them per **The file** and **Rules**, without an edge probe, in the file its brief names, before it opens any file under `.audit/` other than the spec and its own rows, and returns that file's path.

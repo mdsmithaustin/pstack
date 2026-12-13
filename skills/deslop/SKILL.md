@@ -17,7 +17,7 @@ Use the caller's files or diff. Otherwise diff against the branch this one build
 
 1. Read the diff per file, uncut, and name the task each hunk serves. A hunk that serves none is rule 17.
 2. Apply the rules below in order. Make the smallest edit. Delete before you rewrite.
-3. Stop at a cut that needs a new shape, such as a type, a helper, or a state model. Flag it for the [Refactoring playbook](../poteto-mode/playbooks/refactoring.md). Deslop never adds abstraction to remove slop.
+3. Stop at a cut that needs a new shape, such as a type, a helper, or a state model. Flag it in the report for the Refactoring playbook. Deslop never adds abstraction to remove slop.
 4. Prove behavior unchanged on the real artifact. Run the tests the diff touches and the type check. A test that must change to pass means behavior changed. Revert that cut.
 5. Hand what remains to the neighbors. A comment that rules 1 to 3 do not settle needs the comment review before you report. $no-comments on those comments. If its review changes code, run step 4 again. Then $unslop on names, messages, and kept comments.
 6. Report in the format below.
