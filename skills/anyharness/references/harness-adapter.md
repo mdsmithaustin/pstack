@@ -9,7 +9,7 @@ When the sentence that holds a link, a `$<name>` token or a spawn token states a
 - Any token written as `$<name>` in this file or in skill outputs refers to a Skill.
 - **Substitute inline:** replace each `$<name>` token, at every occurrence, with that skill's resolved output. Resolve the chain depth-first before writing the final response. Two tokens with the same name are two resolutions.
 - **Get the instructions:** check whether that skill's instructions are already fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Skill tool result, a `<command-name>` block, or a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so load it again.
-  - **Claude Code:** For a model-invocable skill, call the Skill tool with `skill: "<name>"`.  For any other skill, including those disable-model-invocation, Read `../<name>/SKILL.md`, relative to the invoking skill's base directory.
+  - **Claude Code:** Read `../<name>/SKILL.md`, relative to the invoking skill's base directory.
   - **Read the whole skill file** with no offset or limit, and keep reading until the end of the file.
 - **Apply instructions every time:** whether the text was just loaded or was already in context, execute every instruction in it as new work for this invocation An earlier copy describes what to do. It doesn't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
 - **Follow the chain:** if the skill contains further `$<name>` tokens or include links, resolve them the same way.
