@@ -23,8 +23,8 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 
 # Tool references
 
-- Any token written as `%<tool>` refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
-- `%worklist` is an ordered list in your session's task, todo or plan tool (on Codex, `update_plan`). Update it on each change, with one item active. Complete a skipped item with `skipped: <reason>` in its text. Only with no such tool, post a numbered list in your reply.
+- Any token written as `%<tool>` refers to a tool below. Use your session's own tool for it, whatever it is called. Before you decide you have none, search your harness's tool list by what the tool does, not by the token's name.
+- `%worklist` is an ordered list in your session's task, todo or plan tool. Update it on each change, with one item active. Complete a skipped item with `skipped: <reason>` in its text. Only with no such tool, post a numbered list in your reply.
 - `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
