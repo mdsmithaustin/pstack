@@ -14,6 +14,6 @@ When in doubt, delete. Keep only prose that changes a decision. Match tone to sc
    Write each step for an agent to execute. $technical-writing, then follow its STE layer.
 2. **Validated.** Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words. Where the repository has its own skill checks, such as `tools/gate-check.sh lint` in pstack, run them here.
 3. **Tested.** Test cases if structural. Skip if subjective.
-4. **Published.** Run [Opening a PR](opening-a-pr.md).
+4. **Published.** When the endpoint is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
 **Reply:** summary of the skill, key design decisions, validation notes.

@@ -18,6 +18,6 @@ Core discipline: one change, one measurement, keep or revert. Never stack untest
    Each iteration ends in a check before the next begins, per $principle-sequence-verifiable-units. If the run is unattended, borrow only the wake mechanism from the Autonomous run playbook (`playbooks/autonomous-run.md`), not its stop rule.
 6. **Past the plateau.** A stall has been met with a pivot, a combination, a re-read, or something more radical before the hill is called climbed. On several rejects in a row, pivot category, combine near-misses, re-read the source, or try something more radical. Correctness and simplicity outrank the number. Revert a win that breaks behavior, and keep a simplification that holds the number, per $principle-laziness-protocol.
 7. **Stopped honestly.** The run ended on the predicate, or on remaining ideas not worth their cost, and never on a relaxed predicate. Don't relax the predicate to meet it, and don't quit while cheap untried hypotheses remain. If you are stuck, surface it instead of spinning.
-8. **Published.** The accepted commits are stacked in the order they landed. Run [Opening a PR](opening-a-pr.md).
+8. **Published.** The accepted commits are stacked in the order they landed. When the endpoint is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
 **Reply:** the metric and target, baseline to final with the percent delta, iterations run (kept vs reverted), each accepted fix on one line, the decision log's path, and the best idea you would try next if pushed further.

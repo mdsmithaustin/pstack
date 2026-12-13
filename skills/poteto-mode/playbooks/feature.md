@@ -36,6 +36,6 @@
 
    Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, $interrogate before shipping.
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
-9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
+9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
 **Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, each sentence the second reader and you read differently with both readings, each row only the second reader wrote, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.
