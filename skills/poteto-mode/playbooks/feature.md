@@ -11,8 +11,9 @@
    - In an empty or new project, record `no existing code` as the outcome and keep the step `completed`.
 2. **Shaped.** The data shape is named, with the structure that organizes it, before any logic is written. $principle-model-the-domain chooses that structure.
 3. **Designed.** The shape of the change is chosen. When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
-4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, and each sentence the spec text cannot settle is a gap row. Read [spec rows](../references/spec-rows.md), then write the file.
+4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, each sentence the spec text cannot settle is a gap row, and a second reader's rows are reconciled into the file. Read [spec rows](../references/spec-rows.md), then write the file.
    - Run the edge probe of $spec-probes on each new requirement.
+   - Then brief a second reader per **Second reading** in [spec rows](../references/spec-rows.md#second-reading), spawn @default@trail-reviewer once with that brief, and reconcile its rows with yours before the next step.
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
@@ -23,7 +24,7 @@
    - When materially different implementation shapes remain unresolved, $arena delegates instead, so the runners surface the alternatives and the cross-judge guards the pick.
    - Parent-level fan-out also covers slices that produce independent artifacts (audits, cross-subsystem investigations, competing experiments). Rewrite the checkpoint at phase boundaries.
 7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named. Apply $principle-prove-it-works to the integrated result. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
-   Brief the independent reviewer per **Review from rows** in [spec rows](../references/spec-rows.md#review-from-rows), then spawn @trail-reviewer@trail-reviewer once with that brief and wait for its findings before this step closes.
+   Spawn @trail-reviewer@trail-reviewer once for the independent review of the built result, in place. Its brief names the spec and the rows file by path and how to run the result, and asks for each row the result fails, each behavior no row covers, and each test that does not expect its row's value. Wait for its findings before this step closes.
 
    Then check the integrated diff against the existing code for departures. Look for:
    - a new component, hook, helper or test helper where one already does the job;
@@ -35,4 +36,4 @@
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
 9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
-**Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, each sentence the reviewer and you read differently with both readings, each sentence only one of you wrote a row for, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.
+**Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, each sentence the second reader and you read differently with both readings, each row only the second reader wrote, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.

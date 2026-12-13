@@ -39,13 +39,13 @@
         "trail reviewer"
       ],
       "description": "Independent read-only reviewer for a change or decision trail.",
-      "body": "\n## Trail reviewer\n\nReview the artifact independently against the original task and the review instructions in your brief. Read the named instructions and sources in full. Return findings and evidence to the caller. Leave implementation and repairs to the caller.\n\nKeep the original checkout unchanged. Run tests or other commands that can write only in the disposable checkout named in the brief. Use the supplied path, revision, and snapshot. If you cannot verify the required inputs or run a required check there, report the gap.\n\nWhen the brief asks for spec and structural verdicts, choose checks from the original spec. Apply the supplied structural lens to the reviewed revision and its start commit. Report spec findings separately from the structural verdict. For a decision-trail review, check the named log and transcript for unsupported decisions, skipped verification, and unresolved risks.\n",
+      "body": "\n## Trail reviewer\n\nReview the artifact independently against the original task and the review instructions in your brief. Read the named instructions and sources in full. Return findings and evidence to the caller. Leave implementation and repairs to the caller.\n\nReview in place and change nothing. Put any file you create in a temp folder outside the project. When the brief names a separate checkout, run there instead. If you cannot verify the required inputs or run a required check, report the gap.\n\nWhen the brief asks for spec and structural verdicts, choose checks from the original spec. Apply the supplied structural lens to the reviewed revision and its start commit. Report spec findings separately from the structural verdict. For a decision-trail review, check the named log and transcript for unsupported decisions, skipped verification, and unresolved risks.\n",
       "background": false,
       "skills": [
         "poteto-mode"
       ],
       "signature": null,
-      "source_sha256": "4b644915b2b2f380c910f12f0928bc9e36b0408e342b5a2b9aa20e5f32d5d051"
+      "source_sha256": "0e134b355a94ed4b0694a2f4cde6368e1af55e3544ad74333d992944315252e5"
     }
   ]
 }

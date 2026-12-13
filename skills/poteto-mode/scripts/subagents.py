@@ -294,7 +294,7 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     if rows:
         lines.append(f"Read `{spec_rows}` in full before any code or test, then build from the rows file `{rows}` as its Build from rows section says.")
     if getattr(args, "rows_review", False):
-        lines.append(f"Read `{spec_rows}` in full before any other work, then review as its Review from rows section says. "
+        lines.append(f"Read `{spec_rows}` in full before any other work, then write your rows as its Second reading section says. "
                      "Open no rows file but your own.")
     if args.unattended:
         lines.append("This run is unattended. Do not wait for a human reply. Say so in every brief you write.")
@@ -335,7 +335,7 @@ def main() -> int:
                          help="Bug fix: the failing reproducer lands in a commit before the fix")
     rows = clauses.add_mutually_exclusive_group()
     rows.add_argument("--rows", metavar="FILE", help="Feature: the rows file a builder writes its tests from")
-    rows.add_argument("--rows-review", action="store_true", help="Feature: a reviewer that writes its own rows and never sees the lead's")
+    rows.add_argument("--rows-review", action="store_true", help="Feature: a second reader that writes its own rows before the build and never opens the lead's")
     for command in ("install",):
         subparser = commands.add_parser(command)
         subparser.add_argument("--harness", choices=("claude-code", "codex", "hermes"))

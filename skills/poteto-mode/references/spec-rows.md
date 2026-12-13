@@ -39,10 +39,10 @@ The builder writes the tests from the rows file: the delegate whose brief names 
 - The builder implements each gap row's default, writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file.
 - You bring each builder's diff and tests into the checkout you deliver from, the tests where the project's test runner finds them and never under `.audit/`, and check that each test expects its row's value.
 
-## Review from rows
+## Second reading
 
-The independent reviewer's brief never shows it your rows, so its rows are a second reading of the spec. When you write that brief, start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`.
+A second reader writes its own rows from the spec alone, before anything is built, so a wrong reading is caught while it is cheap to change.
 
-- Give the reviewer a place that holds the built change, uncommitted work included, without your rows file, and where nothing it writes can reach the checkout you deliver from. A copy with `.audit/` removed does this, and so does a worktree with your diff applied. Your brief names the spec by path, that place, how to run the result there, and `.audit/<task-slug>/review-rows.tsv` there for the reviewer's rows. It never names your rows file or its contents.
-- The reviewer writes its rows from the spec alone per **The file** and **Rules**, without an edge probe, in the file its brief names. It runs each row that is not a gap against the result, and returns its rows file's path and each row whose `expect` the result does not produce, with the value it got. It probes no input the spec does not mention.
-- Then you compare its rows with yours by quoted sentence. Each row the result fails is a finding. A sentence for which the two files expect different values, or give different gap defaults, is also a finding. Settle it from the spec text, or make your row a gap row.
+- When you write the second reader's brief, name the spec by path and `.audit/<task-slug>/second-rows.tsv` for its rows, and start it with the clauses [delegation](delegation.md) names plus `--no-commits --rows-review`. The brief never names your rows file or its contents.
+- The second reader writes its rows per **The file** and **Rules**, without an edge probe, in the file its brief names, before it opens any other file under `.audit/`. It returns that file's path.
+- Then you reconcile the two files into yours. Two rows match when they quote the same sentence and give the same input. Where matching rows expect different values, or two gap rows give different defaults, settle it from the spec text or make the row a gap row. Add each row only the second reader wrote, after checking it against its quoted sentence. Leave the second reader's file as it wrote it.
