@@ -1,6 +1,6 @@
 # Retain evidence after checkout cleanup
 
-Choose an absolute store that you will retain after the source checkout disappears. Use the primary checkout's `.audit/<task>/evidence` or another persistent directory. Carry its absolute path in handoffs. The helper cannot infer retention from a directory name.
+Choose an absolute store that you will retain after the source checkout disappears. Use the primary checkout's `.audit/<task-slug>/evidence` or another persistent directory. Carry its absolute path in handoffs. The helper cannot infer retention from a directory name.
 
 Run the helper on POSIX with Python 3.10 or later. It uses only the standard library. Every path input must be absolute and contain no `..` components, including file sources and verification manifests. The helper rejects these inputs before path normalization. Capture a command with an explicit cwd and a direct argv vector:
 

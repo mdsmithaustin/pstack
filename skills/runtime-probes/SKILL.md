@@ -71,7 +71,7 @@ Each finding ends the run in exactly one state.
 
 ## Residue
 
-After an executed run, the probe harness is the artifact. Commit it when the task authorizes repository changes so a reviewer can rerun it. For plan-only, unavailable, or read-only work, do not create or commit a harness; leave the bounded handoff in `findings.tsv` unless file changes are forbidden.
+After an executed run, the probe harness is the artifact. Commit it when the task authorizes repository changes so a reviewer can rerun it. For plan-only, unavailable, or read-only work, do not create or commit a harness; leave the bounded handoff in `.audit/<task-slug>/findings.tsv` unless file changes are forbidden.
 
 With explicit authority to add regression coverage, $poteto-tdd. Each promoted finding becomes one failing test staged before its fix. With explicit authority to implement the fix, run the Bug fix playbook (`../poteto-mode/playbooks/bug-fix.md`), one finding at a time. Do not stage a test or begin a fix without that authority, and do not batch fixes into one commit.
 

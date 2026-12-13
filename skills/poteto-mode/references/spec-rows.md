@@ -4,7 +4,7 @@ A spec the user gives is approved when given, and so is every earlier task's spe
 
 ## The file
 
-Write `.audit/<task-slug>/spec-rows.tsv` before any code, in the checkout you deliver from, never in a delegate's worktree, and record its absolute path in the worklist. The slug is the spec file's name without its extension, `issue-<number>`, or a short name for the task when the spec arrives in the prompt. Leave the file out of git: add `.audit/` to the file `git rev-parse --git-path info/exclude` prints, not to `.gitignore`.
+Write `.audit/<task-slug>/spec-rows.tsv` before any code, in the checkout you deliver from, never in a delegate's worktree, and record its absolute path in the worklist. The slug is the spec file's name without its extension, `issue-<number>`, or a short name for the task when the spec arrives in the prompt.
 
 The first line records the source and the full start commit, then a header, then one row per line. Separate cells with tabs, and write a line break inside a cell as `\n`.
 
