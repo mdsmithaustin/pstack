@@ -14,7 +14,7 @@
 4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, each sentence the spec text cannot settle is a gap row, and a second reader's rows are reconciled into the file. Read [spec rows](../references/spec-rows.md), then write the file.
    - Run the edge probe of $spec-probes on each new requirement.
    - Then spawn @trail-reviewer@trail-reviewer once for a second reading. Its brief names the spec by path and `.audit/<task-slug>/second-rows.tsv` for its rows, starts with the clauses [delegation](../references/delegation.md) names plus `--no-commits --rows-review`, and never names your rows file or its contents.
-   - Reconcile its rows into yours before the next step. Two rows match when they quote the same sentence and give the same input. Where matching rows expect different values, or two gap rows give different defaults, settle it from the spec text or make the row a gap row. Add each row only the second reader wrote, after checking it against its quoted sentence. Leave the second reader's file as it wrote it.
+   - Before the next step, compare the two files locally by quoted sentence and input. Read only the differences. Settle conflicting expectations or defaults from the spec text or make the row a gap row. Check each second-reader-only row against its sentence and add it to yours. Leave the second reader's file unchanged.
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
@@ -26,7 +26,7 @@
    - When materially different implementation shapes remain unresolved, $arena delegates instead, so the runners surface the alternatives and the cross-judge guards the pick.
    - Parent-level fan-out also covers slices that produce independent artifacts (audits, cross-subsystem investigations, competing experiments). Rewrite the checkpoint at phase boundaries.
 7. **Proven.** The integrated result works on the surface the user will use, the findings of the independent reviewer are in, and every departure from the code around it is named. Apply $principle-prove-it-works to the integrated result. Run the feature on its surface and read the actual value. Save the output, screenshot, or recording that shows it, for the PR.
-   Spawn @trail-reviewer@trail-reviewer once for the independent review of the built result, in place. Its brief names the spec and the rows file by path and how to run the result, and asks for each row the result fails, each behavior no row covers, and each test that does not expect its row's value. Wait for its findings before this step closes.
+   Spawn @trail-reviewer@trail-reviewer once for the independent review of the built result, in place. Give it the spec and rows paths and the run command. Ask for failed rows, uncovered spec behavior, and changed tests whose assertions or helpers miss their row's expected value. Return findings only. Wait for its findings before closing this step.
 
    Then check the integrated diff against the existing code for departures. Look for:
    - a new component, hook, helper or test helper where one already does the job;
