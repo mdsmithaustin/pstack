@@ -13,7 +13,7 @@
 3. **Designed.** The shape of the change is chosen. When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
 4. **Specified.** Each spec sentence that fixes observable behavior has a row in this task's rows file, each sentence the spec text cannot settle is a gap row, and a second reader's rows are reconciled into the file. Read [spec rows](../references/spec-rows.md), then write the file.
    - Run the edge probe of $spec-probes on each new requirement.
-   - Then brief a second reader per **Second reading** in [spec rows](../references/spec-rows.md#second-reading), spawn @default@trail-reviewer once with that brief, and reconcile its rows with yours before the next step.
+   - Then brief a second reader per **Second reading** in [spec rows](../references/spec-rows.md#second-reading), spawn @trail-reviewer@trail-reviewer once with that brief, and reconcile its rows with yours before the next step.
 5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.

@@ -30,7 +30,7 @@ Each line is a condition, then what to do when it holds.
 - The user or the repository's contributor instructions ask for PR recaps → $pr-recap after a PR opens or its diff changes.
 - Bot review comments → judge each on its merits.
 - Long or unattended work → $show-me-your-work.
-- A file the task keeps as its record (the source text, logs, rows, reports, saved output you cite) → `.audit/<task-slug>/`, kept out of git by adding `.audit/` to the file `git rev-parse --git-path info/exclude` prints. A throwaway file (a script written to check your work, a download, an unpacked package) → a `mktemp -d` folder outside the project.
+- A file the task keeps as its record (the source text, logs, rows, reports, saved output you cite) → `.audit/<task-slug>/`, which holds nothing else, kept out of git by adding `.audit/` to the file `git rev-parse --git-path info/exclude` prints. A throwaway file (a script written to check your work, a download, an unpacked package) → a `mktemp -d` folder outside the project.
 
 ## Principles
 
