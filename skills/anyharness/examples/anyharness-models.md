@@ -4,7 +4,7 @@ description: anyharness per-role model choices
 # One section per harness: `## claude-code`, `## codex`, `## grok`, `## fx`, `## hermes`, `## pi`.
 # A role line holds one or more arms, comma delimited. `<model>@<effort>` runs on the session's own
 # provider, `<provider>/<model>@<effort>` on another. `inherit-parent` is the session's own model and effort.
-# A role with no line uses its section's `default:` line.
+# A role with no line uses its section's `default:` line. With no `default:` line it is `inherit-parent`.
 
 ## claude-code
 feature, refactoring: sonnet@medium
@@ -27,7 +27,6 @@ interrogate-reviewers: fable@xhigh, opus@high, sonnet@high
 trail-reviewer: opus@high
 routine: sonnet@medium
 pr-recap-reader: codex/gpt-6-sol@medium
-
 default: inherit-parent
 
 ## codex

@@ -1,59 +1,49 @@
 Read this reference fully and apply before continuing your response.
 
-A `$<name>`, `%<tool>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token.
+A `$<name>`, `%<tool>`, `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token. Tokens and markdown links count in this file, in every skill you load and in every file a markdown link includes.
 
-When the sentence that holds a link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), first decide whether that condition is true for this invocation. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the link or token like any other.
+When the sentence that holds a markdown link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), first decide whether that condition is true for this invocation. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the markdown link or token like any other.
 
 # Skill references
 
-- Any token written as `$<name>` in this file or in skill outputs refers to a Skill.
+- Any token written as `$<name>` refers to a Skill.
 - **Substitute inline:** replace each `$<name>` token, at every occurrence, with that skill's resolved output. Resolve the chain depth-first before writing the final response. Two tokens with the same name are two resolutions.
 - **Get the instructions:** check whether that skill's instructions are already fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Skill tool result, a `<command-name>` block, or a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so load it again.
   - **Claude Code:** Read `../<name>/SKILL.md`, relative to the invoking skill's base directory.
   - **Read the whole skill file** with no offset or limit, and keep reading until the end of the file.
 - **Apply instructions every time:** whether the text was just loaded or was already in context, execute every instruction in it as new work for this invocation An earlier copy describes what to do. It doesn't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
-- **Follow the chain:** if the skill contains further `$<name>` tokens or include links, resolve them the same way.
+- **Follow the chain:** if the skill contains further `$<name>` tokens or markdown links, resolve them the same way.
 
-# Include references
+# Markdown link includes
 
 A markdown link, such as `[file.md](file.md)`, is an include directive, not documentation.
 
 - Check whether the file text is fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
 - Then execute every instruction in it as new work for this invocation. Earlier copies describe what to do; they don't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
 
-# Tools
+# Tool references
 
-- Any token written as `%<tool>` in this file or in skill outputs refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
-- `%worklist`: Ordered tasks, todos or plan (Codex `update_plan`), else a numbered reply. Update on change. One active. Complete skips with `skipped: <reason>` in the text.
+- Any token written as `%<tool>` refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
+- `%worklist` is an ordered list in your session's task, todo or plan tool (on Codex, `update_plan`). Update it on each change, with one item active. Complete a skipped item with `skipped: <reason>` in its text. Only with no such tool, post a numbered list in your reply.
 - `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
 # Spawn Agents, SubAgents and Delegation
 
-- Any token written as `@<agent-name>@<role>` in this file or in skill outputs refers to a SubAgent delegation spawn. The role decides the model, and the role's definition decides the provider.
-- A token may pin the provider as `@<provider>:<agent-name>@<role>`. A pinned provider replaces the one in the role's definition.
+- Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn. The role decides the model, and its definition decides the provider unless the token pins one.
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 
 **Steps:**
 
-## 1. Access role Configuration
+## 1. Read the models files
 
-1. Locate the user and project map
-   - **User** Check the user's home `.agents` directory (`~/.agents` on macOS/Linux, `%USERPROFILE%\.agents` on Windows) for `anyharness-models.md`.
-   - **Project** Project root `.agents/anyharness-models.md`
-2. **Permission check:** If your environment restricts reading files outside the current project directory, or requires approval to run a shell command to access it:
-   - Stop and ask the user for permission before proceeding.
-   - State the exact file path you need to read and why it is needed for this task.
-3. Read both maps.
-4. **Fallback:** If the user declines or your harness cannot access paths outside the workspace, ask them to either paste the relevant contents directly or copy the file into the project's local `.agents/` directory.
+Read the project's `.agents/anyharness-models.md` and the user's `~/.agents/anyharness-models.md` (`%USERPROFILE%\.agents` on Windows), whichever exist. If your harness cannot read outside the project, %ask the user to allow it, paste the file, or copy it into the project's `.agents/`.
 
-## 2. Identify model and provider
+## 2. Find the role's line
 
-Using Project and then User anyharness-models in that order, find the section for the harness you are running in (`## claude-code`, `## codex`, `## grok`, `## fx`, `## hermes`, `## pi`) and the matching <role>: line in it. When the file has no section for your harness, use the lines above the first section, which are written for the `claude` provider.
+In the project file, then the user file, find your harness's section (`## claude-code`, `## codex`, `## grok`, `## fx`, `## hermes`, `## pi`) and the `<role>:` line in it. With no section for your harness, use the lines above the first section. With no line for the role, use `default:`, and with no `default:`, `inherit-parent`.
 
-The line holds one or more definitions, comma delimited. Each is a separate subagent `arm`, written `<model>@<effort>` or `<provider>/<model>@<effort>`. A definition without `<provider>/` runs on the provider your session is already on. The text before the first slash is always the provider, so a model whose own name contains a slash must be written with its provider in front, such as `gateway/openai/gpt-6-astra@high`.
-
-When neither file has a line for the role, use the `default:` line the same way. A definition of `inherit-parent` means your session's own provider, model and effort.
+A line holds one or more arms, comma separated: `<model>@<effort>`, or `<provider>/<model>@<effort>` to run on another provider. The text before the first slash is always the provider, so a model whose own name contains a slash is written with its provider in front. `inherit-parent` is your session's own provider, model and effort.
 
 ## 3. Spawn procedure
 

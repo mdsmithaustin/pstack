@@ -10,6 +10,8 @@ Before continuing, read [harness-adapter.md](references/harness-adapter.md) if i
 
 Other skills do not load this file. They load `references/harness-adapter.md` in this folder, which defines the `$<name>`, include and `@<agent-name>@<role>` syntax. This file is only for setting up and checking the models file that the adapter reads.
 
+`~` is the user's home folder (`%USERPROFILE%` on Windows).
+
 1. **Find the harnesses.** anyharness supports six: Claude Code (`claude`), Codex (`codex`), Grok Build (`grok`), fx (`fx`), Hermes (`hermes`) and pi (`pi`). Run `command -v claude codex grok fx hermes pi` and sort them into installed and not installed. Note which one you are running in. Apply the steps below only to the installed ones.
 2. **Find the models files.** Read `~/.agents/anyharness-models.md` and the project's `.agents/anyharness-models.md`, whichever exist. Ask before reading outside the project if your harness requires it.
 3. **Create the user file only when it is missing.** Write `~/.agents/anyharness-models.md` with one section per installed harness, each holding the single line `default: inherit-parent`. Tell the user they can add role lines under any section. Never overwrite a file that exists.
