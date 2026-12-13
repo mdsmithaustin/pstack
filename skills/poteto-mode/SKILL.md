@@ -25,7 +25,7 @@ Each line is a condition, then what to do when it holds.
 - Proving behavior on a UI, IDE, CLI, or service → the project's control skill (`verify-<app>`).
 - A command whose result you will report as proof that work is done → $verify-commands.
 - A number you measured → $benchmark-checklist.
-- A change that affects user, operator, or developer instructions → $documentation-impact in `author` mode before you report it complete.
+- A change that affects user, operator, or developer instructions → $documentation-impact in `author` mode before you report it complete. When its result is `independent review required`, spawn @trail-reviewer@trail-reviewer to run it in `review` mode.
 - PR status → the Babysit playbook. Landing a green stack → the Shipping playbook.
 - The user or the repository's contributor instructions ask for PR recaps → $pr-recap after a PR opens or its diff changes.
 - Bot review comments → judge each on its merits.
