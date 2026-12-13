@@ -24,7 +24,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 # Tools
 
 - Any token written as `%<tool>` in this file or in skill outputs refers to a tool below. Use your session's own tool for it, whatever it is called. Check your deferred tools before you decide you have none.
-- `%worklist` is an ordered list in your task, todo or plan tool (Codex uses `update_plan`). Update it on each change. Use `pending`, `in progress` (one at most), `completed` or `skipped: <reason>`. If the tool lacks a skipped state, write `skipped: <reason>` in the item text and mark it completed. With no tool, post a numbered list in your reply and repost it on each change.
+- `%worklist`: Ordered tasks, todos or plan (Codex `update_plan`), else a numbered reply. Update on change. One active. Complete skips with `skipped: <reason>` in the text.
 - `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
@@ -44,7 +44,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 2. **Permission check:** If your environment restricts reading files outside the current project directory, or requires approval to run a shell command to access it:
    - Stop and ask the user for permission before proceeding.
    - State the exact file path you need to read and why it is needed for this task.
-3. Check both paths directly. File searches can skip hidden directories. Read each existing map in full in its own result unless its full text is already verbatim in this conversation.
+3. Read both maps.
 4. **Fallback:** If the user declines or your harness cannot access paths outside the workspace, ask them to either paste the relevant contents directly or copy the file into the project's local `.agents/` directory.
 
 ## 2. Identify model and provider
@@ -61,7 +61,7 @@ To spawn a defined `arm` use its <provider>, <model> and <effort> with the first
 
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
    - Pass the arm's model and effort in the call.
-   - Codex: translate `@<agent-name>@<role>` to `spawn_agent(agent_type="<agent-name>", fork_turns="none", model="<model>", reasoning_effort="<effort>")` using the role’s arm. Give the task its own label in `task_name`.
+   - Codex: `@<agent-name>@<role>` → `spawn_agent(agent_type="<agent-name>", fork_turns="none", model="<model>", reasoning_effort="<effort>")`.
    - Grok: its tool takes neither. For your session's own model pass the agent type `anyharness-<effort>`, and for any other run the `grok` command under **Subprocess lines**.
    - Hermes: pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task in `delegate_task`.
 2. Your harness connects to several providers (fx, hermes, pi) and has this one configured → stay in your harness and pass <provider> as the model provider: its native delegation tool when that takes a provider, otherwise its own command under **Subprocess lines**.
