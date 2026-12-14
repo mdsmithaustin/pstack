@@ -1,5 +1,7 @@
 Read this reference fully and apply before continuing your response.
 
+# Tokens
+
 A `$<name>`, `%<tool>`, `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token. Tokens and markdown links count in this file, in every skill you load and in every file a markdown link includes.
 
 When the sentence that holds a markdown link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), first decide whether that condition is true for this invocation. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the markdown link or token like any other.

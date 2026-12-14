@@ -2,7 +2,7 @@
 
 **You own the measurement story.** Tie every fix to a measurement, don't read source instead of measuring.
 
-For sustained improvement against a metric rather than a one-off fix, use the Hillclimb playbook (`playbooks/hillclimb.md`).
+For sustained improvement against a metric rather than a one-off fix, use [Hillclimb](hillclimb.md).
 
 1. **Baselined.** A trace from the matching surface records the slowness as a number you trust. Capture a baseline trace via the matching control skill. $benchmark-checklist to vet the baseline and each later number, per $principle-explain-the-number.
 2. **Hypothesized.** Each candidate fix names the mantra it applies and the trace signal that supports it. Trace the code to ground hypotheses. Don't claim a perf ceiling without running it first.
