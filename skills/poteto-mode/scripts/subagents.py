@@ -287,9 +287,11 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = list(READ_RULE_PREAMBLE)
     lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
-    lines += [f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred. "
-             "Build what you can trace to the source or to the file a mark names. "
-             "Report what you cannot trace with the work. Stop without building only when it decides what to build."]
+    source = f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred."
+    if not args.read_only:
+        source += (" Build what you can trace to the source or to the file a mark names. "
+                   "Report what you cannot trace with the work. Stop without building only when it decides what to build.")
+    lines.append(source)
     rows, spec_rows = getattr(args, "rows", None), skills_root / "poteto-mode/references/spec-rows.md"
     if rows:
         lines.append(f"Read `{spec_rows}` in full before any code or test, then build from the rows file `{rows}` as its Build from rows section says.")
@@ -300,7 +302,11 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
         lines.append("This run is unattended. Do not wait for a human reply. Say so in every brief you write.")
     else:
         lines.append("This run is attended.")
-    if args.no_commits:
+    if args.read_only:
+        lines.append("Change no file in the project except the report file this brief names. "
+                     "Put any other file you create in a temp folder outside the project.")
+        lines.append("Quote the text you rely on with its file and line. Mark anything you did not open or run as unverified.")
+    elif args.no_commits:
         lines.append("Do not commit. Return the uncommitted diff so the lead can run the commit checks.")
     else:
         if args.branch:
@@ -314,9 +320,10 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
         else:
             lines.append("Commit the tests with the code that passes them.")
-    lines.append("Push a branch or open a PR only when a later line of this brief says to.")
+    if not args.read_only:
+        lines.append("Push a branch or open a PR only when a later line of this brief says to.")
     lines.append("Carry every line above into nested delegates, replacement owners, and fix rounds.")
-    lines.append(CLAUSES_CLOSING)
+    lines.append("Return the report's path and a one-line answer." if args.read_only else CLAUSES_CLOSING)
     return "\n".join(f"- {line}" for line in lines) + "\n"
 
 
@@ -334,6 +341,7 @@ def main() -> int:
     clauses.add_argument("--failing-test-first", action="store_true",
                          help="Bug fix: the failing reproducer lands in a commit before the fix")
     rows = clauses.add_mutually_exclusive_group()
+    rows.add_argument("--read-only", action="store_true", help="Answer a question and write only the named report in the project")
     rows.add_argument("--rows", metavar="FILE", help="Feature: the rows file a builder writes its tests from")
     rows.add_argument("--rows-review", action="store_true", help="Feature: a second reader that writes its own rows before the build and never opens the lead's")
     for command in ("install",):

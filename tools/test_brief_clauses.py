@@ -59,6 +59,22 @@ class BriefClauses(unittest.TestCase):
         self.assertIn("Do not commit. Return the uncommitted diff", text)
         self.assertNotIn("preserve.py", text)
 
+    def test_read_only_brief_scopes_files_and_requires_cited_findings(self):
+        code, text = clauses("--source", "t.md", "--read-only")
+        self.assertEqual(code, 0)
+        self.assertIn("Change no file in the project except the report file this brief names.", text)
+        self.assertIn("Put any other file you create in a temp folder outside the project.", text)
+        self.assertIn("Quote the text you rely on with its file and line.", text)
+        self.assertIn("Mark anything you did not open or run as unverified.", text)
+        self.assertTrue(text.endswith("Return the report's path and a one-line answer.\n"))
+
+    def test_read_only_brief_keeps_the_task_and_run_state_without_build_instructions(self):
+        code, text = clauses("--source", "t.md", "--read-only", "--unattended")
+        self.assertEqual(code, 0)
+        self.assertIn("Read the original task in full before any work: t.md.", text)
+        self.assertIn("This run is unattended.", text)
+        self.assertNotRegex(text, r"(?i)build|commit|deslop|push a branch|what changed")
+
     def test_project_without_a_repository_names_no_branch(self):
         self.assertIn("no repository trunk yet", clauses("--source", "t.md")[1])
 

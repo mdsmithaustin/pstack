@@ -36,6 +36,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 - When a brief holds a token or a markdown link, open the brief with: Before continuing, read `<this file's full path>` fully and apply it.
 - When your session lists no agent named `<agent-name>`, spawn the default agent and open its brief with the body of `agents/<agent-name>.md`, the text below its front matter, from the folder that holds the skills folder, and give that file's full path so its links resolve.
+- For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. Where it cannot, say in your reply that the delegate's access was not restricted.
 
 **Steps:**
 

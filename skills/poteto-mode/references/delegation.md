@@ -7,7 +7,7 @@ This page is for the agent that delegates. The agent it starts follows `worker.m
 - A trivial edit, meaning one edit to one file with no new logic to work through, such as a one-line change whose test you already wrote.
 - Higher-priority instructions or actual tool limits that prevent the spawn. Own the diff, keep the independent review a delegate's diff would get, and record the prohibition or limit.
 
-Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself. The models file picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
+Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself unless a playbook lets you delegate the reading. The models file picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
 
 Carry the run's attended or unattended state into each brief. When you are unsure which it is, read [unattended runs](unattended.md). The delegate takes that state from its brief, not its own tools.
 
@@ -30,6 +30,6 @@ python3 "<installed skills root>/poteto-mode/scripts/subagents.py" clauses --sou
 
 - Every brief that authorizes commits requires deslop once on the delegate's whole diff before it reports, with its report returned, and the project's own test command before every commit, with its output returned per commit. It names the branch off trunk to commit on, and it forbids committing credential files such as `.env` or the user's own notes and data they did not ask to version. A project with no repository yet has no trunk, so its brief names no branch.
 
-You answer for every subagent's work. Review the diff and write your own summary. Close a delegated unit with its artifact and your reviewed result, never with a "standing by" reply that waits on a nested agent. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [isolation](isolation.md).
+You answer for every subagent's work. Review the diff and write your own summary. Before you relay a claim from a subagent's report, check it against the file, command or source the report cites, and say which claims you relay without checking. Close a delegated unit with its artifact and your reviewed result, never with a "standing by" reply that waits on a nested agent. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [isolation](isolation.md).
 
 **Fresh subagents by default.** Give a fix round, a follow-up, a new phase, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.
