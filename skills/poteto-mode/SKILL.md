@@ -115,7 +115,7 @@ The list:
 - When the task is to babysit, driving a PR or stack to merge-ready through conflicts, review threads, and CI, [babysit](playbooks/babysit.md).
 - When the task is shipping, the half after Babysit, independently verifying a green stack and then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available, [shipping](playbooks/shipping.md).
 - When the task is research, external, domain, or dependency evidence for a decision (check current support, compare documented approaches, or investigate an unfamiliar domain), [research](playbooks/research.md).
-- When the task is a hillclimb, sustained, scientific improvement of one metric against a target with before/after measurement, a decision log, and one commit per accepted win, [hillclimb](playbooks/hillclimb.md). A one-off fix is Perf issue.
+- When the task is a hillclimb, sustained, scientific improvement of one metric against a target with before/after measurement, a decision log, and one commit per accepted win, [hillclimb](playbooks/hillclimb.md). A one-off fix is Bug fix or Perf issue.
 - When the task is runtime forensics, diagnosing a runtime symptom (leak, idle-CPU spin, glitch) from live instrumentation, [runtime-forensics](playbooks/runtime-forensics.md). The deliverable is a diagnosis, not a fix.
 - When the task is trace forensics, diagnosing a captured profiling artifact (cpuprofile, trace, spindump, heap snapshot) handed to you after the fact, [trace-forensics](playbooks/trace-forensics.md). The deliverable is a diagnosis, not a fix.
 - When the task is visual parity, pixel-exact UI equivalence when matching two implementations or migrating a styling system, [visual-parity](playbooks/visual-parity.md).
