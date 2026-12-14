@@ -73,7 +73,7 @@ Each finding ends the run in exactly one state.
 
 After an executed run, the probe harness is the artifact. Commit it when the task authorizes repository changes so a reviewer can rerun it. For plan-only, unavailable, or read-only work, do not create or commit a harness; leave the bounded handoff in `.audit/<task-slug>/findings.tsv` unless file changes are forbidden.
 
-With explicit authority to add regression coverage, run $poteto-tdd. Each promoted finding becomes one failing test staged before its fix. With explicit authority to implement the fix, run the Bug fix playbook (`../poteto-mode/playbooks/bug-fix.md`), one finding at a time. Do not stage a test or begin a fix without that authority, and do not batch fixes into one commit.
+With explicit authority to add regression coverage, run $poteto-tdd. Each promoted finding becomes one failing test staged before its fix. With explicit authority to implement the fix, run [Bug fix](../poteto-mode/playbooks/bug-fix.md), one finding at a time. Do not stage a test or begin a fix without that authority, and do not batch fixes into one commit.
 
 A promoted test asserts an invariant, not a transcript. "Rejects a quantity below zero" survives a refactor. "Returns this exact error string for this exact byte sequence" does not. Run $verify-commands on every promoted test before it lands, because a generated test that passes green while measuring nothing is worse than no test at all.
 

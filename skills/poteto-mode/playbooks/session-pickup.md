@@ -2,10 +2,10 @@
 
 **You own the resume point. Read the prior trail, don't redo it.**
 
-1. **Trail located.** Locate the prior trail. A local transcript in this workspace's session store, a cloud-agent URL, or a pushed branch. Locate the store per [transcripts](../../anyharness/references/transcripts.md). Do not read other workspaces' stores, that crosses workspace boundaries and reads private chats from unrelated projects. Read the metadata overview and last messages first, then scan back for the decision points. Parse a long transcript in a @poteto-agent@routine subagent and keep the reduced timeline in the main thread, per $principle-guard-the-context-window.
+1. **Trail located.** Locate the prior trail. A local transcript in this workspace's session store, a cloud-agent URL, or a pushed branch. Locate the store per [transcripts](../../anyharness/references/transcripts.md). Do not read other workspaces' stores, that crosses workspace boundaries and reads private chats from unrelated projects. Read the metadata overview and last messages first, then scan back for the decision points. Parse a long transcript in a @default@routine subagent and keep the reduced timeline in the main thread, per $principle-guard-the-context-window.
 2. **State reconstructed.** Reconstruct operational state. The active playbook path and current step, the branch and worktree, what already landed (`git log`, `git diff` against the base), the open todos, the decisions made. The prior trail records completed work and decisions.
-   - Restore the role each delegate ran on from the handoff record.
-   - A replacement resolves that role and arm per the same section, like any other spawn. Replace a slot only with its current predecessor id, and record the harness, model, and effort that will run it before dispatch. Preserve existing retries and permissions.
+   - Restore each delegate's role from the resume note or prior trail.
+   - For a replacement, resolve that role through the adapter as for any other spawn. Replace a slot only with its current predecessor id, and record the harness, model, and effort that will run it before dispatch. Preserve existing retries and permissions.
    - Resist the bias to re-derive completed work.
 
 3. **Done and pending split.** Diff done vs pending. Compare what shipped against what was planned, name the resume point, do not re-run the prior repro or redo completed work. The trail is authoritative for what was done and decided. Step 4 checks whether it worked.

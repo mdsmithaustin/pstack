@@ -15,7 +15,7 @@
    - Run the edge probe of $spec-probes on each new requirement.
    - Then spawn @trail-reviewer@trail-reviewer once for a second reading. Its brief names the spec by path and `.audit/<task-slug>/second-rows.tsv` for its rows, starts with the clauses [delegation](../references/delegation.md) names plus `--no-commits --rows-review`, and never names your rows file or its contents.
    - Before the next step, compare the two files locally by quoted sentence and input. Read only the differences. Settle conflicting expectations or defaults from the spec text or make the row a gap row. Check each second-reader-only row against its sentence and add it to yours. Leave the second reader's file unchanged.
-5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. The item records each.
+5. **Planned.** The work is split before anyone builds, with gates before fan-out, independent streams named, shared writes separated, and the smallest safe decomposition chosen. Record all four in this item as the throughput checkpoint.
    - **Blocking first steps.**
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
    - **Shared mutable state.** Apply $principle-separate-before-serializing-shared-state to it.

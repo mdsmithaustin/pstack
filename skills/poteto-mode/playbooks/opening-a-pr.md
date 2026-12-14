@@ -1,6 +1,6 @@
 ### Opening a PR
 
-Use when the matched playbook produces a PR. When another playbook's step runs it, it needs no worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
+When another playbook's step runs it, it needs no worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 
 Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Never commit to trunk. Rebase into small, landable commits.
 

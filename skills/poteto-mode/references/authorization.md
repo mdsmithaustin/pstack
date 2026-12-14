@@ -4,7 +4,7 @@ Irreversible writes include force-push to shared branches, deploys, data deletio
 
 Unnamed actions, operator-reserved decisions, and tool-enforced approvals still need permission. A full-autonomy grant does not bypass a refused gate or expand the requested scope.
 
-If a real blocker needs the operator, retain the pending agent action and diagnostic evidence. In an unattended run, continue independent authorized work first. Preserve the blocked action and required decision when nothing else can proceed. Never report blocked work as complete. Already-authorized work and scheduled waiting with an actual wake owner need no operator question or helper invocation. Preserve the [usage-limit recovery procedure](usage-limit-recovery.md).
+If a real blocker needs the operator, retain the pending agent action and diagnostic evidence. In an unattended run, continue independent authorized work first. Preserve the blocked action and required decision when nothing else can proceed. Never report blocked work as complete. Already-authorized work and scheduled waiting with an actual wake owner need no operator question or helper invocation. When a provider reports a usage or quota limit, follow [usage-limit recovery](usage-limit-recovery.md).
 
 For an operator dependency, invoke the installed [whole-reply helper](../scripts/operator-request.py). Obtain the authoritative fields, outcomes, statuses, and examples needed for the request. A direct help call is available and reads no stdin.
 
