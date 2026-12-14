@@ -10,4 +10,4 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 Before writing code, trace every system the change touches, then sketch two different shapes for it (types, signatures, module boundaries) and pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least. Record the criterion that decided the pick. Build first the piece that could invalidate the rest, per $principle-sequence-verifiable-units. Redesign instead of patching if workarounds repeat.
 
-For a large or contested design, $arena instead of sketching alone. Until arena returns its synthesized design, do not start implementing, yourself or through a delegate.
+For a large or contested design, run $arena instead of sketching alone. Until arena returns its synthesized design, do not start implementing, yourself or through a delegate.

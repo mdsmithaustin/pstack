@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Setup pstack
 
-1. $anyharness
+1. Run $anyharness.
 2. **Register pstack's agents.** For each of Claude Code and Codex that is installed, run the command below. Failure signal: a nonzero exit, or a role whose `native_file` is not `current`. A `conflict` is an agent file the user edited, so leave it and report it. Grok, fx, Hermes and pi take no agent files. There the lead opens each spawn with the agent's brief.
 
    ```sh

@@ -34,7 +34,7 @@
    - a visual choice that differs from nearby screens, such as button variant, row layout, spacing, color or empty/error/loading state;
    - a show/hide or focus behavior that differs from what the replaced or neighboring UI did.
 
-   Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, $interrogate before shipping.
+   Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, run $interrogate before shipping.
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
 9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 

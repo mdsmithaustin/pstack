@@ -76,7 +76,7 @@ Author the skill per [authoring-a-skill](../poteto-mode/playbooks/authoring-a-sk
 
 ### 5. Iterate on prose
 
-$unslop on every line, with the authoring-a-skill playbook's writing guidelines.
+Apply $unslop on every line, with the authoring-a-skill playbook's writing guidelines.
 
 Show the draft to the user and take feedback. Expect multiple iterations. Cut ruthlessly. A mode skill is not a manual.
 

@@ -29,7 +29,7 @@ Present the framing and tradeoffs before committing to a long run. Reversible wo
 Decompose into atomic, independently-landable units. Sequence riskiest-unknown-first. Scaffold and verification come before features, per $principle-foundational-thinking.
 
 - Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
-- For one-way design decisions, $architect. It sketches both shapes itself and uses arena only for a large or contested design. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
+- For one-way design decisions, run $architect. It sketches both shapes itself and uses arena only for a large or contested design. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
 - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch, per $principle-separate-before-serializing-shared-state. Don't over-fan.
 - Write the designed phase list down. That list is what the human reviews.
 
@@ -46,7 +46,7 @@ Per $principle-sequence-verifiable-units, verify each unit before starting the n
 
 ## Phase D: Keep the audit trail
 
-$show-me-your-work to log the run. Give its trail reviewer the diff too, so one independent review covers the change and the trail.
+Use $show-me-your-work to log the run. Give its trail reviewer the diff too, so one independent review covers the change and the trail.
 
 ## Phase E: Verify and hand back
 

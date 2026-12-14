@@ -104,7 +104,7 @@ A task is one deliverable the user asked for: one change that lands together, or
 The list:
 
 - When the task is a plan only, [multi-phase-plan](playbooks/multi-phase-plan.md), alone, even if the user steps away.
-- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. When the task matches this entry, $figure-it-out, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
+- **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. When the task matches this entry, use $figure-it-out, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
 - When the task is an investigation, a read-only question about current code or its history (how does X work, why was Y built this way, are we sure about Z, should we do X or Y), [investigation](playbooks/investigation.md). A pull request review starts in Code review.
 - When the task is a code review, reviewing someone else's pull request, branch, or diff before it merges ("review this PR", "code review", "look over this diff"), [code-review](playbooks/code-review.md).
 - When the task is a bug fix, a reported defect to reproduce, root-cause, and fix with runtime evidence, [bug-fix](playbooks/bug-fix.md).
@@ -121,14 +121,14 @@ The list:
 - When the task is visual parity, pixel-exact UI equivalence when matching two implementations or migrating a styling system, [visual-parity](playbooks/visual-parity.md).
 - When the task is authoring or modifying a skill, writing or editing a SKILL.md, [authoring-a-skill](playbooks/authoring-a-skill.md).
 - When the task is an eval, testing how a skill, structure, or prompt change affects agent behavior before promoting it, [eval](playbooks/eval.md).
-- When the task is an autonomous run, a long task to drive to completion without stopping ("run until done", "/loop until X") while the user stays in the conversation, [autonomous-run](playbooks/autonomous-run.md). When the user steps away ("im stepping away", "going to bed") or the work is program-scale (multi-day, many PRs, many subagents), $figure-it-out instead, which designs the run's phases.
+- When the task is an autonomous run, a long task to drive to completion without stopping ("run until done", "/loop until X") while the user stays in the conversation, [autonomous-run](playbooks/autonomous-run.md). When the user steps away ("im stepping away", "going to bed") or the work is program-scale (multi-day, many PRs, many subagents), use $figure-it-out instead, which designs the run's phases.
 - When the task is Autopilot-full, a queue of independent PRs run to merged with full autonomy, where one owner per PR carries build through merge and the root swarm-verifies each PR before its owner merges ("autopilot this queue", "full autopilot", one-owner-per-PR programs), [autopilot-full](playbooks/autopilot-full.md).
 - When the task is Autopilot-stack, a queue of PRs built and verified with full autonomy and then handed to the operator to land ("autopilot-stack", "autopilot, don't merge", "stack them, don't ship", "build the stack, I'll land it"), [autopilot-stack](playbooks/autopilot-stack.md).
 - When the task is a session pickup, resuming or taking over a prior agent's in-flight work from a transcript, cloud-agent URL, or pushed branch, [session-pickup](playbooks/session-pickup.md).
 - When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a CLI restart, or imminent context compaction, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup.
 - When the task is worktree and simulator cleanup, reclaiming local disk by pruning merged or abandoned git worktrees and stale iOS simulators ("what's using my disk", "clean up worktrees", "prune safe-to-prune worktrees", "free up space", "delete old simulators"), [worktree-cleanup](playbooks/worktree-cleanup.md).
 
-When no bundled playbook fits, $figure-it-out.
+When no bundled playbook fits, use $figure-it-out.
 
 When no endpoint is stated, choose one per [endpoint and budget](references/endpoint.md).
 - Up to that endpoint, run the commit, push, and PR steps without being asked. A skipped push or PR never skips the commits. New work that commits starts in a git worktree off trunk under `.worktrees/<slug>` in the repository, unless the repository's instructions or the prompt name a place to work. Work that builds on a branch not yet merged continues in that branch's worktree. Any other work that commits is new work. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.

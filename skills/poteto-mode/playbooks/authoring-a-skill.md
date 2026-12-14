@@ -11,7 +11,7 @@ When in doubt, delete. Keep only prose that changes a decision. Match tone to sc
 - A workflow you keep hitting but isn't captured → propose a new skill.
 
 1. **Authored.** Author the `SKILL.md` per the [agentskills.io](https://agentskills.io) format: YAML frontmatter with `name` (kebab-case, matching the directory) and a `description` that names the concrete triggers — the words a user or task would actually contain — not generic keywords; then a body that opens with when-to-use, keeps steps imperative, and pushes bulk detail into `references/` files read on demand. Place project skills in `.agents/skills/<name>/`, personal ones in `~/.agents/skills/<name>/`, then link each project skill into whatever directories the CLIs in use discover skills from (what `npx skills` maintains on install) so every CLI finds it.
-   Write each step for an agent to execute. $technical-writing, then follow its STE layer.
+   Write each step for an agent to execute. Use $technical-writing, then follow its STE layer.
 2. **Validated.** Validate the skill: frontmatter has `name` and `description`, referenced files exist, cross-skill links resolve, and no line runs past 150 words. Where the repository has its own skill checks, run them here.
 3. **Tested.** Test cases if structural. Skip if subjective.
 4. **Published.** When the endpoint is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).

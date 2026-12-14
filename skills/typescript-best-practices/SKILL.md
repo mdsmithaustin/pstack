@@ -9,7 +9,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # TypeScript best practices
 
-$principle-type-system-discipline first.
+Apply $principle-type-system-discipline first.
 
 | Rule | Summary |
 |------|---------|

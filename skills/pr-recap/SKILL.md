@@ -51,7 +51,7 @@ Everything else goes in one collapsed `<details>` block after them: the risk lin
 
 Never copy a secret, token, or credential-looking value from the diff. Write `<redacted>` in its place.
 
-$technical-writing on the recap's sentences. Then $unslop.
+Apply $technical-writing to the recap's sentences. Then run $unslop.
 
 ## Draw the sketch
 
