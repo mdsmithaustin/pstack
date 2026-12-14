@@ -35,6 +35,7 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 - Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn. The role decides the model, and its definition decides the provider unless the token pins one.
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 - When a brief holds a token or a markdown link, open the brief with: Before continuing, read `<this file's full path>` fully and apply it.
+- When your session lists no agent named `<agent-name>`, spawn the default agent and open its brief with the body of `agents/<agent-name>.md`, the text below its front matter, from the folder that holds the skills folder, and give that file's full path so its links resolve.
 
 **Steps:**
 
