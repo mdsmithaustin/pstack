@@ -1,9 +1,8 @@
 ### Opening a PR
 
 Use when the matched playbook produces a PR. When another playbook's step runs it, it needs no worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
-Read this playbook in full.
 
-Work from a git worktree off trunk, and keep unrelated work out of it. Add `.worktrees/` to the checkout's `.git/info/exclude` when the repository does not ignore it. If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk. Rebase into small, landable commits. Before each push or published head, run $deslop over that scope's commits and keep its report.
+Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Never commit to trunk. Rebase into small, landable commits.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 
@@ -21,7 +20,9 @@ Attach videos or screenshots that prove a claim, following any attachment rule i
 python3 "<installed skills root>/poteto-mode/scripts/check-writing.py" title "<title>"
 ```
 
-Stack follow-ups by base branch. Open PRs ready, unless your brief names a draft route or repository instructions require a draft until named evidence exists, through the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when `command -v origin` succeeds and Origin's CLI resolves the repository. Keep that forge for every later PR operation. For `gh`, resolve `<host>/<owner>/<repo>` from origin's fetch URL, never `gh`'s default repo, which in a fork can be the parent. Pass it as `-R` to every `gh pr` and `gh issue` call, reads included. `gh api` takes it in the endpoint path, and `gh api` and `gh auth token` take `--hostname <host>`. In an ungated repository where neither the PR tool nor a CLI can open the PR, push the branch, report that no PR exists, and name the branch. For upstream-sync publication and its draft rule, follow [Syncing from upstream](../../../PORTING.md#syncing-from-upstream).
+Stack follow-ups by base branch. Open PRs ready, unless your brief names a draft route or repository instructions require a draft until named evidence exists, through the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when `command -v origin` succeeds and Origin's CLI resolves the repository. Keep that forge for every later PR operation.
+
+For `gh`, resolve `<host>/<owner>/<repo>` from origin's fetch URL, never `gh`'s default repo, which in a fork can be the parent. Pass it as `-R` to every `gh pr` and `gh issue` call, reads included. `gh api` takes it in the endpoint path, and `gh api` and `gh auth token` take `--hostname <host>`. In an ungated repository where neither the PR tool nor a CLI can open the PR, push the branch, report that no PR exists, and name the branch. For upstream-sync publication and its draft rule, follow [Syncing from upstream](../../../PORTING.md#syncing-from-upstream).
 
 **Gated publish.** When the repository is gated, as the poteto-mode entry tests it, the rules of [gated publish](../references/gated-publish.md) override every push, rebase, PR creation, PR tool call, stack, and retarget here and in other playbooks. `SANDBOX_NAME` alone does not make a repository gated.
 
