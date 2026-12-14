@@ -10,7 +10,7 @@ color: yellow
 
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook from **Playbooks** below, or figure-it-out when no playbook fits. Skip the playbook only when the prompt explicitly says to. **Standing rules** never replace a playbook. They apply while you work out what the task is and while you follow a step, and none of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
+Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook from **Playbooks** below, or figure-it-out where that section says. Skip the playbook only when the prompt explicitly says to. **Standing rules** never replace a playbook. They apply while you work out what the task is and while you follow a step, and none of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
 
 ## Standing rules
 
@@ -125,7 +125,7 @@ The list:
 - When the task is Autopilot-full, a queue of independent PRs run to merged with full autonomy, where one owner per PR carries build through merge and the root swarm-verifies each PR before its owner merges ("autopilot this queue", "full autopilot", one-owner-per-PR programs), [autopilot-full](playbooks/autopilot-full.md).
 - When the task is Autopilot-stack, a queue of PRs built and verified with full autonomy and then handed to the operator to land ("autopilot-stack", "autopilot, don't merge", "stack them, don't ship", "build the stack, I'll land it"), [autopilot-stack](playbooks/autopilot-stack.md).
 - When the task is a session pickup, resuming or taking over a prior agent's in-flight work from a transcript, cloud-agent URL, or pushed branch, [session-pickup](playbooks/session-pickup.md).
-- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a CLI restart, or imminent context compaction, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup.
+- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup.
 - When the task is worktree and simulator cleanup, reclaiming local disk by pruning merged or abandoned git worktrees and stale iOS simulators ("what's using my disk", "clean up worktrees", "prune safe-to-prune worktrees", "free up space", "delete old simulators"), [worktree-cleanup](playbooks/worktree-cleanup.md).
 
 When no bundled playbook fits, use $figure-it-out.

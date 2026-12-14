@@ -8,11 +8,11 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Figure it out
 
-When the task matches no playbook, design one. The deliverable before any code is the workflow itself: a sequence of phases that scales rigor to the task, runs the scientific method, and leaves a decision trail a human can audit after stepping away.
+Design a playbook for the task. The deliverable before any code is the workflow itself: a sequence of phases that scales rigor to the task, runs the scientific method, and leaves a decision trail a human can audit after stepping away.
 
 ## Start
 
-Open a %worklist whose first item is to read the Principles section of the poteto-mode skill. Record the start commit, the endpoint, the budget, and the run state in that item, as the poteto-mode opening item does. Then add the phases below as items.
+Open a %worklist whose first item is to read the Principles section of the poteto-mode skill. Record the start commit, the endpoint, the budget and, when the work commits, the work location in that item, as the poteto-mode first item does. Then add the phases below as items.
 
 ## Phase A: Frame
 

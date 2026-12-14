@@ -2482,7 +2482,7 @@
     },
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a CLI restart, or imminent context compaction, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup."
+     "quote": "- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup."
     }
    ],
    "harness_sensitive": false,
