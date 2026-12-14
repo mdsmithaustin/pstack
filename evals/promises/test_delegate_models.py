@@ -325,12 +325,12 @@ class BriefShape(unittest.TestCase):
                 self.assertEqual((shape["code_blocks"], shape["code_lines"]), (2, 2))
 
     def test_the_markers_match_what_the_generator_prints(self):
-        spec = importlib.util.spec_from_file_location("pstack_subagents_markers", ROOT / "skills/pstack-harness/scripts/subagents.py")
+        spec = importlib.util.spec_from_file_location("pstack_subagents_markers", ROOT / "skills/poteto-mode/scripts/subagents.py")
         subagents = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = subagents
         spec.loader.exec_module(subagents)
         self.assertEqual(oracles.CLAUSES_END, subagents.CLAUSES_CLOSING)
-        role = next(r for r in subagents.load_roles(ROOT / "skills/pstack-harness") if r.id == "poteto-agent")
+        role = next(r for r in subagents.load_roles(ROOT / "skills/poteto-mode") if r.id == "poteto-agent")
         brief = subagents.render_brief(role, ROOT / "skills")
         self.assertEqual(oracles.lead_written_brief(f"{brief}\n- {subagents.CLAUSES_CLOSING}\nOwn the change."), "Own the change.")
 
@@ -403,19 +403,13 @@ class ChildEdits(unittest.TestCase):
 
 
 class Cases(unittest.TestCase):
-    def test_each_history_resolves_every_code_role_to_its_delegate_model(self):
-        resolver = ROOT / "skills/setup-pstack/scripts/check-models-config.py"
+    def test_each_history_pins_every_code_role_to_its_delegate_model(self):
         for cid in CASES:
             case = load_case(cid)
-            with self.subTest(case=cid), tempfile.TemporaryDirectory() as tmp:
-                (Path(tmp) / ".agents").mkdir()
+            with self.subTest(case=cid):
                 config = HERE / "histories" / case["history"] / "step-1" / ".agents" / "pstack-models.md"
-                (Path(tmp) / ".agents" / "pstack-models.md").write_text(config.read_text(encoding="utf-8"))
-                out = subprocess.run([sys.executable, str(resolver), "--resolve", "--harness", "claude-code", "--project", tmp,
-                                      "--user-file", str(Path(tmp) / "no-user-models.md"),
-                                      "feature", "hardest tasks", "default"], check=True, capture_output=True, text=True).stdout
-                arms = [json.loads(line) for line in out.splitlines()]
-                self.assertEqual({(a["model"], a["source"]) for a in arms}, {(case["expect"]["delegate_model"], "workspace ## claude-code")})
+                section = config.read_text().split("## claude-code\n")[1].split("\n## ")[0]
+                self.assertEqual(section.strip(), f"feature, refactoring, bug-fix, hardest tasks, default: {case['expect']['delegate_model']}@high")
 
 
 if __name__ == "__main__":

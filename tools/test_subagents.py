@@ -14,8 +14,10 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-CODEX_READ_RULE = ("On Codex, read one file per call, and never put two files or two reads in one call. "
-                   "If an output says it was cut, read the missing lines with a line range before you act.")
+READ_RULE = (
+    "A cut-off read is no read. A return that is shortened, warns that it was cut, or that you capped with "
+    "`head`, `tail`, or a line limit leaves the file or diff unread. Read the missing part before you act."
+)
 
 
 class InstalledPersonaRegression(unittest.TestCase):
@@ -23,7 +25,7 @@ class InstalledPersonaRegression(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pstack-copied-personas-") as temporary:
             installed = Path(temporary) / "installed skills"
             shutil.copytree(ROOT / "skills", installed)
-            command = installed / "pstack-harness/scripts/subagents.py"
+            command = installed / "poteto-mode/scripts/subagents.py"
             for alias, source in (
                 ("poteto-agent", "poteto-agent.md"),
                 ("Comment Sicko", "comment-sicko.md"),
@@ -34,7 +36,7 @@ class InstalledPersonaRegression(unittest.TestCase):
                         cwd=temporary, capture_output=True, text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    body = (ROOT / "agents" / source).read_text().split("---\n", 2)[2]
+                    body = (ROOT / "agents" / source).read_text().split("---\n", 2)[2].replace("](../skills/", f"]({installed}/")
                     self.assertIn(body, result.stdout)
                     self.assertIn(str(installed), result.stdout)
                     self.assertNotIn(str(ROOT), result.stdout)
@@ -47,8 +49,8 @@ class SubagentCommands(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.installed = self.root / "installed skills"
         shutil.copytree(ROOT / "skills", self.installed)
-        self.script = self.installed / "pstack-harness/scripts/subagents.py"
-        self.bundle = self.installed / "pstack-harness/references/subagents/roles.json"
+        self.script = self.installed / "poteto-mode/scripts/subagents.py"
+        self.bundle = self.installed / "poteto-mode/references/subagents/roles.json"
         self.project = self.root / "project with spaces"
         self.project.mkdir()
 
@@ -75,12 +77,12 @@ class SubagentCommands(unittest.TestCase):
         payload["roles"][0]["body"] += addition
         self.bundle.write_text(json.dumps(payload))
 
-    def test_check_and_aliases_need_no_git_or_network_tools(self):
-        report = json.loads(self.run_cli("check").stdout)
+    def test_install_and_aliases_need_no_git_or_network_tools(self):
+        report = json.loads(self.native().stdout)
         self.assertEqual(report["payload"], "ready")
         self.assertEqual(report["native_activation"], "unverified")
-        self.assertEqual({row["id"] for row in report["roles"]}, {"poteto-agent", "comment-sicko"})
-        self.assertEqual({row["native_file"] for row in report["roles"]}, {"not-requested"})
+        self.assertEqual({row["id"] for row in report["roles"]}, {"poteto-agent", "comment-sicko", "trail-reviewer"})
+        self.assertEqual({row["native_file"] for row in report["roles"]}, {"current"})
         self.assertEqual(self.run_cli("brief", "Comment Sicko").stdout, self.run_cli("brief", "comment-sicko").stdout)
 
     def test_brief_asks_for_a_persona_line_in_the_first_reply(self):
@@ -96,14 +98,6 @@ class SubagentCommands(unittest.TestCase):
                 self.assert_read_preamble(brief, heading)
                 self.assertEqual(brief.count(rule), 1)
                 self.assertLess(brief.index(rule), brief.index(heading))
-                self.assertLess(brief.index("On Codex"), brief.index(heading))
-
-    def test_read_rule_in_the_brief_is_the_harness_skill_rule(self):
-        brief = self.run_cli("brief", "poteto-agent").stdout
-        rule = next(line for line in brief.splitlines() if line.startswith("A cut-off read is no read."))
-        skill = (ROOT / "skills/pstack-harness/SKILL.md").read_text().replace("**", "")
-        self.assertIn(rule, skill)
-        self.assertLess(skill.index(rule), skill.index("## Select the action"), "the rule sits above the first table")
 
     def assert_read_preamble(self, body, heading):
         lines = body.lstrip().splitlines()
@@ -112,8 +106,8 @@ class SubagentCommands(unittest.TestCase):
         paths = [i for i, line in enumerate(lines) if line.startswith("- ") and "SKILL.md" in line]
         self.assertTrue(paths)
         self.assertGreater(rule, max(paths))
-        self.assertTrue(lines[rule + 1].startswith(CODEX_READ_RULE), lines[rule + 1])
-        self.assertLess(body.index(lines[rule + 1]), body.index(heading))
+        self.assertEqual(lines[rule], READ_RULE)
+        self.assertLess(body.index(lines[rule]), body.index(heading))
 
     def test_native_wrappers_carry_the_read_rule(self):
         for harness in ("codex", "claude-code"):
@@ -153,12 +147,12 @@ class SubagentCommands(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("unknown pstack persona", result.stderr)
 
-    def test_missing_sibling_stops_brief_and_check(self):
+    def test_missing_sibling_stops_brief_and_install(self):
         (self.installed / "poteto-mode/SKILL.md").unlink()
         result = self.run_cli("brief", "poteto-agent", expected=1)
         self.assertEqual(result.stdout, "")
         self.assertIn("missing sibling skill", result.stderr)
-        self.assertEqual(json.loads(self.run_cli("check", expected=1).stdout)["payload"], "invalid")
+        self.assertEqual(json.loads(self.native(expected=1).stdout)["payload"], "invalid")
         self.assertIn("# Comment Sicko", self.run_cli("brief", "Comment Sicko").stdout)
 
     def test_missing_deslop_refuses_brief_and_both_native_installs(self):
@@ -166,7 +160,7 @@ class SubagentCommands(unittest.TestCase):
         result = self.run_cli("brief", "poteto-agent", expected=1)
         self.assertEqual(result.stdout, "")
         self.assertIn("missing sibling skill", result.stderr)
-        self.assertEqual(json.loads(self.run_cli("check", expected=1).stdout)["payload"], "invalid")
+        self.assertEqual(json.loads(self.native(expected=1).stdout)["payload"], "invalid")
         for harness in ("codex", "claude-code"):
             with self.subTest(harness=harness):
                 self.native(harness, expected=1)
@@ -176,11 +170,10 @@ class SubagentCommands(unittest.TestCase):
     def test_logical_symlink_root_owns_sibling_paths(self):
         logical = self.root / "logical skills"
         logical.mkdir()
-        (logical / "pstack-harness").symlink_to(self.installed / "pstack-harness", target_is_directory=True)
-        shutil.copytree(self.installed / "poteto-mode", logical / "poteto-mode")
+        (logical / "poteto-mode").symlink_to(self.installed / "poteto-mode", target_is_directory=True)
         shutil.copytree(self.installed / "deslop", logical / "deslop")
-        shutil.rmtree(self.installed / "poteto-mode")
-        script = logical / "pstack-harness/scripts/subagents.py"
+        shutil.rmtree(self.installed / "deslop")
+        script = logical / "poteto-mode/scripts/subagents.py"
         result = self.run_cli("brief", "poteto-agent", script=script)
         self.assertIn(str(logical / "poteto-mode/SKILL.md"), result.stdout)
         self.assertIn(str(logical / "deslop/SKILL.md"), result.stdout)
@@ -201,20 +194,20 @@ class SubagentCommands(unittest.TestCase):
             before = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
             for alias in (per_skill, whole):
                 with self.subTest(harness=harness, alias=alias.name):
-                    script = alias / "pstack-harness/scripts/subagents.py"
-                    report = json.loads(self.run_cli("check", "--harness", harness, "--project", self.project, script=script).stdout)
+                    script = alias / "poteto-mode/scripts/subagents.py"
+                    report = json.loads(self.run_cli("install", "--harness", harness, "--project", self.project, script=script).stdout)
                     self.assertEqual({row["native_file"] for row in report["roles"]}, {"current"})
                     report = json.loads(self.run_cli("install", "--harness", harness, "--project", self.project, script=script).stdout)
                     self.assertEqual({row["action"] for row in report["roles"]}, {"unchanged"})
                     self.assertEqual([(path.read_bytes(), path.stat().st_mtime_ns) for path in paths], before)
             with self.subTest(harness=harness, alias="copied"):
-                script = copied / "pstack-harness/scripts/subagents.py"
-                report = json.loads(self.run_cli("check", "--harness", harness, "--project", self.project, script=script, expected=1).stdout)
-                self.assertEqual({row["native_file"] for row in report["roles"]}, {"outdated-generated"})
+                script = copied / "poteto-mode/scripts/subagents.py"
+                report = json.loads(self.run_cli("install", "--harness", harness, "--project", self.project, script=script).stdout)
+                self.assertEqual({row["action"] for row in report["roles"]}, {"installed"})
 
     def test_both_native_formats_preserve_full_brief_without_policy_overrides(self):
         for harness in ("claude-code", "codex"):
-            self.native(harness, command="check", expected=1)
+            self.assertFalse(self.role_path(harness=harness).exists())
             report = json.loads(self.native(harness).stdout)
             self.assertEqual(report["native_activation"], "unverified")
             for role in ("comment-sicko", "poteto-agent"):
@@ -234,7 +227,7 @@ class SubagentCommands(unittest.TestCase):
                         self.assertEqual(fields["background"], "true")
                     self.assertIsInstance(json.loads(fields["description"]), str)
                     self.assertIn(brief, body)
-            self.native(harness, command="check")
+            self.native(harness)
 
     def test_native_strings_round_trip_quotes_unicode_and_control_characters(self):
         addition = '\nQuoted """ and \\ backslash, café, tab\t, form feed\f.\n'
@@ -252,17 +245,15 @@ class SubagentCommands(unittest.TestCase):
         before = path.read_bytes(), path.stat().st_mtime_ns
         parsed = tomllib.loads(before[0].decode())
         self.assertEqual(set(parsed), {"name", "description", "developer_instructions"})
-        self.assertEqual(parsed["name"], "trail reviewer")
-        body = (self.installed / "pstack-harness/references/subagents/trail-reviewer.md").read_text()
+        self.assertEqual(parsed["name"], "trail-reviewer")
+        body = (ROOT / "agents/trail-reviewer.md").read_text().split("---\n", 2)[2]
         self.assertIn(body, parsed["developer_instructions"])
-        self.native(command="check")
+        self.native()
         self.native()
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
-        self.run_cli("brief", "trail reviewer", expected=2)
-        for harness, command in (("claude-code", "install"), ("hermes", "check")):
-            with self.subTest(harness=harness):
-                report = json.loads(self.native(harness, command=command).stdout)
-                self.assertEqual({row["id"] for row in report["roles"]}, {"poteto-agent", "comment-sicko"})
+        self.assertEqual(self.run_cli("brief", "trail reviewer").stdout, parsed["developer_instructions"])
+        report = json.loads(self.native("claude-code").stdout)
+        self.assertEqual({row["id"] for row in report["roles"]}, {"poteto-agent", "comment-sicko", "trail-reviewer"})
 
     def test_a_conflicting_trail_reviewer_preflights_the_codex_install(self):
         path = self.role_path("trail-reviewer")
@@ -276,7 +267,7 @@ class SubagentCommands(unittest.TestCase):
         self.assertEqual(path.read_text(), original)
 
     def test_repeated_installs_are_noops_and_preserve_models(self):
-        model = self.project / ".agents/pstack-models.md"
+        model = self.project / ".agents/anyharness-models.md"
         model.parent.mkdir()
         model.write_text("default: user-choice@high\n")
         for scope in ("--project", "--user"):
@@ -293,13 +284,13 @@ class SubagentCommands(unittest.TestCase):
         self.native()
         before = self.role_path().read_bytes()
         self.mutate_body("\nAn upstream revision.\n")
-        report = json.loads(self.native(command="check", expected=1).stdout)
-        self.assertIn("outdated-generated", {row["native_file"] for row in report["roles"]})
+        report = json.loads(self.native().stdout)
+        self.assertIn("installed", {row["action"] for row in report["roles"]})
         self.role_path("poteto-agent").unlink()
         self.native()
         self.assertNotEqual(self.role_path().read_bytes(), before)
         self.assertIn("An upstream revision.", tomllib.loads(self.role_path().read_text())["developer_instructions"])
-        self.native(command="check")
+        self.native()
 
     def test_local_edit_preserving_marker_stops_all_writes(self):
         for harness in ("claude-code", "codex"):
@@ -395,7 +386,7 @@ sys.exit(module.main())
     def test_invalid_cli_arguments_do_not_write(self):
         for arguments in (
             ("install",),
-            ("check", "--harness", "codex"),
+            ("install", "--harness", "codex"),
             ("install", "--project", str(self.project)),
             ("install", "--harness", "codex", "--project", "relative"),
             ("install", "--harness", "codex", "--project", str(self.project), "--user", str(self.root)),
@@ -406,10 +397,7 @@ sys.exit(module.main())
         self.native()
         self.assertTrue(self.role_path().exists())
 
-    def test_hermes_reports_payload_without_inventing_native_registration(self):
-        report = json.loads(self.native("hermes", command="check").stdout)
-        self.assertEqual(report["payload"], "ready")
-        self.assertEqual({row["native_file"] for row in report["roles"]}, {"unsupported"})
+    def test_hermes_uses_brief_instead_of_native_registration(self):
         self.native("hermes", expected=2)
         self.assertFalse((self.project / ".hermes").exists())
         self.assertIn("# Comment Sicko", self.run_cli("brief", "Comment Sicko").stdout)
@@ -420,11 +408,11 @@ sys.exit(module.main())
         regular_file.write_text("keep this file")
         symlink = self.root / "symlink root"
         symlink.symlink_to(self.project, target_is_directory=True)
-        for harness in ("claude-code", "codex", "hermes"):
+        for harness in ("claude-code", "codex"):
             for scope in ("--project", "--user"):
                 for root in (missing, regular_file, symlink):
                     with self.subTest(harness=harness, scope=scope, root=root.name):
-                        result = self.run_cli("check", "--harness", harness, scope, root, expected=1)
+                        result = self.run_cli("install", "--harness", harness, scope, root, expected=1)
                         self.assertIn("existing nonsymlink directory", json.loads(result.stdout)["error"])
         self.assertFalse(missing.exists())
         self.assertEqual(regular_file.read_text(), "keep this file")
@@ -449,14 +437,14 @@ sys.exit(module.main())
                 result = self.run_cli("brief", "Comment Sicko", expected=1)
                 self.assertEqual(result.stdout, "")
         self.bundle.write_text(original)
-        self.run_cli("check")
+        self.native()
 
     def test_claude_install_writes_five_effort_agents_with_only_effort_policy(self):
         levels = ("low", "medium", "high", "xhigh", "max")
         report = json.loads(self.native("claude-code").stdout)
         self.assertEqual([row["id"] for row in report["efforts"]], [f"pstack-effort-{level}" for level in levels])
         self.assertEqual({row["action"] for row in report["efforts"]}, {"installed"})
-        delegate = (self.installed / "pstack-harness/references/subagents/effort-delegate.md").read_text()
+        delegate = (self.installed / "poteto-mode/references/subagents/effort-delegate.md").read_text()
         for level in levels:
             with self.subTest(level=level):
                 text = self.effort_path(level).read_text()
@@ -475,20 +463,20 @@ sys.exit(module.main())
         shutil.copytree(ROOT / "skills", second_root)
         second_project = self.root / "second project"
         second_project.mkdir()
-        second_script = second_root / "pstack-harness/scripts/subagents.py"
+        second_script = second_root / "poteto-mode/scripts/subagents.py"
         self.run_cli("install", "--harness", "claude-code", "--project", second_project, script=second_script)
         for level in ("low", "medium", "high", "xhigh", "max"):
             first_bytes = self.effort_path(level).read_bytes()
             second_bytes = (second_project / ".claude/agents" / f"pstack-effort-{level}.md").read_bytes()
             self.assertEqual(first_bytes, second_bytes)
-        report = json.loads(self.run_cli("check", "--harness", "claude-code", "--project", second_project, expected=1).stdout)
-        self.assertEqual({row["native_file"] for row in report["roles"]}, {"outdated-generated"})
+        report = json.loads(self.run_cli("install", "--harness", "claude-code", "--project", second_project).stdout)
+        self.assertEqual({row["action"] for row in report["roles"]}, {"installed"})
         self.assertEqual({row["native_file"] for row in report["efforts"]}, {"current"})
 
     def test_codex_and_hermes_get_no_effort_agents(self):
         self.native("codex")
-        self.assertEqual(json.loads(self.native("codex", command="check").stdout)["efforts"], [])
-        self.assertEqual(json.loads(self.native("hermes", command="check").stdout)["efforts"], [])
+        self.assertEqual(json.loads(self.native("codex").stdout)["efforts"], [])
+        self.native("hermes", expected=2)
         self.assertEqual(list((self.project / ".codex/agents").glob("pstack-effort-*")), [])
 
     def test_repeated_effort_installs_are_noops(self):
@@ -501,10 +489,10 @@ sys.exit(module.main())
 
     def test_template_change_upgrades_every_level(self):
         self.native("claude-code")
-        template = self.installed / "pstack-harness/references/subagents/effort-delegate.md"
+        template = self.installed / "poteto-mode/references/subagents/effort-delegate.md"
         template.write_text(template.read_text() + "\nAn upstream revision.\n")
-        report = json.loads(self.native("claude-code", command="check", expected=1).stdout)
-        self.assertEqual({row["native_file"] for row in report["efforts"]}, {"outdated-generated"})
+        report = json.loads(self.native("claude-code").stdout)
+        self.assertEqual({row["action"] for row in report["efforts"]}, {"installed"})
         report = json.loads(self.native("claude-code").stdout)
         self.assertEqual({row["native_file"] for row in report["efforts"]}, {"current"})
         self.assertIn("An upstream revision.", self.effort_path("max").read_text())
@@ -519,7 +507,7 @@ sys.exit(module.main())
 
     def test_squatted_persona_file_does_not_block_effort_upgrade(self):
         self.native("claude-code")
-        template = self.installed / "pstack-harness/references/subagents/effort-delegate.md"
+        template = self.installed / "poteto-mode/references/subagents/effort-delegate.md"
 
         self.role_path("poteto-agent", "claude-code").write_text("squatted content")
         template.write_text(template.read_text() + "\nAnother revision.\n")
@@ -528,7 +516,7 @@ sys.exit(module.main())
         self.assertEqual({row["native_file"] for row in report["efforts"]}, {"current"})
 
     def test_missing_or_templated_delegate_fails_without_partial_output(self):
-        template = self.installed / "pstack-harness/references/subagents/effort-delegate.md"
+        template = self.installed / "poteto-mode/references/subagents/effort-delegate.md"
         original = template.read_text()
         for mutation in ("missing", "templated"):
             with self.subTest(mutation=mutation):
@@ -537,7 +525,7 @@ sys.exit(module.main())
                 else:
                     template.write_text(original + "{brace}")
                 self.assertIn("# Comment Sicko", self.run_cli("brief", "Comment Sicko").stdout)
-                self.assertEqual(json.loads(self.run_cli("check", expected=1).stdout)["payload"], "invalid")
+                self.assertEqual(json.loads(self.native(expected=1).stdout)["payload"], "invalid")
                 self.native("claude-code", expected=1)
                 self.assertFalse((self.project / ".claude").exists())
             template.write_text(original)
@@ -563,7 +551,7 @@ class SourceParity(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pstack-generate-") as temporary:
             root = Path(temporary)
             shutil.copytree(ROOT / "agents", root / "agents")
-            shutil.copytree(ROOT / "skills/pstack-harness", root / "skills/pstack-harness")
+            shutil.copytree(ROOT / "skills/poteto-mode", root / "skills/poteto-mode")
             (root / "tools").mkdir()
             script = root / "tools/generate-subagents.py"
             shutil.copyfile(ROOT / "tools/generate-subagents.py", script)
@@ -579,7 +567,7 @@ class SourceParity(unittest.TestCase):
             run("--check", expected=1)
             run()
             run("--check")
-            bundle = json.loads((root / "skills/pstack-harness/references/subagents/roles.json").read_text())
+            bundle = json.loads((root / "skills/poteto-mode/references/subagents/roles.json").read_text())
             for role in bundle["roles"]:
                 source_bytes = (root / "agents" / (role["id"] + ".md")).read_bytes()
                 self.assertEqual(role["body"], source_bytes.decode().split("---\n", 2)[2])
@@ -589,19 +577,16 @@ class SourceParity(unittest.TestCase):
 
 
 class LevelParity(unittest.TestCase):
-    def test_effort_levels_match_lint(self):
+    def test_effort_levels_match_anyharness_agents(self):
         subagents_spec = importlib.util.spec_from_file_location(
-            "subagents_under_test", ROOT / "skills/pstack-harness/scripts/subagents.py")
+            "subagents_under_test", ROOT / "skills/poteto-mode/scripts/subagents.py")
         subagents = importlib.util.module_from_spec(subagents_spec)
         # module-level dataclasses need their module resolvable via sys.modules during exec_module
         sys.modules[subagents_spec.name] = subagents
         subagents_spec.loader.exec_module(subagents)
-        lint_spec = importlib.util.spec_from_file_location(
-            "check_models_config_under_test", ROOT / "skills/setup-pstack/scripts/check-models-config.py")
-        lint = importlib.util.module_from_spec(lint_spec)
-        sys.modules[lint_spec.name] = lint
-        lint_spec.loader.exec_module(lint)
-        self.assertEqual(set(subagents.EFFORT_LEVELS), lint.CLAUDE_EFFORTS)
+        grok = ROOT / "skills/anyharness/assets/grok-agents"
+        levels = {p.stem.removeprefix("anyharness-") for p in grok.glob("anyharness-*.md")}
+        self.assertEqual(set(subagents.EFFORT_LEVELS), levels)
 
 
 if __name__ == "__main__":

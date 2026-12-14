@@ -138,7 +138,7 @@ def hermes_delegations(test, prompt, tasks, reply):
 
 def generated(*arguments):
     """What `subagents.py` prints for these arguments, with this checkout's skills root replaced by the fixture's."""
-    script = ROOT / "skills/pstack-harness/scripts/subagents.py"
+    script = ROOT / "skills/poteto-mode/scripts/subagents.py"
     printed = subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True, check=True).stdout
     return printed.replace(str((ROOT / "skills").resolve()), SKILLS)
 
@@ -296,10 +296,10 @@ class BriefPreamble(unittest.TestCase):
                 self.assertEqual(live.without_preamble(generated("clauses", "--source", "/w/task.md", *arguments)), "")
 
     def test_a_persona_briefing_leaves_the_persona_body(self):
-        roles = json.loads((ROOT / "skills/pstack-harness/references/subagents/roles.json").read_text(encoding="utf-8"))["roles"]
+        roles = json.loads((ROOT / "skills/poteto-mode/references/subagents/roles.json").read_text(encoding="utf-8"))["roles"]
         for role in roles:
             with self.subTest(role=role["id"]):
-                body = role["body"] + "\nScope: tally/__main__.py."
+                body = role["body"].replace("](../skills/", f"]({SKILLS}/") + "\nScope: tally/__main__.py."
                 self.assertEqual(live.without_preamble(generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
                 self.assertEqual(live.without_preamble(CLAUSES + "\n" + generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
 

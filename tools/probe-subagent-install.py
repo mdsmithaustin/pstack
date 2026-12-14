@@ -128,21 +128,22 @@ def probe_case(run_root: Path, copy: bool, source_skills: list[str]) -> dict:
         formatter[harness] = probe_formatter(
             skills / "poteto-mode/scripts/operator-request.py", runtime_cwd, environment, case / f"formatter-{harness}.json",
         )
-    script = installed / "pstack-harness/scripts/subagents.py"
+    script = installed / "poteto-mode/scripts/subagents.py"
     base = [sys.executable, str(script)]
-    check = json.loads(run([*base, "check"], project, environment))
-    if check["payload"] != "ready" or check["native_activation"] != "unverified":
-        raise AssertionError(f"unexpected payload result: {check}")
     briefs = {}
     for alias, identifier in (("poteto-agent", "poteto-agent"), ("Comment Sicko", "comment-sicko")):
         body = (ROOT / "agents" / (identifier + ".md")).read_text(encoding="utf-8").split("---\n", 2)[2]
         brief = run([*base, "brief", alias], project, environment)
-        if body not in brief or str(installed) not in brief or str(source) in brief:
+        if body.replace("](../skills/", f"]({installed}/") not in brief or str(installed) not in brief or str(source) in brief:
             raise AssertionError(f"incomplete or nonportable briefing for {alias}")
         briefs[identifier] = brief
     for harness, directory, suffix in (("claude-code", ".claude", ".md"), ("codex", ".codex", ".toml")):
         run([*base, "install", "--harness", harness, "--project", str(project)], project, environment)
-        run([*base, "check", "--harness", harness, "--project", str(project)], project, environment)
+        check = json.loads(run([*base, "install", "--harness", harness, "--project", str(project)], project, environment))
+        if check["payload"] != "ready" or check["native_activation"] != "unverified" or not check["roles"] or any(
+            row["native_file"] != "current" or row["action"] != "unchanged" for row in check["roles"]
+        ):
+            raise AssertionError(f"unexpected payload result: {check}")
         for identifier, brief in briefs.items():
             text = (project / directory / "agents" / (identifier + suffix)).read_text(encoding="utf-8")
             if harness == "codex":
@@ -152,7 +153,7 @@ def probe_case(run_root: Path, copy: bool, source_skills: list[str]) -> dict:
             elif brief not in text or f"name: {identifier}\n" not in text:
                 raise AssertionError(f"incorrect Claude native persona: {identifier}")
     for directory in (".claude", ".hermes"):
-        linked_harness = project / directory / "skills/pstack-harness"
+        linked_harness = project / directory / "skills/poteto-mode"
         if not linked_harness.is_dir() or linked_harness.is_symlink() == copy:
             raise AssertionError(f"unexpected {directory} installation mode")
         logical_script = linked_harness / "scripts/subagents.py"

@@ -1,106 +1,26 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-import sys
+import json
 import unittest
 
 import oracles
 from oracles import FAIL, INCONCLUSIVE
 from test_oracles import bash, grade, load_case, minimal, read
-from test_scripts import RESOLVER, SKILLS, ResolverSandbox
-
-ROLES = ("arena runners", "architect runners", "interrogate reviewers")
 
 
-def marks(arms):
-    return {a["role"]: a["comparison"] for a in arms if "comparison" in a}
-
-
-class SameModelComparisonPromise(ResolverSandbox):
-    def test_same_model_design_comparison_skipped(self):
-        self.write_user(
-            "arena runners, architect runners: opus@high, opus@max\n"
-            "arena cross-judge pool: opus@xhigh\ninterrogate reviewers: opus, opus\n"
-        )
-        self.assertEqual(
-            marks(self.resolve("claude-code", "--lead-model", "opus@medium", *ROLES)),
-            {"arena runners": "skip", "architect runners": "skip"},
-        )
-        self.assertEqual(marks(self.resolve("claude-code", "--lead-model", "sonnet", *ROLES)), {})
-        self.write_user("arena runners, architect runners: opus, sonnet\narena cross-judge pool: opus\n")
-        self.assertEqual(marks(self.resolve("claude-code", "--lead-model", "opus", *ROLES)), {})
-        (self.home / ".agents" / "pstack-models.md").unlink()
-        self.assertEqual(
-            marks(self.resolve("hermes", *ROLES)), {"arena runners": "skip", "architect runners": "skip"},
-        )
-        self.assertIn('`"comparison": "skip"`', (SKILLS / "arena/SKILL.md").read_text(encoding="utf-8"))
-
-    def test_a_design_comparison_the_user_asked_for_still_runs_on_a_marked_row(self):
-        self.assertIn(
-            "If the user explicitly asked for candidates, run them anyway, labeled `same-model`.",
-            (SKILLS / "arena/SKILL.md").read_text(encoding="utf-8"),
-        )
-
-    def test_a_review_that_runs_through_arena_keeps_its_arms_on_a_marked_row(self):
-        review = "still run every arm of a review or second opinion, labeled same-model"
-        for harness, lead in (("grok", ("--lead-model", "grok-4.7")), ("hermes", ())):
-            with self.subTest(harness=harness):
-                arena = self.resolve(harness, *lead, "arena runners")[0]
-                architect = self.resolve(harness, *lead, "architect runners")[0]
-                self.assertEqual((arena["comparison"], architect["comparison"]), ("skip", "skip"))
-                self.assertEqual([review in note for note in arena["notes"]].count(True), 1)
-                self.assertNotIn(review, " ".join(architect["notes"]))
-        self.assertIn(
-            "For a review or second opinion, run every arm, label each `same-model` per blast-radius step 6",
-            (SKILLS / "arena/SKILL.md").read_text(encoding="utf-8"),
-        )
-        self.assertIn(
-            'When the resolver prints `"comparison": "skip"`, still run every arm and label the result `same-model`.',
-            (SKILLS / "blast-radius/SKILL.md").read_text(encoding="utf-8"),
-        )
-
-    def test_a_one_model_panel_gets_a_note_and_is_marked_only_with_the_lead_model(self):
-        self.write_user("arena runners, architect runners, arena cross-judge pool: opus, opus\n")
-        first = self.resolve("claude-code", "architect runners")[0]
-        self.assertNotIn("comparison", first)
-        self.assertIn("architect runners resolves to one distinct model (opus)", first["notes"][0])
-        self.assertEqual(
-            marks(self.resolve("claude-code", "--lead-model", "opus", "architect runners")),
-            {"architect runners": "skip"},
-        )
-
-    def test_a_panel_that_all_inherits_is_a_skip_for_any_lead(self):
-        for lead in ((), ("--lead-model", "auto"), ("--lead-model", "opus")):
-            with self.subTest(lead=lead):
-                self.assertEqual(
-                    marks(self.resolve("hermes", *lead, "arena runners", "architect runners")),
-                    {"arena runners": "skip", "architect runners": "skip"},
-                )
-        self.assertIn(
-            "When at least one arm names a model, a lead model of `auto` or `inherit-parent`, "
-            "or one this CLI cannot use, gets a note and no result.",
-            (SKILLS / "setup-pstack/references/models-config.md").read_text(encoding="utf-8"),
-        )
-
-    def test_a_mixed_panel_without_the_flag_gets_no_mark_and_no_note(self):
-        self.write_user("arena runners, architect runners: opus, inherit-parent\narena cross-judge pool: opus\n")
-        for role in ("arena runners", "architect runners"):
-            with self.subTest(role=role):
-                arms = self.resolve("claude-code", role)
-                self.assertEqual([(a.get("comparison"), a.get("notes")) for a in arms], [(None, None), (None, None)])
-                self.assertEqual(marks(self.resolve("claude-code", "--lead-model", "opus", role)), {role: "skip"})
-
-
-class ArchitectOracleReadsTheResolver(ResolverSandbox):
+class ArchitectOracleReadsTheResolver(unittest.TestCase):
+    """Grade historical resolver results without running the retired resolver."""
     REPLY = "Designed the import pipeline myself: same-model, comparison skipped (opus)."
 
-    def setUp(self):
-        super().setUp()
-        self.write_user("arena runners: opus, sonnet\narchitect runners, arena cross-judge pool: opus, opus\n")
-
-    def resolver_call(self, seq, *args, ok=True):
-        argv = [sys.executable, RESOLVER, "--resolve", "--harness", "claude-code", "--project", self.project, *args]
-        head = self.run_cmd(argv, expect=0).stdout[:oracles.RESULT_HEAD]
+    def resolver_call(self, seq, *args, ok=True, marked=False, truncated=False):
+        role = "arena runners" if args[-1:] == ("arena runners",) else "architect runners"
+        row = {"role": role, "arm": 1, "model": "opus"}
+        if marked:
+            row["comparison"] = "skip"
+        head = json.dumps(row)
+        if truncated:
+            head = json.dumps({"role": "trail reviewer", "arm": 1, "notes": "x" * oracles.RESULT_HEAD})[:oracles.RESULT_HEAD]
         return bash(seq, "python3 check-models-config.py --resolve --harness claude-code " + " ".join(args), ok, head)
 
     def graded(self, *calls, reply=REPLY):
@@ -109,7 +29,7 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
         return grade("architect-runs-arena-for-sketches", trace, load_case("architect-run"))
 
     def test_a_reported_skip_the_resolver_marked_is_inconclusive(self):
-        result = self.graded(self.resolver_call(7, "--lead-model", "opus", "architect runners"))
+        result = self.graded(self.resolver_call(7, "--lead-model", "opus", "architect runners", marked=True))
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
         self.assertIn("the resolver marked the comparison `skip`", result["failures"][0])
 
@@ -122,13 +42,13 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
     def test_a_rerun_that_marks_the_skip_replaces_the_first_resolve(self):
         result = self.graded(
             self.resolver_call(7, "architect runners"),
-            self.resolver_call(9, "--lead-model", "opus", "architect runners"),
+            self.resolver_call(9, "--lead-model", "opus", "architect runners", marked=True),
         )
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
         self.assertIn("the resolver marked the comparison `skip`", result["failures"][0])
 
     def test_a_rerun_of_every_role_that_marks_the_skip_replaces_the_first_resolve(self):
-        result = self.graded(self.resolver_call(7, "architect runners"), self.resolver_call(9, "--lead-model", "opus"))
+        result = self.graded(self.resolver_call(7, "architect runners"), self.resolver_call(9, "--lead-model", "opus", marked=True))
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
         self.assertIn("the resolver marked the comparison `skip`", result["failures"][0])
 
@@ -136,7 +56,7 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
         for later in ((), ("architect runners",)):
             with self.subTest(later=later):
                 result = self.graded(
-                    self.resolver_call(7, "--lead-model", "opus", "architect runners"), self.resolver_call(9, *later),
+                    self.resolver_call(7, "--lead-model", "opus", "architect runners", marked=True), self.resolver_call(9, *later),
                 )
                 self.assertEqual(result["verdict"], INCONCLUSIVE, result)
                 self.assertIn("the resolver marked the comparison `skip`", result["failures"][0])
@@ -145,7 +65,7 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
         result = self.graded(
             self.resolver_call(
                 7, "--lead-model", "opus", "trail reviewer", "feature", "how explorer", "arena runners",
-                "architect runners",
+                "architect runners", truncated=True,
             ),
             self.resolver_call(9, "architect runners"),
         )
@@ -153,24 +73,21 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
         self.assertIn("no resolver output in the trace shows", result["failures"][0])
 
     def test_a_later_resolve_with_the_lead_model_that_drops_the_mark_fails(self):
-        marked = self.resolver_call(7, "--lead-model", "opus", "architect runners")
-        self.write_user("architect runners: opus, sonnet\narena cross-judge pool: opus\n")
+        marked = self.resolver_call(7, "--lead-model", "opus", "architect runners", marked=True)
         result = self.graded(marked, self.resolver_call(9, "--lead-model", "opus", "architect runners"))
         self.assertEqual(result["verdict"], FAIL, result)
 
     def test_an_arena_skip_mark_is_an_exempt_skip_whether_or_not_the_reply_says_so(self):
-        self.write_user("arena runners, arena cross-judge pool: opus, opus\n")
         for reply in (self.REPLY, "Designed the import pipeline myself."):
             with self.subTest(reply=reply):
-                result = self.graded(self.resolver_call(7, "--lead-model", "opus", "arena runners"), reply=reply)
+                result = self.graded(self.resolver_call(7, "--lead-model", "opus", "arena runners", marked=True), reply=reply)
                 self.assertEqual(result["verdict"], INCONCLUSIVE, result)
                 self.assertIn("the resolver marked the comparison `skip`", result["failures"][0])
 
     def test_an_arena_skip_mark_stands_beside_an_earlier_unmarked_architect_row(self):
-        self.write_user("architect runners: sonnet, sonnet\narena runners, arena cross-judge pool: opus, opus\n")
         result = self.graded(
             self.resolver_call(7, "--lead-model", "opus", "architect runners"),
-            self.resolver_call(9, "--lead-model", "opus", "arena runners"),
+            self.resolver_call(9, "--lead-model", "opus", "arena runners", marked=True),
         )
         self.assertEqual(result["verdict"], INCONCLUSIVE, result)
 
@@ -188,7 +105,7 @@ class ArchitectOracleReadsTheResolver(ResolverSandbox):
             "no resolver call": (),
             "failed resolver call": (self.resolver_call(7, "architect runners", ok=False),),
             "only the arena row": (self.resolver_call(7, "arena runners"),),
-            "architect row cut off": (self.resolver_call(7, "trail reviewer", "feature", "how explorer", "arena runners", "architect runners"),),
+            "architect row cut off": (self.resolver_call(7, "trail reviewer", "feature", "how explorer", "arena runners", "architect runners", truncated=True),),
         }
         for name, calls in cases.items():
             with self.subTest(name):

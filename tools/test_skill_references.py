@@ -22,14 +22,34 @@ def tracked_repo(tmp, files):
 
 
 class SkillReferenceSpelling(unittest.TestCase):
-    def test_model_facing_text_never_spells_a_skill_with_a_slash_or_dollar(self):
-        self.assertEqual(skill_references.violations(), [],
-                         'write "Call the Skill tool with `name`." as its own sentence or step; a passage that quotes the '
-                         "user or text shown to the user goes in USER_FACING in tools/skill-references.py")
+    def test_model_facing_text_does_not_call_slash_commands(self):
+        self.assertEqual(skill_references.violations(), [], "use a $name token")
 
-    def test_model_facing_text_loads_a_skill_through_the_skill_tool(self):
-        self.assertEqual(skill_references.legacy_loads(), [],
-                         'write "Call the Skill tool with `name`." in place of "Use the **name** skill."')
+    def test_skill_and_spawn_tokens_resolve(self):
+        self.assertEqual(skill_references.unresolved_tokens(), [])
+
+    def test_tokens_resolve_only_in_prose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                "agents/reviewer.md": "Read only.",
+                "skills/demo/SKILL.md": "$demo @default@routine @reviewer@role @codex:reviewer@role\n"
+                                        "$missing @typo@role @codex:typo@role\n"
+                                        "`$literal` `@literal@role`\n```sh\n$variable\n```\n"
+                                        "Use /demo.\n",
+            })
+            self.assertEqual(skill_references.unresolved_tokens(root), [
+                "skills/demo/SKILL.md:2: $missing", "skills/demo/SKILL.md:2: @typo@role",
+                "skills/demo/SKILL.md:2: @codex:typo@role",
+            ])
+            self.assertEqual(skill_references.violations(root), ["skills/demo/SKILL.md:7: /demo"])
+
+    def test_only_held_help_text_mentions_retired_harness(self):
+        for path in skill_references.model_facing_files(ROOT):
+            if path != ROOT / "skills/poteto-help/SKILL.md":
+                self.assertNotIn("pstack-harness", path.read_text(), str(path))
+
+    def test_model_facing_text_avoids_legacy_skill_loads(self):
+        self.assertEqual(skill_references.legacy_loads(), [], "use a $name token")
 
     def test_a_use_the_load_is_legacy_and_a_bare_mention_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:

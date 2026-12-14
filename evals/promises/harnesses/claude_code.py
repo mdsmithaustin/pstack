@@ -282,7 +282,7 @@ def preflight():
 
 def prepare(run):
     state = _bind_paths(run, _host_runtime())
-    script = state.paths.project / SKILLS_DIR / "pstack-harness/scripts/subagents.py"
+    script = state.paths.project / SKILLS_DIR / "poteto-mode/scripts/subagents.py"
     done = subprocess.run([sys.executable, str(script), "install", "--harness", "claude-code",
                            "--project", str(state.paths.project)], capture_output=True, text=True)
     (state.paths.root / "agents-install.json").write_text(done.stdout)

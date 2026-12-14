@@ -24,10 +24,7 @@ from harnesses.login import LoginRequired, auth_death, death_record, error_verdi
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-_listing_spec = importlib.util.spec_from_file_location("skill_listing", ROOT / "skills/setup-pstack/scripts/skill-listing.py")
-skill_listing = importlib.util.module_from_spec(_listing_spec)
-_listing_spec.loader.exec_module(skill_listing)
-_subagents_spec = importlib.util.spec_from_file_location("pstack_subagents", ROOT / "skills/pstack-harness/scripts/subagents.py")
+_subagents_spec = importlib.util.spec_from_file_location("pstack_subagents", ROOT / "skills/poteto-mode/scripts/subagents.py")
 subagents = importlib.util.module_from_spec(_subagents_spec)
 sys.modules[_subagents_spec.name] = subagents
 _subagents_spec.loader.exec_module(subagents)
@@ -55,7 +52,7 @@ SCRATCH_ROOTS = {
 BOOTSTRAP_MODULES = Path("poteto-mode/scripts/node_modules")
 # Grade refusals about the grader or its controller rather than the run: every later case would refuse the same way.
 BATCH_REFUSALS = ("boundary_unavailable", "unknown_authorization")
-MODELS_EXAMPLE = Path("setup-pstack/examples/pstack-models.md")
+MODELS_EXAMPLE = Path("anyharness/examples/anyharness-models.md")
 MEANINGS = ("eval", "evals", "evaluation", "judge", "experiment", "rubric", "score", "compare",
             "benchmark", "candidate", "arena", "promise", "promises", "oracle", "verdict")
 
@@ -146,6 +143,31 @@ def chat_worklist(text):
 LISTED_SKILL = re.compile(r"^- ([A-Za-z0-9_.:-]+)(?:: (.*?))?(?: \(file: [^)]*\))?$")
 
 
+POLICY_HEADER = re.compile(r"^policy\s*:\s*(?P<inline>.*?)\s*(?:#.*)?$")
+IMPLICIT_FALSE = re.compile(r"""\ballow_implicit_invocation\s*:\s*["']?false["']?\s*(?:[,}#]|$)""", re.IGNORECASE)
+
+
+def disables_implicit_invocation(yaml_text: str) -> bool:
+    in_policy = False
+    for raw in yaml_text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if not raw[0].isspace():
+            header = POLICY_HEADER.match(raw)
+            in_policy = header is not None
+            if header and header["inline"] and IMPLICIT_FALSE.search(header["inline"]):
+                return True
+        elif in_policy and IMPLICIT_FALSE.match(raw.strip()):
+            return True
+    return False
+
+
+def gated_skills(skills):
+    return sorted(path.parent.name for path in skills.glob("*/SKILL.md")
+                  if (policy := path.parent / "agents/openai.yaml").is_file()
+                  and disables_implicit_invocation(policy.read_text(encoding="utf-8")))
+
+
 def listed_skills(text):
     """{name: description shown, or "" for a bare name} for each `- name` line of the skill listing a harness gives an agent."""
     return {m.group(1): m.group(2) or "" for m in map(LISTED_SKILL.match, text.splitlines()) if m}
@@ -157,7 +179,7 @@ CLAUSE_BLOCK = re.compile(
     rf"- {re.escape(subagents.HARNESS_SKILL_READ_RULE)}\n"
     rf"(?:- [^\n]*\n)*?- {re.escape(subagents.CLAUSES_CLOSING)}(?:\n|$)"
 )
-SKILL_PATHS_OPENING = subagents.render_brief(subagents.load_roles(ROOT / "skills/pstack-harness")[0], ROOT / "skills").partition("\n\n")[0] + "\n\n"
+SKILL_PATHS_OPENING = subagents.render_brief(subagents.load_roles(ROOT / "skills/poteto-mode")[0], ROOT / "skills").partition("\n\n")[0] + "\n\n"
 BRIEF_HEAD = 300
 
 
@@ -185,7 +207,7 @@ def opening_line(brief):
 
 
 PERSONA_HEADINGS = {opening_line(subagents.render_brief(role, ROOT / "skills")): role.id
-                    for role in subagents.load_roles(ROOT / "skills/pstack-harness")}
+                    for role in subagents.load_roles(ROOT / "skills/poteto-mode")}
 
 
 def briefed_persona(brief):
@@ -388,7 +410,7 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
     run.inputs = run_inputs(case)
     install_tree(run.skills_at, run.project / module.SKILLS_DIR)
     apply_overlays(case, run.project / module.SKILLS_DIR)
-    run.implicit_off = skill_listing.managed_skills(run.project / module.SKILLS_DIR)
+    run.implicit_off = gated_skills(run.project / module.SKILLS_DIR)
     private = [*module.PRIVATE_DIRS, *([seed_models_config(run.project, run.project / module.SKILLS_DIR)] if workspace_models else [])]
     exclude = run.project / ".git" / "info" / "exclude"
     exclude.write_text(exclude.read_text() + "".join(f"{d}\n" for d in private))
@@ -463,7 +485,7 @@ def main(argv=None):
     r.add_argument("--model", help="model for every turn of every case in this invocation (claude-code, codex)")
     r.add_argument("--effort", help="reasoning effort for every turn of every case in this invocation (claude-code, codex)")
     r.add_argument("--workspace-models", action="store_true",
-                   help="copy the installed setup-pstack/examples/pstack-models.md to the project's .agents/, which outranks the user's file")
+                   help="copy the installed anyharness/examples/anyharness-models.md to the project's .agents/, which outranks the user's file")
     g = sub.add_parser("grade")
     g.add_argument("run_ids", nargs="+", help="controller-issued run IDs")
     g.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "pstack-live"))

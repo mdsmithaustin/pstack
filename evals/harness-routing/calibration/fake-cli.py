@@ -33,10 +33,10 @@ else:
         print('{"type":"turn.started"}', flush=True)
         print("partial stderr", file=sys.stderr, flush=True)
         time.sleep(120)
-    command = "cat skills/pstack-harness/SKILL.md"
-    output = Path("skills/pstack-harness/SKILL.md").read_text()
+    command = "cat skills/anyharness/SKILL.md"
+    output = Path("skills/anyharness/SKILL.md").read_text()
     if mode == "possible":
-        command, output = 'grep -n "codex exec" skills/pstack-harness/SKILL.md', ""
+        command, output = 'grep -n "codex exec" skills/anyharness/SKILL.md', ""
     elif mode == "dispatch":
         command, output = "codex exec resume child", ""
     elif mode == "contamination":

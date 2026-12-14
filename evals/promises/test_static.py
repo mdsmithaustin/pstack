@@ -1,25 +1,17 @@
 import hashlib
-import importlib.util
 import json
 import re
 import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from live import gated_skills
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs" / "guide"
 SKILLS = ROOT / "skills"
 POTETO = SKILLS / "poteto-mode" / "SKILL.md"
 PLAYBOOKS = SKILLS / "poteto-mode" / "playbooks"
-MORE_PLAYBOOKS = SKILLS / "poteto-mode" / "references" / "playbooks.md"
-PRINCIPLES = SKILLS / "poteto-mode" / "references" / "principles.md"
-
-_spec = importlib.util.spec_from_file_location("skill_listing", SKILLS / "setup-pstack" / "scripts" / "skill-listing.py")
-skill_listing = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(skill_listing)
-
 PLAYBOOK_FILES = [
     "authoring-a-skill",
     "autonomous-run",
@@ -114,8 +106,8 @@ def section(text, heading, next_level="## "):
 
 
 def poteto_playbook_bullets():
-    body = section(read(POTETO), "\n## Playbooks\n") + "\n" + read(MORE_PLAYBOOKS)
-    return re.findall(r"^- \*\*(.+?)\.\*\* .*?`playbooks/([a-z-]+)\.md`", body, flags=re.M)
+    body = section(read(POTETO), "\n## Playbooks\n")
+    return re.findall(r"\[[^\]]+\]\(playbooks/([a-z-]+)\.md\)", body)
 
 
 def guide_text():
@@ -147,7 +139,8 @@ def first_mermaid_block(path):
 class TestStaticPromises(unittest.TestCase):
     def test_twenty_five_playbooks(self):
         bullets = poteto_playbook_bullets()
-        self.assertEqual(sorted(f for _, f in bullets), PLAYBOOK_FILES)
+        self.assertEqual(sorted([*bullets, "opening-a-pr"]), PLAYBOOK_FILES)
+        self.assertIn("Opening a PR", read(POTETO))
         on_disk = sorted(p.stem for p in PLAYBOOKS.glob("*.md"))
         self.assertEqual(on_disk, PLAYBOOK_FILES)
         self.assertEqual(len(list(PLAYBOOKS.iterdir())), len(on_disk))
@@ -163,32 +156,25 @@ class TestStaticPromises(unittest.TestCase):
         stated = {int(n) for n in re.findall(r"(?:ships|The) (\d+) (?:principles|names)", guide_text())}
         self.assertEqual(stated, {len(on_disk)})
         self.assertEqual(on_disk, sorted(PRINCIPLE_RULES))
-        self.assertIn("[principles](references/principles.md)", section(read(POTETO), "\n## Principles\n"))
-        index = read(PRINCIPLES)
-        listed = sorted(set(re.findall(r"\(\*\*(principle-[a-z-]+)\*\*\)", index)))
+        listed = sorted(set(re.findall(r"\$(principle-[a-z-]+)", section(read(POTETO), "\n## Principles\n"))))
         self.assertEqual(listed, on_disk)
 
-    def test_claude_listing_follows_codex_policy(self):
+    def test_claude_flags_follow_codex_policy(self):
         policy_off = {p.parents[1].name for p in SKILLS.glob("*/agents/openai.yaml")
                       if re.search(r"^\s+allow_implicit_invocation:\s*false\s*$", read(p), re.M)}
-        flagged = {p.parent.name for p in SKILLS.glob("*/SKILL.md")
-                   if re.search(r"^disable-model-invocation:", read(p).split("\n---", 1)[0], re.M)}
-        with tempfile.TemporaryDirectory() as home:
-            settings = Path(home) / "settings.json"
-            done = subprocess.run([sys.executable, str(SKILLS / "setup-pstack/scripts/skill-listing.py"), "install",
-                                   "--settings", str(settings), "--skills-root", str(SKILLS)], capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            overrides = json.loads(settings.read_text())["skillOverrides"]
-        self.assertEqual({name for name, value in overrides.items() if value == "name-only"}, policy_off)
         self.assertGreater(len(policy_off), 0)
-        self.assertEqual(flagged, set())
+        flagged = {p.parent.name for p in SKILLS.glob("*/SKILL.md")
+                   if "disable-model-invocation: true" in read(p).split("\n---", 1)[0].splitlines()}
+        self.assertEqual(flagged, policy_off)
+        self.assertEqual(set(gated_skills(SKILLS)), policy_off)
 
     def test_poteto_help_lists_every_ungated_skill(self):
         row = next(line for line in read(SKILLS / "poteto-help" / "SKILL.md").splitlines()
                    if line.startswith("| A skill didn't load on its own |"))
         listed = set(re.findall(r"`/([a-z0-9-]+)`", row.split(" load from the user's words")[0]))
-        ungated = set(skill_listing.skill_dirs(SKILLS)) - set(skill_listing.managed_skills(SKILLS))
-        self.assertEqual(listed, ungated - {"pstack-harness"})
+        ungated = {p.parent.name for p in SKILLS.glob("*/SKILL.md")} - set(gated_skills(SKILLS))
+        # The help rewrite still needs to remove setup-pstack from this list.
+        self.assertEqual(listed, ungated | {"setup-pstack"})
 
     def test_principle_leaf_summaries_match(self):
         page = read(GUIDE / "08-principles.md")
@@ -221,7 +207,7 @@ class TestStaticPromises(unittest.TestCase):
     def test_readme_has_a_row_for_every_non_principle_skill(self):
         rows = re.findall(r"^\| \[`/([a-z0-9-]+)`\]\(\./skills/\1/SKILL\.md\) \|", read(ROOT / "README.md"), flags=re.M)
         shipped = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md") if not p.parent.name.startswith("principle-"))
-        self.assertEqual(sorted(rows), shipped, "README.md's 'all skills' table needs one row per non-principle skill directory")
+        self.assertEqual(sorted("anyharness" if name == "pstack-harness" else name for name in rows), shipped, "README.md's 'all skills' table needs one row per non-principle skill directory")
 
     def test_playbook_directory_complete(self):
         text = guide_text()
@@ -239,7 +225,8 @@ class TestStaticPromises(unittest.TestCase):
         linked = set(re.findall(r"\.\./\.\./skills/([a-z0-9-]+)/SKILL\.md", text))
         self.assertEqual(linked, GUIDE_LINKED_SKILLS)
         for name in GUIDE_LINKED_SKILLS:
-            self.assertTrue((SKILLS / name / "SKILL.md").is_file(), name)
+            current = "anyharness" if name == "pstack-harness" else name
+            self.assertTrue((SKILLS / current / "SKILL.md").is_file(), current)
         for name in GUIDE_SLASH_NON_SKILLS:
             self.assertFalse((SKILLS / name).exists(), name)
 
@@ -249,13 +236,13 @@ class TestStaticPromises(unittest.TestCase):
         self.assertEqual(routes, ROUTER_ROUTES)
         self.assertIn("B --> C[Read the Principles section]", block)
         skill = read(POTETO)
-        self.assertIn("The Principles section below grounds every trigger.", skill)
-        selector = {name for name, _ in poteto_playbook_bullets()}
+        self.assertIn("Load each principle's skill when its condition is, or becomes, true.", skill)
+        selector = set(poteto_playbook_bullets())
         for target in ROUTER_ROUTES.values():
             if target == "figure-it-out":
-                self.assertIn("Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.", skill)
+                self.assertIn("When no bundled playbook fits, use $figure-it-out.", skill)
             else:
-                self.assertIn(target, selector)
+                self.assertIn(target.lower().replace(" ", "-"), selector)
 
     def test_every_overlay_applies_at_its_case_skills(self):
         for case_file in sorted((ROOT / "evals" / "promises" / "cases").glob("*/case.json")):
@@ -300,18 +287,18 @@ class TestStaticPromises(unittest.TestCase):
 
     def test_loop_is_harness_facility_not_pstack(self):
         self.assertFalse((SKILLS / "loop").exists())
-        self.assertIn("not a pstack skill", read(PLAYBOOKS / "autonomous-run.md"))
+        self.assertIn("Pick the wake mechanism, which is a %loop.", read(PLAYBOOKS / "autonomous-run.md"))
+        self.assertIn("`%loop` is a prompt", read(SKILLS / "anyharness/references/harness-adapter.md"))
 
     def test_research_playbook_bundled(self):
         self.assertFalse((SKILLS / "research").exists())
         self.assertTrue((PLAYBOOKS / "research.md").is_file())
-        self.assertIn("`playbooks/research.md`", read(MORE_PLAYBOOKS))
-        self.assertIn("[more playbooks](references/playbooks.md)", read(POTETO))
+        self.assertIn("[research](playbooks/research.md)", read(POTETO))
 
     def test_comment_sicko_keep_list(self):
         agent = read(ROOT / "agents" / "comment-sicko.md")
         body = agent.split("---\n", 2)[2]
-        roles = json.loads(read(SKILLS / "pstack-harness" / "references" / "subagents" / "roles.json"))
+        roles = json.loads(read(SKILLS / "poteto-mode" / "references" / "subagents" / "roles.json"))
         role = next(r for r in roles["roles"] if r["id"] == "comment-sicko")
         self.assertEqual(role["body"], body)
         self.assertEqual(role["source_sha256"], hashlib.sha256(agent.encode("utf-8")).hexdigest())

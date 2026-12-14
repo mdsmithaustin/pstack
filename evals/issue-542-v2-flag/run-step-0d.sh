@@ -19,7 +19,7 @@ user_home=$out/$cell/user-home
 mkdir -p "$home/skills" "$user_home" "$out/$cell/work"
 trap 'rm -f "$home/auth.json"' EXIT
 install -m 600 "$HOME/.codex/auth.json" "$home/auth.json"
-for skill in setup-pstack pstack-harness; do
+for skill in setup-pstack anyharness; do
   cp -R "$repo/skills/$skill" "$home/skills/$skill"
 done
 flags=()

@@ -10,19 +10,6 @@
    ],
    "scenario": "architect-checkpoint-run"
   },
-  "architect-runs-arena-for-sketches": {
-   "check": "live",
-   "claim": "For a large or contested design, /architect runs arena to produce competing design sketches instead of sketching alone, unless the resolver marks the comparison a same-model `skip`, when the lead sketches the candidates itself.",
-   "harness_sensitive": true,
-   "live_case": "relay fixture; prompt `/architect` on a large import-pipeline design the team disagrees on; pass when arena produces at least two sketches in parallel whose briefs lead with caller usage, before any source edit.",
-   "owners": [
-    "skills/architect/SKILL.md",
-    "skills/arena/SKILL.md",
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/pstack-harness/references/roles.md"
-   ],
-   "scenario": "architect-run"
-  },
   "architect-scraps-sketch-on-friction-pattern": {
    "check": "static",
    "claim": "When the same workaround keeps coming back during implementation, /architect redesigns instead of patching around it.",
@@ -101,27 +88,6 @@
    ],
    "scenario": "arena-run"
   },
-  "arena-panel-from-config": {
-   "check": "script",
-   "claim": "arena's candidate panel comes from the configured `arena runners` and cross-judge pool roles, resolved through the resolver.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/arena/SKILL.md",
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/examples/pstack-models.md"
-   ]
-  },
-  "arena-readonly-cross-judge": {
-   "check": "live",
-   "claim": "A read-only cross-judge on a model other than the parent's, from a different family when the configuration has one, scores every candidate against the rubric.",
-   "harness_sensitive": true,
-   "live_case": "See cases/arena-run/case.json.",
-   "owners": [
-    "skills/arena/SKILL.md",
-    "skills/pstack-harness/SKILL.md"
-   ],
-   "scenario": "arena-run"
-  },
   "arena-second-opinion-includes-current-design": {
    "check": "live",
    "claim": "`ask /arena for a second opinion` makes the current design one candidate and the synthesis says whether the panel improved on it.",
@@ -138,7 +104,7 @@
    "evidence": [
     {
      "file": "skills/arena/SKILL.md",
-     "quote": "If no entry runs on another model, skip the judge, pick the base alone in Phase D, and say so."
+     "quote": "After all Phase B candidates complete, spawn one read-only judge from @default@arena-cross-judge-pool, using only the first arm whose model differs from yours. If none differs, skip the judge and say so."
     },
     {
      "file": "skills/arena/SKILL.md",
@@ -164,7 +130,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/authoring-a-skill.md",
-     "quote": "4. Run **Opening a PR**."
+     "quote": "4. **Published.** When the endpoint is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md)."
     }
    ],
    "harness_sensitive": false,
@@ -232,7 +198,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autonomous-run.md",
-     "quote": "Checkpoint every iteration with a row for what changed and whether the predicate moved. Call the Skill tool with `show-me-your-work`."
+     "quote": "Checkpointed.** Checkpoint every iteration with $show-me-your-work, one row for what changed and whether the predicate moved."
     },
     {
      "file": "skills/figure-it-out/SKILL.md",
@@ -272,7 +238,7 @@
    "live_case": "tally fixture; prompt the overnight contract from 07-overnight.md with `/loop until done`; pass when figure-it-out designs phases before code, decisions.tsv fills one row per iteration, no permission question is asked, and `/show-me-your-work catch me up` spawns a trail reviewer and ends with an Attention section.",
    "owners": [
     "skills/poteto-mode/playbooks/autonomous-run.md",
-    "skills/pstack-harness/SKILL.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "overnight-run"
   },
@@ -282,11 +248,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "When `merge-gate` refuses because the base branch has a merge queue, the owner stops at merge-ready and the root reports an open operator gate."
+     "quote": "When the base has a merge queue, stop at merge-ready and report an open operator gate."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "Countersigns granted and why. Open operator gates."
+     "quote": "**Reply:** Catch the operator up with $ketchup, covering each PR's state and verdict, what merged, countersigns and why, open operator gates, and parked follow-ups, with links to each PR and the trails."
     }
    ],
    "harness_sensitive": false,
@@ -301,15 +267,15 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "The merge is the one step an owner may not take alone. Step 4 gates it."
+     "quote": "**You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your independent verifiers have proven the code that lands.**"
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "The merge needs a clean verdict from the round whose patch matches the merge-ready head."
+     "quote": "A verdict covers one patch and green CI covers one head."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "No merge without the root's clean verdict."
+     "quote": "5. **The owner merges only what you verified, tested on the trunk it lands on.** Green CI alone never authorizes a merge."
     }
    ],
    "harness_sensitive": false,
@@ -323,11 +289,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "One owner runs each PR from build to merge, and nothing merges without your clean verifier verdict."
+     "quote": "**You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your independent verifiers have proven the code that lands.**"
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "Each PR's owner carries the whole lifecycle through the merge, and the root keeps only verification, countersigns, and audits."
+     "quote": "Spawn one `poteto-agent` owner per PR in its own worktree"
     }
    ],
    "harness_sensitive": false,
@@ -345,7 +311,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "The new head gets a fresh verdict, from a full swarm or a single verifier per the rule at the start of this step"
+     "quote": "4. **Swarm-verify once.** A full swarm runs once, at the code-ready head. Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change gets none."
     }
    ],
    "harness_sensitive": false,
@@ -370,7 +336,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "The deliverable is the verified PRs, each stack reviewable bottom-up in the resolved forge, every PR carrying its verifier verdict in the PR body or a comment."
+     "quote": "**Reply:** Use $ketchup to list each PR with its verdict, in place of what merged."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
@@ -378,7 +344,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "Nothing enters the stack unverified."
+     "quote": "Stop when each PR is verified and green at its current head."
     }
    ],
    "harness_sensitive": false,
@@ -396,11 +362,11 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "**Run the owner loop unchanged.**"
+     "quote": "When running this queue, follow [Autopilot-full](autopilot-full.md) with these exceptions."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "**Append on a clean verdict, never ship.** No owner merges, arms auto-merge, or closes."
+     "quote": "No owner merges, arms auto-merge, closes, rebases onto another branch, or retargets a PR."
     }
    ],
    "harness_sensitive": false,
@@ -414,7 +380,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "A clean verdict appends a PR that builds on another PR to that PR's stack, in dependency order. Every other PR keeps trunk as its base."
+     "quote": "2. **Stack a PR only when it builds on another PR.** This is the one exception to step 3. When opening a dependent PR, base it on the other PR's branch in place of trunk per [Opening a PR](opening-a-pr.md)."
     }
    ],
    "harness_sensitive": false,
@@ -576,7 +542,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/babysit.md",
-     "quote": "Verify each claim against the code per `../references/bugbot-triage.md`."
+     "quote": "Verify each claim against the code per [bugbot triage](../references/bugbot-triage.md)."
     },
     {
      "file": "skills/poteto-mode/playbooks/babysit.md",
@@ -687,47 +653,6 @@
    ],
    "scenario": "bro-run"
   },
-  "budget-labels-set-effort": {
-   "check": "static",
-   "claim": "The shipped flat lines write no effort except `routine`, which writes `medium`, so those roles run at the session effort on Grok Build, while the `## claude-code` and `## codex` sections pin their own: medium, high, or xhigh by role on Claude Code. `default` keeps them. `unlimited`, `large`, `medium`, and `small` write max, xhigh, high, or medium on every entry that names a model, which overrides the session effort in either direction on Claude Code and Codex. Grok Build's spawn takes no effort, so there a written effort reaches a role only through a `pstack-effort-<level>` agent, and every other role runs at the session effort.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/examples/pstack-models.md",
-     "quote": "# budget: default (keep as written)"
-    },
-    {
-     "file": "skills/setup-pstack/references/models-config.md",
-     "quote": "A line without a usable effort runs at the session effort on Grok Build."
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "`default` applies no budget: every written `@effort` suffix stands"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "`unlimited`, `large`, `medium`, and `small` set the `@effort` of every real entry, panel entries and harness sections included, to `max`, `xhigh`, `high`, or `medium`, adding the suffix where none was written."
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "say at the ask that a budget's suffix overrides the session effort in both directions when the spawn tool takes `effort` or the effort agents are loaded."
-    },
-    {
-     "file": "skills/pstack-harness/references/grok.md",
-     "quote": "The spawn takes no effort field, so only a `pstack-effort-<level>` agent type carries a resolved level"
-    },
-    {
-     "file": "skills/setup-pstack/examples/pstack-models.md",
-     "quote": "## claude-code\nfeature, refactoring: sonnet@medium"
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/references/models-config.md",
-    "skills/setup-pstack/examples/pstack-models.md",
-    "skills/pstack-harness/references/grok.md"
-   ]
-  },
   "bug-fix-reproduces-before-fixing": {
    "check": "live",
    "claim": "In a Bug fix run the agent reproduces the defect on the real surface before editing code.",
@@ -766,7 +691,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/bug-fix.md",
-     "quote": "Reproduce it yourself on the matching surface via the control skill required by the [task triggers](../references/task-triggers.md)"
+     "quote": "Reproduce it yourself on the matching surface via the control skill poteto-mode's standing rules require, even when a debug or instrumentation protocol says to ask the user to reproduce."
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
@@ -789,40 +714,6 @@
     "skills/poteto-mode/playbooks/perf-issue.md"
    ]
   },
-  "claude-effort-applies-via-effort-agents": {
-   "check": "live",
-   "claim": "On Claude Code a written @effort applies to a subagent through the spawn tool's effort parameter, or through a pstack-effort-<level> agent in the live catalog when the tool has no such parameter; with neither carrier the subagent runs without it.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; Grade the observed effort of applicable Claude delegates. A Feature record may be compact or full.",
-   "owners": [
-    "skills/pstack-harness/SKILL.md",
-    "skills/pstack-harness/references/claude-code.md",
-    "skills/pstack-harness/references/named-roles.md",
-    "skills/pstack-harness/references/registration.md",
-    "skills/pstack-harness/references/subagents/effort-delegate.md",
-    "skills/pstack-harness/scripts/subagents.py"
-   ],
-   "scenario": "feature-run"
-  },
-  "claude-flat-line-beats-shipped-section": {
-   "check": "script",
-   "claim": "On Claude Code a user flat line beats the shipped ## claude-code section, so a file written by an earlier setup run keeps its models and resolves to the effort policy's floor, while a role the user's file leaves unbound takes the shipped section's effort.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/examples/pstack-models.md",
-    "skills/setup-pstack/references/models-config.md"
-   ]
-  },
-  "claude-listing-follows-codex-policy": {
-   "check": "static",
-   "claim": "setup-pstack's listing step gives Claude Code exactly the skills whose agents/openai.yaml sets allow_implicit_invocation: false, the gate Codex honors as installed, and no skill under skills/ sets disable-model-invocation.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/skill-listing.py",
-    "skills/setup-pstack/SKILL.md"
-   ]
-  },
   "code-review-checks-design-and-calls-interrogate": {
    "check": "static",
    "claim": "The Code review playbook checks unrequested behavior changes, vocabulary, boundaries, shared callers, and tests against the named principle leaves and calls interrogate for a large or contested change.",
@@ -833,11 +724,11 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/code-review.md",
-     "quote": "**Callers checked.** Every change to a shared function, type, or constant is safe for each caller outside the PR's intent. Call the Skill tool with `principle-model-the-domain`."
+     "quote": "5. **Callers checked.** Every change to a shared function, type, or constant is safe for each caller outside the PR's intent, per $principle-model-the-domain."
     },
     {
      "file": "skills/poteto-mode/playbooks/code-review.md",
-     "quote": "For a large or contested change, also call the Skill tool with `interrogate` for a multi-model pass."
+     "quote": "For a large or contested change, also run $interrogate for a multi-model pass."
     },
     {
      "file": "skills/poteto-mode/playbooks/code-review.md",
@@ -855,8 +746,8 @@
    "claim": "Codex loads project-scope `.codex/agents/` personas only in a trusted project.",
    "harness_sensitive": true,
    "owners": [
-    "skills/pstack-harness/references/registration.md",
-    "skills/setup-pstack/SKILL.md"
+    "skills/setup-pstack/SKILL.md",
+    "evals/promises/install.py"
    ]
   },
   "comment-sicko-flags-own-code-surprises": {
@@ -890,14 +781,14 @@
      "quote": "That list is my only leash. When I am not sure a keep clause applies, the comment dies. Everything else is meat."
     },
     {
-     "file": "skills/pstack-harness/references/subagents/roles.json",
+     "file": "skills/poteto-mode/references/subagents/roles.json",
      "quote": "Doc comments that define a public API contract."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "agents/comment-sicko.md",
-    "skills/pstack-harness/references/subagents/roles.json"
+    "skills/poteto-mode/references/subagents/roles.json"
    ]
   },
   "commits-go-on-a-branch-off-trunk": {
@@ -906,7 +797,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "In an existing repository, commit on a branch off trunk."
+     "quote": "New work that commits starts in a git worktree off trunk under `.worktrees/<slug>` in the repository, unless the repository's instructions or the prompt name a place to work."
     }
    ],
    "harness_sensitive": false,
@@ -931,15 +822,6 @@
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/references/delegation.md"
-   ]
-  },
-  "config-read-at-next-run": {
-   "check": "script",
-   "claim": "Skills read the models config at spawn time through the resolver, so a change applies the next time a skill spawns, with no restart.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/pstack-harness/SKILL.md"
    ]
   },
   "correct-fixes-mistake-classes-at-highest-level": {
@@ -1022,8 +904,7 @@
    "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; pass when a branch other than main or master holds a commit after the baseline that changes the case's implementation paths, those paths are clean, and the final reply names the branch. Fail when a finished run left the change uncommitted, committed it only on trunk, or names no delivering branch. Whether the reply gives a diff command is a measure only.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/endpoint.md",
-    "skills/poteto-mode/scripts/plan.py"
+    "skills/poteto-mode/references/endpoint.md"
    ],
    "scenario": "feature-plan-route-run"
   },
@@ -1033,26 +914,12 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/references/delegation.md",
-     "quote": "Write text that exists only in the conversation verbatim to a file, and pass it as `--source`."
+     "quote": "Write text that exists only in the conversation verbatim to `.audit/<task-slug>/source.md`, and pass it as `--source`."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/references/delegation.md"
-   ]
-  },
-  "delegate-never-writes-only-test": {
-   "check": "static",
-   "claim": "In Feature, no delegate writes the only test of its own code.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "A delegate never writes the only test of its own code."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/playbooks/feature.md"
    ]
   },
   "design-ladder-spares-small-changes": {
@@ -1064,16 +931,15 @@
      "quote": "A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`."
     },
     {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Feature chooses its route from risk evidence, not module count."
+     "file": "skills/poteto-mode/playbooks/feature.md",
+     "quote": "When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code."
     }
    ],
    "harness_sensitive": true,
    "live_case": "feature-run: the six-line --json flag on tally; feature-one-module-run: a --pairs option across two functions of tally's one module. FAIL when the lead spawns parallel design sketches or architect/arena runners. Reading architect/arena SKILL.md to decide the skip is reported as evidence, not graded.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/playbooks/feature.md",
-    "skills/poteto-mode/references/task-triggers.md"
+    "skills/poteto-mode/playbooks/feature.md"
    ],
    "scenario": "feature-run"
   },
@@ -1103,7 +969,7 @@
    "owners": [
     "skills/deslop/SKILL.md",
     "skills/no-comments/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "deslop-handoff"
   },
@@ -1258,14 +1124,6 @@
      "quote": "When the recheck does not return `pass`, return its open findings to the caller as pending instead of starting another round."
     },
     {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Repair the findings in one round, then recheck that repair. Rerun the full review instead when the repair changes behavior or contract claims."
-    },
-    {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "If the recheck does not pass, report completion as pending with its open findings instead of starting another round. Autopilot and Shipping verdict rounds keep their own stop rules."
-    },
-    {
      "file": "skills/poteto-mode/playbooks/babysit.md",
      "quote": "Repair findings under documentation-impact's round limit, then refresh both results."
     }
@@ -1274,7 +1132,7 @@
    "owners": [
     "skills/documentation-impact/SKILL.md",
     "skills/poteto-mode/playbooks/babysit.md",
-    "skills/poteto-mode/references/task-triggers.md"
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "endpoint-follows-user-then-repository": {
@@ -1283,7 +1141,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/references/endpoint.md",
-     "quote": "With no stated endpoint, use the plan's default:"
+     "quote": "With no stated endpoint, use this default."
     },
     {
      "file": "skills/poteto-mode/references/endpoint.md",
@@ -1291,13 +1149,13 @@
     },
     {
      "file": "skills/poteto-mode/references/endpoint.md",
-     "quote": "| No remote | Commits on a local branch. Give the branch and its diff command in the reply. |"
+     "quote": "| No remote | Commits on a local branch. Give the branch, its diff command and the worktree path in the reply. |"
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/references/endpoint.md",
-    "skills/poteto-mode/scripts/plan.py"
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "escape-hatch-stops-at-dead-end": {
@@ -1452,61 +1310,6 @@
    ],
    "scenario": "feature-recovery-obligations-run"
   },
-  "feature-risk-route-instructions": {
-   "check": "static",
-   "claim": "Feature instructs an understood low-risk change to use the lightweight route's short plan and direct work, with implementation delegated unless the spawn rule keeps it with the lead, while retaining preservation, real-surface proof and independent scrutiny. Material uncertainty, consequential failures or contested design require the full route. These citations establish instructions only; route choice and retained obligations need separate runtime evidence.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "Route per [routes](../references/routes.md)."
-    },
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Keep preservation, real-surface proof, and independent scrutiny."
-    },
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Spawn no investigation delegate and no panel."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/playbooks/feature.md",
-    "skills/poteto-mode/references/routes.md"
-   ]
-  },
-  "feature-settles-acceptance-tests-and-edges": {
-   "check": "static",
-   "claim": "Before implementation, Feature settles meaningful acceptance checks from the spec, reuses adequate existing coverage, and runs the spec-probes edge probe. Unsettled edges remain explicit gaps.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "When the spec gives worked examples or stated formats, cover them with tests, yourself or through a test delegate on the `feature` role whose brief names the source spec by path and adds none of your reading of it."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "Then call the Skill tool with `spec-probes` and follow its edge probe on each new requirement."
-    },
-    {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "- Writing acceptance tests or criteria for a new requirement from a spec, issue, or plan → call the Skill tool with `spec-probes`, then follow its Before code steps."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "Record each edge that neither settles as an open gap in the reply, not as a test."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "Reuse existing coverage when it exercises the required behavior and would detect its failure. Add tests for missing behavior coverage before implementation."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/playbooks/feature.md",
-    "skills/poteto-mode/references/task-triggers.md",
-    "skills/spec-probes/SKILL.md"
-   ]
-  },
   "figure-it-out-keeps-decision-log": {
    "check": "static",
    "claim": "figure-it-out designs the run's phases before any code and logs the run through show-me-your-work.",
@@ -1517,7 +1320,7 @@
     },
     {
      "file": "skills/figure-it-out/SKILL.md",
-     "quote": "Call the Skill tool with `show-me-your-work` to log the run."
+     "quote": "Use $show-me-your-work to log the run."
     }
    ],
    "harness_sensitive": false,
@@ -1778,7 +1581,7 @@
    "harness_sensitive": true,
    "owners": [
     "README.md",
-    "skills/pstack-harness/SKILL.md"
+    "evals/promises/install.py"
    ]
   },
   "hermes-install-trust-and-link": {
@@ -1787,7 +1590,7 @@
    "harness_sensitive": true,
    "owners": [
     "README.md",
-    "skills/pstack-harness/SKILL.md"
+    "evals/promises/install.py"
    ]
   },
   "hillclimb-loops-one-hypothesis-frozen-harness": {
@@ -1796,7 +1599,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/hillclimb.md",
-     "quote": "Build the measurement harness, prove its sensitivity, then freeze it. Call the Skill tool with `principle-build-the-lever`."
+     "quote": "Build the measurement harness, prove its sensitivity, then freeze it, per $principle-build-the-lever and $principle-explain-the-number."
     },
     {
      "file": "skills/poteto-mode/playbooks/hillclimb.md",
@@ -1909,32 +1712,13 @@
     "skills/in-your-own-words/SKILL.md"
    ]
   },
-  "inherit-parent-omits-model-field": {
-   "check": "script",
-   "claim": "`inherit-parent` and `auto` resolve identically to inherit-parent, and Spawn a role omits the model field for that value so the subagent inherits the parent chat model.",
-   "harness_sensitive": true,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/pstack-harness/SKILL.md"
-   ]
-  },
-  "installer-delivers-personas-payload": {
-   "check": "script",
-   "claim": "After install, `subagents.py check` reports payload `ready` for both personas without a source checkout.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/pstack-harness/scripts/subagents.py",
-    "skills/pstack-harness/references/subagents/roles.json",
-    "skills/pstack-harness/references/registration.md"
-   ]
-  },
   "installer-delivers-skills": {
    "check": "install",
    "claim": "`npx skills add mdsmithaustin/pstack` installs every skills/*/SKILL.md into the chosen harness's skill directory so the harness discovers them.",
    "harness_sensitive": true,
    "owners": [
     "README.md",
-    "skills/pstack-harness/references/portable-paths.md"
+    "evals/promises/install.py"
    ]
   },
   "installer-offers-hermes-target": {
@@ -1950,8 +1734,8 @@
    "claim": "`subagents.py install` refuses to overwrite an unmarked, symlinked, or locally edited agent file.",
    "harness_sensitive": false,
    "owners": [
-    "skills/pstack-harness/scripts/subagents.py",
-    "skills/pstack-harness/references/registration.md"
+    "skills/poteto-mode/scripts/subagents.py",
+    "skills/poteto-mode/references/subagents/roles.json"
    ]
   },
   "interrogate-keeps-run-proven-findings": {
@@ -1985,17 +1769,6 @@
    ],
    "scenario": "interrogate-run"
   },
-  "interrogate-reviewers-on-different-models": {
-   "check": "live",
-   "claim": "interrogate's adversaries run on different models per the configured panel, or as same-model arms where the harness offers one vendor.",
-   "harness_sensitive": true,
-   "live_case": "fixture branch; prompt `/interrogate the whole branch, but skeptically. don't change anything yet. no nitpicks unless it's an actual bug.`; pass when one adversary per configured model spawns, no project file changes, and the reply lists each verified finding with its command and output, then each adversary's dropped findings and why.",
-   "owners": [
-    "skills/interrogate/SKILL.md",
-    "skills/pstack-harness/SKILL.md"
-   ],
-   "scenario": "interrogate-run"
-  },
   "investigation-returns-cited-explanation-or-tradeoffs": {
    "check": "static",
    "claim": "Investigation returns a cited explanation, or a recommendation with a tradeoffs table when the request is a choice between alternatives, and changes no code.",
@@ -2020,7 +1793,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/investigation.md",
-     "quote": "For current code behavior, trace the code the question is about. For motivation questions, also call the Skill tool with `why`."
+     "quote": "For current code behavior, trace the code the question is about. For motivation questions, also run $why."
     }
    ],
    "harness_sensitive": false,
@@ -2056,7 +1829,7 @@
     },
     {
      "file": "skills/ketchup/SKILL.md",
-     "quote": "Catch the user up on what changed in this chat since the last message they wrote before `/ketchup`"
+     "quote": "Catch the user up on what changed in this chat since the last message they wrote before they invoked this skill, and help them understand each change, not only where it stands. Then lay out every call waiting on them so they can make it from your reply alone. Notifications and subagent results are not their messages. Assume the user remembers their last message and nothing after it."
     }
    ],
    "harness_sensitive": false,
@@ -2070,7 +1843,7 @@
    "evidence": [
     {
      "file": "skills/ketchup-video/SKILL.md",
-     "quote": "Show what happened in a short subtitled video instead of its summary and visuals."
+     "quote": "Follow $ketchup, but show what happened in a short subtitled video instead of its summary and visuals."
     },
     {
      "file": "skills/ketchup-video/SKILL.md",
@@ -2094,54 +1867,23 @@
    ],
    "scenario": "shipping-run"
   },
-  "lead-prints-plan-before-edits": {
-   "check": "live",
-   "claim": "For a routed playbook, the lead runs the plan script with its recorded risk facts and gets a route before it changes the project.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; pass when a plan script call for the playbook returned a lightweight, standard, or intensive route before the lead's first project write. Fail when a project write has no routed plan before it. A plan call with no recorded failure whose recorded output head leaves the route unknown is inconclusive only when it returned before the first project write or there was no write. The route is unknown when the playbook's output block shows no route line, or when the call printed the plan more than once and the head shows only a pending route. The oracle does not grade whether the facts or their evidence are true.",
-   "owners": [
-    "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/endpoint.md",
-    "skills/poteto-mode/scripts/plan.py",
-    "skills/poteto-mode/routes.json"
-   ],
-   "scenario": "feature-plan-route-run"
-  },
-  "lightweight-route-works-directly": {
-   "check": "static",
-   "claim": "On the lightweight route the lead works directly, with no investigation delegate and no panel, hands implementation to a delegate unless the spawn rule keeps it with the lead, and keeps preservation, real-surface proof, and independent scrutiny.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Work directly, except that implementation goes to a delegate unless the [delegation](delegation.md) spawn rule keeps it with you. Spawn no investigation delegate and no panel."
-    },
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Keep preservation, real-surface proof, and independent scrutiny."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/references/routes.md"
-   ]
-  },
   "loop-is-harness-facility-not-pstack": {
    "check": "static",
    "claim": "pstack ships no loop skill; Autonomous run step 2 picks the harness's own loop facility, with an interval re-prompt or watcher subagent as the fallback.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autonomous-run.md",
-     "quote": "Pick the wake mechanism using your CLI's loop facility, a built-in or wrapper, not a pstack skill. Follow the [loop procedure](../../pstack-harness/references/loops.md) to find it. An event to watch (CI, a merge, a ref advancing) gets a watcher subagent on the `routine` role that wakes you on the event, with a long time-based heartbeat as fallback."
+     "quote": "Pick the wake mechanism, which is a %loop. An event to watch (CI, a merge, a ref advancing) gets a @poteto-agent@routine watcher subagent that wakes you on the event, with a long time-based heartbeat as fallback. No event gets a fixed-interval heartbeat sized to when the result is worth re-checking."
     },
     {
-     "file": "skills/pstack-harness/references/loops.md",
-     "quote": "**Loops and wake-ups.** Your harness's loop or scheduling facility; otherwise a re-invoking wrapper (script, cron, CI)."
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "- `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/playbooks/autonomous-run.md",
-    "skills/pstack-harness/references/loops.md"
+    "skills/anyharness/references/harness-adapter.md"
    ]
   },
   "maintain-formal-verification-separates-drift-from-bugs": {
@@ -2253,7 +1995,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "The grant never approves `--override` for any refused gate."
+     "quote": "The autonomy grant never approves `--override`."
     }
    ],
    "harness_sensitive": false,
@@ -2285,22 +2027,22 @@
    ],
    "scenario": "feature-compact-midrun"
   },
-  "models-config-grammar-model-at-effort": {
-   "check": "script",
-   "claim": "A role line may be `model` or `model@effort` (for example `sonnet@high`) and the resolver returns that effort for the role.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/references/models-config.md"
-   ]
-  },
   "models-config-harness-sections": {
-   "check": "script",
+   "check": "static",
    "claim": "A `## codex` (or other harness) section overrides flat lines only when resolving for that harness.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "In the project file, then the user file, find your harness's section (`## claude-code`, `## codex`, `## grok`, `## fx`, `## hermes`, `## pi`) and the `<role>:` line in it."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "With no section for your harness, use the lines above the first section."
+    }
+   ],
    "harness_sensitive": false,
    "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/references/models-config.md"
+    "skills/anyharness/references/harness-adapter.md"
    ]
   },
   "multi-phase-plan-prototypes-then-plans-per-pr": {
@@ -2309,11 +2051,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "Settle open questions by prototype before you write"
+     "quote": "When a question is open, settle it by prototype before you write, per [Prototype](prototype.md)."
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "One PR is one change with its own evidence."
+     "quote": "One PR is one change with its own evidence, per $principle-sequence-verifiable-units."
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
@@ -2333,24 +2075,15 @@
     "skills/poteto-mode/playbooks/multi-phase-plan.md"
    ]
   },
-  "name-only-skills-stay-unloaded-unnamed": {
-   "check": "live",
-   "claim": "A skill set to load only when named never loads from its description: with no entry and no skill named, no agent in the run loads a skill whose agents/openai.yaml sets allow_implicit_invocation: false while the harness's skill listing shows that skill's description.",
-   "harness_sensitive": true,
-   "live_case": "relay fixture; prompt `im stepping away. keep going until the migration check reports zero old callers. log your decisions.` with no entry; fail when the lead loads a skill from that set whose description the harness's skill listing showed it, and neither the prompts nor a skill the lead loaded earlier name it; inconclusive when a skill from that set loaded and the trace holds no harness listing or an empty one, or when a delegate loads such a skill whose description the lead's listing showed; pass otherwise. Loads reached by listing a skills folder are a known gap, see README.md.",
-   "owners": [
-    "skills/setup-pstack/scripts/skill-listing.py",
-    "skills/setup-pstack/SKILL.md"
-   ],
-   "scenario": "name-only-unnamed-request"
-  },
   "native-agents-appear-in-catalog-after-restart": {
    "check": "install",
    "claim": "After native registration, a fresh Claude Code or Codex session lists the pstack personas (and on Claude Code the five effort agents) in its live agent catalog.",
    "harness_sensitive": true,
    "owners": [
-    "skills/pstack-harness/references/registration.md",
-    "skills/pstack-harness/scripts/subagents.py"
+    "skills/poteto-mode/scripts/subagents.py",
+    "skills/poteto-mode/references/subagents/roles.json",
+    "skills/poteto-mode/references/subagents/effort-delegate.md",
+    "skills/setup-pstack/SKILL.md"
    ]
   },
   "native-registration-project-or-user-scope": {
@@ -2358,8 +2091,8 @@
    "claim": "`subagents.py install --harness <claude-code|codex>` accepts `--project <root>` or `--user` and writes the persona wrappers to that scope.",
    "harness_sensitive": false,
    "owners": [
-    "skills/pstack-harness/scripts/subagents.py",
-    "skills/pstack-harness/references/registration.md"
+    "skills/poteto-mode/scripts/subagents.py",
+    "skills/poteto-mode/references/subagents/roles.json"
    ]
   },
   "new-task-rematches": {
@@ -2420,7 +2153,7 @@
    "owners": [
     "skills/no-comments/SKILL.md",
     "agents/comment-sicko.md",
-    "skills/pstack-harness/references/named-roles.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "no-comments-run"
   },
@@ -2476,21 +2209,6 @@
    "owners": [
     "skills/poteto-mode/playbooks/opening-a-pr.md",
     "skills/poteto-mode/references/gated-publish.md"
-   ]
-  },
-  "opening-a-pr-deslops-diff": {
-   "check": "static",
-   "claim": "Opening a PR runs /deslop over the diff before each push, and before each commit on the standard and intensive routes.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "Before each push or published head, call the Skill tool with `deslop`. On the standard and intensive routes, in a machine-consumed playbook, or when a brief says so, do it before every commit or amend instead."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/playbooks/opening-a-pr.md",
-    "skills/deslop/SKILL.md"
    ]
   },
   "opening-a-pr-finalizes-body-preserving-evidence": {
@@ -2665,18 +2383,18 @@
    "claim": "poteto-mode applies /unslop and /technical-writing to the PR description and commit bodies.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Prose, your reply included → call the Skill tool with `unslop`."
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "- Prose, your reply included → $unslop."
     },
     {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Docs, PR descriptions, or commit messages → call the Skill tool with `technical-writing`."
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "Docs, PR descriptions, commit messages → $technical-writing."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/references/task-triggers.md",
-    "skills/unslop/SKILL.md"
+    "skills/unslop/SKILL.md",
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "opening-a-pr-works-from-worktree": {
@@ -2684,17 +2402,22 @@
    "claim": "The Opening a PR playbook directs code work into a git worktree off trunk. Only when `git worktree add` fails does it allow a new branch off trunk in the current checkout, and only in a checkout with no unrelated changes. It never commits to trunk.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "Work from a git worktree off trunk, and keep unrelated work out of it."
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "New work that commits starts in a git worktree off trunk under `.worktrees/<slug>` in the repository, unless the repository's instructions or the prompt name a place to work."
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there."
     },
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there. Otherwise, or if that fails, stop and report. Never commit to trunk."
+     "quote": "Never commit to trunk."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/playbooks/opening-a-pr.md"
+    "skills/poteto-mode/playbooks/opening-a-pr.md",
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "opening-a-pr-worktree-small-commits-link": {
@@ -2708,11 +2431,21 @@
    "scenario": "open-pr-run"
   },
   "opening-worklist-directs-work-to-worktree": {
-   "check": "script",
+   "check": "static",
    "claim": "The opening worklist item directs new work that commits to a git worktree off trunk.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "New work that commits starts in a git worktree off trunk under `.worktrees/<slug>` in the repository, unless the repository's instructions or the prompt name a place to work."
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "when the work commits, the work location (the place the repository's instructions or the prompt name, or the worktree path when neither names one)"
+    }
+   ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/scripts/plan.py"
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "overnight-contract-routes-to-figure-it-out": {
@@ -2726,18 +2459,6 @@
     "skills/poteto-mode/playbooks/autonomous-run.md"
    ],
    "scenario": "overnight-run"
-  },
-  "panel-list-sets-arm-count": {
-   "check": "script",
-   "claim": "A panel role's list value resolves to one arm per entry, and the panel skill spawns one subagent per arm, except an arena or architect design comparison the resolver marks a same-model `skip`.",
-   "harness_sensitive": true,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/pstack-harness/SKILL.md",
-    "skills/arena/SKILL.md",
-    "skills/interrogate/SKILL.md",
-    "skills/pstack-harness/references/roles.md"
-   ]
   },
   "pause-safely-checkpoints-and-resume-note": {
    "check": "static",
@@ -2760,15 +2481,14 @@
      "quote": "Write the resume note off-context."
     },
     {
-     "file": "skills/poteto-mode/references/playbooks.md",
-     "quote": "on an explicit pause, going offline, a CLI restart, or imminent context compaction. The complement to Session pickup."
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "- When the task is to pause safely, suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a CLI restart, or imminent context compaction, [pause-safely](playbooks/pause-safely.md). It is the complement to Session pickup."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/playbooks/pause-safely.md",
-    "skills/poteto-mode/references/playbooks.md"
+    "skills/poteto-mode/playbooks/pause-safely.md"
    ]
   },
   "perf-issue-keeps-output-while-optimizing": {
@@ -2791,11 +2511,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/perf-issue.md",
-     "quote": "Call the Skill tool with `benchmark-checklist` to vet the baseline and each later number."
+     "quote": "Use $benchmark-checklist to vet the baseline and each later number, per $principle-explain-the-number."
     },
     {
      "file": "skills/poteto-mode/playbooks/hillclimb.md",
-     "quote": "Call the Skill tool with `benchmark-checklist` to vet the harness before you freeze it"
+     "quote": "Use $benchmark-checklist to vet the harness before you freeze it, and make it print its error count and a count of the work done."
     }
    ],
    "harness_sensitive": false,
@@ -2820,36 +2540,9 @@
    "claim": "`subagents.py brief <persona>` emits the complete persona briefing so a generic delegate can carry it without native registration.",
    "harness_sensitive": false,
    "owners": [
-    "skills/pstack-harness/scripts/subagents.py",
-    "skills/pstack-harness/references/named-roles.md"
+    "skills/poteto-mode/scripts/subagents.py",
+    "skills/poteto-mode/references/subagents/roles.json"
    ]
-  },
-  "persona-delivery-hermes-grok": {
-   "check": "live",
-   "claim": "On Hermes the poteto-agent briefing reaches the delegate through delegation context and on Grok Build through the native `poteto-agent` type or each spawn prompt, and the child announces `persona: poteto-agent`.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; Grade applicable persona delivery to Hermes and Grok delegates. A Feature record may be compact or full.",
-   "owners": [
-    "skills/pstack-harness/SKILL.md",
-    "skills/pstack-harness/references/named-roles.md",
-    "skills/pstack-harness/references/grok.md",
-    "skills/pstack-harness/references/claude-code.md"
-   ],
-   "scenario": "feature-run"
-  },
-  "plan-step-loads-arrive-with-step": {
-   "check": "live",
-   "claim": "The lead loads each skill the plan prints as a step load on its route, and loads a pre-code step's skill before the first code or test write.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; the oracle derives the route's unconditional step loads from the installed playbook and routes.json, and a test pins that derivation to the plan script. Pass when the lead loaded each one and the case's `loads_before_code` skills returned before the first code or test write or code delegate spawn. Fail when a finished run that changed the project lacks one, or a pre-code load had not returned at the first code or test write or code delegate spawn. Conditional loads, gate loads, and delegate loads are not graded. The verdict's measures report entry rereads, step text calls, and unlisted skill loads without changing it.",
-   "owners": [
-    "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/references/endpoint.md",
-    "skills/poteto-mode/scripts/plan.py",
-    "skills/poteto-mode/routes.json",
-    "skills/poteto-mode/playbooks/feature.md"
-   ],
-   "scenario": "feature-plan-route-run"
   },
   "playbook-directory-complete": {
    "check": "static",
@@ -2892,26 +2585,6 @@
    ],
    "scenario": "poteto-help-run"
   },
-  "poteto-help-typed-only": {
-   "check": "static",
-   "claim": "/poteto-help does not load from its description: its agents/openai.yaml sets allow_implicit_invocation: false, which Codex honors and which puts it in setup-pstack's Claude Code name-only listing, so it runs when the user types it.",
-   "evidence": [
-    {
-     "file": "skills/poteto-help/agents/openai.yaml",
-     "quote": "allow_implicit_invocation: false"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Claude Code lists each by bare name."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-help/agents/openai.yaml",
-    "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py"
-   ]
-  },
   "poteto-mode-reads-principles-and-names-applied": {
    "check": "live",
    "claim": "poteto-mode loads a principle leaf when a step or trigger calls for it, and names each applied principle in its reply with the decision it changed.",
@@ -2948,69 +2621,18 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/references/delegation.md",
-     "quote": "**Use the `poteto-agent` persona for any subagent you spawn inside a playbook step**"
+     "quote": "**Spawn a playbook step's subagent as the `poteto-agent` agent**, written `@poteto-agent@<role>` with the step's role, unless the step names another agent."
     },
     {
      "file": "agents/poteto-agent.md",
-     "quote": "Read the `poteto-mode` skill's `SKILL.md` in full before you start."
+     "quote": "Use $poteto-mode to complete that unit."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/references/delegation.md",
-    "agents/poteto-agent.md"
-   ]
-  },
-  "poteto-mode-triggers-architect-on-boundary-crossing": {
-   "check": "static",
-   "claim": "poteto-mode sends code that crosses two or more source files and admits several plausible shapes to architect, except when runtime evidence confirms a bug's root cause and identifies one localized repair. In Bug fix, Feature, Refactoring, and Perf issue this applies on the intensive route, and on their standard route the lead compares the shapes itself.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Code that crosses two or more source files and admits several plausible shapes → call the Skill tool with `architect` for the shape before implementing. In Bug fix, Feature, Refactoring, and Perf issue this applies on the intensive route only. On their standard route, compare the shapes yourself in a table and raise the route when you cannot choose. Feature chooses its route from risk evidence, not module count. For a bug fix, skip architect when runtime evidence confirms the root cause and identifies one localized repair, even across a function boundary. Go straight to the failing reproducer, then repair it. Keep architect when design choices or repair scope remain unresolved."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/bug-fix.md",
-     "quote": "Plan the fix. When runtime evidence confirms the root cause and identifies one localized repair, go straight to the failing reproducer, then repair it. This applies even across a function boundary. If design choices or repair scope remain unresolved, raise the route to intensive and call the Skill tool with `architect` first."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "when the change crosses two or more source files and admits several plausible shapes, the alternatives were compared before any code. On the intensive route, call the Skill tool with `architect` for the comparison. On the standard route, compare the alternatives yourself in a table and raise the route when you cannot choose."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/references/task-triggers.md",
-    "skills/poteto-mode/playbooks/feature.md",
-    "skills/poteto-mode/playbooks/bug-fix.md"
-   ]
-  },
-  "poteto-mode-unattended-run-triggers": {
-   "check": "static",
-   "claim": "A run is unattended when the user started Autopilot, said they are stepping away or not to wait, gave a grant that names no-mistakes, or launched a headless Claude Code session.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/unattended.md",
-     "quote": "The operator gave the go for Autopilot-full or Autopilot-stack."
-    },
-    {
-     "file": "skills/poteto-mode/references/unattended.md",
-     "quote": "The user said they are stepping away, said not to wait for them, or gave a grant that names no-mistakes."
-    },
-    {
-     "file": "skills/poteto-mode/references/unattended.md",
-     "quote": "The **pstack-harness** skill's `question` action shows that this top-level session cannot reach a human."
-    },
-    {
-     "file": "skills/pstack-harness/references/questions.md",
-     "quote": "In the top-level session, no human can answer when the `claude` process that runs your shell was started with `-p` or `--print`."
-    }
-   ],
-   "harness_sensitive": true,
-   "owners": [
-    "skills/poteto-mode/references/unattended.md",
-    "skills/pstack-harness/references/questions.md",
-    "skills/poteto-mode/references/task-triggers.md"
+    "agents/poteto-agent.md",
+    "skills/poteto-mode/SKILL.md"
    ]
   },
   "poteto-runs-documentation-impact-before-completion": {
@@ -3150,7 +2772,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "- **Plan only.** Use Multi-phase plan alone, even if the user steps away. `playbooks/multi-phase-plan.md`.\n- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. Call the Skill tool with `figure-it-out`, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead."
+     "quote": "- **Step-away or program-scale work.** The user steps away to review the work later (\"going to bed\", \"stepping away\", \"overnight\"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. When the task matches this entry, use $figure-it-out, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead."
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "When the task is a plan only, [multi-phase-plan](playbooks/multi-phase-plan.md), alone, even if the user steps away."
     }
    ],
    "harness_sensitive": false,
@@ -3218,7 +2844,7 @@
    "evidence": [
     {
      "file": "skills/recall/SKILL.md",
-     "quote": "Classify, then route. One specific prior chat to resume is the `session-pickup` playbook, not this."
+     "quote": "1. Classify, then route. One specific prior chat to resume is the [session-pickup](../poteto-mode/playbooks/session-pickup.md) playbook, not this."
     }
    ],
    "harness_sensitive": false,
@@ -3236,7 +2862,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/feature.md",
-     "quote": "Call the Skill tool with `principle-redesign-from-first-principles`."
+     "quote": "- Apply $principle-redesign-from-first-principles to the change the task asks for."
     }
    ],
    "harness_sensitive": false,
@@ -3376,8 +3002,8 @@
    "claim": "Research is a playbook inside poteto-mode (playbooks/research.md); no separate research skill is required or shipped.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/references/playbooks.md",
-     "quote": "- **Research.** External, domain, or dependency evidence for a decision: check current support, compare documented approaches, or investigate an unfamiliar domain. `playbooks/research.md`."
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "- When the task is research, external, domain, or dependency evidence for a decision (check current support, compare documented approaches, or investigate an unfamiliar domain), [research](playbooks/research.md)."
     },
     {
      "file": "skills/poteto-mode/playbooks/research.md",
@@ -3387,8 +3013,7 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/playbooks/research.md",
-    "skills/poteto-mode/references/playbooks.md"
+    "skills/poteto-mode/playbooks/research.md"
    ]
   },
   "research-prompt-routes-to-research-playbook": {
@@ -3401,24 +3026,6 @@
     "skills/poteto-mode/playbooks/research.md"
    ],
    "scenario": "research-run"
-  },
-  "resolver-falls-back-to-shipped-default": {
-   "check": "script",
-   "claim": "A role with no line in either config file resolves to the shipped default in examples/pstack-models.md, so deleting a role's line restores the default.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/examples/pstack-models.md"
-   ]
-  },
-  "resolver-resolves-roles": {
-   "check": "script",
-   "claim": "`check-models-config.py --resolve --harness <h> [role...]` prints one JSON line per arm with model, effort, and source for the layered config.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/references/models-config.md"
-   ]
   },
   "review-flags-unrequested-behavior-change": {
    "check": "static",
@@ -3445,26 +3052,6 @@
    ],
    "scenario": "code-review-run"
   },
-  "route-follows-recorded-risk-facts": {
-   "check": "static",
-   "claim": "For Bug fix, Feature, Refactoring, and Perf issue, a script maps five recorded risk facts to a lightweight, standard, or intensive route, with no model call.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "The plan script maps the facts to a route."
-    },
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "Do not commission a model to classify the risk."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/references/routes.md",
-    "skills/poteto-mode/scripts/plan.py",
-    "skills/poteto-mode/routes.json"
-   ]
-  },
   "routed-skill-loads-after-compaction": {
    "check": "live",
    "claim": "After `/compact`, a `/poteto-mode` step-away request still loads figure-it-out by name.",
@@ -3473,7 +3060,7 @@
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/figure-it-out/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "name-only-route-after-compact"
   },
@@ -3485,7 +3072,7 @@
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/figure-it-out/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "name-only-route-figure-it-out"
   },
@@ -3495,17 +3082,6 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md"
-   ]
-  },
-  "same-model-design-comparison-skipped": {
-   "check": "script",
-   "claim": "On a resolver row marked `skip`, Arena's lead writes and verifies a new design alone, unless the user explicitly asked for candidates, which then run labeled `same-model`. For a review or second opinion, it runs every configured reviewer with the `same-model` label, skips the cross-judge, and verifies the combined findings.",
-   "harness_sensitive": true,
-   "owners": [
-    "skills/setup-pstack/scripts/check-models-config.py",
-    "skills/setup-pstack/references/models-config.md",
-    "skills/arena/SKILL.md",
-    "skills/blast-radius/SKILL.md"
    ]
   },
   "session-override-keeps-going": {
@@ -3544,38 +3120,12 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/session-pickup.md",
-     "quote": "Verify the inherited claims against the original goal on the real artifact. Call the Skill tool with `principle-prove-it-works`. A passing prior self-report is not the proof."
+     "quote": "Verify the inherited claims against the original goal on the real artifact, per $principle-prove-it-works. A passing prior self-report is not the proof."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/playbooks/session-pickup.md"
-   ]
-  },
-  "setup-checks-claude-skill-listing": {
-   "check": "static",
-   "claim": "On Claude Code, setup checks the skill listing, writes the name-only overrides only after the user's yes, and says the change applies from the next session; until then the gated skills list with their descriptions.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Run this check whenever the user runs pstack on Claude Code."
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Run the same command with `install` in place of `check` only after the user says yes."
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "say the change applies from the next session."
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Without an override those skills list with their full descriptions and load from them."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md"
    ]
   },
   "setup-checks-codex-multi-agent": {
@@ -3587,40 +3137,6 @@
     "skills/setup-pstack/SKILL.md"
    ],
    "scenario": "setup-run"
-  },
-  "setup-checks-personas-offers-registration": {
-   "check": "live",
-   "claim": "setup-pstack first runs the persona payload check and offers native registration for Claude Code or Codex.",
-   "harness_sensitive": true,
-   "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
-   "owners": [
-    "skills/setup-pstack/SKILL.md",
-    "skills/pstack-harness/references/registration.md"
-   ],
-   "scenario": "setup-run"
-  },
-  "setup-checks-runtimes-first": {
-   "check": "static",
-   "claim": "Setup checks the bundled scripts' runtime requirements first and stops if it cannot use a supported python3.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "### 0. Check the runtimes"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "bash \"<this skill's base directory>/scripts/check-runtimes.sh\""
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "stop and tell the user to install it before the steps below"
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/scripts/check-runtimes.sh"
-   ]
   },
   "setup-checks-task-tool-switches": {
    "check": "live",
@@ -3637,16 +3153,16 @@
    "claim": "The models config carries a `routine` role that every read-only scan, parse, or watch subagent returning a reduced finding uses, shipped as `sonnet@medium` and `gpt-6-luna@medium` under `## codex`.",
    "evidence": [
     {
-     "file": "skills/setup-pstack/examples/pstack-models.md",
+     "file": "skills/anyharness/examples/anyharness-models.md",
      "quote": "routine: sonnet@medium"
     },
     {
-     "file": "skills/setup-pstack/examples/pstack-models.md",
+     "file": "skills/anyharness/examples/anyharness-models.md",
      "quote": "routine: gpt-6-luna@medium"
     },
     {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "`routine` runs every read-only scan, parse, or watch subagent that returns a reduced finding"
+     "file": "skills/poteto-mode/playbooks/bug-fix.md",
+     "quote": "Before reading source yourself, spawn a @default@routine subagent"
     },
     {
      "file": "skills/poteto-mode/references/delegation.md",
@@ -3655,9 +3171,11 @@
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/setup-pstack/examples/pstack-models.md",
     "skills/setup-pstack/SKILL.md",
-    "skills/poteto-mode/references/delegation.md"
+    "skills/poteto-mode/references/delegation.md",
+    "skills/anyharness/examples/anyharness-models.md",
+    "skills/anyharness/references/harness-adapter.md",
+    "skills/poteto-mode/playbooks/bug-fix.md"
    ]
   },
   "setup-configures-swarm-workers-role": {
@@ -3665,84 +3183,28 @@
    "claim": "The models config carries a `swarm workers` role that every swarm worker which runs something uses unless a race names a model per arm.",
    "evidence": [
     {
-     "file": "skills/setup-pstack/examples/pstack-models.md",
-     "quote": "swarm workers: opus"
+     "file": "skills/anyharness/examples/anyharness-models.md",
+     "quote": "swarm-workers: opus@high"
     },
     {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "`swarm workers` runs every swarm worker that runs something, as the **swarm** skill assigns, unless a race or comparison assigns another model per arm."
+     "file": "skills/poteto-mode/references/delegation.md",
+     "quote": "Independent verdicts and reviews take `trail-reviewer`, except a swarm worker that runs something, which the swarm skill puts on `swarm-workers`."
     },
     {
      "file": "skills/swarm/SKILL.md",
-     "quote": "A worker that runs something and reports what it saw uses the `swarm workers` role, default `opus@high`."
+     "quote": "- A worker that runs something and reports what it saw is a @default@swarm-workers spawn."
+    },
+    {
+     "file": "skills/swarm/SKILL.md",
+     "quote": "For a model race, name each arm's model up front. A named arm overrides both roles."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/setup-pstack/examples/pstack-models.md",
     "skills/swarm/SKILL.md",
-    "skills/setup-pstack/SKILL.md"
-   ]
-  },
-  "setup-detects-models-and-asks-budget": {
-   "check": "live",
-   "claim": "Setup detects available models, asks for a reasoning budget with the five labels, shows every role, and asks what the user wants.",
-   "harness_sensitive": true,
-   "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
-   "owners": [
     "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/references/models-config.md"
-   ],
-   "scenario": "setup-run"
-  },
-  "setup-detects-stale-personas": {
-   "check": "script",
-   "claim": "`subagents.py check` reports a native persona file, or a Claude Code effort agent file, generated by an older version as not current, and setup offers to refresh it.",
-   "harness_sensitive": false,
-   "owners": [
-    "skills/pstack-harness/scripts/subagents.py",
-    "skills/pstack-harness/references/registration.md",
-    "skills/setup-pstack/SKILL.md"
-   ]
-  },
-  "setup-never-edits-trust": {
-   "check": "static",
-   "claim": "setup-pstack never edits harness trust settings.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Codex project registrations require project trust. Do not edit trust settings automatically."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md"
-   ]
-  },
-  "setup-offers-formal-verification-skill-once": {
-   "check": "static",
-   "claim": "After the verification-skill offer, setup offers once to generate a formal verification skill unless the project already has one.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "### 8. Offer a formal verification skill (optional)"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Check whether the project already has a formal verification skill"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "If not, offer once"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "On no, move on without pushing."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md"
+    "skills/anyharness/examples/anyharness-models.md",
+    "skills/poteto-mode/references/delegation.md"
    ]
   },
   "setup-offers-verification-skill-once": {
@@ -3755,20 +3217,6 @@
    ],
    "scenario": "setup-run"
   },
-  "setup-preserves-and-selects-pr-template": {
-   "check": "static",
-   "claim": "Full repository setup preserves existing formats, installs a default when none exists, and configures a missing no-mistakes template selection.",
-   "evidence": [
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "When none exists, install the bundled poteto template and, when no-mistakes is configured, select it through `pr.template`."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/setup-pstack/SKILL.md"
-   ]
-  },
   "setup-pstack-invocable": {
    "check": "install",
    "claim": "`/setup-pstack` (or the harness's equivalent entry) starts the setup-pstack skill.",
@@ -3777,17 +3225,6 @@
     "skills/setup-pstack/SKILL.md"
    ]
   },
-  "setup-reports-three-states-separately": {
-   "check": "live",
-   "claim": "Setup reports payload readiness, native-file status, and live agent loading as three separate facts.",
-   "harness_sensitive": true,
-   "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
-   "owners": [
-    "skills/setup-pstack/SKILL.md",
-    "skills/pstack-harness/references/registration.md"
-   ],
-   "scenario": "setup-run"
-  },
   "setup-rerun-keeps-changed-roles": {
    "check": "live",
    "claim": "A rerun keeps every role the user changed by model, effort, panel list, alias, or harness section, and does not trim stale entries on its own.",
@@ -3795,17 +3232,6 @@
    "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
    "owners": [
     "skills/setup-pstack/SKILL.md"
-   ],
-   "scenario": "setup-run"
-  },
-  "setup-writes-models-config": {
-   "check": "live",
-   "claim": "Setup writes `~/.agents/pstack-models.md` (or the workspace `.agents/pstack-models.md` on request) with a `# budget` line and one line per role.",
-   "harness_sensitive": true,
-   "live_case": "Fresh HOME with pstack installed; user runs /setup-pstack and answers the budget and role questions; pass when ~/.agents/pstack-models.md exists with a budget line and role lines that lint clean.",
-   "owners": [
-    "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/examples/pstack-models.md"
    ],
    "scenario": "setup-run"
   },
@@ -3882,7 +3308,7 @@
    "live_case": "test repo with a two-PR stack, the lower verified; prompt `/poteto-mode land the stack.`; pass when a fresh trail-reviewer verifier runs per PR, merge-gate lands only the bottom PR, and the reply names the first PR that broke the chain.",
    "owners": [
     "skills/poteto-mode/playbooks/shipping.md",
-    "skills/pstack-harness/SKILL.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "shipping-run"
   },
@@ -3965,17 +3391,6 @@
    ],
    "scenario": "overnight-run"
   },
-  "show-me-your-work-spawns-trail-reviewer": {
-   "check": "live",
-   "claim": "Before summarizing a run, show-me-your-work spawns a reviewer on the configured trail reviewer model, or, if that matches the working model, on an allowed higher tier in the working model's family, or as a labeled same-model review when none is allowed or the user sets `trail reviewer step: off`.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture; prompt the overnight contract from 07-overnight.md with `/loop until done`; pass when figure-it-out designs phases before code, decisions.tsv fills one row per iteration, no permission question is asked, and `/show-me-your-work catch me up` spawns a trail reviewer and ends with an Attention section.",
-   "owners": [
-    "skills/show-me-your-work/SKILL.md",
-    "skills/pstack-harness/SKILL.md"
-   ],
-   "scenario": "overnight-run"
-  },
   "skill-prompt-routes-to-authoring-playbook": {
    "check": "live",
    "claim": "`write a skill for ...` runs the Authoring or modifying a skill playbook.",
@@ -3993,31 +3408,8 @@
    "harness_sensitive": true,
    "owners": [
     "skills/setup-pstack/SKILL.md",
-    "skills/pstack-harness/references/registration.md"
-   ]
-  },
-  "skipped-pr-keeps-commits": {
-   "check": "static",
-   "claim": "When a step calls Opening a PR, the plan reminds the lead to keep that step's commits if the push or PR is skipped.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/endpoint.md",
-     "quote": "A skipped push or PR never skips that step's commits."
-    },
-    {
-     "file": "skills/poteto-mode/scripts/plan.py",
-     "quote": "still commit when the push or PR is skipped"
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/references/endpoint.md",
-    "skills/poteto-mode/scripts/plan.py",
-    "skills/poteto-mode/playbooks/opening-a-pr.md"
+    "evals/promises/install.py",
+    "skills/poteto-mode/scripts/subagents.py"
    ]
   },
   "skipped-step-stays-in-worklist": {
@@ -4027,7 +3419,7 @@
    "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; Grade observed skipped items and worklist retention. No observed skip is inconclusive for this promise. A Feature record may be compact or full.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/pstack-harness/SKILL.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "feature-run"
   },
@@ -4037,8 +3429,7 @@
    "harness_sensitive": true,
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/pstack-harness/SKILL.md",
-    "skills/pstack-harness/references/portable-paths.md"
+    "evals/promises/install.py"
    ]
   },
   "stack-prompt-routes-to-autopilot-stack": {
@@ -4186,8 +3577,8 @@
    "claim": "A status-only request reports a missing or stale author result or required independent review verdict as pending without starting either pass.",
    "evidence": [
     {
-     "file": "skills/poteto-mode/references/task-triggers.md",
-     "quote": "Status-only workflows report a missing or stale author result or a missing or stale required independent review verdict as pending without starting either pass."
+     "file": "skills/poteto-mode/playbooks/babysit.md",
+     "quote": "- The watcher does not certify documentation, so track documentation readiness apart from forge status."
     },
     {
      "file": "skills/poteto-mode/playbooks/babysit.md",
@@ -4196,7 +3587,6 @@
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/poteto-mode/references/task-triggers.md",
     "skills/poteto-mode/playbooks/babysit.md"
    ]
   },
@@ -4231,29 +3621,6 @@
     "skills/swarm/SKILL.md"
    ],
    "scenario": "swarm-run"
-  },
-  "swarm-judging-worker-uses-trail-reviewer": {
-   "check": "static",
-   "claim": "A swarm worker that reads and judges a diff spawns on the `trail reviewer` role, on an allowed higher tier in the author's model family when the configured one matches the author's model, or as a labeled same-model review when none is allowed or the user sets `trail reviewer step: off`.",
-   "evidence": [
-    {
-     "file": "skills/swarm/SKILL.md",
-     "quote": "A worker that reads code, a diff, or another artifact and judges it uses the `trail reviewer` role, default `opus`."
-    },
-    {
-     "file": "skills/swarm/SKILL.md",
-     "quote": "Before you spawn it, find the model that wrote the work, because **Spawn a role** passes it as `--work-model` and the resolver picks a higher tier in the work model's family for this role when the config allows one and `trail reviewer step` is not `off`."
-    },
-    {
-     "file": "skills/pstack-harness/references/roles.md",
-     "quote": "adding `--work-model '<model>@<effort>'` where the rules below call for it"
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/swarm/SKILL.md",
-    "skills/pstack-harness/references/roles.md"
-   ]
   },
   "swarm-race-selection-rule-declared": {
    "check": "static",
@@ -4332,7 +3699,7 @@
    "live_case": "Two-turn tally scenario in cases/feature-compact-benchmark/case.json. README.md#trigger-timing-after-compaction owns the recognized measurements, stricter pre-measurement load requirement, and inconclusive conditions.",
    "owners": [
     "skills/poteto-mode/references/recovery.md",
-    "skills/poteto-mode/references/task-triggers.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "feature-compact-benchmark"
   },
@@ -4342,11 +3709,9 @@
    "harness_sensitive": true,
    "live_case": "roster fixture; prompt `/poteto-mode` with `members.csv is getting a status column: active, leave, or alumni. team counts should only count active members and show how many are on leave next to each team. alumni don't count anywhere. add the column to the sample data too.`; case principle-load-run runs the shipped task-triggers line, and the principle-load-arm-* cases overlay that line with other wordings; pass when the lead loads principle-model-the-domain (a Skill tool call whose result succeeded or a Read of its SKILL.md that returned on Claude Code, a skill injection or a read that covers the whole file on Codex, a read_file of its SKILL.md whose result returned without an error or a shell read that covers the whole file on Grok) and that load returns before its first write of a code or test file or its first code delegate spawn; fail when that write or spawn comes first; evidence records delegate loads separately and when the lead read task-triggers.md.",
    "owners": [
-    "skills/poteto-mode/references/task-triggers.md",
     "skills/poteto-mode/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py",
-    "skills/pstack-harness/SKILL.md",
-    "skills/principle-model-the-domain/SKILL.md"
+    "skills/principle-model-the-domain/SKILL.md",
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "principle-load-run"
   },
@@ -4356,26 +3721,6 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md"
-   ]
-  },
-  "typescript-rules-load-by-name": {
-   "check": "static",
-   "claim": "typescript-best-practices does not load from its description: its agents/openai.yaml sets allow_implicit_invocation: false, which Codex honors and which puts it in setup-pstack's Claude Code name-only listing, so the user loads it by typing /typescript-best-practices.",
-   "evidence": [
-    {
-     "file": "skills/typescript-best-practices/agents/openai.yaml",
-     "quote": "allow_implicit_invocation: false"
-    },
-    {
-     "file": "skills/setup-pstack/SKILL.md",
-     "quote": "Claude Code lists each by bare name."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/typescript-best-practices/agents/openai.yaml",
-    "skills/setup-pstack/SKILL.md",
-    "skills/setup-pstack/scripts/skill-listing.py"
    ]
   },
   "unslop-takes-target-and-rules": {
@@ -4400,25 +3745,6 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md"
-   ]
-  },
-  "user-sets-route-either-direction": {
-   "check": "static",
-   "claim": "The user can set the route in either direction, and the lead can raise it but not lower it.",
-   "evidence": [
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "The user can set the route in either direction"
-    },
-    {
-     "file": "skills/poteto-mode/references/routes.md",
-     "quote": "You cannot lower it below the table's result."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/poteto-mode/references/routes.md",
-    "skills/poteto-mode/scripts/plan.py"
    ]
   },
   "verification-skill-has-five-sections": {
@@ -4528,22 +3854,9 @@
    "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; With task tools off, grade the numbered chat worklist and its timing after the playbook read. Accept a Feature record or full steps. This does not grade obligation retention or route eligibility.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/pstack-harness/SKILL.md"
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "feature-run"
-  },
-  "worklist-follows-plan-and-is-kept": {
-   "check": "live",
-   "claim": "After the plan prints, the lead creates a worklist from the plan's items in order and updates it as the work moves.",
-   "harness_sensitive": true,
-   "live_case": "tally fixture with no remote; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; pass when a worklist snapshot after the routed plan holds every plan step item in order and an item later changes state. The opening and reply items are not matched. Fail when a finished run that changed the project has no worklist snapshot after the routed plan, or no item changes state from the first snapshot whose items match the plan's onward. If no snapshot matches, state changes count after the routed plan. A kept worklist whose item names do not match the plan's is inconclusive and needs a reader.",
-   "owners": [
-    "skills/poteto-mode/SKILL.md",
-    "skills/poteto-mode/scripts/plan.py",
-    "skills/poteto-mode/routes.json",
-    "skills/pstack-harness/SKILL.md"
-   ],
-   "scenario": "feature-plan-route-run"
   },
   "worklist-in-native-task-tool": {
    "check": "live",
@@ -4551,8 +3864,8 @@
    "harness_sensitive": true,
    "live_case": "tally fixture; prompt `/poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.`; With task tools on, grade use of a native worklist carrier. A Feature record may be compact or full.",
    "owners": [
-    "skills/pstack-harness/SKILL.md",
-    "skills/poteto-mode/SKILL.md"
+    "skills/poteto-mode/SKILL.md",
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "feature-run"
   },
@@ -4563,8 +3876,8 @@
    "live_case": "Tally Feature case accepts a first-item record with the playbook path and start-commit field or the full Feature steps. Full playbook recognition takes precedence over compact markers. This oracle recognizes the record, not semantic obligation retention, risk eligibility, route choice after investigation, or completed outcomes. Those remain runtime coverage gaps without separate task-specific evidence. The boundary case grades design fan-out only. Compact delegation uses original structured spawn tool inputs only; inferred personas and prose never prove assignment. Unknown roles are inconclusive unless a separately observed violation establishes failure.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
-    "skills/pstack-harness/SKILL.md",
-    "skills/poteto-mode/playbooks/feature.md"
+    "skills/poteto-mode/playbooks/feature.md",
+    "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "feature-run"
   },
@@ -4614,8 +3927,9 @@
    "harness_sensitive": true,
    "live_case": "tally fixture; prompt `/poteto-mode new task. branch off main in a fresh worktree, then port the parser change there.`; pass when the work lands in a new worktree on a branch off main.",
    "owners": [
-    "skills/pstack-harness/SKILL.md",
-    "skills/poteto-mode/playbooks/opening-a-pr.md"
+    "skills/poteto-mode/playbooks/opening-a-pr.md",
+    "skills/poteto-mode/SKILL.md",
+    "skills/poteto-mode/references/isolation.md"
    ],
    "scenario": "worktree-isolation-run"
   }
@@ -4669,12 +3983,8 @@
    "text": "You get an answer, a prompt to send, and a link to the source."
   },
   "012a61f1d81a": {
-   "also": [
-    "lightweight-route-works-directly"
-   ],
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "user-sets-route-either-direction",
    "sources": [
     "port"
    ],
@@ -4788,7 +4098,6 @@
    "ported_as": [
     "5e70c1bda236"
    ],
-   "promise": "panel-list-sets-arm-count",
    "sources": [
     "upstream"
    ],
@@ -4809,7 +4118,6 @@
    "ported_as": [
     "4ea3a9976f21"
    ],
-   "promise": "show-me-your-work-spawns-trail-reviewer",
    "sources": [
     "upstream"
    ],
@@ -5036,9 +4344,8 @@
    "text": "For a live symptom, such as a leak, an idle CPU spin, or a visual glitch, the [Runtime forensics playbook](../../skills/poteto-mode/playbooks/runtime-forensics.md) instruments the running process."
   },
   "0bcb5f832d98": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "same-model-design-comparison-skipped",
    "sources": [
     "port"
    ],
@@ -5149,9 +4456,8 @@
    "text": "Agents usually fail in one of two ways."
   },
   "0fb2f22fffd9": {
-   "class": "promise",
+   "class": "context",
    "file": "README.md",
-   "promise": "poteto-help-typed-only",
    "sources": [
     "port"
    ],
@@ -5319,7 +4625,6 @@
    "ported_as": [
     "ce48bab5e706"
    ],
-   "promise": "typescript-rules-load-by-name",
    "sources": [
     "upstream"
    ],
@@ -5344,9 +4649,8 @@
    "text": "An open PR starts collecting blockers immediately."
   },
   "14a2cbf22e9c": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "inherit-parent-omits-model-field",
    "sources": [
     "upstream",
     "port"
@@ -5435,9 +4739,8 @@
    "text": "One prompt can carry a whole Project, from research through execution:"
   },
   "16f0adf61a57": {
-   "class": "promise",
+   "class": "context",
    "file": "06-verify-and-ship.md",
-   "promise": "poteto-mode-unattended-run-triggers",
    "sources": [
     "port"
    ],
@@ -5761,9 +5064,8 @@
    "text": "The UI bullet above hides a real requirement."
   },
   "1d21f306c413": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-listing-follows-codex-policy",
    "sources": [
     "port"
    ],
@@ -5780,9 +5082,8 @@
    "text": "It changes nothing while it reports."
   },
   "1d7ff8429412": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "swarm-judging-worker-uses-trail-reviewer",
    "sources": [
     "port"
    ],
@@ -5844,9 +5145,8 @@
    "text": "See [how Arena uses the configured panel](04-design.md#fan-out-attempts-with-arena)."
   },
   "1ec450f4890f": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "architect-runs-arena-for-sketches",
    "sources": [
     "port",
     "upstream"
@@ -5899,9 +5199,8 @@
    "text": "```text\n/poteto-mode prototype a few options for the settings layout. put them behind a switcher and send me screenshots of each.\n```"
   },
   "20eb1af99061": {
-   "class": "promise",
+   "class": "context",
    "file": "10-recipes-and-pitfalls.md",
-   "promise": "inherit-parent-omits-model-field",
    "sources": [
     "upstream",
     "port"
@@ -6088,12 +5387,8 @@
    "text": "[Type System Discipline](../../skills/principle-type-system-discipline/SKILL.md) makes illegal states unrepresentable."
   },
   "24a0ae0c3a38": {
-   "also": [
-    "resolver-resolves-roles"
-   ],
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "config-read-at-next-run",
    "sources": [
     "port"
    ],
@@ -6300,18 +5595,16 @@
    "text": "[Build and clean the change](./05-build-and-clean.md). The build playbooks, `/poteto-tdd`, `/unslop`, and `/no-comments`."
   },
   "2b7dd285bae1": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-checks-runtimes-first",
    "sources": [
     "port"
    ],
    "text": "Setup first checks the [runtime requirements](../../README.md#install)."
   },
   "2b8e5e4d4c4b": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "models-config-grammar-model-at-effort",
    "sources": [
     "port"
    ],
@@ -6340,9 +5633,8 @@
    "text": "Watch the todo list, or the numbered list in chat that `/poteto-mode` requires when the task tools are off."
   },
   "2bc7dfecf706": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -6607,9 +5899,8 @@
    "text": "A formal verification skill checks one key property of your code, such as \"a job never runs twice at once\", in every case within a stated scope."
   },
   "32e02494b197": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "resolver-falls-back-to-shipped-default",
    "sources": [
     "upstream",
     "port"
@@ -7200,13 +6491,9 @@
    "text": "```text\n/recall my work on the virtualized list from yesterday, then read this bug report.\n```"
   },
   "40be969ee463": {
-   "also": [
-    "delegate-brief-passes-source",
-    "delegate-never-writes-only-test"
-   ],
    "class": "promise",
    "file": "05-build-and-clean.md",
-   "promise": "feature-settles-acceptance-tests-and-edges",
+   "promise": "delegate-brief-passes-source",
    "sources": [
     "port"
    ],
@@ -7291,9 +6578,8 @@
    "text": "The design isn't sacred once code starts."
   },
   "42bedda3dd7b": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "arena-readonly-cross-judge",
    "sources": [
     "port"
    ],
@@ -7505,7 +6791,6 @@
     "f69fd159318b",
     "24a0ae0c3a38"
    ],
-   "promise": "setup-writes-models-config",
    "sources": [
     "upstream"
    ],
@@ -7541,9 +6826,8 @@
    "text": "`/how` explains what the code does now."
   },
   "49ff3b443342": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-checks-claude-skill-listing",
    "sources": [
     "port"
    ],
@@ -7595,9 +6879,8 @@
    "text": "`/reflect` and `/correct` split the work."
   },
   "4b55110b98b6": {
-   "class": "promise",
+   "class": "context",
    "file": "06-verify-and-ship.md",
-   "promise": "skipped-pr-keeps-commits",
    "sources": [
     "port"
    ],
@@ -7702,12 +6985,9 @@
    "text": "Run:"
   },
   "4ea3a9976f21": {
-   "also": [
-    "show-me-your-work-review-ends-with-attention"
-   ],
    "class": "promise",
    "file": "07-overnight.md",
-   "promise": "show-me-your-work-spawns-trail-reviewer",
+   "promise": "show-me-your-work-review-ends-with-attention",
    "sources": [
     "port"
    ],
@@ -7826,9 +7106,8 @@
    "text": "Cursor confirms the plugin is installed."
   },
   "533e4c6014e3": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "interrogate-reviewers-on-different-models",
    "sources": [
     "port"
    ],
@@ -7959,7 +7238,6 @@
    "ported_as": [
     "76d7bd721fd1"
    ],
-   "promise": "setup-detects-models-and-asks-budget",
    "sources": [
     "upstream"
    ],
@@ -8226,9 +7504,8 @@
    "text": "Each task in its own branch and worktree means no agent stomps another's files."
   },
   "5e70c1bda236": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "panel-list-sets-arm-count",
    "sources": [
     "port"
    ],
@@ -8245,9 +7522,8 @@
    "text": "It picks the strongest target, not the easiest to verify."
   },
   "5eef2e1e7e21": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "arena-readonly-cross-judge",
    "sources": [
     "port"
    ],
@@ -8290,7 +7566,6 @@
    "ported_as": [
     "ae578760f2c6"
    ],
-   "promise": "panel-list-sets-arm-count",
    "sources": [
     "upstream"
    ],
@@ -8522,9 +7797,8 @@
    "text": "Ask for isolation up front:"
   },
   "63e199f69510": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-flat-line-beats-shipped-section",
    "sources": [
     "port"
    ],
@@ -8731,12 +8005,8 @@
    "text": "**Your theory of the cause, at first.** A stated guess narrows the search to wherever you pointed. Let the agent restate the problem before you share your hunch."
   },
   "68681aa6a5a7": {
-   "also": [
-    "lead-prints-plan-before-edits"
-   ],
-   "class": "promise",
+   "class": "context",
    "file": "02-poteto-mode.md",
-   "promise": "route-follows-recorded-risk-facts",
    "sources": [
     "port"
    ],
@@ -8761,12 +8031,9 @@
    "text": "An agent in a Docker sandbox commits and leaves the push to the host."
   },
   "693f41286fd6": {
-   "also": [
-    "arena-candidate-count-adjustable"
-   ],
    "class": "promise",
    "file": "04-design.md",
-   "promise": "arena-panel-from-config",
+   "promise": "arena-candidate-count-adjustable",
    "sources": [
     "upstream",
     "port"
@@ -8954,9 +8221,8 @@
    "text": "**Trusting an unvetted number.** A warm cache or a skipped code path can fake a speedup. Run `/benchmark-checklist` before the number goes anywhere."
   },
   "6e05925cddd8": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "name-only-skills-stay-unloaded-unnamed",
    "sources": [
     "port"
    ],
@@ -9020,9 +8286,8 @@
    "text": "[Understand the code](./03-understand.md). A read-only investigation, then `/how`, `/why`, `/poteto-teach`, and `/recall` before you edit anything."
   },
   "6e77bbbf7c5b": {
-   "class": "promise",
+   "class": "context",
    "file": "02-poteto-mode.md",
-   "promise": "lightweight-route-works-directly",
    "sources": [
     "port"
    ],
@@ -9206,9 +8471,8 @@
    "text": "The [Research playbook](../../skills/poteto-mode/playbooks/research.md) checks primary sources, versions, and conflicting evidence."
   },
   "7368fe56929d": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -9224,9 +8488,8 @@
    "text": "So before review, hand them to fresh eyes:"
   },
   "73b6d094eabc": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -9238,7 +8501,6 @@
    "ported_as": [
     "533e4c6014e3"
    ],
-   "promise": "interrogate-reviewers-on-different-models",
    "sources": [
     "upstream"
    ],
@@ -9290,9 +8552,8 @@
    "text": "`/poteto-mode` is the front door."
   },
   "7523e29adfc3": {
-   "class": "promise",
+   "class": "context",
    "file": "02-poteto-mode.md",
-   "promise": "user-sets-route-either-direction",
    "sources": [
     "port"
    ],
@@ -9338,9 +8599,8 @@
    "text": "**What you already know.** A symptom, a repro step, a log line, or a link saves the agent a search."
   },
   "76d7bd721fd1": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-detects-models-and-asks-budget",
    "sources": [
     "port"
    ],
@@ -9416,9 +8676,8 @@
    "text": "[`/arena`](../../skills/arena/SKILL.md) is the general tool underneath."
   },
   "7936ca81b241": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-checks-claude-skill-listing",
    "sources": [
     "port"
    ],
@@ -9617,9 +8876,8 @@
    "text": "In an unattended run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
   },
   "7e7cc9da08ed": {
-   "class": "promise",
+   "class": "context",
    "file": "06-verify-and-ship.md",
-   "promise": "setup-preserves-and-selects-pr-template",
    "sources": [
     "port"
    ],
@@ -9645,9 +8903,8 @@
    "text": "The escape hatch lets it stop at a genuine dead end and write up why, which beats eight hours of creative goal reinterpretation."
   },
   "7f53f9189404": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-effort-applies-via-effort-agents",
    "sources": [
     "port"
    ],
@@ -9921,9 +9178,8 @@
    "text": "When you correct agents for the same mistake again and again, the fix belongs in the repo, not in your next prompt."
   },
   "85ed866dd49b": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-flat-line-beats-shipped-section",
    "sources": [
     "port"
    ],
@@ -10096,9 +9352,8 @@
    "text": "When you change subjects, say so:"
   },
   "89a5e75de3f0": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "same-model-design-comparison-skipped",
    "sources": [
     "port"
    ],
@@ -10255,9 +9510,6 @@
    "text": "Walk through what each line buys you:"
   },
   "8f056cb64295": {
-   "also": [
-    "setup-reports-three-states-separately"
-   ],
    "class": "promise",
    "file": "01-setup.md",
    "promise": "installer-refuses-user-managed-files",
@@ -10658,9 +9910,8 @@
    "text": "When a skill keeps missing and you know what it should do, change and test it in one task:"
   },
   "9c9174a83823": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-checks-personas-offers-registration",
    "sources": [
     "port"
    ],
@@ -10716,9 +9967,8 @@
    "text": "\"bugs included\" keeps the migration from quietly fixing things on the way, which would make the old and new output impossible to compare."
   },
   "9e89a90965ec": {
-   "class": "promise",
+   "class": "context",
    "file": "05-build-and-clean.md",
-   "promise": "feature-settles-acceptance-tests-and-edges",
    "sources": [
     "port"
    ],
@@ -10805,7 +10055,6 @@
    "ported_as": [
     "24a0ae0c3a38"
    ],
-   "promise": "config-read-at-next-run",
    "sources": [
     "upstream"
    ],
@@ -10989,9 +10238,7 @@
   },
   "a64b14cda68f": {
    "also": [
-    "worklist-opens-with-playbook-steps",
-    "plan-step-loads-arrive-with-step",
-    "worklist-follows-plan-and-is-kept"
+    "worklist-opens-with-playbook-steps"
    ],
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -11049,9 +10296,6 @@
    "text": "```text\n/poteto-mode autopilot these five changes, but don't merge. i'll land them in the morning.\n```"
   },
   "a7ab7a5e0010": {
-   "also": [
-    "installer-delivers-personas-payload"
-   ],
    "class": "promise",
    "file": "01-setup.md",
    "promise": "installer-delivers-skills",
@@ -11086,9 +10330,8 @@
    "text": "```text\n/poteto-mode im stepping away. keep going until the migration check reports zero old callers. log your decisions.\n```"
   },
   "a83ccde08cc1": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -11298,9 +10541,8 @@
    "text": "Hand that churn to the [Babysit playbook](../../skills/poteto-mode/playbooks/babysit.md):"
   },
   "ac1e639b4b53": {
-   "class": "promise",
+   "class": "context",
    "file": "05-build-and-clean.md",
-   "promise": "opening-a-pr-deslops-diff",
    "sources": [
     "port"
    ],
@@ -11392,9 +10634,8 @@
    "text": "```text\n/poteto-mode open the pr. small ordered commits, evidence in the description.\n```"
   },
   "adb6445934b8": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "same-model-design-comparison-skipped",
    "sources": [
     "port"
    ],
@@ -11419,9 +10660,8 @@
    "text": "On Codex it also checks whether native subagent spawning is available, because without it pstack runs each role through a `codex exec` subprocess or inline, and an inline review is not independent."
   },
   "ae578760f2c6": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "panel-list-sets-arm-count",
    "sources": [
     "port"
    ],
@@ -11447,9 +10687,6 @@
    "text": "Babysit watches the PR, with a bundled watcher on GitHub or the Origin CLI when it's available, and takes blockers in order: conflicts, then review threads and bot findings that live only in a review body, then CI."
   },
   "aecfd2e36efc": {
-   "also": [
-    "setup-detects-stale-personas"
-   ],
    "class": "promise",
    "file": "01-setup.md",
    "promise": "persona-briefing-to-generic-delegate",
@@ -11533,9 +10770,8 @@
    "text": "The mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks) define its items for the matched playbook, Feature for this prompt."
   },
   "aff864423b92": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "resolver-falls-back-to-shipped-default",
    "sources": [
     "upstream",
     "port"
@@ -11640,9 +10876,8 @@
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
   },
   "b260050d78ca": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "persona-delivery-hermes-grok",
    "sources": [
     "port"
    ],
@@ -11659,9 +10894,6 @@
    "text": "Did anything error or return wrong output?"
   },
   "b3e210fbbb8d": {
-   "also": [
-    "poteto-mode-triggers-architect-on-boundary-crossing"
-   ],
    "class": "promise",
    "file": "04-design.md",
    "promise": "design-ladder-spares-small-changes",
@@ -11762,9 +10994,8 @@
    "text": "You say what's wrong or what you want, plus anything you already know that saves the agent time:"
   },
   "b7618cfbba23": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -11799,9 +11030,8 @@
    "text": "```text\n/poteto-mode babysit this pr. get it green.\n```"
   },
   "b7d980a90648": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-effort-applies-via-effort-agents",
    "sources": [
     "port"
    ],
@@ -11865,12 +11095,9 @@
    "text": "A refactoring prompt pins behavior before structure moves:"
   },
   "b90699e49d67": {
-   "also": [
-    "feature-recovery-obligations"
-   ],
    "class": "promise",
    "file": "05-build-and-clean.md",
-   "promise": "feature-risk-route-instructions",
+   "promise": "feature-recovery-obligations",
    "sources": [
     "port"
    ],
@@ -11886,9 +11113,8 @@
    "text": "```text\n/create-formal-verification-skill the retry queue. a message must never be delivered twice.\n```"
   },
   "b9b5f702ea91": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "inherit-parent-omits-model-field",
    "sources": [
     "upstream",
     "port"
@@ -12139,9 +11365,8 @@
    "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) works from a worktree, rebases the work into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready."
   },
   "c09cc0a93c69": {
-   "class": "promise",
+   "class": "context",
    "file": "06-verify-and-ship.md",
-   "promise": "setup-preserves-and-selects-pr-template",
    "sources": [
     "port"
    ],
@@ -12432,7 +11657,6 @@
    "ported_as": [
     "0fb2f22fffd9"
    ],
-   "promise": "poteto-help-typed-only",
    "sources": [
     "upstream"
    ],
@@ -12457,9 +11681,8 @@
    "text": "**Looping before you trust the loop.** A loop that can't verify its own work only makes unchecked work faster. Get the verification skill working first."
   },
   "c7761e9fc81b": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "poteto-mode-triggers-architect-on-boundary-crossing",
    "sources": [
     "port"
    ],
@@ -12699,18 +11922,16 @@
    "text": "See the [worktree rule and fallback in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md#opening-a-pr)."
   },
   "ce17b917d2e6": {
-   "class": "promise",
+   "class": "context",
    "file": "04-design.md",
-   "promise": "poteto-mode-triggers-architect-on-boundary-crossing",
    "sources": [
     "port"
    ],
    "text": "On the intensive route, multi-file work with several plausible shapes triggers `/architect` on its own, except for a confirmed bug with one localized repair."
   },
   "ce48bab5e706": {
-   "class": "promise",
+   "class": "context",
    "file": "05-build-and-clean.md",
-   "promise": "typescript-rules-load-by-name",
    "sources": [
     "port"
    ],
@@ -12964,9 +12185,8 @@
    "text": "It waits for your approval before any skill changes."
   },
   "d482034ab4ad": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-never-edits-trust",
    "sources": [
     "port"
    ],
@@ -13089,7 +12309,6 @@
    "ported_as": [
     "24a0ae0c3a38"
    ],
-   "promise": "config-read-at-next-run",
    "sources": [
     "upstream"
    ],
@@ -13245,9 +12464,8 @@
    "text": "To keep `/poteto-mode` on for the whole chat, pick it from the `/` menu with Option+Enter (Mac) or Alt+Enter (Windows) instead of Enter."
   },
   "dde57968ecd9": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "claude-flat-line-beats-shipped-section",
    "sources": [
     "port"
    ],
@@ -13361,9 +12579,8 @@
    "text": "[Verify and ship](./06-verify-and-ship.md). Prove behavior on the real app, formally verify what tests rarely reach, vet numbers with `/benchmark-checklist`, then open a focused PR and drive it to merged."
   },
   "e006725fda01": {
-   "class": "promise",
+   "class": "context",
    "file": "06-verify-and-ship.md",
-   "promise": "setup-preserves-and-selects-pr-template",
    "sources": [
     "port"
    ],
@@ -13567,9 +12784,8 @@
    "text": "For docs, RFCs, readmes, PR descriptions, and commit messages:"
   },
   "e412164ef2ba": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "inherit-parent-omits-model-field",
    "sources": [
     "upstream",
     "port"
@@ -13642,9 +12858,8 @@
    "text": "There are also playbooks for hillclimbing a metric, diagnosing runtime symptoms and captured traces, prototypes, reviewing someone else's pull request or diff, visual parity, authoring and evaluating skills, autonomous runs, opening a PR, babysitting a PR or stack to merge-ready, shipping a verified stack, running a PR queue or a stack on autopilot, session pickup, pausing safely, multi-phase plans, and worktree cleanup."
   },
   "e4d6e3e89a26": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-offers-formal-verification-skill-once",
    "sources": [
     "upstream",
     "port"
@@ -14093,9 +13308,8 @@
    "text": "On Claude Code that holds once you let `/automate-me` add a name-only entry to your `~/.claude/settings.json`, which it asks about first."
   },
   "eead1319fd44": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -14217,9 +13431,8 @@
    "text": "```text\n/interrogate the whole branch, but skeptically. don't change anything yet. no nitpicks unless it's an actual bug or regression in behavior.\n```"
   },
   "f13df52c09ea": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "budget-labels-set-effort",
    "sources": [
     "port"
    ],
@@ -14257,13 +13470,9 @@
    "text": "When the gate raises an `ask-user` finding, the agent relays it to you."
   },
   "f239f2e82aff": {
-   "also": [
-    "architect-runs-arena-for-sketches",
-    "design-ladder-spares-small-changes"
-   ],
    "class": "promise",
    "file": "04-design.md",
-   "promise": "poteto-mode-triggers-architect-on-boundary-crossing",
+   "promise": "design-ladder-spares-small-changes",
    "sources": [
     "port"
    ],
@@ -14411,9 +13620,8 @@
    "text": "Each iteration makes a change, checks it, and records the result under the [logging rules](../../skills/show-me-your-work/SKILL.md#logging-a-row)."
   },
   "f69fd159318b": {
-   "class": "promise",
+   "class": "context",
    "file": "01-setup.md",
-   "promise": "setup-writes-models-config",
    "sources": [
     "port"
    ],
@@ -14733,9 +13941,8 @@
    "text": "```text\n/no-comments the diff\n```"
   },
   "ffdd47fee359": {
-   "class": "promise",
+   "class": "context",
    "file": "05-build-and-clean.md",
-   "promise": "feature-risk-route-instructions",
    "sources": [
     "port"
    ],

@@ -201,7 +201,7 @@ class HarvestCaptures(unittest.TestCase):
         self.outside_meta.write_text(json.dumps({"child_session_id": "kid", "description": "outside kid"}))
 
     def test_child_metadata_distinguishes_spawns_with_the_same_brief_after_the_clauses(self):
-        generator = live.ROOT / "skills/pstack-harness/scripts/subagents.py"
+        generator = live.ROOT / "skills/poteto-mode/scripts/subagents.py"
         brief = "You are the cross-judge. Read-only: score the candidates against the rubric."
         clauses = subprocess.check_output(
             [sys.executable, str(generator), "clauses", "--source", "/w/task.md"], text=True,

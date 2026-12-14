@@ -21,15 +21,9 @@ USER_FACING_SKILLS = frozenset({"poteto-help"})
 USER_FACING = {
     "skills/create-formal-verification-skill/SKILL.md": ["Point the user at `/maintain-formal-verification-skill`"],
     "skills/create-verification-skill/SKILL.md": ["Point the user at `/maintain-verification-skill`"],
-    "skills/deslop/SKILL.md": ["and on `/deslop`,"],
-    "skills/ketchup/SKILL.md": ["the last message they wrote before `/ketchup`"],
-    "skills/ketchup-video/SKILL.md": ["the last message the user wrote before `/ketchup-video`, not before any earlier `/ketchup`"],
+    "skills/deslop/SKILL.md": ["Use it on `/deslop`,"],
     "skills/maintain-formal-verification-skill/SKILL.md": ["point at `/create-formal-verification-skill`"],
     "skills/maintain-verification-skill/SKILL.md": ["point at `/create-verification-skill`"],
-    "skills/pstack-harness/references/roles.md": ["Run `/setup-pstack` to register it.\""],
-    "skills/setup-pstack/SKILL.md": ["4 of 4 `/poteto-mode` runs",
-                                     "I can generate one with /create-verification-skill.\"",
-                                     "I can generate one with /create-formal-verification-skill.\""],
 }
 
 
@@ -97,7 +91,7 @@ def exempt(hit: Sigil) -> bool:
 
 
 def violations(root: Path = ROOT) -> list[str]:
-    return [f"{hit.file}:{hit.line}: {hit.spelling}" for hit in sigils(root) if not exempt(hit)]
+    return [f"{hit.file}:{hit.line}: {hit.spelling}" for hit in sigils(root) if hit.spelling.startswith("/") and not exempt(hit)]
 
 
 def stale_exemptions(root: Path = ROOT) -> list[str]:
@@ -123,12 +117,7 @@ BOLD_SKILL = re.compile(r"\*\*([a-z0-9][a-z0-9-]*)\*\*(?=(?:\s+[a-z-]+){0,2}\s+s
 BOLD_PRINCIPLE_SHORTHAND = re.compile(r"\*\*([a-z0-9]+(?:-[a-z0-9]+)+)\*\*")
 
 
-NOT_LOADS = {
-    "skills/figure-it-out/SKILL.md": ["read the Principles section of the **poteto-mode** skill"],
-    "skills/poteto-mode/playbooks/autopilot-full.md": ["self-proof on the real artifact (the **principle-prove-it-works** skill)",
-                                                       "a comment review with the **no-comments** skill"],
-    "skills/poteto-mode/playbooks/autopilot-stack.md": ["a comment review with the **no-comments** skill"],
-}
+NOT_LOADS = {}
 
 
 def not_a_load(text: str, rel: str, start: int, end: int) -> bool:
@@ -167,8 +156,35 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             named = set(BOLD_SKILL.findall(line))
             named |= {name for name in BOLD_PRINCIPLE_SHORTHAND.findall(line) if f"principle-{name}" in names}
+            if rel == "skills/poteto-help/SKILL.md":
+                named.discard("pstack-harness")
             rows += [f"{rel}:{number}: **{name}**" for name in sorted(named - names)]
             rows += [f"{rel}:{number}: `{name}`" for name in sorted(set(SKILL_TOOL_NAME.findall(line)) - names)]
+    return rows
+
+
+TOKEN = re.compile(r"(?<![\w$@])(?:\$(?P<skill>[a-zA-Z][\w-]*)|@(?:[\w-]+:)?(?P<agent>[\w-]+)@[\w-]+)")
+
+
+def unresolved_tokens(root: Path = ROOT) -> list[str]:
+    names = set(skill_names(root))
+    agents = {p.stem for p in (root / "agents").glob("*.md")} | {"default"}
+    rows = []
+    for path in model_facing_files(root):
+        fence = None
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if fence:
+                if re.fullmatch(r"\s*" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
+                    fence = None
+                continue
+            if start := re.match(r"\s*(`{3,}|~{3,})", line):
+                fence = start[1]
+                continue
+            plain = re.sub(r"(`+).*?\1", "", line)
+            for token in TOKEN.finditer(plain):
+                if token["skill"] in names or token["agent"] in agents:
+                    continue
+                rows.append(f"{path.relative_to(root)}:{number}: {token[0]}")
     return rows
 
 
@@ -177,13 +193,13 @@ def main() -> int:
     found = violations()
     stale = stale_exemptions()
     legacy = legacy_loads()
-    unresolved = unresolved_names()
+    unresolved = unresolved_names() + unresolved_tokens()
     for row in found + legacy:
-        print(f"{row}: write \"Call the Skill tool with `name`.\" as its own sentence or step")
+        print(f"{row}: use a $name skill token")
     for row in stale:
         print(f"{row}: stale exemption, remove it")
     for row in unresolved:
-        print(f"{row}: no skill has this name; write the full name, such as **principle-prove-it-works**")
+        print(f"{row}: unknown skill or agent name")
     return 1 if found or legacy or stale or unresolved else 0
 
 

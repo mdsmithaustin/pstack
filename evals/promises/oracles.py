@@ -2087,7 +2087,9 @@ def principle_index(skills_root):
     mode = Path(skills_root) / "poteto-mode"
     reference = mode / "references" / "principles.md"
     text = _read_text(mode / "SKILL.md") + ("\n" + _read_text(reference) if reference.is_file() else "")
-    return re.findall(r"\*\*([^*]+)\*\* \(\*\*(principle-[a-z-]+)\*\*\)", text)
+    names = re.findall(r"\*\*([^*]+)\*\* \(\*\*(principle-[a-z-]+)\*\*\)", text)
+    tokens = re.findall(r"\$(principle-[a-z-]+)\b", text)
+    return names + [(slug.removeprefix("principle-").replace("-", " "), slug) for slug in dict.fromkeys(tokens)]
 
 
 def principles_named(reply, index):
@@ -2790,6 +2792,8 @@ def continuation_playbooks(name, skills_root):
     titles = playbook_titles(skills_root)
     for step in (shape or {}).get("steps", []):
         allowed.update(re.findall(r"playbooks/([a-z0-9-]+)\.md", step["text"]))
+        siblings = re.findall(r"\]\(([a-z0-9-]+)\.md\)", step["text"])
+        allowed.update(set(siblings).intersection(all_playbooks(skills_root)))
         allowed.update(titles[t.strip(" .").lower()] for t in re.findall(r"\*\*([^*]+)\*\*", step["text"]) if t.strip(" .").lower() in titles)
     return allowed
 

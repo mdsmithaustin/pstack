@@ -36,9 +36,9 @@ LISTINGS = {
 
 
 def mentions(name, text):
-    """A skill is named by a code or bold span, a slash command, a quoted name, or a path through its directory."""
+    """A skill is named by a code or bold span, a token, a slash command, a quoted name, or a path through its directory."""
     escaped = re.escape(name)
-    return re.search(rf"`{escaped}`|\*\*{escaped}\*\*|(?<![\w/-])/{escaped}(?![\w-])|(?<![\w-]){escaped}/|\"{escaped}\"", text) is not None
+    return re.search(rf"`{escaped}`|\*\*{escaped}\*\*|(?<![\w/-])[$/]{escaped}(?![\w-])|(?<![\w-]){escaped}/|\"{escaped}\"", text) is not None
 
 
 def loaded_by(root, name):

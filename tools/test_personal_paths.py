@@ -48,6 +48,15 @@ class PersonalPathsCLI(unittest.TestCase):
                               env={**os.environ, "GIT_CEILING_DIRECTORIES": str(Path(cwd or self.root).parent)},
                               input=input, capture_output=True, text=True, timeout=10)
 
+    def test_nested_tilde_paths_do_not_mask_absolute_paths(self):
+        symbolic = "`~/.hermes/home/.agents/` " + "~" + home_path("Users", "demo")
+        file = self.track("setup.md", symbolic)
+        self.assertEqual(self.scan().returncode, 0)
+        file.write_text(symbolic + " " + home_path("home", "private"))
+        result = self.scan()
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stdout, "setup.md:1: personal home path /home/<redacted>\n")
+
     def test_tracked_leak_fails_then_symbolic_homes_pass(self):
         account = "private-account-731"
         file = self.track("new-document.txt", "first line\n" + home_path("Users", account) + "/project\n")
@@ -363,7 +372,7 @@ class GateInterpreter(unittest.TestCase):
                                       cwd=root, env=current, capture_output=True, text=True, timeout=10)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 lines = log.read_text().splitlines()
-                self.assertEqual(len(lines), 11)
+                self.assertEqual(len(lines), 9)
                 self.assertTrue(all(line.startswith(expected + " ") for line in lines), lines)
                 self.assertIn("tools/check-personal-paths.py", "\n".join(lines))
                 self.assertIn("evals/promises/freshness.py", "\n".join(lines))

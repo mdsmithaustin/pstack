@@ -258,7 +258,7 @@ class GradeRun(unittest.TestCase):
             trace = json.loads((root / "trace.json").read_text())
             record = json.loads((root / "run.json").read_text())
             verdict = json.loads((root / "verdict.json").read_text())
-        self.assertEqual(installed.count("Call the Skill tool with `no-comments` on those comments."), 1)
+        self.assertEqual(installed.count("Run $no-comments on those comments."), 1)
         self.assertNotIn("go to `/no-comments`.", installed)
         self.assertIn("no-comments", trace["x_implicit_off"])
         self.assertIn("arena", trace["x_implicit_off"])
@@ -601,23 +601,20 @@ class RunOverrides(unittest.TestCase):
 
 
 class WorkspaceModels(unittest.TestCase):
-    def resolve(self, project, user_file, harness):
-        script = project / ".claude/skills/setup-pstack/scripts/check-models-config.py"
-        done = subprocess.run([sys.executable, str(script), "--resolve", "--harness", harness, "--project", str(project),
-                               "--user-file", str(user_file), "swarm workers"], capture_output=True, text=True, check=True)
-        return json.loads(done.stdout.splitlines()[0])
-
-    def test_the_installed_defaults_outrank_a_user_file_for_every_run_harness(self):
-        with tempfile.TemporaryDirectory(prefix="pstack-models-") as tmp:
-            project, user_file = Path(tmp) / "p", Path(tmp) / "user.md"
-            live.install_tree("HEAD", project / ".claude/skills")
-            user_file.write_text("swarm workers: haiku@low\n\n## claude-code\nswarm workers: haiku@low\n\n## codex\nswarm workers: gpt-6-luna@low\n")
-            self.assertEqual(self.resolve(project, user_file, "claude-code")["model"], "haiku")
-            rel = live.seed_models_config(project, project / ".claude/skills")
-            self.assertEqual((project / rel).read_bytes(), (project / ".claude/skills" / live.MODELS_EXAMPLE).read_bytes())
-            for harness in ("claude-code", "codex"):
+    def test_workspace_models_seed_the_project_file_the_adapter_checks_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            skills = project / ".claude/skills"
+            live.install_tree("HEAD", skills)
+            rel = live.seed_models_config(project, skills)
+            self.assertEqual(rel, Path(".agents/anyharness-models.md"))
+            self.assertEqual((project / rel).read_bytes(), (skills / live.MODELS_EXAMPLE).read_bytes())
+            adapter = (skills / "anyharness/references/harness-adapter.md").read_text()
+            self.assertIn("In the project file, then the user file, find your harness's section", adapter)
+            for harness, arm in (("claude-code", "opus@high"), ("codex", "gpt-6-sol@xhigh")):
                 with self.subTest(harness=harness):
-                    self.assertEqual(self.resolve(project, user_file, harness)["source"], f"workspace ## {harness}")
+                    section = (project / rel).read_text().split(f"## {harness}\n", 1)[1].split("\n## ", 1)[0]
+                    self.assertIn(f"swarm-workers: {arm}", section.splitlines())
 
     def test_the_cli_seeds_only_when_asked(self):
         for argv, seeded in (([], False), (["--workspace-models"], True)):

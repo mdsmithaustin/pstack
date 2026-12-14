@@ -451,7 +451,7 @@ def _inside_setup(payload):
     home = Path(REMOTE + "-home")
     home.mkdir()
     (home / ".codex").mkdir()
-    installer = root / ".agents/skills/pstack-harness/scripts/subagents.py"
+    installer = root / ".agents/skills/poteto-mode/scripts/subagents.py"
     if installer.is_file():
         _command([sys.executable, installer, "install", "--harness", "codex", "--project", root], timeout=45)
     version = _command(["codex", "--version"]).stdout.decode().strip()

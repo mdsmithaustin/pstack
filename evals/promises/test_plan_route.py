@@ -1,19 +1,20 @@
 """Model-free controls for the four plan-route oracles: a known-good and a known-bad trace for each."""
-import json
-import re
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 import oracles
+from legacy_inputs import plan_inputs
 from oracles import FAIL, INCONCLUSIVE, PASS
 from test_oracles import bash, edit, git_in, grade, load_case, make_repo, minimal, read, skill_call
 
-ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ROOT / "skills"
-PLAN = SKILLS / "poteto-mode" / "scripts" / "plan.py"
+
+def setUpModule():
+    global SKILLS
+    SKILLS = plan_inputs()
+
+
 LOW = ('--consequence "low:text path untouched, read __main__.py" --reach "low:one entry point, found by grep" '
        '--uncertainty "low:the request states the flag and output" --complexity "low:git log shows one commit on the file" '
        '--reversibility "low:additive flag, a revert restores it"')
@@ -56,39 +57,6 @@ def trace(events, worklist=(), reply="Added --json on branch feat/json-flag. Rev
 
 
 class PlanCalls(unittest.TestCase):
-    def test_the_printed_loads_match_the_plan_script_on_every_playbook_and_route(self):
-        manifest = json.loads((SKILLS / "poteto-mode" / "routes.json").read_text(encoding="utf-8"))
-        playbooks = sorted(path.stem for path in (SKILLS / "poteto-mode" / "playbooks").glob("*.md"))
-        self.assertIn("code-review", playbooks)
-        for playbook in playbooks:
-            entry = manifest["playbooks"].get(playbook, {})
-            for route in manifest["routes"] if entry.get("tiered") else ["standard"]:
-                with self.subTest(playbook=playbook, route=route):
-                    argv = [sys.executable, str(PLAN), playbook, "--harness", "claude-code", "--project", str(ROOT)]
-                    for flag, value in re.findall(r'(--\w+) (?:"([^"]+)"|\S+)', FACTS[route]) if entry.get("tiered") else []:
-                        argv += [flag, value or "unknown"]
-                    out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
-                    self.assertIn(f"route: {route} ", out)
-                    derived = oracles.plan_step_loads(SKILLS, playbook, route)
-                    if entry.get("changes_code"):
-                        block = out.split("Before step 1, in order:\n")[1].split("\n\n")[0] if "Before step 1, in order:" in out else ""
-                        printed = [skill for line in block.splitlines() for skill in oracles.PLAN_LOAD.findall(line)]
-                        self.assertEqual(printed, list(dict.fromkeys(skill for skills in derived.values() for skill in skills)))
-                    else:
-                        self.assertNotIn("Before step 1, in order:", out)
-                        self.assertEqual(self.loads_under_steps(out), derived)
-
-    @staticmethod
-    def loads_under_steps(out):
-        """Each step's `load:` row, keyed by its step number. A row under the reply belongs to no step."""
-        loads, step = {}, None
-        for line in out.split("\n"):
-            if not line.startswith(" "):
-                step = int(line.split(".")[0]) if re.match(r"\d+\. ", line) else None
-            elif step is not None and line.startswith("   load: "):
-                loads[step] = oracles.PLAN_LOAD.findall(line)
-        return loads
-
     def test_the_lightweight_feature_route_prints_the_two_kept_loads(self):
         self.assertEqual(oracles.plan_step_loads(SKILLS, "feature", "lightweight"), {4: ["spec-probes"], 7: ["principle-prove-it-works"]})
 
