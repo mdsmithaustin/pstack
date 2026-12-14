@@ -8,14 +8,18 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Arena
 
-List one %worklist entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
+When a playbook's step runs this for an experiment, run only **Fan out** for the planned arms or **Cross-judge** for the blinded judge, leaving the verdict to that playbook.
+
+When a caller supplies an adversary brief, give each adversary its own output location, run only **Fan out** with the caller's spawn and brief, and clean up after the caller verifies the findings.
+
+For a full arena, list one %worklist entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 ## Phase A: Frame
 
 Every candidate gets the same prompt, so the prompt is the contract.
 
 1. Name the requested artifact.
-2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. For subjective criteria, use [Eval's criterion and calibration guidance](../poteto-mode/playbooks/eval.md). It is the picker's tool in Phase D. Candidates only see the task.
+2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. For subjective criteria, use [Eval](../poteto-mode/playbooks/eval.md). The rubric is the picker's tool in Phase D. Candidates only see the task.
 3. Give each candidate its own output location (a git worktree where possible, otherwise `candidate-<n>/` inside a fresh `mktemp -d`), per $principle-separate-before-serializing-shared-state.
 
 ## Phase B: Fan out

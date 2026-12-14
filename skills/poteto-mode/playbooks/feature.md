@@ -8,6 +8,8 @@
    - Trace the affected subsystem, and list the components, hooks, helpers, and UI patterns the repository already has for this job, the tests that already cover this behavior, and the inputs the program accepts today. Reuse them in the design and in every brief. Give the reason for each new one.
    - Apply $principle-redesign-from-first-principles to the change the task asks for.
    - Read the earlier tests that cover this behavior.
+   - When a local run cannot settle a decision that depends on external, domain or dependency evidence, run [Research](research.md).
+   - When the result must match a mock or an existing screen pixel for pixel, run [Visual parity](visual-parity.md).
    - In an empty or new project, record `no existing code` as the outcome and keep the step `completed`.
 2. **Shaped.** The data shape is named, with the structure that organizes it, before any logic is written. $principle-model-the-domain chooses that structure.
 3. **Designed.** The shape of the change is chosen. When the change crosses two or more source files and admits several plausible shapes, compare them with $architect before any code. A small, self-contained change, or one with a single plausible shape, keeps this step with `skipped: <reason>`.
@@ -36,6 +38,6 @@
 
    Search the repository for each. An existing pattern records an earlier taste decision, so overruling one has to be visible. When the design is contested, run $interrogate before shipping.
 8. **Landed.** The change sits in small, ordered commits on a branch, each one green on its own. Apply $principle-sequence-verifiable-units. Build, verify, and commit each small unit before the next. Rebase into the principle's order. Stack follow-ups.
-9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint in the first item is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
+9. **Published.** The reply gives the pull request link, or the branch and how to review it when the endpoint stops short of a pull request. When the endpoint is a pushed branch, a reviewable PR or merge, run [Opening a PR](opening-a-pr.md).
 
 **Reply:** what you built, what you chose and why, the gap rows with their questions and defaults, each sentence the second reader and you read differently with both readings, each row only the second reader wrote, omitted actions and reasons, the throughput checkpoint when used, open decisions, and **Departures from existing patterns**. For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None. Carry the same section into the PR body. Tables for design alternatives.

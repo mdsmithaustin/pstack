@@ -2,6 +2,8 @@
 
 **You own the disk and the safety gate.** Prune merged or abandoned git worktrees and stale iOS simulators to reclaim space. Deletion is irreversible, so every step guards against deleting something in use or holding uncommitted work or kept files.
 
+When called to check a writer's worktree before removal, run only the checks in **Loss confirmed** and **Pruned** for that worktree and leave removal to the caller.
+
 The audit script requires `python3`, `rg`, and `jq` on Linux and macOS.
 
 1. **Audited.** Snapshot and audit. Record `df -h /`, then run `../scripts/worktree-audit.sh [-b <pr-base-ref>] [repo-path]` (principle-build-the-lever). Without `-b` it checks `MERGED` against `origin/HEAD`, so pass `-b origin/<branch>` when PRs target another branch. It reads paths from `git worktree list`, never hand-typed, since a hand-typed `myrepo-worktrees/x` misses one that lives at a tool-managed path like `.claude/worktrees/myrepo/x` (principle-encode-lessons-in-structure). It classifies each worktree by size, age, merge state, uncommitted work, kept files, PR state, and the newest chat that touched it, then suggests a bucket.

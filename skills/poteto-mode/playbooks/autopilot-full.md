@@ -2,7 +2,9 @@
 
 **You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your independent verifiers have proven the code that lands.**
 
-A verdict covers one patch and green CI covers one head. Step 4 runs a full swarm once, and again only for a major change. When the head changes, apply the patch-id rule in [Shipping](shipping.md) step 3. Every new head needs its own green CI.
+When another playbook's step runs this to plan verification, use **Swarm-verify once** to specify the checks and leave the plan to that playbook.
+
+A verdict covers one patch and green CI covers one head. Step 4 runs a full swarm once, and again only for a major change. When the head changes, apply the patch-id rule under **Re-check that each verdict still describes the patch** in [Shipping](shipping.md). Every new head needs its own green CI.
 
 The queue is the operator's list of items, one PR each. When the operator gives a goal and no list, use $figure-it-out first to produce the queue.
 
@@ -16,7 +18,7 @@ The queue is the operator's list of items, one PR each. When the operator gives 
 
    Open the PR early so CI and bots run alongside the work. The code is ready only after $deslop on the whole diff and the $no-comments pass, so the full swarm runs on finished code. Then rebase onto current trunk and report the code-ready head before self-proof, so verification runs on the base the patch lands on. Report every later head, and merge-ready once self-proof, CI, and babysit are done.
 
-   After the code-ready report, follow [Babysit](babysit.md). Where it says to report a rebase, the owner rebases its own branch. Fix rounds stay on that base unless trunk conflicts, breaks CI, or lands a known concurrent change to the same files, because each rebase restarts CI. Run the repo's checks for the touched paths on the committed head before the code-ready push and before a later push that needs a verifier.
+   After the code-ready report, follow [Babysit](babysit.md). When a conflict or stale base requires a rebase, the owner rebases its own branch. Fix rounds stay on that base unless trunk conflicts, breaks CI, or lands a known concurrent change to the same files, because each rebase restarts CI. Run the repo's checks for the touched paths on the committed head before the code-ready push and before a later push that needs a verifier.
 
    Assume the VM dies. Soon after starting, push and start a decision trail with $show-me-your-work, then push each finished unit before you start the next. Whoever spawns a subagent records its ID, state, and a stuck-after runtime from past runs of its kind in `children.tsv` beside its decision log, so the root can probe it if the parent dies.
 
@@ -34,7 +36,7 @@ The queue is the operator's list of items, one PR each. When the operator gives 
 
    Security, privacy, auth, data, and permission-boundary findings are the exception. Never file one as a public issue, and never post or link one on the PR. Send a proven one inside the PR's scope that a real caller, a real input, or a recorded run reaches to the owner in the fix-forward. Ask the operator directly about every other one, including an in-scope one that only an invented input reaches, per **Ask by default** in [bugbot triage](../references/bugbot-triage.md).
 
-   Post each verdict on the PR using the four-line block in [Shipping](shipping.md) step 1. Follow-ups alone mean `PASS+NOTES`. Findings sent back or an open security question mean `FAIL`. Add `Operator ask: open` after the block only when the open question is the sole reason for failure.
+   When you have a verdict, post it on the PR using the four-line block under **Resolve the forge, then verify every PR independently** in [Shipping](shipping.md). Follow-ups alone mean `PASS+NOTES`. Findings sent back or an open security question mean `FAIL`. Add `Operator ask: open` after the block only when the open question is the sole reason for failure.
 
    Post the round's `FAIL` first, then read the stop state before the fix-forward. Run `../scripts/watch-pr/merge-gate --pr <pr> --check`. Exit 10 means a gate failed, which is not an error here. Exit 1 means the count is unknown, for example after a failed `git fetch`. Hold the fix-forward and run `--check` once more. If it exits 1 again, report the unknown count to the operator and keep holding. Before you act, confirm that `report.verdict` is `recorded` at this round's `Head`. If it is `malformed`, post the corrected block as a new comment and run `--check` again. Never edit a posted block, because an edit keeps the comment's original time.
 
@@ -52,7 +54,7 @@ The queue is the operator's list of items, one PR each. When the operator gives 
 
    A lockfile both sides changed needs no rebase when a frozen install passes on the merge result and the packages the PR changes resolve there as on the head, because that install tests the lockfile that would land, and a failing install means the rebase must repair it. When trunk changed a caller of the patch or something the patch depends on, such as code it calls or a dependency version, run the patch's checks on the merge result and merge on a pass. Otherwise merge. If trunk would force a third rebase past merge prep, hold and report to the root, which sequences the colliding work.
 
-   When cleared to merge, the owner squash-merges through [Shipping](shipping.md) step 5, using `merge-gate` on GitHub. The autonomy grant never approves `--override`. When the base has a merge queue, stop at merge-ready and report an open operator gate.
+   When cleared to merge, the owner squash-merges per **Land one PR at a time** in [Shipping](shipping.md), using `merge-gate` on GitHub. The autonomy grant never approves `--override`. When the base has a merge queue, stop at merge-ready and report an open operator gate.
 
    When the owner returns, follow **Remove a writer's worktree** in [isolation](../references/isolation.md). A fresh owner takes the next queue item.
 

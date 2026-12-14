@@ -2,6 +2,8 @@
 
 **You own pixel-exact equivalence. The baseline is the spec. You do not touch it.** Equivalence is verified by image diff, not by eye.
 
+When another playbook's step runs this, capture the baseline before the build and verify by image diff afterward, leaving the build and publishing to that playbook.
+
 1. **Baselined.** Establish the baseline first, before any migration: a visual regression harness that screenshots the current component across its states, plus the target when matching two implementations. No baseline, no parity claim. A blocking prerequisite, not a follow-up.
 2. **Shortcuts barred.** Anti-shortcut clauses, stated and held: no harness modifications, no baseline tampering, no component restructuring to make a diff pass. If the baseline looks wrong, stop and ask, don't edit it.
 3. **Migrated.** Migrate one component at a time. Parallelize across worktrees, one owner per component, per $principle-separate-before-serializing-shared-state. Shared primitives migrate first as a blocking phase.

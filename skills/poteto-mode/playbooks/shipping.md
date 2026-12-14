@@ -2,6 +2,8 @@
 
 **You own what lands. Verify each PR independently, land only the verified run from the root, then keep your hands off the queue.**
 
+When another playbook's step runs this, supply the requested verdict format, patch check, merge or retarget and leave the rest of the queue to that playbook.
+
 This is the half after Babysit.
 
 1. **Resolve the forge, then verify every PR independently.** GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr ...` for PR view, watch, edit, and merge operations. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`).
@@ -25,7 +27,7 @@ This is the half after Babysit.
    - On Origin, check the same gates by hand, then squash with `origin pr merge <pr> --squash`.
    - If requirements are still running and the user asked for merge-when-ready, on Origin arm only that PR with `origin pr merge <pr> --squash --auto`, which is Origin merge-when-ready, and only when its verdict covers its current head, because it lands whatever head is ready. On GitHub, never arm GitHub auto-merge, because it merges later without merge-gate's verdict, patch-id, and review-body checks. Run the watcher instead, and run merge-gate when the watcher reports `READY` at the PR's current head.
    - When merge-gate exits 11, the merge is queued or not yet confirmed. Watch it per step 8.
-   - Wait for that PR to merge before preparing the next one. Send a `review-findings` blocker (exit 8) back to Babysit step 5.
+   - Wait for that PR to merge before preparing the next one. For a `review-findings` blocker (exit 8), run [Babysit](babysit.md).
 6. **Do not read GitHub `autoMergeRequest` as stack readiness.** At most it says GitHub auto-merge was requested for one GitHub PR. It does not prove Origin merge-when-ready is armed, that a descendant is queued, that a patch verdict is current, or that the contiguous stack is safe. Confirm the active forge's state for the current bottom PR, and say that the state is unknown if the active forge cannot report it.
    In a gated repository, before step 7 deletes an owned snapshot ref, follow **Snapshot cleanup** in [gated publish](../references/gated-publish.md).
 
@@ -34,7 +36,7 @@ This is the half after Babysit.
    - With Origin, use `origin pr view <pr> --checks --comments` and `origin pr checks <pr> --watch`, then re-read the PR until it reports merged or blocked.
    - With GitHub, after merge-gate exits 11, use `scripts/watch-pr/watch-pr --queued-stack --stack-prs <bottom>` only as an event wake and poll `gh pr view <pr> -R <host>/<owner>/<repo> --json state,mergedAt,mergeStateStatus,statusCheckRollup,autoMergeRequest` after each wake, with `<host>/<owner>/<repo>` from origin's fetch URL, ignoring `READY` until `mergedAt` is non-null or `state` is `MERGED`. Only then run step 7. merge-gate never passes `--auto`.
    - On a branch that requires a merge queue, which merge-gate reaches only under `--override`, `gh pr merge` enables auto-merge while required checks run, and adds the PR to the queue once they pass. `autoMergeRequest` is non-null only in the first case, so keep polling until `mergedAt` is set in both.
-   - Hard-fail only when `state` is `CLOSED` with no `mergedAt`, a required check concludes `FAILURE` or `CANCELLED` and blocks merge after `autoMergeRequest` clears, or `mergeStateStatus` is `UNSTABLE` or `DIRTY` with no `autoMergeRequest` pending. `BLOCKED` while checks or `autoMergeRequest` are pending is not failure. A `review-threads` or `review-findings` blocker from the wake goes back to Babysit step 5 before the queue moves. Do not stop on a `WAITING`/`merge-queue` verdict here.
+   - Hard-fail only when `state` is `CLOSED` with no `mergedAt`, a required check concludes `FAILURE` or `CANCELLED` and blocks merge after `autoMergeRequest` clears, or `mergeStateStatus` is `UNSTABLE` or `DIRTY` with no `autoMergeRequest` pending. `BLOCKED` while checks or `autoMergeRequest` are pending is not failure. If the wake reports a `review-threads` or `review-findings` blocker, run [Babysit](babysit.md) before the queue moves. Do not stop on a `WAITING`/`merge-queue` verdict here.
    - Hand the GitHub watch to a child, else hold it under %loop. Report each merge and the new ceiling. If the queue stalls, diagnose before mutating.
 9. **Stop at the ceiling.** When the verified run is merged, report what landed, what the next unverified PR is, and what verifying it would take. Extending the run is a new pass through step 1. The PRs above the ceiling need new verdicts first.
 

@@ -12,7 +12,7 @@ Design a playbook for the task. The deliverable before any code is the workflow 
 
 ## Start
 
-Open a %worklist whose first item is to read the Principles section of the poteto-mode skill. Record the start commit, the endpoint, the budget and, when the work commits, the work location in that item, as the poteto-mode first item does. Then add the phases below as items.
+Open a %worklist whose first item is to read the Principles section of the poteto-mode skill. Record the start commit, the endpoint, the budget and, when the work commits, the work location in that item. Then add the phases below as items.
 
 ## Phase A: Frame
 
@@ -29,11 +29,12 @@ Present the framing and tradeoffs before committing to a long run. Reversible wo
 Decompose into atomic, independently-landable units. Sequence riskiest-unknown-first. Scaffold and verification come before features, per $principle-foundational-thinking.
 
 - Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
-- For one-way design decisions, run $architect. It sketches both shapes itself and uses arena only for a large or contested design. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
+- For one-way design decisions, run $architect. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
 - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch, per $principle-separate-before-serializing-shared-state. Don't over-fan.
+- When poteto-mode is active and a phase matches a playbook in its list, such as Research, Bug fix or Feature, follow that playbook for the phase.
 - Write the designed phase list down. That list is what the human reviews.
 
-Then execute the design. Add its steps to the worklist as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
+When the caller asks only for a queue, return the designed units, one per PR, and stop here. Otherwise execute the design. Add its steps to the worklist as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
 
 ## Phase C: Run the loop
 

@@ -2,6 +2,8 @@
 
 **You own the merge frontier. Declare a mode, clear one PR at a time, stop where the human's call begins.** This playbook owns these requests over any built-in babysit skill your CLI ships, even when its description matches the same words.
 
+When another playbook's step runs this for a review blocker, use `threads-only` to triage it and leave the queue to that playbook.
+
 Merge-ready means forge readiness plus a current author result from the documentation-impact skill, plus a current independent review verdict of `pass` when that result requires one.
 
 1. **Declare the mode in your first line, before any poll.** Modes: `drive` loops to merge-ready, `threads-only` touches only review threads, `check` is one status pass and a report. Pick `check` for a status question, `threads-only` for a request to answer reviews, and `drive` otherwise. In `threads-only`, a fix push refreshes the PR recap only where poteto-mode's standing rules call for one.

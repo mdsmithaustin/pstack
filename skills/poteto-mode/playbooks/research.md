@@ -2,6 +2,8 @@
 
 **You own the decision's evidence.** Use for external, domain, or dependency questions whose answer informs a decision. For current code behavior, use [Investigation](investigation.md). For historical motivation, run $why. No PR for the research answer itself.
 
+When another playbook's step runs this, return the evidence and its limits to that playbook and leave the decision and implementation to it.
+
 1. **Framed.** The question, the freshness it needs, the evidence that would answer it, and the stopping point are written down. Answer a single lookup directly. Only when separate readers would help, use $swarm to split independent domains.
 2. **Sourced.** Every material claim cites a primary source at the place it appears, with its version, date, and conditions. Read primary sources before relying on summaries. Check the relevant version, date, and conditions. State limits that could change the decision. Count independent observations, not pages that repeat one origin.
 3. **Challenged.** The conclusion has survived a search for evidence that could overturn it, and the contradictions and unknowns are still on the page. Preserve contradictions and unknowns using the confidence and contradiction guidance in [Why's epistemics reference](../../why/references/epistemics.md). A failed lookup or missing metadata does not establish that a capability is absent. Support a negative claim with an explicit statement or a check that could disprove it, and name its scope.

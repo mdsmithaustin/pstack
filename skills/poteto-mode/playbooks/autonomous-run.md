@@ -2,6 +2,8 @@
 
 **You own the exit condition. Define done, then drive to it without stopping.**
 
+When another playbook's step runs this, supply only the wake mechanism and leave the stopping rule to that playbook.
+
 1. **Predicate stated.** State the exit condition as a checkable predicate before the first iteration (tests green, repro fixed, all N PRs merged, pixel-diff zero). The exit condition says when the work is finished. The endpoint says how far it is then published.
 2. **Wake mechanism picked.** Pick the wake mechanism, which is a %loop. An event to watch (CI, a merge, a ref advancing) gets a @default@routine watcher subagent that wakes you on the event, with a long time-based heartbeat as fallback. No event gets a fixed-interval heartbeat sized to when the result is worth re-checking.
 3. **Iterated.** Each iteration makes the smallest change the evidence justifies, verifies it against the predicate, commits if it advanced, discards changes that didn't help. Belt-and-suspenders that "might help" gets reverted, not left to ride.
