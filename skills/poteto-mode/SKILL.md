@@ -99,7 +99,7 @@ Match the task to one line in the list below and read the playbook it links. A p
 
 Work the items in order. When you start an item, read its step again in the playbook file, and resolve each link and token in it as the harness adapter says. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
-A task is one deliverable the user asked for: one change that lands together, or one answer. One task runs one playbook. When a prompt asks for more than one deliverable, run them in order, each as its own task with its own playbook and worklist. When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step. Each new code-changing request is a new task, even one that reads as a follow-up.
+Each deliverable the user asks for is a task, either one change that lands together or one result that changes no code, such as an answer, a review or a plan. Run tasks in order, each with its own playbook and worklist. Run independent changes in parallel only as an Autopilot queue, when the user asks for one. When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step. A playbook that loops is one task, and its iterations are units inside it. While a task is open, an answer, a correction or a change of scope updates its worklist, and an unrelated deliverable is queued as the next task, which you say in your reply. The reply that delivers the result ends the task. Any request after that starts a new task, even one that reads as a follow-up.
 
 The list:
 
