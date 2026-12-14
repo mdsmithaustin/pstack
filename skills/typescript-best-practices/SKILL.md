@@ -30,4 +30,4 @@ Apply $principle-type-system-discipline first.
 | Real tests | Don't mock what you can run. Prefer the framework's real test primitives with leak/disposable checks, and verify UI in a running build. Mock only what you can't run locally. |
 | Structured telemetry | Prefer structured logger diagnostics with enough context to debug from an id. No `console.log` in shipped code. |
 
-Examples: `references/patterns.md`.
+When a rule needs an example, read [patterns.md](references/patterns.md).

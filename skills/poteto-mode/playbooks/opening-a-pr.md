@@ -15,7 +15,7 @@ Work from a git worktree off trunk, and keep unrelated work out of it. Add `.wor
 bun "<installed skills root>/poteto-mode/scripts/pr-diff-cost.ts" <base-ref> <head-ref>
 ```
 
-Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post the swarm report or arena synthesis note as a PR comment, leaving out any finding that `playbooks/shipping.md` step 1 keeps off the PR, and link it from `## Verification`. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or a template sets the format, and fix each failure.
+Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post the swarm report or arena synthesis note as a PR comment, leaving out any security, privacy, auth, data, or permission-boundary finding, and link it from `## Verification`. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or a template sets the format, and fix each failure.
 
 ```sh
 python3 "<installed skills root>/poteto-mode/scripts/check-writing.py" title "<title>"

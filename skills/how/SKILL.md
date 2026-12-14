@@ -15,7 +15,7 @@ Every spawn is a read-only `general-purpose` subagent. Each explorer is a @defau
 
 If the scope is ambiguous, state your interpretation and explore. The user can redirect.
 
-- **Simple** (a single module, a small utility, a narrow question such as "how does function X work"): no explorers. Spawn one explainer that explores and explains in one pass, built from `references/explainer-prompt.md` with the Direct exploration instructions. Omit Explorer Findings and Synthesis. Go to step 4.
+- **Simple** (a single module, a small utility, a narrow question such as "how does function X work"): no explorers. Spawn one explainer that explores and explains in one pass, built from [explainer-prompt.md](references/explainer-prompt.md) with the Direct exploration instructions. Omit Explorer Findings and Synthesis. Go to step 4.
 - **Complex** (a subsystem spanning multiple files or services, a cross-cutting feature, a full architectural overview): go to step 2.
 
 When in doubt, take the simple path.
@@ -24,11 +24,11 @@ If the repo has a GitNexus index (`.gitnexus/` exists) and `gitnexus` is on `PAT
 
 ## 2. Explore (complex only)
 
-Decompose the question into 2 to 4 angles, each a distinct slice of the subsystem. Spawn all explorers in a single message, each with `references/explorer-prompt.md` and its angle filled in.
+Decompose the question into 2 to 4 angles, each a distinct slice of the subsystem. Spawn all explorers in a single message, each with [explorer-prompt.md](references/explorer-prompt.md) and its angle filled in.
 
 ## 3. Synthesize (complex only)
 
-Once all explorers have returned, spawn one explainer with `references/explainer-prompt.md`, every explorer's findings, and the Synthesis instructions filled in. Omit Direct exploration.
+Once all explorers have returned, spawn one explainer with [explainer-prompt.md](references/explainer-prompt.md), every explorer's findings, and the Synthesis instructions filled in. Omit Direct exploration.
 
 ## 4. Present
 
@@ -36,4 +36,4 @@ Present the explainer's output. Light edits for clarity or context from the conv
 
 ## Output format
 
-The explanation uses the sections defined in `references/explainer-prompt.md`, dropping any that do not apply: Overview, Key Concepts, How It Works, Where Things Live, Gotchas.
+The explanation uses the sections the explainer prompt defines, dropping any that do not apply: Overview, Key Concepts, How It Works, Where Things Live, Gotchas.

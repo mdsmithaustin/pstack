@@ -128,7 +128,7 @@ Show `chart.mmd` for TLA+, or `lemmas.mmd` first with `proof.mmd` as an optional
 
 For TLA+, the chart budget is 500 states counted by TLC on the config as written. Above 500 states, the command draws only bug paths and writes no `chart.mmd` when no rule breaks. It still checks each rule, and `report.md` gives the state count and each bug path. Shrink the model to draw the whole graph.
 
-Render charts with Pele per `references/render.md` when the operator asks for an image or a chart is too large to read as text. Do not use another renderer unless the operator asks for it.
+Render charts with Pele per [render.md](references/render.md) when the operator asks for an image or a chart is too large to read as text. Do not use another renderer unless the operator asks for it.
 
 ## Hand off
 
