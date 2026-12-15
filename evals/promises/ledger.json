@@ -2440,7 +2440,7 @@
     },
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "when the work commits, the work location (the place the repository's instructions or the prompt name, or the worktree path when neither names one)"
+     "quote": "When the work commits, append `, in <work location>` (the place the repository's instructions or the prompt name, or the worktree path when neither names one)"
     }
    ],
    "harness_sensitive": false,
