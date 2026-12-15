@@ -2163,7 +2163,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "Up to that endpoint, run the commit, push, and PR steps without being asked."
+     "quote": "Up to the endpoint, run the commit, push, and PR steps without being asked."
     },
     {
      "file": "skills/poteto-mode/SKILL.md",
@@ -2690,7 +2690,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "Up to that endpoint, run the commit, push, and PR steps without being asked."
+     "quote": "Up to the endpoint, run the commit, push, and PR steps without being asked."
     }
    ],
    "harness_sensitive": false,

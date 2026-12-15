@@ -13,7 +13,7 @@ class RunState(unittest.TestCase):
                       "[gated publish](references/gated-publish.md) first."):
             self.assertIn(check, rule)
         self.assertIn("[unattended runs](references/unattended.md)", ENTRY)
-        self.assertIn("Write the budget in the first item", (MODE / "references/endpoint.md").read_text())
+        self.assertIn("Write the budget in the first item", ENTRY)
 
     def test_the_run_state_says_what_to_do_when_the_worktree_cannot_be_made(self):
         self.assertIn("If `git worktree add` fails and the checkout holds no unrelated changes, branch off trunk there.", ENTRY)

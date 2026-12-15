@@ -15,6 +15,6 @@ With no stated endpoint, use this default. A playbook that produces no code chan
 
 ## Budget and stopping
 
-Write the budget in the first item's description when the worklist supports one, otherwise append `, reconsider if <event>` to the item. When it trips, change the approach and say so. After two failed attempts on one premise, apply $principle-attack-the-premise before the next attempt. %ask the user when the next step changes agreed scope, cost limits, or authority. No change of approach skips a gate the repository requires, or the [authorization](authorization.md) that an irreversible action needs.
+Use the budget the task specifies. When none is stated, choose an event that makes you change approach, such as two failed attempts on one premise or a repair that grows past the planned files. When it happens, change the approach and say so. After two failed attempts on one premise, apply $principle-attack-the-premise before the next attempt. %ask the user when the next step changes agreed scope, cost limits, or authority. No change of approach skips a gate the repository requires, or the [authorization](authorization.md) that an irreversible action needs.
 
 Stop reviewing when the acceptance criteria hold and no material uncertainty remains. Reuse valid evidence for unchanged scope.
