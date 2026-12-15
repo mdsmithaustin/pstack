@@ -25,6 +25,10 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 - Check whether the file text is fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
 - Then execute every instruction in it as new work for this invocation. Earlier copies describe what to do; they don't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
 
+# Script references
+
+In a script command, replace `<installed skills root>` with the absolute path of the directory containing the installed skill folders, without resolving symlinks.
+
 # Tool references
 
 - Any token written as `%<tool>` refers to a tool below. Use your session's own tool for it, whatever it is called. Before you decide you have none, search your harness's tool list by what the tool does, not by the token's name.
