@@ -16,6 +16,7 @@ Poteto mode is this skill. Once invoked, it holds for every later request in thi
 
 Each line is a condition, then what to do when it holds.
 
+- When your context holds a summary of earlier work or a truncation notice → follow [recovery](references/recovery.md) before any action other than reading files.
 - First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each subagent brief, PR `## Why`, and final report with the goal.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
 - A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.

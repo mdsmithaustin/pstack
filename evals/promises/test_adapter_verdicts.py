@@ -291,7 +291,7 @@ class BriefPreamble(unittest.TestCase):
 
     def test_every_clauses_form_leaves_nothing(self):
         for arguments in ([], ["--unattended", "--no-commits"], ["--branch", "fix/x", "--failing-test-first", "--cleanup", "push"],
-                          ["--start-commit", "0ab5a9d1", "--branch", "b"]):
+                          ["--branch", "b"]):
             with self.subTest(arguments=arguments):
                 self.assertEqual(live.without_preamble(generated("clauses", "--source", "/w/task.md", *arguments)), "")
 

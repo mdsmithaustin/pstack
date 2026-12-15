@@ -16,7 +16,7 @@ def clauses(*args):
 
 class BriefClauses(unittest.TestCase):
     def test_committing_brief_carries_every_required_clause(self):
-        code, text = clauses("--source", "/work/task.md", "--start-commit", "abc123", "--branch", "feat/x")
+        code, text = clauses("--source", "/work/task.md", "--branch", "feat/x")
         self.assertEqual(code, 0)
         self.assertIn("Read the original task in full before any work: /work/task.md.", text)
         self.assertIn("each marked quoted, current behavior, or inferred.", text)
@@ -86,7 +86,7 @@ class BriefClauses(unittest.TestCase):
 
     def test_a_builder_brief_reads_the_spec_rows_page_and_names_its_rows_file(self):
         page = SCRIPT.parents[2] / "poteto-mode/references/spec-rows.md"
-        text = clauses("--source", "t.md", "--start-commit", "abc123", "--rows", "/work/.audit/x/spec-rows.tsv")[1]
+        text = clauses("--source", "t.md", "--rows", "/work/.audit/x/spec-rows.tsv")[1]
         self.assertIn(f"Read `{page}` in full before any code or test, then build from the rows file "
                       "`/work/.audit/x/spec-rows.tsv` as its Build from rows section says.", text)
         self.assertLess(text.index("Read the original task in full"), text.index(f"Read `{page}`"))

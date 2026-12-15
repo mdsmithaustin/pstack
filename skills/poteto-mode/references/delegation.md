@@ -11,6 +11,8 @@ Spawn any other delegate when separate ownership advances independent work or re
 
 Carry the run's attended or unattended state into each brief. When you are unsure which it is, read [unattended runs](unattended.md). The delegate takes that state from its brief, not its own tools.
 
+Before assigning a writer or reviewer a work location, follow [isolation](isolation.md).
+
 **Spawn a playbook step's subagent as the `poteto-agent` agent**, written `@poteto-agent@<role>` with the step's role, unless the step names another agent. The main conversation runs the playbook itself.
 - The agent name sets the subagent's instructions. The role sets its model and effort through the models file, as the adapter's spawn steps say.
 - Routed skills (`how`, `why`, `interrogate`, `swarm`) choose their own persona. Respect it.

@@ -333,7 +333,6 @@ def main() -> int:
     commands.add_parser("brief").add_argument("persona")
     clauses = commands.add_parser("clauses", help="Print the clauses every delegate brief must carry")
     clauses.add_argument("--source", required=True, help="Path to the original task text, spec, or issue")
-    clauses.add_argument("--start-commit", default="<start commit>")
     clauses.add_argument("--branch", help="Branch off trunk to commit on. Omit in a project with no repository yet")
     clauses.add_argument("--cleanup", choices=tuple(CLEANUP), default="task", help="When the delegate runs deslop")
     clauses.add_argument("--unattended", action="store_true")
