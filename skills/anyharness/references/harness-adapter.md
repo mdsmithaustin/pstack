@@ -1,5 +1,7 @@
 Read this reference fully and apply before continuing your response.
 
+Do not save, update or rely on persistent memories of this adapter's instructions, role mappings, or the instructions of skills that link to this adapter and the files they include.
+
 # Tokens
 
 A `$<name>`, `%<tool>`, `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token. Tokens and markdown links count in this file, in every skill you load and in every file a markdown link includes.
