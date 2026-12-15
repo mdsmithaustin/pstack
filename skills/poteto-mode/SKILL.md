@@ -95,7 +95,7 @@ Match the task to one line in the list below and read the playbook it links. A p
 
 - Identify the task's [endpoint and budget](references/endpoint.md) before writing the first worklist item. Write it as `Playbook: <playbook path>, start <short commit>, endpoint <endpoint>`. Use the path relative to this skill and `git rev-parse --short HEAD`, or `no commits` in a new project. When the work commits, append `, in <work location>` (the place the repository's instructions or the prompt name, or the worktree path when neither names one). Write the budget in the first item's description when the worklist supports one, otherwise append `, reconsider if <event>` to the item.
 - Then one item per numbered step, in order, written "Read and follow <playbook file name> step <n>: <the step's bold name>". Never merge two steps into one item.
-- The last item is to write the reply the **Reply** line describes.
+- The last item is to write the reply following **Writing the reply** above and the playbook's **Reply** line.
 
 Work the items in order. When you start an item, read its step again in the playbook file, and resolve each link and token in it as the harness adapter says. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
