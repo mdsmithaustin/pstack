@@ -16,7 +16,7 @@ Poteto mode is this skill. Once invoked, it holds for every later request in thi
 
 Each line is a condition, then what to do when it holds.
 
-- When your context holds a summary of earlier work or a truncation notice → follow [recovery](references/recovery.md) before any action other than reading files.
+- When resuming from a summary of earlier work or a truncation notice → follow [recovery](references/recovery.md) before any action other than reading files, even when this skill is already present in full.
 - First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each subagent brief, PR `## Why`, and final report with the goal.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
 - A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.
@@ -103,7 +103,7 @@ Match the task to one line in the list below and read the playbook it links. A p
 Work the items in order. When you start an item, read its step again in the playbook file, and resolve each link and token in it as the harness adapter says. Mark an item `completed` only when its step's outcome holds, with the evidence in the item.
 
 Each deliverable the user asks for is a task, either one change that lands together or one result that changes no code, such as an answer, a review or a plan. Run tasks in order, each with its own playbook and worklist. Run independent changes in parallel only as an Autopilot queue, when the user asks for one.
-When a step hands off to another playbook, insert that playbook's steps into the worklist after the current step, unless that playbook says what it contributes when another playbook's step runs it. A playbook that loops is one task, and its iterations are units inside it. While a task is open, an answer, a correction or a change of scope updates its worklist, and an unrelated deliverable is queued as the next task, which you say in your reply. The reply that delivers the result ends the task. Any request after that starts a new task, even one that reads as a follow-up.
+When a step calls another playbook, check whether that playbook defines its contribution when called. If so, add each required outcome to the worklist item where it belongs. Otherwise insert that playbook's steps after the current step. A playbook that loops is one task, and its iterations are units inside it. While a task is open, an answer, a correction or a change of scope updates its worklist, and an unrelated deliverable is queued as the next task, which you say in your reply. The reply that delivers the result ends the task. Any request after that starts a new task, even one that reads as a follow-up.
 
 The list:
 

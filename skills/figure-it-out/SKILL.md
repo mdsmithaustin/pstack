@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Figure it out
 
-Design a playbook for the task. The deliverable before any code is the workflow itself: a sequence of phases that scales rigor to the task, runs the scientific method, and leaves a decision trail a human can audit after stepping away.
+Design the workflow for the task before writing code. Unless the caller asks only for a queue, execute it. Scale rigor to the task, apply the scientific method, and leave a decision trail a human can audit after stepping away.
 
 ## Start
 
@@ -31,12 +31,13 @@ Decompose into atomic, independently-landable units. Sequence riskiest-unknown-f
 - Build the verification harness before the work, with the baseline captured from the pre-change state, so the check reads as "old value vs new value".
 - For one-way design decisions, run $architect. Skip architect for mechanical work with a known shape. Skip a second arena on a settled design, per $principle-laziness-protocol.
 - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch, per $principle-separate-before-serializing-shared-state. Don't over-fan.
-- When poteto-mode is active and a phase matches a playbook in its list, such as Research, Bug fix or Feature, follow that playbook for the phase.
 - Write the designed phase list down. That list is what the human reviews.
 
 When the caller asks only for a queue, return the designed units, one per PR, and stop here. Otherwise execute the design. Add its steps to the worklist as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
 
 ## Phase C: Run the loop
+
+Before each unit, and whenever new evidence changes what the work requires, reconsider which playbook in poteto-mode’s Playbooks section fits the next unit. Follow it when one fits. Otherwise design the unit yourself. Update the remaining workflow as you learn.
 
 Each unit is an experiment. State the hypothesis, make the smallest change, measure against the predicate on the real artifact, keep it if it advanced, revert it if it didn't.
 Per $principle-sequence-verifiable-units, verify each unit before starting the next instead of batching checks at the end.

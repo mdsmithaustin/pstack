@@ -62,11 +62,20 @@ class BriefClauses(unittest.TestCase):
     def test_read_only_brief_scopes_files_and_requires_cited_findings(self):
         code, text = clauses("--source", "t.md", "--read-only")
         self.assertEqual(code, 0)
-        self.assertIn("Change no file in the project except the report file this brief names.", text)
-        self.assertIn("Put any other file you create in a temp folder outside the project.", text)
+        self.assertIn("Otherwise write only the named report in the project", text)
+        self.assertIn("put any other files you create in a temp folder outside it.", text)
         self.assertIn("Quote the text you rely on with its file and line.", text)
         self.assertIn("Mark anything you did not open or run as unverified.", text)
-        self.assertTrue(text.endswith("Return the report's path and a one-line answer.\n"))
+        self.assertIn("When the brief names a report file, return its path and a one-line answer.", text)
+
+    def test_read_only_brief_can_use_a_quoted_task_and_reply_without_files(self):
+        code, text = clauses("--read-only")
+        self.assertEqual(code, 0)
+        self.assertIn("Read the original task quoted in this brief in full before any work.", text)
+        self.assertIn("each marked quoted, current behavior, or inferred.", text)
+        self.assertIn("If the brief names no report file, create or change no files.", text)
+        self.assertTrue(text.endswith("Otherwise return your findings and evidence in a message.\n"))
+        self.assertNotIn("None", text)
 
     def test_read_only_brief_keeps_the_task_and_run_state_without_build_instructions(self):
         code, text = clauses("--source", "t.md", "--read-only", "--unattended")
@@ -105,8 +114,10 @@ class BriefClauses(unittest.TestCase):
         for section in ("Build from rows", "Second reading"):
             self.assertIn(f"\n## {section}\n", page)
 
-    def test_source_is_required(self):
-        self.assertEqual(clauses()[0], 2)
+    def test_source_is_required_except_for_read_only_briefs(self):
+        for args in ((), ("--no-commits",), ("--rows", "r.tsv"), ("--rows-review",)):
+            with self.subTest(args=args):
+                self.assertEqual(clauses(*args)[0], 2)
 
     def test_every_documented_clauses_command_runs_as_written(self):
         skills = SCRIPT.parents[2]

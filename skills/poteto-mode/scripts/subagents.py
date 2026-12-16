@@ -287,7 +287,11 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = list(READ_RULE_PREAMBLE)
     lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
-    source = f"Read the original task in full before any work: {args.source}. It is the source. Notes after it are the lead's reading, each marked quoted, current behavior, or inferred."
+    if args.source:
+        source = f"Read the original task in full before any work: {args.source}. It is the source."
+    else:
+        source = "Read the original task quoted in this brief in full before any work."
+    source += " Notes after it are the lead's reading, each marked quoted, current behavior, or inferred."
     if not args.read_only:
         source += (" Build what you can trace to the source or to the file a mark names. "
                    "Report what you cannot trace with the work. Stop without building only when it decides what to build.")
@@ -303,8 +307,8 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     else:
         lines.append("This run is attended.")
     if args.read_only:
-        lines.append("Change no file in the project except the report file this brief names. "
-                     "Put any other file you create in a temp folder outside the project.")
+        lines.append("If the brief names no report file, create or change no files. "
+                     "Otherwise write only the named report in the project and put any other files you create in a temp folder outside it.")
         lines.append("Quote the text you rely on with its file and line. Mark anything you did not open or run as unverified.")
     elif args.no_commits:
         lines.append("Do not commit. Return the uncommitted diff so the lead can run the commit checks.")
@@ -323,7 +327,11 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     if not args.read_only:
         lines.append("Push a branch or open a PR only when a later line of this brief says to.")
     lines.append("Carry every line above into nested delegates, replacement owners, and fix rounds.")
-    lines.append("Return the report's path and a one-line answer." if args.read_only else CLAUSES_CLOSING)
+    if args.read_only:
+        lines.append("When the brief names a report file, return its path and a one-line answer. "
+                     "Otherwise return your findings and evidence in a message.")
+    else:
+        lines.append(CLAUSES_CLOSING)
     return "\n".join(f"- {line}" for line in lines) + "\n"
 
 
@@ -332,7 +340,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("brief").add_argument("persona")
     clauses = commands.add_parser("clauses", help="Print the clauses every delegate brief must carry")
-    clauses.add_argument("--source", required=True, help="Path to the original task text, spec, or issue")
+    clauses.add_argument("--source", help="Path to the original task text, spec, or issue. Omit only for a quoted read-only task")
     clauses.add_argument("--branch", help="Branch off trunk to commit on. Omit in a project with no repository yet")
     clauses.add_argument("--cleanup", choices=tuple(CLEANUP), default="task", help="When the delegate runs deslop")
     clauses.add_argument("--unattended", action="store_true")
@@ -340,7 +348,7 @@ def main() -> int:
     clauses.add_argument("--failing-test-first", action="store_true",
                          help="Bug fix: the failing reproducer lands in a commit before the fix")
     rows = clauses.add_mutually_exclusive_group()
-    rows.add_argument("--read-only", action="store_true", help="Answer a question and write only the named report in the project")
+    rows.add_argument("--read-only", action="store_true", help="Return findings by message unless the brief names a report file")
     rows.add_argument("--rows", metavar="FILE", help="Feature: the rows file a builder writes its tests from")
     rows.add_argument("--rows-review", action="store_true", help="Feature: a second reader that writes its own rows before the build and never opens the lead's")
     for command in ("install",):
@@ -353,6 +361,8 @@ def main() -> int:
     skill_directory = Path(os.path.abspath(sys.argv[0])).parent.parent
     skills_root = skill_directory.parent
     if args.command == "clauses":
+        if not args.source and not args.read_only:
+            clauses.error("--source is required unless --read-only is set")
         sys.stdout.write(render_clauses(args, skills_root))
         return 0
     destination = None

@@ -61,8 +61,8 @@ A line holds one or more arms, comma separated: `<model>@<effort>`, or `<provide
 To spawn a defined `arm` use its <provider>, <model> and <effort> with the first matching mechanism:
 
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
-   - Pass the arm's model and effort in the call.
-   - Codex: pass `<agent-name>` as `agent_type`, the brief as `message`, the arm's model and effort as `model` and `reasoning_effort`, and set `fork_turns` to `none`. Give each task its own `task_name`.
+   - Pass the arm's model and any specified effort explicitly, even when the tool offers defaults for the named agent.
+   - Codex: start each delegate with `fork_turns="none"`. Inheriting the conversation also inherits your model and effort. Set `model` and `reasoning_effort` from the arm. Pass `<agent-name>` as `agent_type`, the full brief as `message`, and a distinct `task_name`.
    - fx: call `subagent` with `action="message"`, a distinct `agent` name for each new delegate, and the full brief as `message`.
    - Grok: its tool takes neither. For your session's own model pass the agent type `anyharness-<effort>`, and for any other run the `grok` command under **Subprocess lines**.
    - Hermes: pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task in `delegate_task`.
