@@ -1,0 +1,213 @@
+import { z } from 'zod/v4'
+import { validate, answers, replay, json } from './model.mjs'
+import { compileExperiment, defaults } from './experiment.mjs'
+const obj = z.strictObject,
+  list = z.array,
+  s = z.string().max(1000),
+  num = z.number(),
+  name = s.min(1).max(100)
+const formula = obj({ name, expression: s })
+const pose = obj({ actor: name, action: name })
+const experiment = obj({
+  id: name,
+  title: name,
+  hint: s,
+  vars: list(obj({ name, value: num })),
+  formulas: list(formula),
+  draw: list(s),
+  sliders: list(obj({ variable: name, label: name, min: num, max: num, step: num })),
+  buttons: list(obj({ label: name, enabled: s, changes: list(formula) })),
+  output: s,
+})
+const actor = z.string().trim().min(1).max(18)
+const sequence = obj({
+  title: name,
+  reason: s,
+  calls: list(
+    obj({
+      from: actor,
+      to: actor,
+      name: z.string().min(1).max(28),
+      reply: name.max(28).optional(),
+      after: z.int().min(0),
+      ms: z.int().min(1).max(10000),
+      async: z.boolean(),
+      required: z.boolean(),
+      scope: name,
+      grant: z.enum(['scoped', 'broad', 'none']),
+      via: z.enum(['contract', 'storage']),
+    }),
+  )
+    .min(2)
+    .max(12),
+})
+const delivery = obj({
+  policy: z.enum(['wait', 'queue']),
+  fault: z.enum(['ok', 'missing', 'once', 'timeout']),
+  parcels: z.int().min(1).max(4),
+  recipients: z.int().min(1).max(4),
+  parallel: z.boolean(),
+  required: z.boolean(),
+  retries: z.int().min(0).max(3),
+  recovery: z.enum(['review', 'cancel']),
+  actors: list(actor)
+    .length(4)
+    .refine((xs) => new Set(xs).size === 4),
+  steps: list(
+    obj({
+      name: z.string().trim().min(1).max(24),
+      reply: z.string().trim().min(1).max(18),
+      ms: z.int().min(1).max(10000),
+    }),
+  ).length(4),
+})
+const schema = obj({
+  returnsLab: z.boolean().optional(),
+  focus: name.default('Replay'),
+  delivery: delivery.nullable().default(null),
+  architecture: list(sequence)
+    .refine((xs) => [0, 2].includes(xs.length))
+    .default([]),
+  guarantee: z.enum(['open', 'confirmed', 'pending']).default('open'),
+  title: name,
+  start: name,
+  summary: s,
+  questions: list(obj({ id: name, prompt: s, options: list(name), answer: z.int(), why: s, when: s })),
+  edges: list(pose.extend({ from: name, to: name, event: s, when: s })),
+  cases: list(obj({ title: name, steps: list(pose).max(40) })).max(20),
+  tasks: list(obj({ text: s, when: s })).max(40),
+  unknowns: list(s).max(30),
+  views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])),
+  experiments: list(experiment).default([]),
+})
+export function check(m) {
+  const result = schema.safeParse(m)
+  if (!result.success) {
+    const issue = result.error.issues[0]
+    throw Error(issue.path.join('/') + ': ' + issue.message.slice(0, 150))
+  }
+  m = result.data
+  const available = [...m.views, ...m.experiments.map((x) => x.id), 'flow', 'modules']
+  if (m.delivery || m.architecture.length) available.push('arch')
+  if (!available.includes(m.focus)) throw Error('Unknown opening view ' + m.focus)
+  for (const a of m.architecture)
+    a.calls.forEach((r, i) => {
+      if (r.after > i || r.from === r.to)
+        throw Error('Choose an earlier prerequisite or start (0), and distinct participants')
+    })
+  const eligibility = m.experiments.find((e) => e.id === 'ReturnEligibility')
+  if (
+    m.returnsLab &&
+    (!m.delivery ||
+      !m.architecture.length ||
+      !eligibility ||
+      !['timeLimit', 'conditionLimit', 'remedy'].every((n) =>
+        eligibility.formulas.some((f) => f.name === n),
+      ) ||
+      m.questions[3]?.id !== 'Q4' ||
+      m.questions[3].options.length !== 3)
+  )
+    throw Error('Preserve the shared eligibility contract and Q4')
+  validate(m)
+  for (const exp of m.experiments) {
+    const run = compileExperiment(exp, m.questions),
+      vars = defaults(exp)
+    for (const c of m.cases) run(vars, answers(m), replay(m, c.steps))
+  }
+  return m
+}
+const fields = new Set([
+  'focus',
+  'delivery',
+  'architecture',
+  'guarantee',
+  'title',
+  'start',
+  'summary',
+  'questions',
+  'edges',
+  'cases',
+  'tasks',
+  'unknowns',
+  'views',
+  'experiments',
+])
+function address(node, key, append) {
+  if (Array.isArray(node)) {
+    if (append && key === '-') return node.length
+    if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= node.length) throw Error('Bad array index ' + key)
+    return Number(key)
+  }
+  if (
+    !node ||
+    typeof node !== 'object' ||
+    !Object.hasOwn(node, key) ||
+    ['__proto__', 'prototype', 'constructor'].includes(key)
+  )
+    throw Error('Unknown field ' + key)
+  return key
+}
+export function apply(model, batch) {
+  if (!Array.isArray(batch) || !batch.length || batch.length > 80)
+    throw Error('Expected a nonempty array of changes')
+  const m = structuredClone(model)
+  for (const row of batch) {
+    if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string' || !row[0].startsWith('/'))
+      throw Error('Expected ["/path",value]')
+    const [pointer, value] = row,
+      keys = pointer.slice(1).split('/')
+    if (!fields.has(keys[0]) || keys.length > 8) throw Error('Invalid path ' + pointer)
+    const last = keys.pop()
+    let node = m
+    for (const k of keys) node = node[address(node, k, false)]
+    const key = address(node, last, true)
+    if (value === null) {
+      if (!Array.isArray(node) || last === '-') throw Error('Only array items may be deleted')
+      node.splice(key, 1)
+    } else node[key] = structuredClone(value)
+  }
+  return check(m)
+}
+export function localChange(m, text) {
+  const t = text.trim().replace(/[.!]$/, '').trim()
+  const q = /^(?:set |change |choose )?(Q\d+)\s*(?:to |[=:] *)?(.+)$/i.exec(t)
+  if (q) {
+    const index = m.questions.findIndex((a) => a.id === q[1].toUpperCase())
+    const item = m.questions[index]
+    if (!item) return
+    const answer = item.options.findIndex((o) => o.toLowerCase() === q[2].trim().toLowerCase())
+    if (answer === -1) return
+    return {
+      batch: [['/questions/' + index + '/answer', answer]],
+      reply: item.id + ' now uses “' + item.options[answer] + '”.',
+    }
+  }
+  const slider = /^(?:set|change|move) (.+?) (?:to|=) (-?\d+(?:\.\d+)?)\s*(?:days?|s|seconds?)?$/i.exec(t)
+  if (!slider) return
+  const normalize = (s) =>
+    s
+      .replace(/\s*\([^()]*\)\s*/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+  const hits = []
+  m.experiments.forEach((exp, i) =>
+    exp.sliders.forEach((s) => {
+      const n = normalize(slider[1])
+      if (!n || ![s.label, s.variable, exp.title + ' ' + s.label].some((x) => normalize(x) === n)) return
+      const value = Number(slider[2]),
+        v = exp.vars.findIndex((x) => x.name === s.variable)
+      if (
+        v < 0 ||
+        value < s.min ||
+        value > s.max ||
+        Math.abs(Math.round((value - s.min) / s.step) - (value - s.min) / s.step) > 1e-6
+      )
+        return
+      hits.push({
+        batch: [['/experiments/' + i + '/vars/' + v + '/value', value]],
+        reply: 'Set ' + s.label + ' to ' + value + '.',
+      })
+    }),
+  )
+  if (hits.length === 1) return hits[0]
+}

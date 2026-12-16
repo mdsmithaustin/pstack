@@ -22,6 +22,8 @@ Ground first, then commit. Don't start the run until you can state:
 - Scope, quantified: rough units and effort, plus the blockers grounding surfaced.
 - The rigor level, biased high. One-way doors and high blast radius get more. Reversible low-stakes steps get less. Rigor is gates and artifacts, not "try harder".
 
+When the operator asks to align on what should happen, or grounding leaves multiple plausible definitions of success and choosing wrong would be costly to undo, run [Alignment](../poteto-mode/playbooks/alignment.md).
+
 Present the framing and tradeoffs before committing to a long run. Reversible work proceeds, but a multi-hour run earns one checkpoint, per $principle-never-block-on-the-human.
 
 ## Phase B: Design the workflow

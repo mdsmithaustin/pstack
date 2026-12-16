@@ -1,0 +1,177 @@
+import fs from 'node:fs'
+import { execFileSync, execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import os from 'node:os'
+const scripts = path.resolve(import.meta.dirname, '../../skills/poteto-mode/scripts')
+const launcher = scripts + '/workshop.mjs'
+for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/orders.json']) {
+  const run = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-test-'))
+  const call = (cmd, ...args) =>
+    JSON.parse(execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8' }))
+  const next = async (cmd = 'next') =>
+    JSON.parse((await promisify(execFile)(process.execPath, [launcher, cmd, run, '12'])).stdout)
+  const seedData = JSON.parse(fs.readFileSync(seed))
+  seedData.brief += ' Additional design context.'.repeat(90)
+  const input = run + '.json'
+  fs.writeFileSync(input, JSON.stringify(seedData))
+  const info = call('open', input)
+  fs.unlinkSync(input)
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  const p = await browser.newPage({ viewport: { width: 1310, height: 880 } })
+  p.setDefaultTimeout(6500)
+  const failures = []
+  p.on('pageerror', (e) => {
+    console.log(e.message)
+    failures.push(e.message)
+  })
+  const f = p.frameLocator('#artifact')
+  const button = (label) => f.getByRole('button', { name: label, exact: true }).first()
+  const send = async (msg) => {
+    await p.locator('#chatInput').fill(msg)
+    await p.locator('#chatInput').press('Enter')
+  }
+  const respond = (cmd, key, changes, reply) => {
+    fs.writeFileSync(run + '/response.json', JSON.stringify({ key, changes, reply }))
+    return call(cmd, run + '/response.json')
+  }
+  try {
+    await p.goto(info.url)
+    await f.locator('h1').waitFor()
+    assert.equal(await p.title(), 'Alignment Workshop')
+    assert.equal(await p.locator('#shareArtifact,#shareDialog,#exportArtifact').count(), 0)
+    for (const [action, method] of [
+      ['share', 'POST'],
+      ['export', 'GET'],
+    ]) {
+      const res = await fetch(info.url.replace('/session/', '/api/') + '/' + action, { method })
+      console.log(action, res.status)
+      assert.equal(res.status, 404)
+    }
+    const notices = fs.readFileSync(run + '/site/NOTICE.txt', 'utf8')
+    for (const name of ['Thesys Inc.', 'Kun Chen']) assert.ok(notices.includes(name))
+    await p.locator('#moreButton').click()
+    assert.doesNotMatch(await p.locator('#moreMenu').innerText(), /Publish|Export/)
+    await p.locator('#moreButton').click()
+    if (seed.endsWith('orders.json')) {
+      await f.getByText('Replay the sequence', { exact: false }).first().waitFor()
+      const listen = next()
+      await f.getByLabel('Notification policy').selectOption({ label: 'Queue and reply' })
+      await button('Propose sequence edits').click()
+      const sent = await listen
+
+      assert.equal(sent.proposal, true)
+      assert.equal(JSON.parse(fs.readFileSync(info.design)).delivery.policy, 'queue')
+      await button('Review proposal').waitFor()
+      await button('Refund alternatives').click()
+      await f.locator('svg.sequence').first().waitFor()
+      assert.ok((await f.locator('svg.sequence [aria-label^="Reply to"]').count()) > 0)
+      await button('All tools +').click()
+      await button('Buyer preview').click()
+      await f.locator('#studio-screen').waitFor()
+    } else {
+      await f.locator('.graph svg').waitFor()
+      await button('Decisions').click()
+      await button('Send again').click()
+      await button('Queue answers').click()
+      await button('State diagram').click()
+      await f.locator('.graph svg').getByText('Sent again').first().waitFor()
+      const listen = next()
+      await p.locator('#annotation').click()
+      await f.locator('h1').click()
+      const box = f.getByPlaceholder('Tell the agent what to change about this element...')
+      await box.fill('Rename to Recover an invitation')
+      await box.press('Enter')
+      const sent = await listen
+      console.log(
+        'pin',
+        sent.pending?.map((v) => v.prompt),
+      )
+      assert.equal(sent.pending.length, 1)
+      assert.match(sent.pending[0].prompt, /Recover an invitation/)
+      assert.ok(sent.pending[0].selector)
+      assert.equal(JSON.parse(sent.pending[0].focus).answers.Q1, 1)
+      await p.locator('#annotation').click()
+      const changes = [['/title', 'Recover an invitation']]
+      respond('preview', sent.key, changes, 'Renaming')
+      await f.getByRole('heading', { name: 'Recover an invitation' }).waitFor()
+      respond(
+        'reply',
+        sent.key,
+        [...changes, ['/edges/1/to', 'Resent']],
+        'Renamed invitation and updated the diagram.',
+      )
+      await f.locator('.graph svg').getByText('Resent').first().waitFor()
+      assert.equal(JSON.parse(fs.readFileSync(info.design)).questions[0].answer, 0)
+      console.log('preserved local answer during preview and repaint')
+      const stale = next()
+      await p.locator('#send').click()
+      const rejected = await stale
+      console.log('old queue', rejected.reply)
+      assert.match(rejected.reply, /Outdated/)
+      await button('Review proposal').click()
+      await button('Queue keep proposal').click()
+      const keep = next()
+      await p.locator('#send').click()
+      const kept = await keep
+      console.log('draft', kept.version)
+      assert.equal(kept.version, 2)
+      assert.match(fs.readFileSync(kept.spec, 'utf8'), /Recover an invitation/)
+      assert.match(fs.readFileSync(kept.spec, 'utf8'), /Checking/)
+      const reopened = call('open')
+      assert.equal(info.url, reopened.url)
+      const chat = next()
+      await send('What happens if delivery fails?')
+      const item = await chat
+      console.log(
+        'chat',
+        item.pending?.map((v) => v.prompt),
+      )
+      assert.equal(item.pending.length, 1)
+      const explained = respond('reply', item.key, [], 'Failure is unresolved.')
+      assert.equal(explained.key, kept.key)
+      await p.locator('#chatLog').getByText('Failure is unresolved.', { exact: false }).first().waitFor()
+      await p.getByText(/Your agent is not listening/).waitFor()
+      const exchange = next('exchange')
+      await send('Please rename Retry to Resend')
+      const packet = run + '/request.json'
+      const waitUntil = async (ok) => {
+        for (let i = 0; i < 120; i++) {
+          if (ok()) return
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        throw Error('No exchange update')
+      }
+      await waitUntil(() => fs.existsSync(packet))
+      const { key } = JSON.parse(fs.readFileSync(packet))
+      assert.notEqual(key, item.key)
+      const path = run + '/exchange-' + key
+      const submit = (changes) => {
+        fs.writeFileSync(path + '.tmp', JSON.stringify({ key, reply: 'Renamed Retry.', changes }))
+        fs.renameSync(path + '.tmp', path + '.json')
+      }
+      submit([['/bogus', 1]])
+      await waitUntil(() => JSON.parse(fs.readFileSync(packet)).error)
+      assert.ok(fs.existsSync(path + '.rejected.json'))
+      submit([
+        ['/edges/0/action', 'Resend'],
+        ['/edges/1/action', 'Resend'],
+        ['/cases/0/steps/0/action', 'Resend'],
+      ])
+      assert.equal((await exchange).proposal, true)
+      await f.locator('.graph svg').getByText('Resend').first().waitFor()
+      assert.equal(fs.existsSync(packet), false)
+      console.log('Long brief, listener status, stable design key, rejected and corrected exchange passed.')
+    }
+    assert.deepEqual(failures, [])
+    console.log('PASS')
+  } finally {
+    await browser.close()
+    if (!fs.existsSync(run + '/session.lock') && !call('status').pending) {
+      call('close')
+      fs.rmSync(run, { recursive: true, force: true })
+    } else console.error('Review interrupted session at ' + run)
+  }
+}

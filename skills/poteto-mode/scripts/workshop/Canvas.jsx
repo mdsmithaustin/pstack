@@ -1,0 +1,627 @@
+import React, { useState, useContext, useEffect, useMemo, useRef } from 'react'
+import { createLibrary, defineComponent, Renderer } from '@openuidev/react-lang'
+import { z } from 'zod/v4'
+import {
+  Phone,
+  Contract,
+  Inputs,
+  Choices,
+  Trace,
+  Solve,
+  Compare,
+  Teach,
+  Break,
+  Evidence,
+  Predict,
+} from './Labs.jsx'
+import { Architecture } from './Architecture.jsx'
+import { Sketch, Actors } from './Flow.jsx'
+import { engine, briefs, route, describe, outcomes } from './policy.mjs'
+import { answers, json } from './model.mjs'
+const names = {
+  arch: 'Call sequence',
+  screen: 'Buyer preview',
+  flow: 'Role play',
+  sdk: 'Contract lab',
+  why: 'Explain result',
+  solve: 'Work backward',
+  compare: 'Compare policies',
+  teach: 'Teach by example',
+  probe: 'Find counterexamples',
+  evidence: 'Compare records',
+  predict: 'Test agreement',
+  sketch: 'Design a flow',
+  modules: 'Experiment library',
+}
+const tools = {
+  arch: Architecture,
+  screen: Phone,
+  flow: Actors,
+  sdk: Contract,
+  why: Trace,
+  solve: Solve,
+  compare: Compare,
+  teach: Teach,
+  probe: Break,
+  evidence: Evidence,
+  predict: Predict,
+  sketch: Sketch,
+}
+const Work = React.createContext(null)
+const panels = Object.entries(tools).map(([name, Body]) =>
+  defineComponent({
+    name: 'Studio' + name,
+    props: z.object({ version: z.string() }),
+    component: () => <Body {...useContext(Work)} />,
+  }),
+)
+const library = createLibrary({ root: 'Studioscreen', components: panels })
+const prompts = {
+  arch: ['What should we inspect?', ['Call order', 'Pressure tests', 'Ownership'], ['arch', 'arch', 'arch']],
+  screen: [
+    'What still needs a decision?',
+    ['Buyer experience', 'Refund policy', 'Edge cases'],
+    ['screen', 'compare', 'probe'],
+  ],
+  flow: [
+    'What should we investigate?',
+    ['Who can act', 'Event ordering', 'Missing step'],
+    ['flow', 'CancellationRace', 'sketch'],
+  ],
+  sdk: [
+    'What’s most uncertain?',
+    ['Response shape', 'Existing clients', 'Expected behavior'],
+    ['sdk', 'evidence', 'teach'],
+  ],
+  ask: [
+    'What are you trying to settle?',
+    ['What people see', 'How work moves', 'What callers receive', 'Service boundaries'],
+    ['screen', 'flow', 'sdk', 'arch'],
+  ],
+}
+const related = {
+  arch: ['Map', 'sketch'],
+  screen: ['why', 'solve', 'compare', 'Interview'],
+  flow: ['arch', 'Map', 'Permissions', 'sketch', 'Replay'],
+  sdk: ['why', 'teach', 'evidence', 'predict'],
+  compare: ['solve', 'teach', 'probe'],
+  why: ['solve', 'Interview', 'compare'],
+  probe: ['teach', 'predict'],
+  teach: ['compare', 'predict'],
+  evidence: ['why', 'probe'],
+  sketch: ['flow', 'Map'],
+  solve: ['compare', 'why'],
+  predict: ['teach', 'why'],
+}
+function save(value, file) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = file + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 3000)
+}
+const init = Object.fromEntries(
+  Object.entries(briefs).map(([k, [, spec, question]]) => [k, { spec, question }]),
+)
+export function Canvas({ context, data, download, labels, status, update, dismiss, renderView, children }) {
+  const ctx = useContext(context),
+    { m, widgets, setWidgets, select, queue, local, note } = ctx
+  const [s, setState] = useState(() =>
+    m.returnsLab ? init.arch : { spec: data.brief, question: m.title, refund: !m.delivery },
+  )
+  const change = (patch) => setState((current) => ({ ...current, ...patch }))
+  const [config, configure] = useState(false),
+    [menu, show] = useState(false)
+  const [draft, edit] = useState(init.screen)
+  const [review, inspect] = useState(false)
+  const home = route(s.spec, s.question)
+  useEffect(() => {
+    function followLink() {
+      if (/^#Q[0-9]+$/.test(location.hash)) {
+        change({ view: 'Interview' })
+        requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView())
+      }
+    }
+    window.addEventListener('hashchange', followLink)
+    return () => window.removeEventListener('hashchange', followLink)
+  }, [])
+  const demo = m.returnsLab
+  const mode = demo ? home.id : 'ask'
+  const [question, choices, targets] = prompts[mode]
+  const focus = demo ? targets[s.answer ?? 0] : m.focus,
+    all = demo
+      ? { ...names, ...labels }
+      : {
+          ...labels,
+          flow: names.flow,
+          modules: names.modules,
+          ...(m.architecture.length || m.delivery ? { arch: names.arch } : {}),
+        }
+  const view =
+    s.view && Object.hasOwn(all, s.view)
+      ? s.view
+      : demo && mode === 'ask' && s.answer == null
+        ? 'ask'
+        : all[focus]
+          ? focus
+          : 'Interview'
+  const go = (view) => {
+    change({ view })
+    show(false)
+    configure(false)
+    inspect(false)
+    window.scrollTo(0, 0)
+  }
+  function setup(v) {
+    change({ ...v, answer: null, view: null })
+    configure(false)
+    show(false)
+    inspect(false)
+  }
+  const logic = useMemo(() => (demo ? engine(m) : {}), [m])
+  const baseline = useMemo(() => (demo ? engine(data.base) : {}), [data.base])
+  const raw = widgets.ReturnEligibility || {}
+  const p = {
+    ...logic.policy,
+    ...Object.fromEntries(
+      ['returnWindow', 'finalWindow', 'latePolicy'].filter((k) => raw[k] != null).map((k) => [k, raw[k]]),
+    ),
+  }
+  p.finalWindow = Math.max(p.returnWindow, p.finalWindow)
+  const x = { day: raw.daysSinceDelivery ?? 35, item: (raw.opened || 0) + 2 * (raw.damaged || 0) }
+  function updateInputs(patch) {
+    setWidgets((old) => ({ ...old, ReturnEligibility: { ...old.ReturnEligibility, ...patch } }))
+  }
+  function setX({ day, item }) {
+    updateInputs({ daysSinceDelivery: day, opened: item % 2, damaged: +(item >= 2) })
+  }
+  function apply({ openedRule, ...rest }) {
+    updateInputs(rest)
+    if (openedRule !== p.openedRule) select('Q4', openedRule)
+  }
+  const props = { ...ctx, ...logic, baseline, renderView, p, x, setX, apply, s, change, go }
+  const info = {
+    title: all[view],
+    revision: data.key,
+    ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
+    focus: demo ? choices[s.answer ?? 0] : view,
+    answers: answers(m),
+    role: s.actor,
+    actions: s.trail?.slice(-5),
+    contract: s.contract,
+    architecture:
+      view === 'arch'
+        ? {
+            surface: s.refund ? 'architecture alternatives' : 'delivery sequence',
+            delivery: s.refund
+              ? undefined
+              : s.delivery?.base === JSON.stringify(m.delivery)
+                ? s.delivery.value
+                : m.delivery,
+            guarantee: s.guarantee ?? m.guarantee,
+            selected: s.shape ?? 0,
+            step: (s.step ?? 2) + 1,
+            timeoutStep: (s.fault ?? -1) + 1,
+            localEdits: !!Object.keys(s.variants || {}).length,
+          }
+        : undefined,
+  }
+  useEffect(() => {
+    window.parent.postMessage(
+      {
+        type: 'alignment-focus',
+        focus: json(info),
+        artifact_load_token: new URLSearchParams(location.search).get('artifact_load_token'),
+      },
+      '*',
+    )
+  }, [json(info)])
+  const experiment = m.experiments.find((e) => e.id === view)
+  const changed = ['arch', 'delivery', ...Object.keys(labels)].filter((k) =>
+    data.changed.includes(k.toLowerCase()),
+  )
+  const prev = useRef(data.rounds.length)
+  useEffect(() => {
+    if (data.streaming || prev.current === data.rounds.length) return
+    prev.current = data.rounds.length
+    const fresh = m.experiments.find(
+      (e) => changed.includes(e.id) && !data.base.experiments.some((b) => b.id === e.id),
+    )
+    if (fresh) go(fresh.id)
+    else if (all.arch && (changed.includes('arch') || changed.includes('delivery'))) {
+      change({ refund: !changed.includes('delivery') })
+      go('arch')
+    }
+  }, [data.rounds.length, data.streaming])
+  const hasInputs = ['why', 'solve', 'compare', 'teach', 'probe', 'sdk', 'evidence'].includes(view)
+  async function reuse(e) {
+    const f = e.target.files[0]
+    if (!f) return
+    try {
+      if (f.size > 64000) throw Error()
+      const module = JSON.parse(await f.text())
+      if (!/^[A-Z][A-Za-z0-9]{1,35}$/.test(module.id) || !Array.isArray(module.vars)) throw Error()
+      const { check } = await import('./patches.mjs')
+      check({ ...m, experiments: [...m.experiments.filter((x) => x.id !== module.id), module] })
+      change({ imported: module })
+    } catch {
+      note('This definition does not fit the current experiment or interview format.')
+    }
+    e.target.value = ''
+  }
+  const jump = (id) => (
+    <button key={id} className="jump" aria-pressed={view === id} onClick={() => go(id)}>
+      {all[id]}
+    </button>
+  )
+  const queueFocus = (e) => {
+    window.lavish.queuePrompt(
+      'Apply these local interview answers and eligibility defaults to the working proposal. ' +
+        json({ policy: p, answers: answers(m) }),
+      { element: e.currentTarget, queueKey: 'local-rules' },
+    )
+    note('Local choices queued. Use Send to Agent in Conversation.')
+  }
+  return (
+    <Work.Provider value={props}>
+      <header id="top">
+        <strong>
+          <b className="mark">↗</b> {demo ? 'Design lab' : 'Working spec'}
+        </strong>
+        <div className="options">
+          <button
+            onClick={() => {
+              edit({ spec: s.spec, question: s.question })
+              configure(!config)
+              show(false)
+            }}
+            aria-expanded={config}
+          >
+            Edit brief
+          </button>
+          <button
+            onClick={() => {
+              show(!menu)
+              configure(false)
+            }}
+            aria-expanded={menu}
+          >
+            All tools {menu ? '−' : '+'}
+          </button>
+          <button className="primary" onClick={() => inspect(!review)}>
+            Review {data.draft ? 'proposal' : 'spec'}
+          </button>
+        </div>
+      </header>
+      {config && (
+        <div className="tray">
+          <small>Describe the decision to explore</small>
+          <label>
+            Brief
+            <textarea
+              maxLength={600}
+              rows="2"
+              value={draft.spec}
+              onChange={(e) => edit({ ...draft, spec: e.target.value })}
+            />
+          </label>
+          <label>
+            Open question
+            <input
+              value={draft.question}
+              maxLength={250}
+              onChange={(e) => edit({ ...draft, question: e.target.value })}
+            />
+          </label>
+          <div className="options">
+            {demo && (
+              <button className="primary" onClick={() => setup(draft)}>
+                Choose a canvas
+              </button>
+            )}
+            <button
+              onClick={(e) => {
+                window.lavish.queuePrompt(
+                  'Use this brief and open question to propose ' +
+                    (!demo
+                      ? 'a revision to this design'
+                      : route(draft.spec, draft.question).id === 'arch'
+                        ? s.refund
+                          ? 'two architecture sequences in /architecture'
+                          : 'a delivery sequence in /delivery when the scenario fits, otherwise two alternatives in /architecture'
+                        : 'an independent interactive experiment') +
+                    '. Brief: ' +
+                    draft.spec +
+                    ' Open question: ' +
+                    draft.question,
+                  { element: e.currentTarget, sendNow: true },
+                )
+                if (demo) setup(draft)
+                else configure(false)
+              }}
+            >
+              Send brief to design lead
+            </button>
+          </div>
+          {demo && <p>Choose a canvas previews this order case locally.</p>}
+        </div>
+      )}
+      {menu && (
+        <div className="tray">
+          <small>Explore the design</small>
+          {(demo
+            ? [
+                ['Returns', ['screen', 'why', 'solve', 'compare', 'teach', 'probe', 'evidence', 'predict']],
+                [
+                  'System',
+                  [
+                    'arch',
+                    'flow',
+                    'sdk',
+                    'sketch',
+                    'Interview',
+                    'Map',
+                    'Replay',
+                    'Records',
+                    'Permissions',
+                    'Work',
+                  ],
+                ],
+                ['Experiments', ['modules', ...m.experiments.map((e) => e.id)]],
+              ]
+            : [['Design', Object.keys(all)]]
+          ).map(([title, ids]) => (
+            <div key={title}>
+              <h3>{title}</h3>
+              <div className="options">{ids.map(jump)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {review && (
+        <div className="tray">
+          <small>{data.label} · design exercise only</small>
+          <h2>{m.title}</h2>
+          <p>{m.summary}</p>
+          <div className="options">
+            {demo ? (
+              <button onClick={queueFocus}>Queue local choices</button>
+            ) : (
+              local && (
+                <button disabled={data.streaming} onClick={(e) => queue(e, 'answers')}>
+                  Queue answers
+                </button>
+              )
+            )}
+            {data.draft && !data.streaming && (
+              <>
+                <button onClick={(e) => queue(e, 'keep')}>Queue keep proposal</button>
+                <button onClick={(e) => queue(e, 'discard')}>Queue discard</button>
+              </>
+            )}
+            <button onClick={download}>Download spec ↓</button>
+            <button
+              onClick={() =>
+                save(
+                  {
+                    ...info,
+                    delivery: s.delivery?.base === JSON.stringify(m.delivery) ? s.delivery.value : m.delivery,
+                    sequences: m.architecture.map((v, i) =>
+                      s.variants?.[i]?.base === JSON.stringify(v) ? s.variants[i].value : v,
+                    ),
+                    tests: s.tests,
+                    examples: s.lessons,
+                    alternatives: s.forks,
+                    sketch: s.sketch,
+                    agreement: s.round?.b ? s.round : null,
+                  },
+                  'workshop-observations',
+                )
+              }
+            >
+              Download exercise ↓
+            </button>
+          </div>
+          <p>
+            Spec includes the current model and interview. The exercise keeps local inputs and tests. Use
+            Conversation to submit queued choices. Send keep or discard separately.
+          </p>
+          {children}
+          <a href="NOTICE.txt" download>
+            Open source notices
+          </a>
+          <details>
+            <summary>Feedback history · {data.log.length}</summary>
+            {data.log.map((r, i) => (
+              <p key={i}>
+                {r.rev} / {r.uid} · {r.verdict} · {r.reason}
+              </p>
+            ))}
+          </details>
+        </div>
+      )}
+      {status && (
+        <div role="status">
+          {status} <button onClick={() => note('')}>Dismiss</button>
+        </div>
+      )}
+      {data.streaming ? (
+        <div className="progress" role="status">
+          Updating design · {data.step} validated changes
+        </div>
+      ) : (
+        update && (
+          <div className="notice">
+            <p>
+              Round {update.round} · {data.rounds.at(-1)?.summary}
+            </p>
+            <div className="options">
+              {changed.filter((k) => all[k]).map(jump)}
+              {update.lost.map((x) => (
+                <span key={x}>Review lost local choice · {x}</span>
+              ))}
+              <button onClick={dismiss}>Dismiss</button>
+            </div>
+          </div>
+        )
+      )}
+      {demo && (
+        <>
+          <div className="scenario">
+            <small>Try a brief</small>
+            {['screen', 'flow', 'sdk', 'arch']
+              .map((k) => [k, briefs[k]])
+              .map(([k, b]) => (
+                <button
+                  key={k}
+                  aria-pressed={s.spec === b[1] && s.question === b[2]}
+                  onClick={() => setup(init[k])}
+                >
+                  {b[0]}
+                </button>
+              ))}
+          </div>
+          <div className="intro">
+            <h1>{s.question || 'Which decision comes first?'}</h1>
+            <details>
+              <summary>Why this canvas?</summary>
+              <p>{s.spec}</p>
+              <p>
+                {mode === 'ask'
+                  ? 'Mixed or missing signals. Choose a direction below.'
+                  : 'Matched “' +
+                    home.terms.join('”, “') +
+                    '”. ' +
+                    (s.answer != null
+                      ? 'Your follow-up picks ' + choices[s.answer] + '.'
+                      : 'Your open question takes priority.') +
+                    ' You can switch tools freely.'}
+              </p>
+            </details>
+          </div>
+          <div className="grill">
+            <b>{question}</b>
+            <Choices
+              labels={choices}
+              value={s.answer ?? (mode === 'ask' ? -1 : 0)}
+              onChange={(answer) => change({ answer, view: null })}
+            />
+          </div>
+        </>
+      )}
+      {!demo && (
+        <div className="intro">
+          <small>{data.label} · Simulation</small>
+          <h1>{m.title}</h1>
+          <p>{m.summary}</p>
+          <details>
+            <summary>Review the brief</summary>
+            <p>{data.brief}</p>
+          </details>
+          <div className="options">
+            {[...new Set([m.focus, 'Interview', 'Replay', 'Map', 'Work'])].filter((k) => all[k]).map(jump)}
+          </div>
+        </div>
+      )}
+      {view === 'ask' ? (
+        <p className="tray">Choose one of the directions above to open a starting view.</p>
+      ) : (
+        <>
+          {!(mode === 'arch' && view === 'arch') && (
+            <div className="strip">
+              <small>
+                {view === focus ? 'Suggested' : 'Exploring'} · {all[view]}
+              </small>
+              <div className="options">
+                {view !== focus && all[focus] && (
+                  <button className="link" onClick={() => go(focus)}>
+                    ← Suggested
+                  </button>
+                )}
+                {(related[view] || []).filter((k) => all[k]).map(jump)}
+              </div>
+            </div>
+          )}
+          {hasInputs && (
+            <div className="shared">
+              <Inputs x={x} setX={setX} />
+              <button className="outcome" onClick={() => go('why')}>
+                {outcomes[logic.quote(p, x)]} ↗
+              </button>
+            </div>
+          )}
+          {Object.hasOwn(tools, view) ? (
+            <section className={'panel lab ' + view} id={'studio-' + view}>
+              <Renderer
+                library={library}
+                response={'root = Studio' + view + '("' + data.key + '")'}
+                isStreaming={false}
+              />
+            </section>
+          ) : view === 'modules' ? (
+            <section className="panel">
+              <h2>Independent experiments</h2>
+              <p>
+                Open one module at a time. Download its definition, or describe a new experiment in
+                Conversation. The lead can propose a revision to one module.
+              </p>
+              <label>
+                Reuse a definition <input type="file" accept=".json" onChange={reuse} />
+              </label>
+              {s.imported && (
+                <div className="entry">
+                  <strong>
+                    {m.experiments.some((e) => e.id === s.imported.id) ? 'Replace' : 'Add'} ·{' '}
+                    {s.imported.title}
+                  </strong>
+                  <button
+                    onClick={(e) => {
+                      window.lavish.queuePrompt('Workshop / Reuse experiment', {
+                        element: e.currentTarget,
+                        queueKey: 'module',
+                        data: { key: data.key, command: 'module', module: s.imported },
+                      })
+                      note('Definition queued for review in Conversation.')
+                      change({ imported: null })
+                    }}
+                  >
+                    Queue for review
+                  </button>
+                </div>
+              )}
+              {m.experiments.map((e) => (
+                <div className="entry" key={e.id}>
+                  <div>
+                    <strong>{e.title}</strong>
+                    <p>
+                      {data.last[e.id.toLowerCase()] || 'Starting design'} · {e.vars.length} inputs ·{' '}
+                      {e.formulas.length} formulas
+                    </p>
+                  </div>
+                  <div className="options">
+                    <button onClick={() => go(e.id)}>Open</button>
+                    <button onClick={() => save(e, e.id)}>Definition ↓</button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          ) : (
+            renderView(view)
+          )}
+          {experiment && (
+            <button className="link" onClick={() => go('modules')}>
+              ← Experiment library
+            </button>
+          )}
+        </>
+      )}
+      <footer>
+        <span>
+          Alignment Workshop · {data.label} · Round {data.rounds.length}
+        </span>
+        <span>Local choices stay in this tab. Sending feedback includes the current scenario.</span>
+      </footer>
+    </Work.Provider>
+  )
+}

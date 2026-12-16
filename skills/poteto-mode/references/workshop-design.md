@@ -1,0 +1,29 @@
+# Workshop design format
+
+Use the schema in `<installed skills root>/poteto-mode/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Up to eight questions can each have two to four options. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+
+## Experiments
+
+An experiment is a named OpenUI component. Include it in `experiments`. Set `focus` to its ID to start there. For example, try the consequences of a lost acknowledgement.
+
+```json
+{
+  "id": "RetryPreview",
+  "title": "Invitation status",
+  "hint": "Try Retry under each answer to Q1.",
+  "vars": [{"name":"attempts","value":0}],
+  "formulas": [{"name":"sent","expression":"Q1 == 1 ? attempts + 1 : 1"}],
+  "draw": ["rect(10,10,620,150,'mint')", "text(35,70,'Emails sent · ' + sent,'ink')"],
+  "sliders": [],
+  "buttons": [{"label":"Retry","enabled":"attempts < 3","changes":[{"name":"attempts","expression":"attempts + 1"}]}],
+  "output": "sent > 1 ? 'Possible duplicate' : 'Check delivery before retrying'"
+}
+```
+
+Expressions use numeric variables, earlier formulas, question IDs, `finalState`, `writes`, `denied`, single-quoted text, arithmetic, comparisons, boolean operators, ternaries and min, max, round, floor, ceil or abs. Sliders take variable, label, min, max and step. Use the 640 by 190 drawing area for rect, circle, line, text and draggable handle shapes. Keep the model illustrative and verify its predictions against the examples.
+
+## Sequences
+
+For two alternatives use `architecture`, an array of two objects with title, reason and calls. Each call has from, to, name, optional reply label, after (an earlier one-based step or 0 for independent), ms, async, required, scope, grant (scoped, broad or none) and via (contract or storage). Use `guarantee` to compare open, pending and confirmed first replies. Independent branches overlap. Pressure-test a timeout or a missing grant.
+
+Use `delivery` only for the four-party delivery pattern. Start from `seedDelivery` in `<installed skills root>/poteto-mode/scripts/workshop/delivery.mjs`. It simulates parcel and recipient loops, retries, optional notification, parallel checks and early acknowledgement. For other nested work, model the repeated steps explicitly, label the example's bounds and use a separate experiment where needed.

@@ -107,6 +107,7 @@ When a step calls another playbook, check whether that playbook defines its cont
 
 The list:
 
+- When the task is to agree with the operator on what should happen before planning or building ("interview me", "let's align", "work through the requirements with me"), [alignment](playbooks/alignment.md), alone, even for a large program or if the user steps away.
 - When the task is a plan only, [multi-phase-plan](playbooks/multi-phase-plan.md), alone, even if the user steps away.
 - **Step-away or program-scale work.** The user steps away to review the work later ("going to bed", "stepping away", "overnight"), or a migration across many call sites, a multi-day program, or an ambitious multi-part change. When the task matches this entry, use $figure-it-out, even when Refactoring, Feature, or Autonomous run fits. A queue of independent PRs is Autopilot instead.
 - When the task is an investigation, a read-only question about current code or its history (how does X work, why was Y built this way, are we sure about Z, should we do X or Y), [investigation](playbooks/investigation.md). A pull request review starts in Code review.
