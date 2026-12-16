@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
+import { pinExample } from './compare.mjs'
 import { check, apply, localChange } from './patches.mjs'
 import { moduleStore } from './modules.mjs'
 import { markdown, diagram, json } from './model.mjs'
@@ -52,11 +53,25 @@ async function port() {
   return result
 }
 
+function answerBasis(m) {
+  const questions = m.questions.map(({ why, ...question }) => question)
+  const experiments = m.experiments.filter((e) => questions.some((q) => q.compare === e.id))
+  return json({ questions, experiments, start: m.start, edges: m.edges, cases: m.cases, tasks: m.tasks })
+}
 function control(m, p) {
   switch (p.command) {
     case 'answers':
       if (!Array.isArray(p.answers) || p.answers.length !== m.questions.length) throw Error('Missing answers')
-      m.questions.forEach((q, i) => (q.answer = p.answers[i]))
+      m.questions.forEach((q, i) => {
+        q.answer = p.answers[i]
+        if (p.picked?.includes(q.id)) q.picked = true
+        else delete q.picked
+      })
+      if (p.pin) {
+        const checked = check(m)
+        pinExample(checked, p.pin)
+        return check(checked)
+      }
       break
     case 'module':
       m.experiments = m.experiments.filter((e) => e.id !== p.module.id).concat(p.module)
@@ -152,6 +167,9 @@ async function session(cmd, dir, arg, stateFile) {
       last: {},
       sequence: 0,
     }
+  }
+  if (!fs.existsSync(stateFile)) {
+    for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
   const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
@@ -259,6 +277,11 @@ async function session(cmd, dir, arg, stateFile) {
   }
   receipt()
   function finish(model, reply, outcomes = [], decision) {
+    let question
+    try {
+      question = JSON.parse(state.pending?.feedback[0]?.focus || '{}')?.question
+    } catch {}
+    if (!/^Q[1-9]\d*$/.test(question)) question = undefined
     const old = current()
     if (decision === 'keep') {
       state.base = state.draft
@@ -275,8 +298,15 @@ async function session(cmd, dir, arg, stateFile) {
       label: 'Round ' + (state.rounds.length + 1),
       timestamp: new Date().toISOString(),
       summary: reply,
+      question,
     })
-    if (decision || json(old) !== json(current())) state.key = randomUUID()
+    if (decision || json(old) !== json(current())) {
+      const before = state.key
+      state.key = randomUUID()
+      // Only a non-behavioral reply can carry queued choices across one revision.
+      state.carryAnswers =
+        !decision && state.pending && answerBasis(old) === answerBasis(current()) ? before : undefined
+    }
     save(
       dir + '/' + id + '.json',
       JSON.stringify({ key: state.key, model: current(), reply, outcomes, decision }, pack, 2),
@@ -332,7 +362,11 @@ async function session(cmd, dir, arg, stateFile) {
           reason = 'Updated the proposal.'
         try {
           const p = JSON.parse(prompt.split('\n\nContext data:\n')[1])
-          if (p.key !== state.key) throw Error('Outdated revision. Review the latest design and send again.')
+          if (
+            p.key !== state.key &&
+            !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
+          )
+            throw Error('Outdated revision. Review the latest design and send again.')
           if (['keep', 'discard'].includes(p.command)) {
             if (feedback.length !== 1 || !state.draft)
               throw Error('Send keep or discard separately for a pending proposal.')
@@ -351,6 +385,7 @@ async function session(cmd, dir, arg, stateFile) {
         if (local) {
           try {
             model = apply(model, local.batch)
+            if (local.pick) model.questions.find((q) => q.id === local.pick).picked = true
             outcomes.push({ uid, verdict: 'Proposed', reason: local.reply })
             continue
           } catch {}
@@ -364,7 +399,7 @@ async function session(cmd, dir, arg, stateFile) {
     persist()
     return status()
   }
-  const response = answer.parse(parse(arg))
+  const response = answer.parse(typeof arg === 'string' ? parse(arg) : arg)
   if (status().key !== response.key) throw Error('Stale revision')
   const pending = state.pending
   if (cmd === 'revise' ? !!pending : !pending)

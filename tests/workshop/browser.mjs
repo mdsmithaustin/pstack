@@ -5,12 +5,15 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'
-const scripts = path.resolve(import.meta.dirname, '../../skills/poteto-mode/scripts')
+const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
 for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/orders.json']) {
   const run = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-test-'))
+  const env = { ...process.env, PATH: run + path.delimiter + process.env.PATH }
   const call = (cmd, ...args) =>
-    JSON.parse(execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8' }))
+    JSON.parse(
+      execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8', env, stdio: 'pipe' }),
+    )
   const next = async (cmd = 'next') =>
     JSON.parse((await promisify(execFile)(process.execPath, [launcher, cmd, run, '12'])).stdout)
   const seedData = JSON.parse(fs.readFileSync(seed))
@@ -163,12 +166,58 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       assert.equal((await exchange).proposal, true)
       await f.locator('.graph svg').getByText('Resend').first().waitFor()
       assert.equal(fs.existsSync(packet), false)
+      const calls = run + '/calls'
+      fs.writeFileSync(
+        run + '/codex',
+        `#!/usr/bin/env node
+const fs=require('node:fs')
+const input=JSON.parse(fs.readFileSync(0,'utf8').trim().split('\\n').at(-1))
+fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(input)+'\\n')
+console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
+ ? {changes:[['/bogus',1]],reply:'Reject this.'}
+ : {changes:[['/title','Delivery choices']],reply:'Does the resend need a warning?'}))
+`,
+        { mode: 0o700 },
+      )
+      const flags = ['--harness', 'codex', '--model', 'test']
+      const listener = call('open', ...flags).listener
+      assert.equal(listener.model, 'test')
+      assert.equal(call('open', ...flags).listener.pid, listener.pid)
+      assert.throws(() => call('open', '--harness', 'codex', '--model', 'different'), /switching routes/)
+      assert.equal(fs.existsSync(calls), false)
+      await send('Change the title to Delivery choices')
+      await f.getByRole('heading', { name: 'Delivery choices', level: 1 }).waitFor()
+      await p
+        .locator('#chatLog')
+        .getByText(/Does the resend/)
+        .first()
+        .waitFor()
+      const revision = call('status').key
+      await send('Invalid edit')
+      await p
+        .locator('#chatLog')
+        .getByText(/could not produce/)
+        .first()
+        .waitFor()
+      assert.equal(call('status').key, revision)
+      const requests = fs
+        .readFileSync(calls, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line))
+      assert.equal(requests.length, 2)
+      assert.equal(requests[1].prior.at(-1).messages[0], 'Change the title to Delivery choices')
+      assert.equal(requests[1].design.title, 'Delivery choices')
+      assert.equal(call('pause').listener, null)
+      assert.ok(call('open', ...flags).listener)
+      console.log('Detached interview, failure receipt and resume passed.')
       console.log('Long brief, listener status, stable design key, rejected and corrected exchange passed.')
     }
     assert.deepEqual(failures, [])
     console.log('PASS')
   } finally {
     await browser.close()
+    if (call('status').listener) call('pause')
     if (!fs.existsSync(run + '/session.lock') && !call('status').pending) {
       call('close')
       fs.rmSync(run, { recursive: true, force: true })

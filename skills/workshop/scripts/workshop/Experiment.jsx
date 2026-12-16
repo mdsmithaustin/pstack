@@ -2,7 +2,7 @@ import React from 'react'
 import { compileExperiment, defaults, colors } from './experiment.mjs'
 import { answers } from './model.mjs'
 
-function Mark({ shape, experiment, update, state }) {
+export function Mark({ shape, experiment, update, state }) {
   const { kind, a } = shape
   const [x, y, w, h, c, lineWidth] = a
   switch (kind) {
@@ -115,7 +115,7 @@ export function Experiment({ experiment: e, context }) {
           {e.sliders.map((s) => (
             <label key={s.variable}>
               {s.label}
-              <b>{state[s.variable]}</b>
+              <b>{s.readout ? String(view.values[s.readout]) : state[s.variable]}</b>
               <input
                 type="range"
                 min={s.min}

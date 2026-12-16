@@ -3,8 +3,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-const launcher = path.resolve(import.meta.dirname, '../../skills/poteto-mode/scripts/workshop.mjs')
+const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
 const root = execFileSync(process.execPath, [launcher, 'prepare'], { encoding: 'utf8' }).trim()
+const { route: parseRoute, command } = await import(root + '/responder.mjs')
+assert.throws(() => parseRoute(['--harness', 'shell']))
+assert.throws(() => parseRoute(['--harness', 'fx', '--model', 'example']), /provider/)
+assert.throws(() => parseRoute(['--harness', 'codex', '--model', '--help']))
+assert.throws(() => parseRoute(['--harness', 'codex', '--provider', 'claude']), /direct provider/)
+for (const harness of ['codex', 'claude-code', 'fx', 'pi', 'hermes', 'grok']) {
+  const [bin, args, stdin] = command(
+    { harness, provider: 'test', model: 'model-name', effort: 'high' },
+    'feedback',
+  )
+  assert.equal(bin, harness === 'claude-code' ? 'claude' : harness)
+  assert.equal(args[args.indexOf('--model') + 1], 'model-name')
+  assert.ok(args.some((s) => s.includes('high')))
+  assert.equal(args.includes('--provider'), ['fx', 'hermes', 'pi'].includes(harness))
+  assert.equal(stdin ?? args.at(-1), 'feedback')
+}
 const { engine, briefs, route, candidates, distinguish, probes } = await import(root + '/policy.mjs')
 const { simulate, handoff } = await import(root + '/sequence.mjs')
 const { moduleStore } = await import(root + '/modules.mjs')
@@ -119,7 +135,7 @@ console.log(n, 'delivery traces passed')
 const example = JSON.parse(fs.readFileSync(root + '/example.json')).design
 const design = check(example)
 const format = fs.readFileSync(
-  path.resolve(import.meta.dirname, '../../skills/poteto-mode/references/workshop-design.md'),
+  path.resolve(import.meta.dirname, '../../skills/workshop/references/workshop-design.md'),
   'utf8',
 )
 const experiment = JSON.parse(format.split('```json')[1].split('```')[0])
@@ -132,3 +148,105 @@ assert.throws(() => check({ ...design, focus: 'arch' }))
 console.log(
   'General design, documented experiment, invalid choices, overlapping rules and unsafe expressions passed.',
 )
+
+const { firstDifference, variants, variant, sweep, experimentComparison, pinExample, currentResult } =
+  await import(root + '/compare.mjs')
+const { answers, replay, markdown, impact } = await import(root + '/model.mjs')
+const edge = (from, action, to, when = '', event = '') => ({
+  from,
+  actor: 'Service',
+  action,
+  to,
+  when,
+  event,
+})
+const model = check({
+  ...design,
+  start: 'Accepted',
+  edges: [
+    edge('Accepted', 'Queue', 'Waiting'),
+    edge('Waiting', 'Retry', 'Waiting'),
+    edge('Waiting', 'Cancel', 'Canceled'),
+    edge('Waiting', 'Run', 'Finished', 'Q1=0', 'Published'),
+    edge('Waiting', 'Run', 'Finished', 'Q1=1', 'Withheld'),
+    edge('Canceled', 'Reinstate', 'Waiting', 'Q1=1'),
+  ],
+  cases: [{ title: 'Submitted', steps: [{ actor: 'Service', action: 'Queue' }] }],
+})
+const compare = (m) => firstDifference(variants(m, m.questions[0]))
+const witness = compare(model)
+assert.deepEqual(
+  witness.map((s) => s.action),
+  ['Queue', 'Run'],
+)
+assert.equal(replay(model, witness).at(-1).event, 'Published')
+assert.equal(replay(variant(model, 'Q1', 1), witness).at(-1).event, 'Withheld')
+const blocked = { ...model, edges: model.edges.filter((e) => e.event !== 'Published') }
+assert.equal(replay(blocked, compare(blocked)).at(-1).allowed, false)
+assert.equal(compare({ ...model, edges: model.edges.slice(0, 3) }), null)
+assert.throws(() => pinExample(model, { question: 'Q1' }))
+model.questions[0].picked = true
+pinExample(model, { question: 'Q1' })
+const savedCheck = model.cases.at(-1)
+assert.equal(currentResult(model, savedCheck), savedCheck.probe.expected)
+assert.match(markdown(variant(model, 'Q1', 1), 'Draft', 'Test'), /Changed · Q1/)
+assert.throws(() => pinExample(model, { question: 'Q1' }), /already saved/)
+const waitlist = check(JSON.parse(fs.readFileSync(import.meta.dirname + '/waitlist.json')).design)
+assert.equal(answers(waitlist).Q2, -1)
+const held = structuredClone(variant(waitlist, 'Q1', 1))
+assert.equal(answers(held).Q2, 0)
+assert.deepEqual(impact(waitlist, held).activated, [held.questions[1].prompt])
+const clock = held.experiments[0]
+const runClock = experimentComparison(variants(held, held.questions[1]), clock, held.cases[0].steps)
+assert.deepEqual(sweep(clock.sliders[0], { minute: -1 }, runClock, 0).crossings, [[-1, 0]])
+
+assert.equal(runClock({ minute: 0 })[0].output, runClock({ minute: 0 })[1].output)
+assert.throws(() => apply(held, [['/experiments/0/output', 'Q2 == 1 ? 1 / 0 : 1']]))
+assert.throws(() => apply(held, [['/questions/1/compare', 'MissingExperiment']]))
+assert.equal(
+  apply(held, [['/questions/1', { ...held.questions[1], picked: true }]]).questions[1].picked,
+  undefined,
+)
+held.questions[1].picked = true
+pinExample(held, { question: 'Q2', inputs: { minute: -1 }, example: 0 })
+assert.equal(currentResult(waitlist, held.cases.at(-1)), null)
+assert.equal(apply(held, [['/questions/1/answer', 1]]).questions[1].picked, undefined)
+console.log(
+  'Shortest unprompted path, permissions, equal states, event changes, gating, boundary discovery and saved examples passed.',
+)
+
+const { changedCheck } = await import(root + '/compare.mjs')
+assert.throws(() => apply(held, [['/cases/1/probe/expected', 'A different result']]), /Preserve saved/)
+assert.throws(() => apply(held, [['/cases/-', held.cases[1]]]), /Preserve saved/)
+const trio = structuredClone(model)
+trio.questions[0].options.push('Same as the first')
+trio.edges.push(edge('Waiting', 'Run', 'Finished', 'Q1=2', 'Published'))
+assert.throws(() => pinExample(trio, { question: 'Q1' }), /cannot distinguish/)
+trio.edges.push(edge('Canceled', 'Check', 'Closed', 'Q1=0'))
+pinExample(trio, { question: 'Q1' })
+assert.deepEqual(
+  trio.cases.at(-1).steps.map((s) => s.action),
+  ['Queue', 'Cancel', 'Check'],
+)
+const boundary = structuredClone(variant(waitlist, 'Q1', 1))
+boundary.questions[1].picked = true
+pinExample(boundary, { question: 'Q2', inputs: { minute: -1 }, example: 0 })
+pinExample(boundary, {
+  question: 'Q2',
+  inputs: { minute: -1 },
+  example: 0,
+  boundary: { variable: 'minute', left: -1 },
+})
+assert.equal(boundary.cases.length, 3)
+const shifted = apply(boundary, [
+  ['/experiments/0/formulas/0/expression', 'minute >= 0 ? minute + 5 : Q2 == 1 ? 10 : 60'],
+])
+assert.equal(changedCheck(shifted, shifted.cases[1]), 'Alternatives changed')
+assert.equal(changedCheck(shifted, shifted.cases[2]), 'Matches')
+assert.match(markdown(shifted, 'Draft', 'Test'), /Alternatives changed/)
+const ticks = sweep(clock.sliders[0], { minute: 0 }, runClock, 0).ticks
+assert.deepEqual(
+  ticks.slice(11, 13).map((t) => t.label),
+  ['4:59', '5:00'],
+)
+console.log('Protected checks, three-way ties, adjacent samples and changes to unchosen alternatives passed.')

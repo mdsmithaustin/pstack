@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
 import { validate, answers, replay, json } from './model.mjs'
 import { compileExperiment, defaults } from './experiment.mjs'
+import { variants } from './compare.mjs'
 const obj = z.strictObject,
   list = z.array,
   s = z.string().max(1000),
@@ -15,7 +16,9 @@ const experiment = obj({
   vars: list(obj({ name, value: num })),
   formulas: list(formula),
   draw: list(s),
-  sliders: list(obj({ variable: name, label: name, min: num, max: num, step: num })),
+  sliders: list(
+    obj({ variable: name, label: name, readout: name.optional(), min: num, max: num, step: num }),
+  ),
   buttons: list(obj({ label: name, enabled: s, changes: list(formula) })),
   output: s,
 })
@@ -72,9 +75,34 @@ const schema = obj({
   title: name,
   start: name,
   summary: s,
-  questions: list(obj({ id: name, prompt: s, options: list(name), answer: z.int(), why: s, when: s })),
+  questions: list(
+    obj({
+      id: name,
+      prompt: s,
+      options: list(name),
+      answer: z.int(),
+      picked: z.boolean().optional(),
+      compare: name.optional(),
+      why: s,
+      when: s,
+    }),
+  ),
   edges: list(pose.extend({ from: name, to: name, event: s, when: s })),
-  cases: list(obj({ title: name, steps: list(pose).max(40) })).max(20),
+  cases: list(
+    obj({
+      title: name,
+      steps: list(pose).max(70),
+      probe: obj({
+        question: name,
+        option: name,
+        expected: z.string().max(2200),
+        options: list(name).max(4),
+        outputs: list(z.string().max(2200)).max(4),
+        experiment: name.optional(),
+        inputs: z.record(z.string(), num).optional(),
+      }).optional(),
+    }),
+  ).max(20),
   tasks: list(obj({ text: s, when: s })).max(40),
   unknowns: list(s).max(30),
   views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])),
@@ -113,6 +141,16 @@ export function check(m) {
     const run = compileExperiment(exp, m.questions),
       vars = defaults(exp)
     for (const c of m.cases) run(vars, answers(m), replay(m, c.steps))
+  }
+  for (const q of m.questions) {
+    if (!q.compare) continue
+    const exp = m.experiments.find((e) => e.id === q.compare)
+    if (!exp) throw Error('Unknown comparison ' + q.compare)
+    const run = compileExperiment(exp, m.questions)
+    for (const alternative of variants(m, q)) {
+      const initial = defaults(exp)
+      for (const c of m.cases) run(initial, answers(alternative), replay(alternative, c.steps))
+    }
   }
   return m
 }
@@ -166,7 +204,23 @@ export function apply(model, batch) {
       node.splice(key, 1)
     } else node[key] = structuredClone(value)
   }
-  return check(m)
+  const checked = check(m)
+  const protectedCases = (cases) => json(cases.filter((c) => c.probe))
+  if (protectedCases(checked.cases) !== protectedCases(model.cases))
+    throw Error('Preserve saved examples and their expected results.')
+
+  for (const q of checked.questions) {
+    const old = model.questions.find((prev) => prev.id === q.id)
+    if (
+      !old?.picked ||
+      old.prompt !== q.prompt ||
+      old.options[old.answer] !== q.options[q.answer] ||
+      old.when !== q.when
+    )
+      delete q.picked
+    else q.picked = true
+  }
+  return checked
 }
 export function localChange(m, text) {
   const t = text.trim().replace(/[.!]$/, '').trim()
@@ -178,6 +232,7 @@ export function localChange(m, text) {
     const answer = item.options.findIndex((o) => o.toLowerCase() === q[2].trim().toLowerCase())
     if (answer === -1) return
     return {
+      pick: item.id,
       batch: [['/questions/' + index + '/answer', answer]],
       reply: item.id + ' now uses “' + item.options[answer] + '”.',
     }

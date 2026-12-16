@@ -1,6 +1,6 @@
 # Workshop design format
 
-Use the schema in `<installed skills root>/poteto-mode/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Up to eight questions can each have two to four options. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Up to eight questions can each have two to four options. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
 
 ## Experiments
 
@@ -20,10 +20,12 @@ An experiment is a named OpenUI component. Include it in `experiments`. Set `foc
 }
 ```
 
+With `"compare":"RetryPreview"` on Q1, Decisions shows the same inputs under each answer. Use the output for the observable result. For each slider the workshop compares up to 129 nearby ticks. Give a slider an optional `readout` naming a formula for display, such as a clock time. Shared buttons need the same enabled action and input changes for every option. Queue both sides of a boundary to preserve the two neighboring inputs and expected outcomes. Recheck any saved example that changes. Make the question's effect visible even if no slider is needed. Use `-1` for an inactive question in formulas. Keep the experiment consistent with the replay under the same inputs.
+
 Expressions use numeric variables, earlier formulas, question IDs, `finalState`, `writes`, `denied`, single-quoted text, arithmetic, comparisons, boolean operators, ternaries and min, max, round, floor, ceil or abs. Sliders take variable, label, min, max and step. Use the 640 by 190 drawing area for rect, circle, line, text and draggable handle shapes. Keep the model illustrative and verify its predictions against the examples.
 
 ## Sequences
 
 For two alternatives use `architecture`, an array of two objects with title, reason and calls. Each call has from, to, name, optional reply label, after (an earlier one-based step or 0 for independent), ms, async, required, scope, grant (scoped, broad or none) and via (contract or storage). Use `guarantee` to compare open, pending and confirmed first replies. Independent branches overlap. Pressure-test a timeout or a missing grant.
 
-Use `delivery` only for the four-party delivery pattern. Start from `seedDelivery` in `<installed skills root>/poteto-mode/scripts/workshop/delivery.mjs`. It simulates parcel and recipient loops, retries, optional notification, parallel checks and early acknowledgement. For other nested work, model the repeated steps explicitly, label the example's bounds and use a separate experiment where needed.
+Use `delivery` only for the four-party delivery pattern. Start from `seedDelivery` in `<installed skills root>/workshop/scripts/workshop/delivery.mjs`. It simulates parcel and recipient loops, retries, optional notification, parallel checks and early acknowledgement. For other nested work, model the repeated steps explicitly, label the example's bounds and use a separate experiment where needed.

@@ -1,6 +1,6 @@
 ### Prototype
 
-When Alignment runs this, create or reopen the [Alignment Workshop](../references/interactive-workshop.md) and return it to Alignment. Update it throughout the interview. Create it even when no decision is named. Nothing below this paragraph applies to Alignment.
+When Alignment runs this, run $workshop even when no decision is named. Return the interactive workshop to Alignment and update it throughout the interview. Nothing below this paragraph applies to Alignment.
 
 **You own the design decision, not the code.** The prototype is a throwaway instrument.
 

@@ -893,3 +893,232 @@ main:has(.lab.arch) .grill {
     padding: 10px;
   }
 }
+
+.interview .question-nav,
+.choice-head,
+.fork-path {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.interview .question-nav small {
+  margin-right: auto;
+}
+.question-nav button {
+  padding: 5px 10px;
+  font-size: 13px;
+}
+.question-nav button[aria-current='step'] {
+  background: #164f45;
+  color: white;
+  border-color: #164f45;
+}
+.question-nav select {
+  flex: 1 1 135px;
+  max-width: 230px;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.interview h3 {
+  margin: 17px 0 14px;
+  font:
+    normal clamp(25px, 3.6vw, 37px) / 1.13 Georgia,
+    serif;
+  letter-spacing: -0.7px;
+  text-wrap: balance;
+}
+.interview h3:focus {
+  outline: 0;
+}
+.fork-path {
+  font-size: 14px;
+  color: #42605b;
+}
+.fork-path span {
+  border: 1px solid #d9e1dc;
+  border-radius: 7px;
+  padding: 6px 10px;
+}
+.fork-path span:last-child {
+  background: #ebf2ef;
+  border-color: #b6cdc3;
+  color: #153f33;
+  font-weight: 600;
+}
+.outcomes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(235px, 100%), 1fr));
+  gap: 12px;
+  margin: 17px 0;
+}
+.outcome-card {
+  border-radius: 14px;
+  padding: 14px;
+  border: 1px solid #c7d6d0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 9px;
+}
+.choice-head {
+  justify-content: space-between;
+  font-size: 13px;
+  color: #49665f;
+}
+.outcome-card.chosen {
+  box-shadow: 0 0 0 2px #165749 inset;
+  background: #f3f9f5;
+  border-color: transparent;
+}
+.outcome-card button {
+  flex: 1;
+  display: flex;
+  justify-content: space-between;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 12px;
+  font-size: 14px;
+}
+.outcome-card strong {
+  font-size: 17px;
+  line-height: 1.25;
+}
+.outcome-card button span {
+  font-weight: 500;
+}
+.outcome-card svg {
+  width: 100%;
+  height: auto;
+  flex: none;
+  display: block;
+  min-width: 0;
+  font-size: 22px;
+}
+.interview .continue {
+  background: #153d37;
+  color: #fff;
+  border: none;
+  padding: 14px 18px;
+  display: grid;
+  width: 100%;
+  margin: 14px 0;
+  gap: 4px;
+  font-size: 16px;
+}
+.interview .continue small {
+  color: #b5dace;
+}
+.interview .continue:hover {
+  background: #21574d;
+}
+.shared-inputs {
+  background: #f0f4ef;
+  border-radius: 12px;
+  padding: 13px 17px;
+}
+.shared-inputs label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 7px 0;
+}
+.shared-inputs input {
+  flex: 1 1 130px;
+  margin: 0;
+}
+.interview-actions:not(:empty) {
+  margin-top: 16px;
+}
+main:has(.Interview) .intro h1 {
+  font:
+    600 22px -apple-system,
+    BlinkMacSystemFont,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.6px;
+}
+.interview .tie {
+  margin: 15px 0;
+  padding: 14px;
+  background: #f2f6f4;
+  border-radius: 12px;
+}
+main:has(.Interview) .intro details {
+  margin: 8px 0;
+}
+main:has(.Interview) .strip {
+  padding: 8px 0;
+}
+@media (max-width: 950px) {
+  .outcomes.illustrated {
+    grid-template-columns: 1fr;
+  }
+  .illustrated .outcome-card {
+    padding: 10px;
+  }
+  .illustrated .outcome-card button {
+    height: auto;
+  }
+}
+
+.fork-path span:not(:first-child) {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+}
+.fork-path small {
+  font-size: 10px;
+}
+.sweep {
+  margin: 10px 0;
+}
+.ribbon {
+  display: flex;
+  gap: 1px;
+  min-height: 20px;
+  align-items: stretch;
+  padding: 3px 0;
+}
+.ribbon button {
+  border-radius: 2px;
+  padding: 0;
+  flex: 1;
+  border: 0;
+  min-width: 0;
+}
+.ribbon .different,
+.ribbon-caption i:first-child {
+  background: #156350;
+}
+.ribbon .tied,
+.ribbon-caption i:last-child {
+  background: #dfaa68;
+}
+.ribbon .invalid {
+  background: #aaa;
+}
+.ribbon button[aria-current],
+.ribbon button:hover {
+  outline: 2px solid #152f29;
+  outline-offset: 1px;
+}
+.ribbon-caption {
+  display: flex;
+  justify-content: space-between;
+  text-align: center;
+  gap: 12px;
+  font-size: 12px;
+  margin: 5px 0;
+  color: #465b55;
+}
+.ribbon-caption i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin: 0 2px 0 8px;
+}

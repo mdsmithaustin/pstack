@@ -66,6 +66,7 @@
     {"skill":"typescript-best-practices","example_request":"Review this TypeScript file.","description_contains":["TypeScript best practices"],"implicit_allowed":false},
     {"skill":"unslop","example_request":"Tighten this prose.","description_contains":["Cut AI tells"],"implicit_allowed":true},
     {"skill":"verify-commands","example_request":"Review this CI command.","description_contains":["command that decides"],"implicit_allowed":true},
-    {"skill":"why","example_request":"Why was this chosen?","description_contains":["why does X work"],"implicit_allowed":true}
+    {"skill":"why","example_request":"Why was this chosen?","description_contains":["why does X work"],"implicit_allowed":true},
+    {"skill":"workshop","example_request":"Open a workshop to compare these two outcomes.","description_contains":["interactive HTML workshop"],"implicit_allowed":false}
   ]
 }

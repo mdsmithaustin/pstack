@@ -5,12 +5,14 @@ export function reconcile({ saved, m, example, widgets }, next) {
     lost = []
   for (const q of m.questions) {
     const original = saved.questions.find((o) => o.id === q.id)
-    if (!original || original.answer === q.answer) continue
+    if (!original || (original.answer === q.answer && original.picked === q.picked)) continue
     const target = model.questions.find((o) => o.id === q.id)
     const value = q.options[q.answer],
       index = target?.options.indexOf(value) ?? -1
-    if (index >= 0) target.answer = index
-    else lost.push(q.id + ' · ' + value)
+    if (index >= 0 && target.prompt === q.prompt && target.when === q.when) {
+      target.answer = index
+      target.picked = q.picked
+    } else lost.push(q.id + ' · ' + value)
   }
   const title = m.cases[example].title
   const chosen = model.cases.findIndex((c) => c.title === title)

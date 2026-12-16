@@ -17,7 +17,7 @@ import {
 import { Architecture } from './Architecture.jsx'
 import { Sketch, Actors } from './Flow.jsx'
 import { engine, briefs, route, describe, outcomes } from './policy.mjs'
-import { answers, json } from './model.mjs'
+import { active, answers, json } from './model.mjs'
 const names = {
   arch: 'Call sequence',
   screen: 'Buyer preview',
@@ -119,6 +119,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   useEffect(() => {
     function followLink() {
       if (/^#Q[0-9]+$/.test(location.hash)) {
+        ctx.focusQuestion(location.hash.slice(1))
         change({ view: 'Interview' })
         requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView())
       }
@@ -186,6 +187,13 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     revision: data.key,
     ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
     focus: demo ? choices[s.answer ?? 0] : view,
+    ...(view === 'Interview'
+      ? {
+          question: ctx.decision,
+          inputs: widgets[m.questions.find((q) => q.id === ctx.decision)?.compare],
+          example: m.cases[ctx.example].title,
+        }
+      : {}),
     answers: answers(m),
     role: s.actor,
     actions: s.trail?.slice(-5),
@@ -225,6 +233,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   useEffect(() => {
     if (data.streaming || prev.current === data.rounds.length) return
     prev.current = data.rounds.length
+    if (view === 'Interview') return
     const fresh = m.experiments.find(
       (e) => changed.includes(e.id) && !data.base.experiments.some((b) => b.id === e.id),
     )
@@ -383,7 +392,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         <div className="tray">
           <small>{data.label} · design exercise only</small>
           <h2>{m.title}</h2>
-          <p>{m.summary}</p>
+          {view !== 'Interview' && <p>{m.summary}</p>}
           <div className="options">
             {demo ? (
               <button onClick={queueFocus}>Queue local choices</button>
@@ -453,9 +462,13 @@ export function Canvas({ context, data, download, labels, status, update, dismis
       ) : (
         update && (
           <div className="notice">
-            <p>
-              Round {update.round} · {data.rounds.at(-1)?.summary}
-            </p>
+            <details>
+              <summary>Round {update.round} · Review feedback</summary>
+              <p>{data.rounds.at(-1)?.summary}</p>
+            </details>
+            {update.question && !active(m).qs.some((q) => q.id === update.question) && (
+              <p>Reply to {update.question} · inactive in your current choices</p>
+            )}
             <div className="options">
               {changed.filter((k) => all[k]).map(jump)}
               {update.lost.map((x) => (
@@ -514,9 +527,10 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         <div className="intro">
           <small>{data.label} · Simulation</small>
           <h1>{m.title}</h1>
-          <p>{m.summary}</p>
+          {view !== 'Interview' && <p>{m.summary}</p>}
           <details>
             <summary>Review the brief</summary>
+            {view === 'Interview' && <p>{m.summary}</p>}
             <p>{data.brief}</p>
           </details>
           <div className="options">

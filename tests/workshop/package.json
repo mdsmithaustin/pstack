@@ -1,6 +1,6 @@
 {
   "name": "alignment-workshop-tests",
   "private": true,
-  "scripts": {"test": "node verify.mjs && node browser.mjs"},
+  "scripts": {"test": "node verify.mjs && node browser.mjs && node interview.mjs"},
   "devDependencies": {"playwright": "1.66.0"}
 }

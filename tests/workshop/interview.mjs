@@ -1,0 +1,144 @@
+import fs from 'node:fs'
+import { execFileSync, execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import os from 'node:os'
+
+const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
+const run = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-grill-'))
+const call = (cmd, ...args) =>
+  JSON.parse(execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8' }))
+const next = async () =>
+  JSON.parse((await promisify(execFile)(process.execPath, [launcher, 'next', run, '12'])).stdout)
+const info = call('open', import.meta.dirname + '/waitlist.json')
+const browser = await chromium.launch({ executablePath: process.env.CHROME })
+try {
+  const p = await browser.newPage({ viewport: { width: 1420, height: 920 } })
+  p.setDefaultTimeout(6500)
+  const errors = []
+  p.on('pageerror', (e) => errors.push(e.message))
+  const f = p.frameLocator('#artifact')
+  const click = (name) => f.getByRole('button', { name, exact: true }).first().click()
+  const choices = f.locator('.outcomes')
+  const selected = () => choices.locator('button[aria-pressed=true]').count()
+  await p.goto(info.url)
+  await f.locator('#Q1').waitFor()
+  assert.equal(await selected(), 0)
+  assert.equal(await f.locator('#Q2').count(), 0)
+  assert.match(fs.readFileSync(info.spec, 'utf8'), /Proposed · Open to everyone/)
+  await click('Keep waitlist priority')
+  await f.locator('.continue').click()
+  assert.match(await choices.innerText(), /Bo gets the wheel/)
+  assert.equal(await selected(), 0)
+  await f.getByRole('button', { name: /Find a match/ }).click()
+  await f.locator('.tie').waitFor()
+  assert.equal(await choices.isVisible(), true)
+  assert.equal(await f.locator('input[type=range]').first().inputValue(), '0')
+  await f.getByRole('button', { name: /Find a difference/ }).click()
+  assert.equal(await f.locator('input[type=range]').first().inputValue(), '-1')
+  await click('Cap her offer at 5:05')
+  const pendingPair = next()
+  await p.locator('#chatInput').fill('Explain the timing.')
+  await p.locator('#chatInput').press('Enter')
+  const question = await pendingPair
+  await f.getByRole('button', { name: /Queue both sides/ }).click()
+  fs.writeFileSync(
+    run + '/clarify.json',
+    JSON.stringify({
+      key: question.key,
+      reply: 'Review the clock.',
+      changes: [['/questions/0/why', 'A queue preserves priority.']],
+    }),
+  )
+  call('reply', run + '/clarify.json')
+  await f
+    .getByText(/Round 1 · Review feedback/)
+    .first()
+    .waitFor()
+  const listener = next()
+  await p.locator('#send').click()
+  const proposal = await listener
+  assert.ok(proposal.proposal && !proposal.pending, proposal.reply)
+  const spec = fs.readFileSync(run + '/proposal.md', 'utf8')
+  assert.match(spec, /Picked for review · Cap her offer/)
+  assert.equal(spec.match(/Matches · Q2/g).length, 2)
+  await f
+    .getByText(/Matches · Q2/)
+    .first()
+    .waitFor()
+  await click('Honor Ana’s original deadline')
+  await f
+    .getByText(/Changed · Q2/)
+    .first()
+    .waitFor()
+  const pending = next()
+  await p.locator('#chatInput').fill('Could we adjust the cutoff?')
+  await p.locator('#chatInput').press('Enter')
+  const msg = await pending
+  assert.equal(JSON.parse(msg.pending[0].focus).question, 'Q2')
+  await click('✓ Q1')
+  await click('Open to everyone')
+  await click('Queue answers')
+  fs.writeFileSync(
+    run + '/reply.json',
+    JSON.stringify({
+      key: msg.key,
+      reply: 'Review the timing.',
+      changes: [['/questions/1/why', 'Compare a shorter window.']],
+    }),
+  )
+  call('reply', run + '/reply.json')
+  await f.getByText(/Reply to Q2 · inactive/).waitFor()
+  assert.equal(await f.locator('.question-nav button').count(), 1)
+  assert.equal(
+    await choices.locator('button[aria-pressed=true]').getAttribute('aria-label'),
+    'Open to everyone',
+  )
+  const late = next()
+  await p.locator('#send').click()
+  const rebased = await late
+  assert.doesNotMatch(rebased.reply, /Outdated/)
+  assert.equal(JSON.parse(fs.readFileSync(rebased.design)).questions[0].answer, 0)
+  await f
+    .getByText(/Round 4 · Review feedback/)
+    .first()
+    .waitFor()
+  await p.setViewportSize({ width: 390, height: 830 })
+  await click('Keep waitlist priority')
+  await click('✓ Q2')
+  await f.locator('#Q2').waitFor()
+  assert.equal(await f.locator('body').evaluate((b) => b.scrollWidth <= b.clientWidth), true)
+  assert.deepEqual(errors, [])
+  const fixture = path.resolve(import.meta.dirname, '../../skills/workshop')
+  const input = JSON.parse(fs.readFileSync(fixture + '/scripts/workshop/example.json'))
+  const format = fs.readFileSync(fixture + '/references/workshop-design.md', 'utf8')
+  const experiment = JSON.parse(format.split('```json')[1].split('```')[0])
+  input.design.focus = 'Interview'
+  input.design.experiments = [experiment]
+  input.design.questions[0].compare = experiment.id
+  const temp = run + '/retry.json'
+  fs.writeFileSync(temp, JSON.stringify(input))
+  const retry = run + '/retry'
+  const session = JSON.parse(execFileSync(process.execPath, [launcher, 'open', retry, temp]))
+  try {
+    await p.goto(session.url)
+    await f.locator('.tie').waitFor()
+    await click('Retry')
+    await choices.getByText('Possible duplicate').waitFor()
+    assert.equal(await f.locator('.tie').count(), 0)
+  } finally {
+    execFileSync(process.execPath, [launcher, 'close', retry])
+  }
+
+  console.log(
+    'Visual interview, shared inputs, boundary, pinned outcome, late reply, conditional answers and narrow layout passed.',
+  )
+} finally {
+  await browser.close()
+  if (!fs.existsSync(run + '/session.lock') && !call('status').pending) {
+    call('close')
+    fs.rmSync(run, { recursive: true, force: true })
+  } else console.error('Interrupted interview at ' + run)
+}

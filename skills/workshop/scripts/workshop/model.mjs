@@ -1,7 +1,11 @@
+import { currentResult, changedCheck } from './compare.mjs'
 import { deliveryBrief } from './delivery.mjs'
 import { validateExperiments } from './experiment.mjs'
 export const json = JSON.stringify
-export const answers = (m) => Object.fromEntries(m.questions.map((q) => [q.id, q.answer]))
+export function answers(m) {
+  const { qs } = active(m)
+  return Object.fromEntries(m.questions.map((q) => [q.id, qs.includes(q) ? q.answer : -1]))
+}
 export const applies = (when, a) =>
   !when ||
   when.split('&').every((term) => {
@@ -74,7 +78,7 @@ export function validate(m) {
       }
   }
   test(0, {})
-  validateExperiments(m, replay(m, m.cases[0].steps))
+  validateExperiments(m, replay(m, m.cases[0].steps), answers(m))
   return m
 }
 export function replay(m, steps) {
@@ -102,12 +106,18 @@ export function replay(m, steps) {
 }
 export function impact(base, m) {
   const old = new Map(base.cases.map((c) => [c.title, json(replay(base, c.steps))]))
-  const changed = m.cases.filter((c) => old.get(c.title) !== json(replay(m, c.steps))).map((c) => c.title)
+  const changed = m.cases
+    .filter(
+      (c) => old.get(c.title) !== json(replay(m, c.steps)) || (c.probe && changedCheck(m, c) !== 'Matches'),
+    )
+    .map((c) => c.title)
   const diff = (a, b) => a.filter((x) => !b.some((y) => json(x) === json(y)))
   const before = active(base),
     after = active(m)
   return {
     changed,
+    activated: after.qs.filter((q) => !before.qs.some((b) => b.id === q.id)).map((q) => q.prompt),
+    deactivated: before.qs.filter((q) => !after.qs.some((a) => a.id === q.id)).map((q) => q.prompt),
     newQuestions: diff(m.unknowns, base.unknowns),
     oldQuestions: diff(base.unknowns, m.unknowns),
     removed: base.cases.filter((c) => !m.cases.some((x) => x.title === c.title)).map((c) => c.title),
@@ -116,6 +126,22 @@ export function impact(base, m) {
     work: diff(after.tasks, before.tasks),
     dropped: diff(before.tasks, after.tasks),
   }
+}
+export function probeSummary(m, c) {
+  const value = currentResult(m, c),
+    p = c.probe
+  const state = changedCheck(m, c)
+  return (
+    state +
+    ' · ' +
+    p.question +
+    ' · ' +
+    p.option +
+    (p.experiment ? ' · ' + p.experiment + ' ' + json(p.inputs) : '') +
+    ' · Expected ' +
+    p.expected +
+    (state === 'Changed' ? ' · Now ' + value : '')
+  )
 }
 export function markdown(m, label, brief, history = []) {
   const { edges, tasks, qs } = active(m)
@@ -132,7 +158,9 @@ export function markdown(m, label, brief, history = []) {
         ' · ' +
         q.prompt +
         '\n\n' +
-        (qs.includes(q) ? 'Selected ' + q.options[q.answer] : 'Inactive') +
+        (qs.includes(q)
+          ? (q.picked ? 'Picked for review · ' : 'Proposed · ') + q.options[q.answer]
+          : 'Inactive') +
         '. Alternatives include ' +
         q.options.join(' / ') +
         '. ' +
@@ -149,6 +177,7 @@ export function markdown(m, label, brief, history = []) {
       (c) =>
         '### ' +
         c.title +
+        (c.probe ? '\n\n' + probeSummary(m, c) : '') +
         '\n\n' +
         replay(m, c.steps)
           .map(

@@ -1,9 +1,20 @@
+import { Interview as Decision } from './Interview.jsx'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createLibrary, defineComponent, Renderer, useRenderNode } from '@openuidev/react-lang'
 import { z } from 'zod/v4'
-import { replay, active, impact, edgeText, json, markdown, componentIds, diagram } from './model.mjs'
+import {
+  probeSummary,
+  replay,
+  active,
+  impact,
+  edgeText,
+  json,
+  markdown,
+  componentIds,
+  diagram,
+} from './model.mjs'
 import { LiveMap } from './LiveMap.jsx'
 import { Experiment } from './Experiment.jsx'
 import { reconcile } from './rebase.mjs'
@@ -23,49 +34,7 @@ const titles = {
 }
 const unique = (xs) => [...new Set(xs)]
 function Interview() {
-  const { m, select, local, queue, reset, delta } = use()
-  return (
-    <>
-      <div className="questions">
-        {active(m).qs.map((q) => (
-          <div className="question" key={q.id} id={q.id}>
-            <h3>
-              <span>{q.id}</span> {q.prompt}
-            </h3>
-            <div className="options">
-              {q.options.map((v, i) => (
-                <button aria-pressed={q.answer === i} key={i} onClick={() => select(q.id, i)}>
-                  {v}
-                </button>
-              ))}
-            </div>
-            <details>
-              <summary>Why this matters</summary>
-              <p>{q.why}</p>
-              <ul>
-                {[...m.edges, ...m.tasks]
-                  .filter((e) => e.when.split('&').includes(q.id + '=' + q.answer))
-                  .map((e, i) => (
-                    <li key={i}>{e.text || edgeText(e)}</li>
-                  ))}
-              </ul>
-            </details>
-          </div>
-        ))}
-      </div>
-      {local && (
-        <div className="bar">
-          <strong>
-            {delta.changed.length} of {m.cases.length} examples change
-          </strong>
-          <button className="primary" disabled={d.streaming} onClick={(e) => queue(e, 'answers')}>
-            Queue answers
-          </button>
-          <button onClick={reset}>Reset</button>
-        </div>
-      )}
-    </>
-  )
+  return <Decision context={use()} streaming={d.streaming} />
 }
 function Replay() {
   const { m, rows, example, choose, delta, local } = use()
@@ -82,6 +51,7 @@ function Replay() {
           ))}
         </select>
       </label>
+      {m.cases[example].probe && <p className="probe">{probeSummary(m, m.cases[example])}</p>}
       <div className="path">
         {[m.start, ...rows.filter((r) => r.allowed).map((r) => r.to)].map((v, i) => (
           <React.Fragment key={i}>
@@ -233,10 +203,12 @@ function section(name) {
           data-version={props.version}
           data-lavish-revision={d.last[name.toLowerCase()]}
         >
-          <h2>
-            <span>{Body ? String(saved.views.indexOf(name) + 1).padStart(2, '0') : 'What if'}</span>
-            {title(name)}
-          </h2>
+          {name !== 'Interview' && (
+            <h2>
+              <span>{Body ? String(saved.views.indexOf(name) + 1).padStart(2, '0') : 'What if'}</span>
+              {title(name)}
+            </h2>
+          )}
           {Body ? <Body /> : <Experiment experiment={exp} context={context} />}
         </section>
       )
@@ -309,6 +281,8 @@ function Changes() {
         lost: 'Removed rules',
         work: 'Added work',
         dropped: 'Removed work',
+        activated: 'Now relevant',
+        deactivated: 'No longer applies',
         newQuestions: 'New open questions',
         oldQuestions: 'Removed open questions',
       }).map(
@@ -337,6 +311,9 @@ function Changes() {
 function App() {
   const [m, set] = useState(saved),
     [notice, note] = useState('')
+  const [questionId, focusQuestion] = useState(null)
+  const { qs } = active(m)
+  const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0]).id
   const [widgets, setWidgets] = useState({}),
     [update, announce] = useState(null)
   const library = React.useMemo(() => libraryFor(allViews()), [json(allViews())])
@@ -383,7 +360,7 @@ function App() {
         setWidgets(result.widgets)
         choose(result.example)
         note('')
-        announce({ round: d.rounds.length, lost: result.lost })
+        announce({ round: d.rounds.length, question: d.rounds.at(-1)?.question, lost: result.lost })
       })
       for (const el of document.querySelectorAll('details')) {
         const prior = savedDetails.find(
@@ -406,27 +383,47 @@ function App() {
     return () => window.removeEventListener('message', receive)
   }, [m, widgets, example])
   function select(id, i) {
-    const next = { ...m, questions: m.questions.map((q) => (q.id === id ? { ...q, answer: i } : q)) }
+    focusQuestion(id)
+    const next = {
+      ...m,
+      questions: m.questions.map((q) => (q.id === id ? { ...q, answer: i, picked: true } : q)),
+    }
     const diff = impact(m, next).changed
-    if (diff.length && !diff.includes(m.cases[example].title))
+    if (
+      !m.questions.find((q) => q.id === id)?.compare &&
+      diff.length &&
+      !diff.includes(m.cases[example].title)
+    )
       choose(m.cases.findIndex((c) => diff.includes(c.title)))
     set(next)
   }
-  function queue(e, command) {
+  function queue(e, command, pin) {
     if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
     const message =
       command === 'answers'
         ? active(m)
-            .qs.map((q) => q.id + ' · ' + q.options[q.answer])
+            .qs.filter((q) => q.picked)
+            .map((q) => q.id + ' · ' + q.options[q.answer])
             .join(' / ')
         : command === 'keep'
           ? 'Keep as next draft'
           : 'Discard proposal'
-    window.lavish.queuePrompt('Workshop / ' + message, {
-      element: e.currentTarget,
-      queueKey: 'workshop-decision',
-      data: { key: d.key, command, answers: m.questions.map((q) => q.answer) },
-    })
+    window.lavish.queuePrompt(
+      'Workshop / ' +
+        message +
+        (pin ? ' · Save ' + pin.question + (pin.boundary ? ' boundary' : ' example') : ''),
+      {
+        element: e.currentTarget,
+        queueKey: 'workshop-decision',
+        data: {
+          key: d.key,
+          command,
+          pin,
+          picked: m.questions.filter((q) => q.picked).map((q) => q.id),
+          answers: m.questions.map((q) => q.answer),
+        },
+      },
+    )
     note('Queued in Conversation. Click Send to Agent to submit.')
   }
   function download() {
@@ -444,6 +441,8 @@ function App() {
         saved,
         set,
         revision: d.key,
+        decision,
+        focusQuestion,
         rows,
         example,
         choose,
@@ -455,6 +454,7 @@ function App() {
         setWidgets,
         note,
         reset: () => {
+          focusQuestion(null)
           set(saved)
           note('')
         },

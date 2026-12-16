@@ -127,6 +127,7 @@ export function compileExperiment(exp, questions) {
   for (const s of exp.sliders) {
     requireValue(
       Object.hasOwn(initial, s.variable) &&
+        (!s.readout || exp.formulas.some((f) => f.name === s.readout)) &&
         s.min < s.max &&
         s.step > 0 &&
         s.min <= initial[s.variable] &&
@@ -187,7 +188,7 @@ export function compileExperiment(exp, questions) {
     }
   }
 }
-export function validateExperiments(m, rows) {
+export function validateExperiments(m, rows, answers) {
   const list = m.experiments || []
   requireValue(list.length <= 20, 'at most twenty components')
   const ids = new Set([
@@ -209,8 +210,7 @@ export function validateExperiments(m, rows) {
     requireValue(!ids.has(id), 'duplicate ID')
     ids.add(id)
     const run = compileExperiment(exp, m.questions)
-    const state = defaults(exp),
-      answers = Object.fromEntries(m.questions.map((q) => [q.id, q.answer]))
+    const state = defaults(exp)
     const check = (x) => run({ ...state, ...x }, answers, rows)
     for (const b of check({}).buttons) if (b.enabled) check(b.apply())
     for (const s of exp.sliders) for (const n of [s.min, s.max]) check({ [s.variable]: n })

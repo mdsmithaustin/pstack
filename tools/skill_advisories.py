@@ -345,7 +345,7 @@ def boundary_warnings(rel, lines):
     elif rel == BOOKS + "prototype.md" and "alignment" in text.lower():
         if not re.search(r"(?i)alignment[^.\n]*workshop", text):
             yield f"{rel}:1: [P5] check workshop handoff for the Alignment caller"
-    elif rel == MODE + "references/interactive-workshop.md":
+    elif rel == "skills/workshop/references/interactive-workshop.md":
         if not re.search(r"(?i)(?:experiment|sequence)[^\n]*\(workshop-design.md\)", text):
             yield f"{rel}:1: [G3] check conditional design instructions for experiments and sequences"
     elif rel == MODE + "references/delegation.md":

@@ -41,19 +41,39 @@ function prepare() {
   }
   return target
 }
-const [cmd, folder, arg] = process.argv.slice(2)
+const [cmd, folder, ...args] = process.argv.slice(2)
 try {
   if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
   if (cmd === 'prepare') console.log(prepare())
   else if (
     folder &&
-    ['open', 'reopen', 'next', 'reply', 'preview', 'revise', 'close', 'status', 'exchange'].includes(cmd)
+    ['open', 'reopen', 'pause', 'next', 'reply', 'preview', 'revise', 'close', 'status', 'exchange'].includes(
+      cmd,
+    )
   ) {
-    const { run } = await import(pathToFileURL(path.join(prepare(), 'session.mjs')))
-    console.log(JSON.stringify(await run(cmd, path.resolve(folder), arg)))
+    const root = prepare()
+    const { run } = await import(pathToFileURL(path.join(root, 'session.mjs')))
+    const { route, listener, launch, pause, checkHost } = await import(
+      pathToFileURL(path.join(root, 'responder.mjs'))
+    )
+    const { arg, target } = route(args)
+    const dir = path.resolve(folder)
+    const opening = cmd === 'open' || cmd === 'reopen'
+    if (target && !opening) throw Error('Select the harness when opening the workshop')
+    if (['close', 'pause'].includes(cmd)) await pause(dir)
+    const live = listener(dir)
+    if (live && cmd !== 'status') {
+      if (!opening || arg) throw Error('Pause the listener before taking over this session')
+      if (target && Object.keys(target).some((key) => target[key] !== live[key]))
+        throw Error('Pause the current listener before switching routes')
+    }
+    if (opening && target && !live) checkHost(target)
+    const result = await run(cmd === 'pause' || live ? 'status' : cmd, dir, arg)
+    result.listener = live || (opening && target ? await launch(dir, target) : null)
+    console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs prepare | open DIR [design.json] | next DIR [seconds] | preview|reply|revise DIR response.json | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs prepare | open DIR [design.json] [--harness NAME --provider NAME --model ID --effort LEVEL] | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)
