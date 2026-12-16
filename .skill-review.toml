@@ -1,0 +1,33 @@
+[review]
+default = "changes"
+
+[review.changes]
+sources = ["head", "fork"]
+
+[review.anyharness]
+sources = ["open-pstack", "cursor", "fork"]
+
+[review.browse]
+sources = ["fork"]
+
+[review.sources.head]
+ref = "HEAD"
+agents = "agents"
+
+[review.sources.fork]
+ref = "WORKTREE"
+agents = "agents"
+target = true
+
+[review.sources.open-pstack]
+repo = "https://github.com/ericlitman/open-pstack.git"
+ref = "30383d5d8f5ed519fb80950d89485aaf4e782900"
+path = "plugins/pstack/skills"
+agents = "plugins/pstack/agents"
+
+[review.sources.cursor]
+repo = "https://github.com/cursor/plugins.git"
+ref = "aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb"
+path = "pstack/skills"
+agents = "pstack/agents"
+base = true
