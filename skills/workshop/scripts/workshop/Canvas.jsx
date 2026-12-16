@@ -276,7 +276,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     <Work.Provider value={props}>
       <header id="top">
         <strong>
-          <b className="mark">↗</b> {demo ? 'Design lab' : 'Working spec'}
+          <b className="mark">↗</b> {demo ? 'Design lab' : view === 'Interview' ? m.title : 'Working spec'}
         </strong>
         <div className="options">
           <button
@@ -298,7 +298,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           >
             All tools {menu ? '−' : '+'}
           </button>
-          <button className="primary" onClick={() => inspect(!review)}>
+          <button className={data.draft ? 'primary' : ''} onClick={() => inspect(!review)}>
             Review {data.draft ? 'proposal' : 'spec'}
           </button>
         </div>
@@ -359,6 +359,10 @@ export function Canvas({ context, data, download, labels, status, update, dismis
       {menu && (
         <div className="tray">
           <small>Explore the design</small>
+          <details>
+            <summary>Read the brief</summary>
+            <p>{data.brief}</p>
+          </details>
           {(demo
             ? [
                 ['Returns', ['screen', 'why', 'solve', 'compare', 'teach', 'probe', 'evidence', 'predict']],
@@ -470,7 +474,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
               <p>Reply to {update.question} · inactive in your current choices</p>
             )}
             <div className="options">
-              {changed.filter((k) => all[k]).map(jump)}
+              {view !== 'Interview' && changed.filter((k) => all[k]).map(jump)}
               {update.lost.map((x) => (
                 <span key={x}>Review lost local choice · {x}</span>
               ))}
@@ -523,14 +527,13 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           </div>
         </>
       )}
-      {!demo && (
+      {!demo && view !== 'Interview' && (
         <div className="intro">
           <small>{data.label} · Simulation</small>
           <h1>{m.title}</h1>
-          {view !== 'Interview' && <p>{m.summary}</p>}
+          <p>{m.summary}</p>
           <details>
             <summary>Review the brief</summary>
-            {view === 'Interview' && <p>{m.summary}</p>}
             <p>{data.brief}</p>
           </details>
           <div className="options">
@@ -542,7 +545,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         <p className="tray">Choose one of the directions above to open a starting view.</p>
       ) : (
         <>
-          {!(mode === 'arch' && view === 'arch') && (
+          {view !== 'Interview' && !(mode === 'arch' && view === 'arch') && (
             <div className="strip">
               <small>
                 {view === focus ? 'Suggested' : 'Exploring'} · {all[view]}

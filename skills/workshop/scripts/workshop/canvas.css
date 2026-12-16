@@ -894,32 +894,11 @@ main:has(.lab.arch) .grill {
   }
 }
 
-.interview .question-nav,
-.choice-head,
 .fork-path {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 7px;
-}
-.interview .question-nav small {
-  margin-right: auto;
-}
-.question-nav button {
-  padding: 5px 10px;
-  font-size: 13px;
-}
-.question-nav button[aria-current='step'] {
-  background: #164f45;
-  color: white;
-  border-color: #164f45;
-}
-.question-nav select {
-  flex: 1 1 135px;
-  max-width: 230px;
-  min-width: 0;
-  text-overflow: ellipsis;
-  font-size: 13px;
 }
 .interview h3 {
   margin: 17px 0 14px;
@@ -953,67 +932,6 @@ main:has(.lab.arch) .grill {
   gap: 12px;
   margin: 17px 0;
 }
-.outcome-card {
-  border-radius: 14px;
-  padding: 14px;
-  border: 1px solid #c7d6d0;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 9px;
-}
-.choice-head {
-  justify-content: space-between;
-  font-size: 13px;
-  color: #49665f;
-}
-.outcome-card.chosen {
-  box-shadow: 0 0 0 2px #165749 inset;
-  background: #f3f9f5;
-  border-color: transparent;
-}
-.outcome-card button {
-  flex: 1;
-  display: flex;
-  justify-content: space-between;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-  padding: 12px;
-  font-size: 14px;
-}
-.outcome-card strong {
-  font-size: 17px;
-  line-height: 1.25;
-}
-.outcome-card button span {
-  font-weight: 500;
-}
-.outcome-card svg {
-  width: 100%;
-  height: auto;
-  flex: none;
-  display: block;
-  min-width: 0;
-  font-size: 22px;
-}
-.interview .continue {
-  background: #153d37;
-  color: #fff;
-  border: none;
-  padding: 14px 18px;
-  display: grid;
-  width: 100%;
-  margin: 14px 0;
-  gap: 4px;
-  font-size: 16px;
-}
-.interview .continue small {
-  color: #b5dace;
-}
-.interview .continue:hover {
-  background: #21574d;
-}
 .shared-inputs {
   background: #f0f4ef;
   border-radius: 12px;
@@ -1030,41 +948,12 @@ main:has(.lab.arch) .grill {
   flex: 1 1 130px;
   margin: 0;
 }
-.interview-actions:not(:empty) {
-  margin-top: 16px;
-}
-main:has(.Interview) .intro h1 {
-  font:
-    600 22px -apple-system,
-    BlinkMacSystemFont,
-    Arial,
-    sans-serif;
-  letter-spacing: -0.6px;
-}
 .interview .tie {
   margin: 15px 0;
   padding: 14px;
   background: #f2f6f4;
   border-radius: 12px;
 }
-main:has(.Interview) .intro details {
-  margin: 8px 0;
-}
-main:has(.Interview) .strip {
-  padding: 8px 0;
-}
-@media (max-width: 950px) {
-  .outcomes.illustrated {
-    grid-template-columns: 1fr;
-  }
-  .illustrated .outcome-card {
-    padding: 10px;
-  }
-  .illustrated .outcome-card button {
-    height: auto;
-  }
-}
-
 .fork-path span:not(:first-child) {
   display: grid;
   gap: 2px;
@@ -1121,4 +1010,248 @@ main:has(.Interview) .strip {
   height: 9px;
   border-radius: 2px;
   margin: 0 2px 0 8px;
+}
+main:has(.guided) {
+  max-width: 990px;
+}
+main:has(.guided) header {
+  border: 0;
+  padding: 12px 0;
+}
+main:has(.guided) header strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+main:has(.guided) header button {
+  font-size: 13px;
+}
+.Interview:has(.guided) {
+  padding: clamp(16px, 3vw, 32px);
+  padding-bottom: 15px;
+}
+.guided .trail,
+.guided .pick,
+.guided .pager,
+.guided .recap,
+.guided .pin-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.guided .trail {
+  color: #42615a;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.guided .trail small {
+  font-size: 12px;
+}
+.guided h3 {
+  margin: 9px 0 12px;
+  font-size: clamp(25px, 3.7vw, 38px);
+  line-height: 1.08;
+}
+.guided p.setting {
+  font-size: 16px;
+  line-height: 1.38;
+  margin: 8px 0;
+}
+.guided p.stakes {
+  border-left: 3px solid #d27137;
+  margin: 12px 0 17px;
+  padding-left: 12px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #415953;
+}
+.guided .stakes b {
+  color: #9a461b;
+  margin-right: 6px;
+}
+.guided .answer-label {
+  font-size: 14px;
+  font-weight: 650;
+  margin: 12px 0 8px;
+}
+.guided .outcomes {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 8px;
+}
+.guided .answer {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  background: #fff;
+  color: #142f2c;
+  padding: 14px;
+  border-radius: 15px;
+  border: 1px solid #afc3bc;
+  box-shadow: 0 2px 2px #073a2b08;
+}
+.guided .answer:hover,
+.guided .answer:has([aria-pressed='true']) {
+  background: #eff9f3;
+  border-color: #176653;
+}
+.guided .answer:has([aria-pressed='true']) {
+  box-shadow: 0 0 0 1px #176653;
+}
+.guided .answer i {
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #89a49c;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+  font-style: normal;
+}
+.guided .answer:has([aria-pressed='true']) i {
+  color: white;
+  background: #146552;
+  border-color: #146552;
+}
+.guided .answer .pick {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 650;
+  font-size: clamp(15px, 2.35vw, 19px);
+  letter-spacing: -0.3px;
+  line-height: 1.2;
+}
+.guided .answer svg {
+  width: 100%;
+  font-size: 28px;
+  line-height: 1.05;
+  font-weight: 550;
+  border-radius: 9px;
+}
+.guided .answer .effect {
+  font-size: 15px;
+  font-weight: 450;
+  line-height: 1.32;
+}
+.guided .answer small {
+  font:
+    600 12px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #44655e;
+  margin-top: auto;
+}
+.guided .answer:has([aria-pressed='true']) small {
+  color: #096550;
+}
+.guided .other,
+.guided .more {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.guided .other textarea {
+  margin: 8px 0;
+}
+.guided .pager {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  flex-wrap: wrap;
+  padding: 13px 0;
+  background: white;
+  border-top: 1px solid #cfdbd6;
+  justify-content: space-between;
+}
+.guided .pager span {
+  flex: 1 1 110px;
+  color: #44615b;
+  font-size: 14px;
+  line-height: 1.25;
+}
+.guided .pager button {
+  padding: 12px 17px;
+  text-align: center;
+}
+.guided .more {
+  margin: 0;
+  color: #536c66;
+}
+.guided .more summary {
+  font-weight: 450;
+  color: inherit;
+  font-size: 13px;
+}
+.guided .recap {
+  padding: 16px 0;
+  border-bottom: 1px solid #c9ddd3;
+}
+.guided .recap > div {
+  flex: 1;
+}
+.guided .recap span {
+  background: #e6f5ee;
+  border-radius: 50%;
+  height: 32px;
+  width: 32px;
+  display: grid;
+  place-items: center;
+}
+.guided .recap strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  color: #115c4d;
+}
+.guided .pin-control {
+  margin: 18px 0;
+  font-size: 15px;
+}
+.guided .pin-control input {
+  height: 18px;
+  width: 18px;
+  flex: none;
+}
+.guided .shared-inputs {
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.guided .shared-inputs p,
+.guided .sweep {
+  margin: 2px 0;
+}
+.guided .tie {
+  margin: 6px 0;
+  padding: 6px 12px;
+}
+@media (max-width: 570px) {
+  .guided .outcomes {
+    grid-template-columns: 1fr;
+  }
+  .guided .answer {
+    padding: 10px;
+    gap: 6px;
+  }
+  .guided .pager span {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .guided .pager button.primary {
+    margin-left: auto;
+  }
+  .guided .pager button {
+    padding: 10px 12px;
+  }
+  .guided .pager {
+    gap: 6px;
+  }
+  .guided .answer svg {
+    max-width: 340px;
+    align-self: center;
+  }
 }

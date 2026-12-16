@@ -8,6 +8,8 @@ Use `Interview` for Decisions, `Map` for transitions, `flow` for role play, `Per
 
 For a sequence, pair each reply with its request. Show who waits, what can proceed independently and where control returns. Expand nested work when it affects the decision. Try a failure that distinguishes the alternatives. Label simulations and record what needs verification in the real system.
 
+In Decisions, show the situation and the tradeoff before the answer cards. Use a visual that explains the consequence, such as who has access or when an offer expires. The operator can choose a card or use **I'd answer differently** to propose an alternative. **Next question** follows the active choices. **Review answers** lets the operator change them before **Send answers** updates the proposal. For a step-by-step replay, use **All tools** and **Replay saved scenario**.
+
 ## Start the interview
 
 Resolve `alignment-workshop` with steps 1 and 2 of the harness adapter in the launching harness. Use one arm. If several resolve, ask which to use. For example, `alignment-workshop: claude/sonnet@medium` under `## codex` selects Claude Code. With no role or default, inherit the current provider, model and effort.

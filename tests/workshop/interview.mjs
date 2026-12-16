@@ -28,9 +28,17 @@ try {
   assert.equal(await selected(), 0)
   assert.equal(await f.locator('#Q2').count(), 0)
   assert.match(fs.readFileSync(info.spec, 'utf8'), /Proposed · Open to everyone/)
+  assert.equal(await f.getByRole('button', { name: 'Continue' }).isDisabled(), true)
+  assert.equal(await f.locator('.stakes').isVisible(), true)
+  assert.equal(await choices.locator('svg').count(), 2)
+  assert.equal(await f.getByText('Replay saved scenario').count(), 0)
+  await click('Open to everyone')
+  await click('Review answers →')
+  assert.equal(await f.locator('.recap').count(), 1)
+  await click('Change')
   await click('Keep waitlist priority')
-  await f.locator('.continue').click()
-  assert.match(await choices.innerText(), /Bo gets the wheel/)
+  await click('Next question →')
+  assert.match(await choices.innerText(), /Bo can book at 5:07/)
   assert.equal(await selected(), 0)
   await f.getByRole('button', { name: /Find a match/ }).click()
   await f.locator('.tie').waitFor()
@@ -43,7 +51,10 @@ try {
   await p.locator('#chatInput').fill('Explain the timing.')
   await p.locator('#chatInput').press('Enter')
   const question = await pendingPair
-  await f.getByRole('button', { name: /Queue both sides/ }).click()
+  await click('Review answers →')
+  assert.equal(await f.locator('.recap').count(), 2)
+  await f.getByLabel(/Save both 4:59 and 5:00/).check()
+  await click('Send answers')
   fs.writeFileSync(
     run + '/clarify.json',
     JSON.stringify({
@@ -58,17 +69,17 @@ try {
     .first()
     .waitFor()
   const listener = next()
-  await p.locator('#send').click()
   const proposal = await listener
   assert.ok(proposal.proposal && !proposal.pending, proposal.reply)
   const spec = fs.readFileSync(run + '/proposal.md', 'utf8')
   assert.match(spec, /Picked for review · Cap her offer/)
   assert.equal(spec.match(/Matches · Q2/g).length, 2)
+  await click('← Back')
   await f
     .getByText(/Matches · Q2/)
     .first()
     .waitFor()
-  await click('Honor Ana’s original deadline')
+  await click('Honor the original deadline')
   await f
     .getByText(/Changed · Q2/)
     .first()
@@ -78,9 +89,11 @@ try {
   await p.locator('#chatInput').press('Enter')
   const msg = await pending
   assert.equal(JSON.parse(msg.pending[0].focus).question, 'Q2')
-  await click('✓ Q1')
+  await click('← Back')
   await click('Open to everyone')
+  await click('Review proposal')
   await click('Queue answers')
+  await click('Review proposal')
   fs.writeFileSync(
     run + '/reply.json',
     JSON.stringify({
@@ -91,7 +104,7 @@ try {
   )
   call('reply', run + '/reply.json')
   await f.getByText(/Reply to Q2 · inactive/).waitFor()
-  assert.equal(await f.locator('.question-nav button').count(), 1)
+  assert.equal(await f.locator('#Q2').count(), 0)
   assert.equal(
     await choices.locator('button[aria-pressed=true]').getAttribute('aria-label'),
     'Open to everyone',
@@ -107,9 +120,30 @@ try {
     .waitFor()
   await p.setViewportSize({ width: 390, height: 830 })
   await click('Keep waitlist priority')
-  await click('✓ Q2')
+  await click('Next question →')
   await f.locator('#Q2').waitFor()
   assert.equal(await f.locator('body').evaluate((b) => b.scrollWidth <= b.clientWidth), true)
+  const suggestion = next()
+  await f.getByText("I'd answer differently").click()
+  await f.getByLabel('Your own answer').fill('Let Bo book only after Ana declines.')
+  await click('Ask the agent to show my alternative')
+  const idea = await suggestion
+  assert.match(idea.pending[0].prompt, /only after Ana declines/)
+  assert.equal(JSON.parse(idea.pending[0].focus).question, 'Q2')
+  fs.writeFileSync(
+    run + '/idea.json',
+    JSON.stringify({ key: idea.key, changes: [], reply: 'What counts as a decline?' }),
+  )
+  call('reply', run + '/idea.json')
+  await f
+    .getByText(/Round 5 · Review feedback/)
+    .first()
+    .waitFor()
+  await click('All tools +')
+  await click('Replay saved scenario')
+  await f.locator('#Replay').waitFor()
+  await click('Decisions')
+  await f.locator('#Q2').waitFor()
   assert.deepEqual(errors, [])
   const fixture = path.resolve(import.meta.dirname, '../../skills/workshop')
   const input = JSON.parse(fs.readFileSync(fixture + '/scripts/workshop/example.json'))

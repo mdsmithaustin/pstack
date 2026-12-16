@@ -9,9 +9,6 @@ export function Interview({ context, streaming }) {
     context
   const { qs } = active(m)
   const q = qs.find((item) => item.id === decision) || qs[0]
-  const remaining = qs.filter((item) => !item.picked && item !== q)
-  const pick =
-    remaining.find((item) => item.when.split('&').some((term) => term.startsWith(q.id + '='))) || remaining[0]
   const original = saved.questions.find((item) => item.id === q.id)
   const models = variants(m, q)
   const exp = m.experiments.find((e) => e.id === q.compare)
@@ -47,30 +44,137 @@ export function Interview({ context, streaming }) {
 
   const outcomes = q.options.map((_, i) => (exp ? views?.[i].output : rows[i] && result(rows[i])))
   const unique = distinct(outcomes, q.answer)
-  const selected = qs.filter((item) => item.picked)
-  const go = (id) => {
-    focusQuestion(id)
-    requestAnimationFrame(() => document.getElementById(id)?.focus({ preventScroll: false }))
+  const [review, showReview] = React.useState(false)
+  const [suggest, write] = React.useState({})
+  const [sent, submitted] = React.useState(null)
+  const [include, saveExample] = React.useState(false)
+  const position = qs.indexOf(q)
+  const previous = qs[position - 1]
+  const next = qs[position + 1] || qs.find((item) => item !== q && !item.picked)
+  const advance = (id) => {
+    showReview(!id)
+    saveExample(false)
+    submitted(null)
+    if (id) focusQuestion(id)
+    requestAnimationFrame(() => {
+      window.scrollTo(0, 0)
+      document.querySelector('.interview h3')?.focus({ preventScroll: true })
+    })
   }
+  const boundary = scans
+    .flatMap(({ slider, crossings, ticks }) =>
+      crossings.map(([left, right]) => ({
+        variable: slider.variable,
+        left,
+        right,
+        label: [left, right].map((n) => ticks.find((t) => t.value === n).label).join(' and '),
+        distance: Math.abs((left + right) / 2 - inputs[slider.variable]),
+      })),
+    )
+    .sort((a, b) => a.distance - b.distance)[0]
+  const complete = qs.every((item) => item.picked)
+  const pin =
+    steps && (boundary || unique) && (!exp || views) && m.cases.length <= (boundary ? 18 : 19)
+      ? {
+          question: q.id,
+          example,
+          inputs,
+          ...(boundary ? { boundary: { variable: boundary.variable, left: boundary.left } } : {}),
+        }
+      : undefined
+  const custom = suggest[q.id] || ''
+  React.useEffect(() => {
+    submitted(null)
+  }, [context.round])
+  const sendCustom = (event) => {
+    if (!custom.trim()) return
+    if (!window.lavish?.queuePrompt) return context.note('Open the live workshop to send your alternative.')
+    window.lavish.queuePrompt(
+      'For “' +
+        q.prompt +
+        '” I would answer “' +
+        custom.trim() +
+        '” Please show this as an alternative with its implications before I decide. Call out any new assumptions and leave them open for review.',
+      { element: event.currentTarget, queueKey: 'idea-' + q.id, sendNow: true },
+    )
+    submitted({ idea: custom })
+  }
+  if (review && complete)
+    return (
+      <div className="interview guided">
+        <small>{local ? 'Your draft' : 'Workshop draft'}</small>
+        <h3 tabIndex={-1}>Review your answers</h3>
+        {qs.map((item, i) => (
+          <div className="recap" key={item.id}>
+            <span>{i + 1}</span>
+            <div>
+              {item.prompt}
+              <strong>{item.options[item.answer]}</strong>
+            </div>
+            <button onClick={() => advance(item.id)}>Change</button>
+          </div>
+        ))}
+        {pin && local && (
+          <label className="pin-control">
+            <input type="checkbox" checked={include} onChange={(e) => saveExample(e.target.checked)} />
+            {boundary
+              ? 'Save both ' + boundary.label + ' to check future revisions.'
+              : 'Save this example to check future revisions.'}
+          </label>
+        )}
+        {local ? (
+          <p>Send these choices to the workshop as a proposal. You can still revise them.</p>
+        ) : (
+          <p>
+            These answers are in the workshop. Use Review proposal to keep or discard a proposed revision.
+          </p>
+        )}
+        <div className="pager">
+          <button onClick={() => advance(q.id)}>← Back</button>
+          {local && (
+            <button
+              className="primary"
+              disabled={streaming || sent?.answers}
+              onClick={(e) => {
+                queue(e, 'answers', include ? pin : undefined, true)
+                submitted({ answers: true })
+              }}
+            >
+              {sent?.answers ? 'Sending…' : 'Send answers'}
+            </button>
+          )}
+        </div>
+      </div>
+    )
   const cards = (
-    <div className={'outcomes' + (exp ? ' illustrated' : '')}>
+    <div className="outcomes" role="group" aria-label="Choose your answer">
       {q.options.map((option, i) => {
         const chosen = q.picked && i === q.answer
+        const disabled = streaming || (!!exp && !views)
         const view = views?.[i]
         const tie = outcomes.findIndex((value, j) => i !== j && value != null && value === outcomes[i])
+        const proposed = original && !original.picked && original.options[original.answer] === option
         return (
-          <div key={i} className={'outcome-card' + (chosen ? ' chosen' : '')}>
-            <div className="choice-head">
-              <small>
-                {String.fromCharCode(i + 65)}
-                {chosen
-                  ? ' · Your pick'
-                  : original && !original.picked && original.options[original.answer] === option
-                    ? ' · Proposed'
-                    : ''}
-              </small>
-              {tie >= 0 && <span>Same result as {String.fromCharCode(65 + tie)}</span>}
-            </div>
+          <div
+            key={i}
+            className="answer"
+            onClick={(e) => {
+              if (disabled || e.target.closest('.knob')) return
+              select(q.id, i)
+              saveExample(false)
+            }}
+          >
+            <button
+              type="button"
+              className="pick"
+              aria-label={option}
+              aria-describedby={'why-' + i}
+              aria-pressed={!!chosen}
+              disabled={disabled}
+            >
+              <i aria-hidden>{chosen ? '✓' : ''}</i>
+              {option}
+            </button>
             {view?.drawing.length > 0 && (
               <svg viewBox="0 0 640 190" role="group" aria-label={option + ' preview'}>
                 {view.drawing.map((shape, j) => (
@@ -78,153 +182,112 @@ export function Interview({ context, streaming }) {
                 ))}
               </svg>
             )}
-            <button
-              aria-label={option}
-              aria-describedby={'outcome-' + i}
-              aria-pressed={!!chosen}
-              disabled={streaming || (!!exp && !views)}
-              onClick={() => select(q.id, i)}
-            >
-              <strong id={'outcome-' + i}>{outcomes[i] ?? option}</strong>
-              <span>
-                {outcomes[i] != null ? option : ''} {chosen ? '✓' : '↗'}
-              </span>
-            </button>
+            <span id={'why-' + i} className="effect">
+              {outcomes[i]}
+            </span>
+            <small>
+              {chosen ? 'Your answer' : proposed ? 'Suggested' : 'Alternative'}
+              {tie >= 0 ? ' · Same result' : ''}
+            </small>
           </div>
         )
       })}
     </div>
   )
   return (
-    <div className="interview">
-      <div className="question-nav">
-        <small>
-          {selected.length} of {qs.length} picked
-        </small>
-        {qs.map((item) => (
-          <button
-            key={item.id}
-            aria-current={item === q ? 'step' : undefined}
-            title={item.prompt}
-            onClick={() => go(item.id)}
-          >
-            {item.picked ? '✓ ' : ''}
-            {item.id}
-          </button>
-        ))}
-        {qs.length > 3 && (
-          <select aria-label="Browse decisions" value={q.id} onChange={(e) => go(e.target.value)}>
-            {qs.map((item) => (
-              <option value={item.id} key={item.id}>
-                {item.id} · {item.prompt}
-              </option>
-            ))}
-          </select>
-        )}
+    <div className="interview guided">
+      <div className="trail">
+        <small>Question {position + 1} · Simulation</small>
+        {previous?.picked && <span>After “{previous.options[previous.answer]}”</span>}
       </div>
       <h3 tabIndex={-1} id={q.id}>
         {q.prompt}
       </h3>
+      {exp && !exp.sliders.length && !exp.buttons.length && <p className="setting">{exp.hint}</p>}
+      <p className="stakes">
+        <b>Why it matters</b> {q.why}
+      </p>
       {exp ? (
-        <div className="shared-inputs">
-          <p>{exp.hint}</p>
-          {scans.map(({ slider: s, ticks, crossings, partial }) => {
-            const nearest = ticks
-              .filter((t) => t.split !== null && t.split !== unique)
-              .sort(
-                (a, b) => Math.abs(a.value - inputs[s.variable]) - Math.abs(b.value - inputs[s.variable]),
-              )[0]
-            const here = ticks.reduce((best, t) =>
-              Math.abs(t.value - inputs[s.variable]) < Math.abs(best.value - inputs[s.variable]) ? t : best,
-            )
-            const boundary = crossings
-              .slice()
-              .sort(
-                (a, b) => Math.abs(a[0] + a[1] - 2 * here.value) - Math.abs(b[0] + b[1] - 2 * here.value),
-              )[0]
-            return (
-              <div key={s.variable} className="sweep">
-                <label>
-                  {s.label} <strong>{here.label}</strong>
-                  <input
-                    type="range"
-                    aria-label={s.label}
-                    aria-valuetext={here.label}
-                    min={s.min}
-                    max={s.max}
-                    step={s.step}
-                    value={inputs[s.variable]}
-                    onChange={(e) => update({ [s.variable]: e.target.valueAsNumber })}
-                  />
-                </label>
-                <div className="ribbon" aria-label={'Sampled results for ' + s.label}>
-                  {ticks.map((t) => (
-                    <button
-                      key={t.value}
-                      tabIndex={-1}
-                      className={t.split === null ? 'invalid' : t.split ? 'different' : 'tied'}
-                      aria-current={t === here ? 'true' : undefined}
-                      title={
-                        s.label +
-                        ' = ' +
-                        t.label +
-                        (t.split === null ? ' · unavailable' : t.split ? ' · distinct' : ' · tied')
-                      }
-                      onClick={() => update({ [s.variable]: t.value })}
+        (exp.sliders.length > 0 || exp.buttons.length > 0) && (
+          <div className="shared-inputs">
+            <p>{exp.hint}</p>
+            {scans.map(({ slider: s, ticks, partial }) => {
+              const nearest = ticks
+                .filter((t) => t.split !== null && t.split !== unique)
+                .sort(
+                  (a, b) => Math.abs(a.value - inputs[s.variable]) - Math.abs(b.value - inputs[s.variable]),
+                )[0]
+              const here = ticks.reduce((best, t) =>
+                Math.abs(t.value - inputs[s.variable]) < Math.abs(best.value - inputs[s.variable]) ? t : best,
+              )
+              return (
+                <div key={s.variable} className="sweep">
+                  <label>
+                    {s.label} <strong>{here.label}</strong>
+                    <input
+                      type="range"
+                      aria-label={s.label}
+                      aria-valuetext={here.label}
+                      min={s.min}
+                      max={s.max}
+                      step={s.step}
+                      value={inputs[s.variable]}
+                      onChange={(e) => update({ [s.variable]: e.target.valueAsNumber })}
                     />
-                  ))}
+                  </label>
+                  <div className="ribbon" aria-label={'Sampled results for ' + s.label}>
+                    {ticks.map((t) => (
+                      <button
+                        key={t.value}
+                        tabIndex={-1}
+                        className={t.split === null ? 'invalid' : t.split ? 'different' : 'tied'}
+                        aria-current={t === here ? 'true' : undefined}
+                        title={
+                          s.label +
+                          ' = ' +
+                          t.label +
+                          (t.split === null ? ' · unavailable' : t.split ? ' · distinct' : ' · tied')
+                        }
+                        onClick={() => update({ [s.variable]: t.value })}
+                      />
+                    ))}
+                  </div>
+                  <div className="ribbon-caption">
+                    <span>{ticks[0].label}</span>
+                    <span>
+                      {partial ? 'Nearby range · ' : ''}
+                      <i />{' '}
+                      {q.options.length === 2
+                        ? 'Different outcomes'
+                        : String.fromCharCode(65 + q.answer) + ' differs'}{' '}
+                      <i /> {q.options.length === 2 ? 'Same outcome' : 'Tied with another option'}
+                    </span>
+                    <span>{ticks.at(-1).label}</span>
+                  </div>
+                  <div className="options">
+                    {nearest && (
+                      <button className="link" onClick={() => update({ [s.variable]: nearest.value })}>
+                        {unique ? 'Find a match' : 'Find a difference'} · {nearest.label}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="ribbon-caption">
-                  <span>{ticks[0].label}</span>
-                  <span>
-                    {partial ? 'Nearby range · ' : ''}
-                    <i />{' '}
-                    {q.options.length === 2
-                      ? 'Different outcomes'
-                      : String.fromCharCode(65 + q.answer) + ' differs'}{' '}
-                    <i /> {q.options.length === 2 ? 'Same outcome' : 'Tied with another option'}
-                  </span>
-                  <span>{ticks.at(-1).label}</span>
-                </div>
-                <div className="options">
-                  {nearest && (
-                    <button className="link" onClick={() => update({ [s.variable]: nearest.value })}>
-                      {unique ? 'Find a match' : 'Find a difference'} · {nearest.label}
-                    </button>
-                  )}
-                  {boundary && q.picked && (
-                    <button
-                      disabled={streaming || m.cases.length > 18}
-                      onClick={(e) =>
-                        queue(e, 'answers', {
-                          question: q.id,
-                          example,
-                          inputs,
-                          boundary: { variable: s.variable, left: boundary[0] },
-                        })
-                      }
-                    >
-                      Queue both sides ·{' '}
-                      {boundary.map((value) => ticks.find((t) => t.value === value).label).join(' / ')}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-          <div className="options">
-            {presses.map(({ label, patch }, i) => (
-              <button key={i} onClick={() => update(patch)}>
-                {label}
-              </button>
-            ))}
-            {(!views || presses.length > 0) && (
-              <button onClick={() => update(defaults(exp))}>
-                {views ? 'Reset inputs' : 'Cannot calculate this input · Reset'}
-              </button>
-            )}
+              )
+            })}
+            <div className="options">
+              {presses.map(({ label, patch }, i) => (
+                <button key={i} onClick={() => update(patch)}>
+                  {label}
+                </button>
+              ))}
+              {(!views || presses.length > 0) && (
+                <button onClick={() => update(defaults(exp))}>
+                  {views ? 'Reset inputs' : 'Cannot calculate this input · Reset'}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )
       ) : steps ? (
         <div className="fork-path">
           <span>{m.start}</span>
@@ -248,15 +311,41 @@ export function Interview({ context, streaming }) {
           All options give the same result here · {views[0].output}
         </p>
       )}
+      <div className="answer-label">Choose your answer</div>
       {cards}
-      <details>
-        <summary>Why this matters</summary>
-        <p>{q.why}</p>
+      <details key={q.id + '-idea'} className="other">
+        <summary>I'd answer differently</summary>
+        <textarea
+          aria-label="Your own answer"
+          placeholder="What should happen instead?"
+          value={custom}
+          maxLength={800}
+          rows={2}
+          onChange={(e) => write({ ...suggest, [q.id]: e.target.value })}
+        />
+        <button disabled={!custom.trim() || sent?.idea === custom || streaming} onClick={sendCustom}>
+          {sent?.idea === custom ? 'Sent to Conversation' : 'Ask the agent to show my alternative'}
+        </button>
+      </details>
+      <div className="pager">
+        {previous && <button onClick={() => advance(previous.id)}>← Back</button>}
+        <span aria-live="polite">
+          {!q.picked
+            ? 'Select a card to continue.'
+            : next
+              ? 'Next · ' + next.prompt
+              : 'Ready to review this round.'}
+        </span>
+        <button className="primary" disabled={streaming || !q.picked} onClick={() => advance(next?.id)}>
+          {!q.picked ? 'Continue' : next ? 'Next question →' : 'Review answers →'}
+        </button>
+      </div>
+      <details key={q.id + '-info'} className="more">
+        <summary>See the rules behind this example</summary>
         {exp && <p>Input example · {m.cases[example].title}</p>}
         {formula && (
           <code>
-            {formula.name} = {formula.expression} ·{' '}
-            {views.map((v) => String(v.values[formula.name])).join(' / ')}
+            {formula.name} = {formula.expression}
           </code>
         )}
         <ul>
@@ -266,39 +355,12 @@ export function Interview({ context, streaming }) {
               <li key={i}>{e.text || edgeText(e)}</li>
             ))}
         </ul>
+        {local && <button onClick={reset}>Reset local answers</button>}
       </details>
-      {q.picked && pick && (
-        <button className="continue" onClick={() => go(pick.id)}>
-          <small>Next · {pick.id}</small>
-          <b>{pick.prompt} →</b>
-        </button>
-      )}
-      <div className="options interview-actions">
-        {local && (
-          <button className="primary" disabled={streaming} onClick={(e) => queue(e, 'answers')}>
-            Queue answers
-          </button>
-        )}
-        {q.picked && steps && unique && (!exp || views) && (
-          <button
-            disabled={streaming || m.cases.length >= 20}
-            onClick={(e) => queue(e, 'answers', { question: q.id, example, inputs })}
-          >
-            Queue with example
-          </button>
-        )}
-        {local && (
-          <button className="link" onClick={reset}>
-            Reset
-          </button>
-        )}
-      </div>
       {m.cases
         .filter((c) => c.probe?.question === q.id)
         .map((c, i) => (
-          <p className="hint" key={i}>
-            {probeSummary(m, c)}
-          </p>
+          <p key={i}>{probeSummary(m, c)}</p>
         ))}
     </div>
   )

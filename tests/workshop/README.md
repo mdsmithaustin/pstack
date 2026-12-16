@@ -6,7 +6,9 @@ Use `node skills/workshop/scripts/workshop.mjs open /path/to/new-session tests/w
 
 ## Visual interview
 
-Open `tests/workshop/waitlist.json` with the launcher. Choose **Keep waitlist priority** and follow the next question. Move the offer between 4:59 and 5:00. The strip shows times that give Bo different outcomes. Pick **Cap her offer at 5:05**, queue both sides, and send. Revisit the first decision. An inactive check needs review.
+Open `tests/workshop/waitlist.json` with the launcher. Choose **Keep waitlist priority** and **Next question**. Move the offer between 4:59 and 5:00. The strip shows times that give Bo different outcomes. Pick **Cap her offer at 5:05**, select **Review answers**, check **Save both** and choose **Send answers**. Use **Change** to revisit the first decision. An inactive check needs review.
+
+**Open to everyone** leads straight to review. **I'd answer differently** sends a proposed alternative to the listener for consideration. The operator can still change the answer. Find **Replay saved scenario** under **All tools**.
 
 Without a comparison experiment the interview searches for the shortest sequence that changes state, permission or event. It cannot infer missing rules. A comparison with three or four options can yield a tie for a particular choice.
 

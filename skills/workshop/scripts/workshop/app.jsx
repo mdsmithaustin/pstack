@@ -26,7 +26,7 @@ const use = () => useContext(C)
 const drawing = document.getElementById('drawing')
 const titles = {
   Interview: 'Decisions',
-  Replay: 'Run the example',
+  Replay: 'Replay saved scenario',
   Records: 'Record & messages',
   Map: 'State diagram',
   Work: 'Handoff',
@@ -40,6 +40,7 @@ function Replay() {
   const { m, rows, example, choose, delta, local } = use()
   return (
     <>
+      <p>Trace the steps using the current rules. To answer a question, return to Decisions.</p>
       <label className="line">
         Example
         <select value={example} onChange={(e) => choose(+e.target.value)}>
@@ -397,7 +398,7 @@ function App() {
       choose(m.cases.findIndex((c) => diff.includes(c.title)))
     set(next)
   }
-  function queue(e, command, pin) {
+  function queue(e, command, pin, sendNow = false) {
     if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
     const message =
       command === 'answers'
@@ -414,6 +415,7 @@ function App() {
         (pin ? ' · Save ' + pin.question + (pin.boundary ? ' boundary' : ' example') : ''),
       {
         element: e.currentTarget,
+        sendNow,
         queueKey: 'workshop-decision',
         data: {
           key: d.key,
@@ -424,7 +426,11 @@ function App() {
         },
       },
     )
-    note('Queued in Conversation. Click Send to Agent to submit.')
+    note(
+      sendNow
+        ? 'Sending your answers. Check Conversation for the receipt.'
+        : 'Queued in Conversation. Click Send to Agent to submit.',
+    )
   }
   function download() {
     const text = markdown(m, local ? 'Local preview' : d.label, d.brief, d.log)
@@ -441,6 +447,7 @@ function App() {
         saved,
         set,
         revision: d.key,
+        round: d.rounds.length,
         decision,
         focusQuestion,
         rows,
