@@ -33,7 +33,7 @@ In a script command, replace `<installed skills root>` with the absolute path of
 
 - Any token written as `%<tool>` refers to a tool below. Use your session's own tool for it, whatever it is called. Before you decide you have none, search your harness's tool list by what the tool does, not by the token's name.
 - `%worklist` is an ordered list in your session's task, todo or plan tool. Update it on each change, with one item active. Complete a skipped item with `skipped: <reason>` in its text. Only with no such tool, post a numbered list in your reply.
-- `%loop` is a prompt your session runs again on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply and give the time of the next run.
+- `%loop` is a prompt your session runs again at a set time, on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply. Give a next run time only when an existing schedule confirms it.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
 # Spawn Agents, SubAgents and Delegation
@@ -41,7 +41,7 @@ In a script command, replace `<installed skills root>` with the absolute path of
 - Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn. The role decides the model, and its definition decides the provider unless the token pins one.
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 - When a brief holds a token or a markdown link, open the brief with: Before continuing, read `<this file's full path>` fully and apply it.
-- When your session lists no agent named `<agent-name>`, spawn the default agent and open its brief with the body of `<agent-name>.md`, the text below its front matter, from the `agents` folder beside the installed skills root, and give that file's full path so its links resolve.
+- When your session lists no agent named `<agent-name>`, spawn the default agent. After the adapter read line, if required, put the body of `<agent-name>.md`, the text below its front matter, from the `agents` folder beside the installed skills root, and give that file's full path so its links resolve.
 - For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. If only the brief limits writes, say in your final reply that the tool did not enforce read-only access. If you cannot verify enforcement, say so.
 
 **Steps:**
@@ -54,19 +54,20 @@ Read the project's `.agents/anyharness-models.md` and the user's `~/.agents/anyh
 
 In the project file, then the user file, find your harness's section (`## claude-code`, `## codex`, `## grok`, `## fx`, `## hermes`, `## pi`) and the `<role>:` line in it. With no section for your harness, use the lines above the first section. With no line for the role, use `default:`, and with no `default:`, `inherit-parent`.
 
-A line holds one or more arms, comma separated: `<model>@<effort>`, or `<provider>/<model>@<effort>` to run on another provider. The text before the first slash is always the provider, so a model whose own name contains a slash is written with its provider in front. `inherit-parent` is your session's own provider, model and effort.
+A line holds one or more comma-separated arms. Use `<model>@<effort>` on the current provider or `<provider>/<model>@<effort>` to name a provider. Only the provider form can omit `@<effort>`. For `<provider>/<model>`, pass no effort argument and let the tool or command use its default. The text before the first slash is always the provider, so a model whose own name contains a slash is written with its provider in front. `inherit-parent` is your session's own provider, model and effort.
 
 ## 3. Spawn procedure
 
-To spawn a defined `arm` use its <provider>, <model> and <effort> with the first matching mechanism:
+On Hermes, whenever you use `delegate_task`, pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task. If the exact option is missing or rejected as unknown, use the first available command for that same arm, checking step 2 before step 3. Keep an omitted effort omitted. If no command can run that arm, report it as pending.
+
+To spawn a defined `arm` use its <provider>, <model> and any specified <effort> with the first matching mechanism:
 
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
    - Pass the arm's model and any specified effort explicitly, even when the tool offers defaults for the named agent.
-   - Claude Code: pass `model` and `effort` as separate arguments on the spawn call. An effort written only in the brief leaves the `effort` argument unset.
-   - Codex: start each delegate with `fork_turns="none"`. Inheriting the conversation also inherits your model and effort. Set `model` and `reasoning_effort` from the arm. Pass `<agent-name>` as `agent_type`, the full brief as `message`, and a distinct `task_name`.
+   - Claude Code: pass `model` on the spawn call. When the arm specifies an effort, pass it as the separate `effort` argument. An effort written only in the brief leaves the `effort` argument unset.
+   - Codex: start each delegate with `fork_turns="none"`. Inheriting the conversation also inherits your model and effort. Set `model` from the arm. Set `reasoning_effort` when the arm specifies an effort. Pass `<agent-name>` as `agent_type`, the full brief as `message`, and a distinct `task_name`.
    - fx: call `subagent` with `action="message"`, a distinct `agent` name for each new delegate, and the full brief as `message`.
    - Grok: its tool takes neither. For your session's own model pass the agent type `anyharness-<effort>`, and for any other run the `grok` command under **Subprocess lines**.
-   - Hermes: pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task in `delegate_task`.
 2. Your harness connects to several providers (fx, hermes, pi) and has this one configured → stay in your harness and pass <provider> as the model provider: its native delegation tool when that takes a provider, otherwise its own command under **Subprocess lines**.
    - fx: A model returned by `fx config get models.<provider>` confirms the provider is configured.
 3. <provider> matches a CLI on this machine (`claude`, `codex`, `grok`) → run that CLI as a subprocess with its command under **Subprocess lines**.
@@ -78,15 +79,15 @@ When the arm's provider is neither configured in your harness nor a CLI on this 
 
 ```sh
 # claude
-claude -p "$PROMPT" --model <model> --effort <effort> --permission-mode bypassPermissions [--agent <agent-name>] < /dev/null
+claude -p "$PROMPT" --model <model> [--effort <effort>] --permission-mode bypassPermissions [--agent <agent-name>] < /dev/null
 # codex
-codex exec --skip-git-repo-check -m <model> -c model_reasoning_effort=<effort> -s workspace-write "$PROMPT" < /dev/null
+codex exec --skip-git-repo-check -m <model> [-c model_reasoning_effort=<effort>] -s workspace-write "$PROMPT" < /dev/null
 # grok
-grok -p "$PROMPT" -m <model> --effort <effort> --always-approve [--agent <agent-name>] < /dev/null
+grok -p "$PROMPT" -m <model> [--effort <effort>] --always-approve [--agent <agent-name>] < /dev/null
 # fx, for any provider it connects to
-fx ask --provider <provider> --model <model> --effort <effort> --auto --no-save -- "$PROMPT" < /dev/null
+fx ask --provider <provider> --model <model> [--effort <effort>] --auto --no-save -- "$PROMPT" < /dev/null
 # pi, for any provider it connects to
 pi -p --no-session --provider <provider> --model <model> [--thinking <effort>] "$PROMPT" < /dev/null
 # hermes, for any provider it connects to
-hermes -z "$PROMPT" --provider <provider> -m <model> --reasoning <effort> --yolo < /dev/null
+hermes -z "$PROMPT" --provider <provider> -m <model> [--reasoning <effort>] --yolo < /dev/null
 ```

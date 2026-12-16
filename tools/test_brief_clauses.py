@@ -43,8 +43,9 @@ class BriefClauses(unittest.TestCase):
         for arguments in (("--source", "t.md"), ("--source", "t.md", "--no-commits")):
             with self.subTest(arguments=arguments):
                 text = clauses(*arguments)[1]
-                pointer = f"- Read `{worker}` before anything else."
-                self.assertIn(pointer, text)
+                pointer = f"- Read `{worker}` before starting the task."
+                self.assertEqual(text.count(pointer), 1)
+                self.assertNotIn("before anything else", text)
                 self.assertLess(text.index("Read the missing part before you act."), text.index(pointer))
                 self.assertLess(text.index(pointer), text.index("Read the original task in full"))
 

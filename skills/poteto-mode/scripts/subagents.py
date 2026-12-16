@@ -286,7 +286,7 @@ CLEANUP = {
 def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = list(READ_RULE_PREAMBLE)
-    lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before anything else. It holds the operator's rules for every started agent.")
+    lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before starting the task. It holds the operator's rules for every started agent.")
     if args.source:
         source = f"Read the original task in full before any work: {args.source}. It is the source."
     else:

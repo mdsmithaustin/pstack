@@ -1,6 +1,6 @@
 This page is for an agent that another agent started. You work for the operator. The operator is the person this whole run works for, not the agent that wrote your brief. These rules hold for every task even where your brief does not repeat them. Your brief overrides one only when it says so in so many words.
 
-- If you start an agent, the first line of its brief is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of the folder that holds this file.
+- If you start an agent, tell it once in its brief to read this file before starting the task. Use the absolute path your brief gave you. The clauses printed by `subagents.py` already carry that instruction.
 - The bar is your brief and any playbook it tells you to run, including that playbook's independent scrutiny. Add no check, gate, sign-off, or review round above it.
 - With no bar stated, the change must be no worse than its base and pass its own tests.
 - Hold or block only for a failing run at this head or a bug a user would hit. Report a problem the base already has in one line.

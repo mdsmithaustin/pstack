@@ -24,7 +24,7 @@ Before assigning a writer or reviewer a work location, follow [isolation](isolat
 
 **Pass the source, not a summary.** Pass an existing source file as `--source`. For conversation-only text, if a read-only task forbids file changes, omit `--source` and quote the text verbatim in the brief. Otherwise save that text verbatim to `.audit/<task-slug>/source.md` and pass it as `--source`. Put your notes after the source, each rule or test marked `quoted` with its sentence, `current behavior` with its file or test, or `inferred`.
 
-Start each brief with the clauses the command below prints. Pass `--failing-test-first` when a Bug fix delegate lands the reproducer before the repair. Then add scope and judgment.
+Begin the brief with the adapter read line and the fallback agent body when the adapter calls for them, in that order. Give the clauses the command below prints next, then state the user's goal. Pass `--failing-test-first` when a Bug fix delegate lands the reproducer before the repair. Then add scope and judgment.
 
 ```sh
 python3 "<installed skills root>/poteto-mode/scripts/subagents.py" clauses --source <file>
