@@ -42,7 +42,7 @@ In a script command, replace `<installed skills root>` with the absolute path of
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 - When a brief holds a token or a markdown link, open the brief with: Before continuing, read `<this file's full path>` fully and apply it.
 - When your session lists no agent named `<agent-name>`, spawn the default agent and open its brief with the body of `<agent-name>.md`, the text below its front matter, from the `agents` folder beside the installed skills root, and give that file's full path so its links resolve.
-- For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. Where it cannot, say in your reply that the delegate's access was not restricted.
+- For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. If only the brief limits writes, say in your final reply that the tool did not enforce read-only access. If you cannot verify enforcement, say so.
 
 **Steps:**
 
@@ -62,6 +62,7 @@ To spawn a defined `arm` use its <provider>, <model> and <effort> with the first
 
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
    - Pass the arm's model and any specified effort explicitly, even when the tool offers defaults for the named agent.
+   - Claude Code: pass `model` and `effort` as separate arguments on the spawn call. An effort written only in the brief leaves the `effort` argument unset.
    - Codex: start each delegate with `fork_turns="none"`. Inheriting the conversation also inherits your model and effort. Set `model` and `reasoning_effort` from the arm. Pass `<agent-name>` as `agent_type`, the full brief as `message`, and a distinct `task_name`.
    - fx: call `subagent` with `action="message"`, a distinct `agent` name for each new delegate, and the full brief as `message`.
    - Grok: its tool takes neither. For your session's own model pass the agent type `anyharness-<effort>`, and for any other run the `grok` command under **Subprocess lines**.

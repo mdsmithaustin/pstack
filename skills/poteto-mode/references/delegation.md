@@ -7,7 +7,7 @@ This page is for the agent that delegates. The agent it starts follows `worker.m
 - A trivial edit, meaning one edit to one file with no new logic to work through, such as a one-line change whose test you already wrote.
 - Higher-priority instructions or actual tool limits that prevent the spawn. Own the diff, keep the independent review a delegate's diff would get, and record the prohibition or limit.
 
-Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself unless a playbook lets you delegate the reading. The models file picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn. Keep a reviewer on a model at or above your own tier.
+Spawn any other delegate when separate ownership advances independent work or resolves a named uncertainty. Otherwise do that work yourself unless a playbook lets you delegate the reading. The models file picks a delegate's model and effort. It never decides whether to delegate. Record the reason for each spawn.
 
 Carry the run's attended or unattended state into each brief. When you are unsure which it is, read [unattended runs](unattended.md). The delegate takes that state from its brief, not its own tools.
 

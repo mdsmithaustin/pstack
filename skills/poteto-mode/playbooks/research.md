@@ -2,7 +2,7 @@
 
 **You own the decision's evidence.** Use for external, domain, or dependency questions whose answer informs a decision. For current code behavior, use [Investigation](investigation.md). For historical motivation, run $why. No PR for the research answer itself.
 
-When another playbook's step runs this, return the evidence and its limits to that playbook and leave the decision and implementation to it.
+When another playbook's step runs this, record the evidence and its limits on that step's existing worklist item. Add no worklist items for the Research steps below. Leave the decision and implementation to the calling playbook.
 
 1. **Framed.** The question, the freshness it needs, the evidence that would answer it, and the stopping point are written down. Answer a single lookup directly. Only when separate readers would help, use $swarm to split independent domains.
 2. **Sourced.** Every material claim cites a primary source at the place it appears, with its version, date, and conditions. When the user asks for an independent reading, spawn @trail-reviewer@trail-reviewer for it, with a brief that starts with the [delegation](../references/delegation.md) clauses plus `--read-only`. Read primary sources before relying on summaries. Check the relevant version, date, and conditions. State limits that could change the decision. Count independent observations, not pages that repeat one origin.
