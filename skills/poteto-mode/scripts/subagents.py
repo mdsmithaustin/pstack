@@ -291,25 +291,33 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
         source = f"Read the original task in full before any work: {args.source}. It is the source."
     else:
         source = "Read the original task quoted in this brief in full before any work."
-    source += " Notes after it are the lead's reading, each marked quoted, current behavior, or inferred."
-    if not args.read_only:
+    builder = not (args.read_only or args.rows_review)
+    if not args.rows_review:
+        source += " Notes after it are the lead's reading, each marked quoted, current behavior, or inferred."
+    if builder:
         source += (" Build what you can trace to the source or to the file a mark names. "
                    "Report what you cannot trace with the work. Stop without building only when it decides what to build.")
     lines.append(source)
-    rows, spec_rows = getattr(args, "rows", None), skills_root / "poteto-mode/references/spec-rows.md"
-    if rows:
-        lines.append(f"Read `{spec_rows}` in full before any code or test, then build from the rows file `{rows}` as its Build from rows section says.")
-    if getattr(args, "rows_review", False):
+    spec_rows = skills_root / "poteto-mode/references/spec-rows.md"
+    if args.rows:
+        lines.append(f"Read `{spec_rows}` in full before any code or test, then build from the rows file `{args.rows}` as its Build from rows section says.")
+    elif args.rows_review:
         lines.append(f"Read `{spec_rows}` in full before any other work, then write your rows as its Second reading section says. "
                      "Open no rows file but your own.")
     if args.unattended:
         lines.append("This run is unattended. Do not wait for a human reply. Say so in every brief you write.")
     else:
         lines.append("This run is attended.")
-    if args.read_only:
+    closing = CLAUSES_CLOSING
+    if args.rows_review:
+        lines.append("Use the spec alone. Write only the rows file this brief names. Leave implementation and tests to the builder.")
+        closing = "Return your rows file's path and any blocker."
+    elif args.read_only:
         lines.append("If the brief names no report file, create or change no files. "
                      "Otherwise write only the named report in the project and put any other files you create in a temp folder outside it.")
         lines.append("Quote the text you rely on with its file and line. Mark anything you did not open or run as unverified.")
+        closing = ("When the brief names a report file, return its path and a one-line answer. "
+                   "Otherwise return your findings and evidence in a message.")
     elif args.no_commits:
         lines.append("Do not commit. Return the uncommitted diff so the lead can run the commit checks.")
     else:
@@ -324,14 +332,10 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
         else:
             lines.append("Commit the tests with the code that passes them.")
-    if not args.read_only:
+    if builder:
         lines.append("Push a branch or open a PR only when a later line of this brief says to.")
     lines.append("Carry every line above into nested delegates, replacement owners, and fix rounds.")
-    if args.read_only:
-        lines.append("When the brief names a report file, return its path and a one-line answer. "
-                     "Otherwise return your findings and evidence in a message.")
-    else:
-        lines.append(CLAUSES_CLOSING)
+    lines.append(closing)
     return "\n".join(f"- {line}" for line in lines) + "\n"
 
 
@@ -363,6 +367,8 @@ def main() -> int:
     if args.command == "clauses":
         if not args.source and not args.read_only:
             clauses.error("--source is required unless --read-only is set")
+        if args.rows_review and (args.branch is not None or args.failing_test_first or args.cleanup == "push"):
+            clauses.error("--rows-review cannot be combined with --branch, --failing-test-first or --cleanup push")
         sys.stdout.write(render_clauses(args, skills_root))
         return 0
     destination = None
