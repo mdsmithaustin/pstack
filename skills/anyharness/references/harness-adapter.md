@@ -63,6 +63,7 @@ To spawn a defined `arm` use its <provider>, <model> and <effort> with the first
 1. The arm names no provider, or names the one your session is already on → your harness's native subagent or delegation tool, whatever it is called. One invocation per arm, concurrently in background where possible.
    - Pass the arm's model and effort in the call.
    - Codex: pass `<agent-name>` as `agent_type`, the brief as `message`, the arm's model and effort as `model` and `reasoning_effort`, and set `fork_turns` to `none`. Give each task its own `task_name`.
+   - fx: call `subagent` with `action="message"`, a distinct `agent` name for each new delegate, and the full brief as `message`.
    - Grok: its tool takes neither. For your session's own model pass the agent type `anyharness-<effort>`, and for any other run the `grok` command under **Subprocess lines**.
    - Hermes: pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task in `delegate_task`.
 2. Your harness connects to several providers (fx, hermes, pi) and has this one configured → stay in your harness and pass <provider> as the model provider: its native delegation tool when that takes a provider, otherwise its own command under **Subprocess lines**.
