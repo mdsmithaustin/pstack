@@ -42,7 +42,7 @@ In a script command, replace `<installed skills root>` with the absolute path of
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
 - When a brief holds a token or a markdown link, open the brief with: Before continuing, read `<this file's full path>` fully and apply it.
 - When your session lists no agent named `<agent-name>`, spawn the default agent. After the adapter read line, if required, put the body of `<agent-name>.md`, the text below its front matter, from the `agents` folder beside the installed skills root, and give that file's full path so its links resolve.
-- For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. If only the brief limits writes, say in your final reply that the tool did not enforce read-only access. If you cannot verify enforcement, say so.
+- For a read-only spawn, the brief carries the rule. Enforce it too where your spawn mechanism can without removing a tool the delegate needs: a read-only option on your subagent tool, `-s read-only` on the codex command, `--permission-mode plan` on the claude command. If only the brief limits writes, your final reply says `The tool did not enforce read-only access.` If you cannot verify enforcement, it says `Read-only enforcement was not verified.` instead. At the spawn, add the sentence that applies to the worklist's final item when a worklist exists.
 
 **Steps:**
 
