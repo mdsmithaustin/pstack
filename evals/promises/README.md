@@ -73,6 +73,8 @@ Claude's `NativeFilesystem` tests skip off macOS or without `sandbox-exec`. `Nat
 
 ## Run live cases
 
+The [Any Harness comparison](results/2026-12-17-anyharness.md) covers investigation, conditional checklists, Feature, follow-ups after compaction and delegate selection on Codex and Claude Code.
+
 ```sh
 python3 evals/promises/live.py run --harness <claude-code|codex|hermes|grok> --case <id> [--case <id>...] [--model <m> --effort <e>] [--workspace-models] --out <dir>
 python3 evals/promises/live.py report <dir> --upstream-ref upstream/main
