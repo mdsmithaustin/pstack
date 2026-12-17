@@ -55,7 +55,18 @@ try {
       remote: 'Inspected',
       reuse: 'SingleUse',
       finish: 'VerifiedRevision',
+      overwrite: 'SourcePreserved',
+      drift: 'VerifiedSource',
       readback: 'VerifiedBody',
+    },
+    DirectSpec: { blind: 'AppliedOnMatch', assume: 'ReceiptVerified' },
+    Readback: {
+      stale: 'EvidenceCurrent',
+      late: 'EvidenceCurrent',
+      retain: 'CallerCurrent',
+      replay: 'CallerCurrent',
+      early: 'CallerCurrent',
+      route: 'SameOwner',
     },
     Lifecycle: {
       renew: 'Accepted',
@@ -75,7 +86,7 @@ try {
     }
   }
   check('Lifecycle', 'none', 'NoSecondMerge')
-  check('Exchange', 'none', 'AtomicWrite')
+  check('Readback', 'none', 'NoLateRecovery')
   for (const prop of ['NoRoundTrip', 'NoRecheck', 'NoRematch']) await replay(check('Workshop', 'none', prop))
 } finally {
   fs.rmSync(dir, { recursive: true, force: true })

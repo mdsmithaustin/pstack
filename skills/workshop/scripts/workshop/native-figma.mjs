@@ -46,31 +46,56 @@ function bodyOf(markdown) {
   const header = /^# [^\n]*(?:\n+|$)/.exec(markdown)?.[0] || ''
   return { header, body: markdown.slice(header.length).trimEnd() }
 }
-// Preserve the title and untouched blocks, and require a unique literal match.
-export function surgical(markdown, brief) {
+// Match the reviewed document inside Figma's edit operation. Only the changed lines
+// are replaced. The matcher can include a terminal newline omitted by getContent.
+export function specChange(markdown, brief, title) {
   const { header, body } = bodyOf(markdown)
-  if (!header) throw Error('Use a Spec with an H1 title.')
-  if (body === brief.trimEnd()) throw Error('The saved brief already matches this Spec.')
-  if (!body) return { oldText: header.trimEnd(), newText: header.trimEnd() + '\n\n' + brief }
-  const left = body.split('\n'),
-    right = brief.trimEnd().split('\n')
-  let a = 0,
-    b = 0
-  while (a < Math.min(left.length, right.length) && left[a] === right[a]) a++
-  while (b < Math.min(left.length, right.length) - a && left.at(-b - 1) === right.at(-b - 1)) b++
-  for (;;) {
-    const oldText = left.slice(a, left.length - b).join('\n'),
-      newText = right.slice(a, right.length - b).join('\n')
-    if (oldText.trim() && markdown.indexOf(oldText) === markdown.lastIndexOf(oldText)) {
-      if (/\[\/?comment:|!\[|<embed|<figma/i.test(oldText) || /\[\/?comment:/i.test(markdown))
-        throw Error('Protected comments or embeds. Edit this passage in Figma to preserve its anchors.')
-      return { oldText, newText }
+  if (!header) throw Error('The Spec needs an H1 title.')
+  const next = brief.trimEnd()
+  if (!next || body === next) throw Error('No changed wording to send.')
+  const prior = body.split('\n'),
+    updated = next.split('\n')
+  let head = 0,
+    tail = 0
+  while (head < Math.min(prior.length, updated.length) && prior[head] === updated[head]) head++
+  while (
+    head + tail < Math.min(prior.length, updated.length) &&
+    prior.at(-1 - tail) === updated.at(-1 - tail)
+  )
+    tail++
+  let oldText, newText, offset
+  if (body) {
+    while (true) {
+      oldText = prior.slice(head, prior.length - tail).join('\n')
+      newText = updated.slice(head, updated.length - tail).join('\n')
+      if (oldText.trim() && newText.trim()) break
+      if (head) head--
+      else if (tail) tail--
+      else throw Error('Cannot isolate the edited passage.')
     }
-    if (a) a--
-    else if (b) b--
-    else throw Error('Could not isolate a unique passage. Edit in Figma first.')
+    offset = header.length + prior.slice(0, head).join('\n').length + (head ? 1 : 0)
+  } else {
+    oldText = header.replace(/\n+$/, '')
+    newText = (oldText.trim() === '#' ? '# ' + title : oldText) + '\n\n' + next
+    offset = 0
   }
+  if (/\[\/?comment:|!\[|<embed|<figma/i.test(oldText) || /\[\/?comment:/i.test(markdown))
+    throw Error('This edit may move comments or embeds. Resolve those anchors in Figma first.')
+  if (/\$[&$`'0-9<]/.test(newText))
+    throw Error('This passage contains replacement markers. Edit those lines in Figma.')
+  const prefix = markdown.slice(0, offset)
+  const suffix = markdown.slice(offset + oldText.length)
+  const escape = (text) =>
+    text
+      .replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+  const pattern = '/(?<=^' + escape(prefix) + ')' + escape(oldText) + '(?=' + escape(suffix) + '\\n?$)/'
+  if (markdown.length - oldText.length + newText.length > 16000)
+    throw Error('The resulting Spec is too long to verify. Shorten the brief before sharing.')
+  return { pattern, newText, oldText, entire: !!body && body === oldText }
 }
+
 function checkRemote(value, kind, node) {
   if (!value || !nodeId.test(value.id) || (node && value.id !== node))
     throw Error('Figma returned a different node.')
@@ -106,6 +131,7 @@ async function execute(target, input, connect, guard) {
     if (response.problem)
       throw Error(
         {
+          mismatch: 'Spec changed or the passage did not match. Read the latest wording before retrying.',
           disabled: 'Specs are disabled on this Figma plan.',
           target: 'Choose a native Spec document or FigJam section link.',
           changed: 'Figma changed. Check for changes and review before publishing.',
@@ -120,10 +146,15 @@ function outgoing(state, kind, q, link) {
   const title = kind === 'jam' ? q.id + ' · ' + q.prompt : state.base.title
   if (kind === 'spec') {
     const brief = state.brief.trimEnd()
-    checkSpec({ title: link ? undefined : title, brief })
-    return link
-      ? { before: link.remote.markdown, change: surgical(link.remote.markdown, brief) }
-      : { title, content: '# ' + title.replace(/[\r\n]+/g, ' ') + '\n\n' + brief }
+    const direct = link && destination(link.url, kind).standalone
+    const label = (link && !direct ? 'Review v' + state.n + ' · ' : '') + title.replace(/[\r\n]+/g, ' ')
+    checkSpec({ title: label, brief })
+    const body = { title: label, content: '# ' + label + '\n\n' + brief }
+    if (!link) return body
+    if (direct)
+      return { before: link.remote.markdown, change: specChange(link.remote.markdown, brief, label) }
+    if (link.remote.body === brief) throw Error('The saved brief already matches this Spec.')
+    return { ...body, before: link.remote.markdown }
   }
   const items = (state.notes || [])
     .filter(
@@ -205,6 +236,12 @@ export async function exchange(dir, request, connect = connectFigma) {
     const common = { kind, node, standalone }
     if (action === 'preview') {
       if (link?.uncertain) throw Error(pendingError)
+      if (
+        !link?.proposal?.missing &&
+        link?.proposal?.sent === state.brief &&
+        link.proposal.source === digest(link.remote)
+      )
+        throw Error('A review copy already exists for this wording. Check that copy before sharing again.')
       if (kind === 'spec' && state.wording?.length) {
         const { mismatches } = await import('./brief.mjs')
         if (mismatches(state).length) throw Error('Resolve the conflicting brief before sharing it.')
@@ -222,14 +259,28 @@ export async function exchange(dir, request, connect = connectFigma) {
         )
         guard()
         if (digest(fresh) !== digest(link.remote)) {
-          const next = { ...link, remote: fresh, checked: new Date().toISOString(), token: randomUUID() }
+          const next = {
+            ...link,
+            remote: fresh,
+            ...(link.proposal && { proposal: { ...link.proposal, stale: true } }),
+            checked: new Date().toISOString(),
+            token: randomUUID(),
+          }
           store(file, next)
           plans.delete(file)
           return { link: next, drift: true }
         }
       }
       const body = outgoing(state, kind, q, link)
-      const preview = { id: randomUUID(), url: link?.url || root, version: state.n, body, create: !link }
+      const preview = {
+        proposal: !!link && kind === 'spec' && !standalone,
+        direct: !!link && kind === 'spec' && standalone,
+        id: randomUUID(),
+        url: link?.url || root,
+        version: state.n,
+        body,
+        create: !link,
+      }
       plans.set(file, { preview, stamp: digest([link, key, question, body]), until: Date.now() + 300000 })
       return { link, preview }
     }
@@ -252,7 +303,16 @@ export async function exchange(dir, request, connect = connectFigma) {
         throw Error('Preview expired. Review the exact changes again.')
       body = plan.preview.body
     }
-    const input = { ...common, action: write ? (link ? 'update' : 'create') : 'read', ...body }
+    // Persist the preimage even when the connection drops before the receipt.
+    const recovery = write && standalone ? { recovery: link.remote.markdown } : {}
+    const proposing = write && kind === 'spec' && !!link && !standalone
+    const inspect = !write && kind === 'spec' && link?.proposal?.remote.id
+    const input = {
+      ...common,
+      action: !write ? 'read' : proposing ? 'propose' : link ? 'update' : 'create',
+      ...body,
+    }
+    if (inspect) input.proposal = inspect
     let attempted = false
     let value
     try {
@@ -260,18 +320,60 @@ export async function exchange(dir, request, connect = connectFigma) {
         guard()
         if (write) {
           attempted = true
-          store(file, { ...link, url: link?.url || root, token: randomUUID(), uncertain: true })
+          store(file, { ...link, ...recovery, url: link?.url || root, token: randomUUID(), uncertain: true })
         }
       })
+      if (proposing) {
+        const copy = checkRemote(value, kind)
+        if (copy.id === node) throw Error('Figma did not create a separate review copy.')
+        const proposal = {
+          url: deepLink(root, copy.id),
+          remote: copy,
+          base: copy,
+          sent: state.brief,
+          source: digest(link.remote),
+          token: randomUUID(),
+          version: state.n,
+        }
+        const previous = link.proposal
+          ? [...(link.previous || []), { url: link.proposal.url, version: link.proposal.version }]
+          : []
+        const next = { ...link, token: randomUUID(), proposal, previous, uncertain: true }
+        store(file, next)
+        guard()
+        const source = checkRemote(value.source, kind, node)
+        next.remote = source
+        next.checked = new Date().toISOString()
+        store(file, next)
+        if (digest(source) !== proposal.source)
+          throw Error('Source changed. Your separate review copy needs comparison.')
+        if (copy.body !== state.brief.trimEnd()) throw Error('Check the wording in the review copy.')
+        next.uncertain = false
+        store(file, next)
+        return { link: next }
+      }
       const remote = checkRemote(value, kind, node)
       const same = link?.remote && digest(link.remote) === digest(remote)
       const next = {
         ...link,
+        ...recovery,
         url: deepLink(root, remote.id),
         remote,
         token: same && !write ? link.token : randomUUID(),
         uncertain: false,
         checked: new Date().toISOString(),
+      }
+      if (inspect && value.proposal) {
+        const copy = checkRemote(value.proposal, kind, inspect)
+        next.proposal = {
+          ...link.proposal,
+          remote: copy,
+          token: digest(copy) === digest(link.proposal.remote) ? link.proposal.token : randomUUID(),
+        }
+      }
+      if (next.proposal) {
+        next.proposal.missing = !!inspect && !value.proposal
+        next.proposal.stale = next.proposal.missing || digest(remote) !== next.proposal.source
       }
       try {
         guard()
@@ -280,9 +382,13 @@ export async function exchange(dir, request, connect = connectFigma) {
         throw error
       }
       if (write) {
-        if (kind === 'spec' && remote.body !== state.brief.trimEnd()) {
+        if (
+          kind === 'spec' &&
+          (remote.body !== state.brief.trimEnd() ||
+            (standalone && link.remote.body && remote.header.trimEnd() !== link.remote.header.trimEnd()))
+        ) {
           store(file, { ...next, uncertain: true })
-          throw Error('Figma normalized the wording. Read it before continuing.')
+          throw Error('Figma returned different wording. Compare the latest Spec before continuing.')
         }
         if (kind === 'jam') {
           const pairs = value.pairs

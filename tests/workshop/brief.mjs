@@ -224,6 +224,13 @@ try {
   )
   await click('Figma exchange')
   await dlg.getByText('Proposed in Figma').waitFor()
+  await dlg.locator('.incoming .clause').first().click()
+  assert.equal(await dlg.getByRole('button', { name: 'Review in brief →' }).count(), 0)
+  await click('Clear')
+  await click('Full text')
+  await click('Changes')
+  await click('Edit wording')
+  await click('Cancel edit')
   await click('Review in brief →')
   assert.equal(state().brief, local)
   await dlg.getByRole('button', { name: 'Save draft' }).click()
@@ -300,6 +307,47 @@ try {
   await f.locator('.brief-actions').getByText('Draft v9').waitFor()
   assert.equal(fs.existsSync(dir + '/poteto.md'), false)
   await f.getByText('Q1 · Needs review', { exact: true }).first().waitFor()
+  const latest = state().brief
+  const short = {
+    url: mockBoard.replace('/board/', '/spec/') + '?node-id=7-1',
+    token: 'standalone',
+    checked: new Date().toISOString(),
+    remote: { id: '7:1', header: '# Proof', body: 'Keep the slot.' },
+    recovery: '# Proof\n\nPrevious rule.',
+  }
+  const preview = {
+    id: 'test',
+    url: short.url,
+    direct: true,
+    version: 9,
+    body: { change: { oldText: short.remote.body, newText: latest, entire: true } },
+  }
+  const calls = []
+  await p.route('**/api/*/figma', (route) => {
+    const { action, kind } = route.request().postDataJSON()
+    if (kind !== 'spec') return route.continue()
+    calls.push(action)
+    return route.fulfill({ json: { link: short, preview: action === 'preview' ? preview : null } })
+  })
+  await click('Figma exchange')
+  await click('Figma Spec · Review wording')
+  await click('Send to Figma')
+  const download = p.waitForEvent('download')
+  await click('Download Spec before last update attempt')
+  assert.equal(fs.readFileSync(await (await download).path(), 'utf8'), short.recovery)
+  await click('Preview update to this Spec')
+  await dlg.getByRole('heading', { name: 'Replace the entire body of “Proof”' }).waitFor()
+  assert.ok(await dlg.locator('.native-review h3').evaluate((el) => el === document.activeElement))
+  assert.equal(await dlg.locator('del').textContent(), short.remote.body)
+  p.once('dialog', (d) => d.dismiss())
+  await click('Replace entire Spec body')
+  await dlg.getByText(/Publishing cancelled/).waitFor()
+  assert.ok(!calls.includes('write'))
+  await click('Review in brief →')
+  await dlg.getByText(/replaces the entire brief/).waitFor()
+  await dlg.getByRole('button', { name: 'Replace entire brief' }).waitFor()
+  await click('Discard local edits')
+  assert.equal(state().brief, latest)
   assert.deepEqual(errors, [])
   console.log(
     'Brief, notes, Figma text review, agent edits, replay, final Markdown, stale saves and reopening passed.',

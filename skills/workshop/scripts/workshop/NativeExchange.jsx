@@ -1,3 +1,5 @@
+import { defaultMarkdownParser as parser } from 'prosemirror-markdown'
+import { downloadText } from './Exchange.jsx'
 import { choice } from './model.mjs'
 import React, { useState, useEffect, useRef } from 'react'
 
@@ -13,7 +15,9 @@ function send(request, id) {
   )
 }
 
-function changedParagraphs(base, other) {
+export const words = (text) => text.match(/\S+/gu)?.length || 0
+
+export function changedParagraphs(base, other) {
   const a = base.split('\n\n'),
     b = other.split('\n\n')
   let head = 0,
@@ -22,6 +26,86 @@ function changedParagraphs(base, other) {
   while (tail < Math.min(a.length, b.length) - head && a.at(-tail - 1) === b.at(-tail - 1)) tail++
   return [a.slice(head, a.length - tail).join('\n\n'), b.slice(head, b.length - tail).join('\n\n')]
 }
+// Render the Markdown as text and inline emphasis only. External content never
+// creates a link, image request or executable element in the reader.
+function Passage({ source, side, selected, select }) {
+  const doc = React.useMemo(() => parser.parse(source), [source])
+  const segmenter = React.useMemo(
+    () =>
+      typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter(undefined, { granularity: 'sentence' })
+        : null,
+    [],
+  )
+  let first = true
+  function render(block, path) {
+    const children = []
+    const type = block.type.name
+    if (type === 'horizontal_rule') return <hr key={path} />
+    if (type === 'code_block') return <pre key={path}>{block.textContent}</pre>
+    if (!block.isTextblock) {
+      block.forEach((child, _, i) => children.push(render(child, path + '.' + i)))
+      const Tag =
+        { bullet_list: 'ul', ordered_list: 'ol', list_item: 'li', blockquote: 'blockquote' }[type] || 'div'
+      return <Tag key={path}>{children}</Tag>
+    }
+    const text = block.textBetween(0, block.content.size, '', (n) =>
+      n.type.name === 'image' ? '[image]' : '\n',
+    )
+    if (type === 'heading') return <h4 key={path}>{text}</h4>
+    const pieces = segmenter ? Array.from(segmenter.segment(text)) : [{ index: 0, segment: text }]
+    return (
+      <p key={path}>
+        {pieces.map(({ index, segment }) => {
+          const id = side + path + ':' + index
+          const phrase = segment.trimEnd()
+          if (!phrase) return segment
+          const tabStop = selected?.side === side ? selected.id === id : first
+          first = false
+          const marks = []
+          let pos = 0
+          block.forEach((node, _, i) => {
+            const raw = node.text ?? (node.type.name === 'image' ? '[image]' : '\n')
+            const slice = raw.slice(Math.max(0, index - pos), Math.max(0, index + phrase.length - pos))
+            pos += raw.length
+            if (!slice) return
+            const marked = node.marks.reduce(
+              (part, mark) =>
+                mark.type.name === 'strong' ? (
+                  <strong>{part}</strong>
+                ) : mark.type.name === 'em' ? (
+                  <em>{part}</em>
+                ) : mark.type.name === 'code' ? (
+                  <code>{part}</code>
+                ) : (
+                  part
+                ),
+              slice,
+            )
+            marks.push(<React.Fragment key={i}>{marked}</React.Fragment>)
+          })
+          return (
+            <React.Fragment key={id}>
+              <button
+                type="button"
+                className="clause"
+                tabIndex={tabStop ? 0 : -1}
+                aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+                aria-pressed={selected?.id === id}
+                onClick={() => select(selected?.id === id ? null : { id, side, text: phrase })}
+              >
+                {marks}
+              </button>
+              {segment.slice(phrase.length)}
+            </React.Fragment>
+          )
+        })}
+      </p>
+    )
+  }
+  return render(doc, '')
+}
+
 function SpecReturn({
   link,
   brief,
@@ -36,145 +120,192 @@ function SpecReturn({
   question,
 }) {
   const same = reading?.token === link.token && reading?.before === brief && reading?.id === question.id
-  const merge = same ? reading.merge : null
-  const part = same ? reading.part : null
+  const { part = null, merge = null, mode = 'changes' } = same ? reading : {}
   const mark = (patch) =>
-    bookmark({ token: link.token, before: brief, id: question.id, part, merge, ...patch })
-  const edit = (merge) => mark({ merge })
-  const select = (part) => mark({ part })
-  const remote = link.remote.body
-  const local = brief.trimEnd()
-  const shared = link.base?.body
-  if (remote === local) return <p>Working brief and Spec match. Decisions stay in Workshop.</p>
-  if (remote === shared && link.sent != null)
-    return <p>The saved Spec has no new wording. Review local changes before sending.</p>
+    bookmark({ token: link.token, before: brief, id: question.id, part, merge, mode, ...patch })
+  const local = brief.trimEnd(),
+    remote = link.remote.body,
+    shared = link.base?.body
   const [before, after] = changedParagraphs(local, remote)
-  const conflict = shared != null && link.sent?.trimEnd() !== local
+  const conflict = shared != null && shared !== local && shared !== remote && link.sent?.trimEnd() !== local
   const protectedText = /\[\/?comment:|!\[|<embed|<figma/i.test(remote)
-  const sentences =
-    after.length <= 1200 && !after.includes('\n') && typeof Intl.Segmenter === 'function'
-      ? Array.from(
-          new Intl.Segmenter(undefined, { granularity: 'sentence' }).segment(after),
-          (s) => s.segment,
-        )
-      : []
-  const topic = part == null ? after || before : sentences[part].trim()
   const related = findings.filter((f) => f.origin === link.url)
+  const unchanged = remote === local
+  const selectable = !unchanged && (local !== before || remote !== after)
+  const hasBase = shared != null && shared !== local && shared !== remote
+  const left = mode === 'base' ? shared : mode === 'full' || unchanged ? local : before
+  const right = mode === 'changes' && !unchanged ? after : remote
   const body = merge ?? remote
+  const topic = part?.text || after || before || question.prompt
+  const focusReader = (e) => {
+    if (!e.target.classList.contains('clause') || e.ctrlKey || e.altKey || e.metaKey) return
+    const col = e.target.closest('section')
+    const clauses = Array.from(col.querySelectorAll('.clause'))
+    const i = clauses.indexOf(e.target)
+    const other =
+      e.key === 'ArrowRight'
+        ? col.nextElementSibling
+        : e.key === 'ArrowLeft'
+          ? col.previousElementSibling
+          : null
+    const next = other
+      ? Array.from(other.querySelectorAll('.clause'))[i] || other.querySelector('.clause')
+      : e.key === 'ArrowDown'
+        ? clauses[i + 1]
+        : e.key === 'ArrowUp'
+          ? clauses[i - 1]
+          : null
+    if (!next) return
+    e.preventDefault()
+    const dest = next.closest('section')
+    dest.querySelector('.clause[tabindex="0"]')?.setAttribute('tabindex', '-1')
+    next.tabIndex = 0
+    next.focus()
+  }
+  function discuss() {
+    grill(topic, part?.side === 'local' ? undefined : link.url)
+  }
   return (
     <>
-      {conflict && <p role="alert">Both versions changed. Review the last shared text before choosing.</p>}
-      <div className="passages">
-        <section>
-          <small>In the brief</small>
-          <p>{before || 'No prior wording'}</p>
-        </section>
-        <section className="incoming">
-          <small>Proposed in Figma</small>
-          <p>
-            {sentences.length > 1
-              ? sentences.map((sentence, i) => (
-                  <React.Fragment key={i}>
-                    <button
-                      className="clause"
-                      aria-pressed={part === i}
-                      onClick={() => select(part === i ? null : i)}
-                    >
-                      {sentence.trimEnd()}
-                    </button>
-                    {sentence.slice(sentence.trimEnd().length)}
-                  </React.Fragment>
-                ))
-              : after || 'Passage removed'}
-          </p>
-        </section>
-      </div>
-      {sentences.length > 1 && (
-        <p className="clause-hint">
-          {part == null
-            ? 'Select a sentence to grill just that part.'
-            : 'Grill focuses on the highlighted sentence. Review still includes the full change.'}
-        </p>
-      )}
-      {agent && (
-        <div className="word-change">
-          <small>Pending agent suggestion · {agent.question}</small>
-          <ins>{agent.after}</ins>
-          <p>{agent.reason}</p>
+      <div className="spec-reader" key={mode}>
+        {(selectable || hasBase) && (
+          <div className="reading-modes" aria-label="Comparison view" role="group">
+            {[
+              ['changes', 'Changes'],
+              ['full', 'Full text'],
+              ...(hasBase ? [['base', 'Last shared']] : []),
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                aria-pressed={mode === id}
+                disabled={merge != null}
+                onClick={() => mark({ mode: id, part: null })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {conflict && <p role="alert">Both versions changed. Compare with the last shared wording.</p>}
+        {unchanged && <p>Working brief and Spec match. Decisions stay in Workshop.</p>}
+        <div className="passages" onKeyDown={focusReader}>
+          {!unchanged && (
+            <section>
+              <small>{mode === 'base' ? 'Last shared wording' : 'In the brief'}</small>
+              <Passage
+                source={left || 'No prior wording'}
+                side="local"
+                selected={part}
+                select={(part) => merge == null && mark({ part })}
+              />
+            </section>
+          )}
+          <section className="incoming">
+            <small>
+              {merge != null
+                ? 'Editing returned Markdown'
+                : unchanged
+                  ? 'Shared wording'
+                  : 'Proposed in Figma'}
+            </small>
+            {merge != null ? (
+              <textarea
+                autoFocus
+                rows={11}
+                aria-label="Reconciled Spec"
+                value={merge}
+                maxLength={12000}
+                onChange={(e) => mark({ merge: e.target.value })}
+              />
+            ) : (
+              <Passage
+                source={right || 'Passage removed'}
+                side="remote"
+                selected={part}
+                select={(part) => merge == null && mark({ part })}
+              />
+            )}
+          </section>
         </div>
-      )}
-      {related.map((f) => (
-        <button key={f.id} className="linked-result" onClick={() => grill(f.topic, f.origin, f)}>
-          <b>
-            {f.stale ? 'Recheck' : f.open ? 'Still open' : 'In brief'} · {f.question}
-          </b>{' '}
-          {f.decision} ↗
-        </button>
-      ))}
-      {protectedText && <p>Reconcile plain wording here. Keep anchors and embedded content in Figma.</p>}
-      {merge != null && (
-        <label>
-          Wording to bring into the brief
-          <textarea
-            rows="7"
-            aria-label="Reconciled Spec"
-            value={merge}
-            onChange={(e) => edit(e.target.value)}
-            maxLength={12000}
-          />
-        </label>
-      )}
-      <div className="options exchange-actions">
-        <button
-          className="primary"
-          disabled={
-            locked ||
-            !body.trim() ||
-            body.length > 12000 ||
-            body === brief ||
-            (protectedText && merge == null)
-          }
-          onClick={() => stage(body, link.token)}
-        >
-          {merge != null ? 'Review my edit →' : 'Review in brief →'}
-        </button>
-        {merge == null ? (
-          <>
-            <button disabled={locked} onClick={() => grill(topic, link.url)}>
-              {part == null ? 'Grill this change' : 'Grill sentence'}
-            </button>
-            <button className="quiet" onClick={() => edit(protectedText ? brief : remote)}>
-              Edit wording
-            </button>
-            <button
-              className="quiet"
-              disabled={locked || topic.length > 3000}
-              onClick={() => ask(after ? topic : 'Removed in Figma: ' + before)}
-            >
-              Ask agent
-            </button>
-          </>
-        ) : (
-          <button onClick={() => edit(null)}>Cancel edit</button>
+        {agent && (
+          <div className="word-change">
+            <small>Pending agent suggestion · {agent.question}</small>
+            <ins>{agent.after}</ins>
+            <p>{agent.reason}</p>
+          </div>
         )}
+        {related.map((f) => (
+          <button key={f.id} className="linked-result" onClick={() => grill(f.topic, f.origin, f)}>
+            <b>
+              {f.stale ? 'Recheck' : f.open ? 'Still open' : 'In brief'} · {f.question}
+            </b>{' '}
+            {f.decision} ↗
+          </button>
+        ))}
+        {protectedText && <p>Reconcile plain wording here. Keep anchors and embedded content in Figma.</p>}
       </div>
-      <details>
-        <summary>Read the full comparison</summary>
-        {shared != null && (
-          <>
-            <small>Last shared wording</small>
-            <pre>{shared}</pre>
-          </>
-        )}
-        <small>Current working brief</small>
-        <pre>{brief}</pre>
-        <small>Figma Spec</small>
-        <pre>{remote}</pre>
-      </details>
+      <div className="spec-bar">
+        <span className="selection-scope" aria-live="polite">
+          {part ? (
+            <>
+              <b>{part.side === 'local' ? 'Brief' : 'Figma'}</b> “{part.text}”
+            </>
+          ) : merge != null ? (
+            'Edit the complete text before review.'
+          ) : (
+            'Select a sentence to discuss it.'
+          )}
+        </span>
+        <div className="spec-actions">
+          {merge != null ? (
+            <button onClick={() => mark({ merge: null })}>Cancel edit</button>
+          ) : (
+            <>
+              {part && (
+                <button className="quiet" onClick={() => mark({ part: null })}>
+                  Clear
+                </button>
+              )}
+              <button
+                className="quiet"
+                disabled={locked || topic.length > 3000}
+                onClick={() => ask(part ? topic : after ? topic : 'Removed in Figma: ' + before)}
+              >
+                Ask agent
+              </button>
+              {!part && !unchanged && (
+                <button
+                  className="quiet"
+                  onClick={() => mark({ merge: protectedText ? brief : remote, mode: 'full' })}
+                >
+                  Edit wording
+                </button>
+              )}
+              <button className={part ? 'primary' : ''} disabled={locked} onClick={discuss}>
+                {part ? 'Grill sentence' : unchanged ? 'Grill wording' : 'Grill this change'}
+              </button>
+            </>
+          )}
+          {!part && !unchanged && (
+            <button
+              className="primary"
+              disabled={
+                locked ||
+                !body.trim() ||
+                body.length > 12000 ||
+                body === brief ||
+                (protectedText && merge == null)
+              }
+              onClick={() => stage(body, link.token)}
+            >
+              {merge != null ? 'Review my edit →' : 'Review in brief →'}
+            </button>
+          )}
+        </div>
+      </div>
     </>
   )
 }
-
 function JamReturn({
   link,
   notes,
@@ -330,9 +461,16 @@ export function NativeExchange(props) {
           <small>
             {q.id} · Draft v{data.n} · {status}
           </small>
-          <button className="quiet" onClick={compare}>
-            {local ? 'Finish in Grill →' : 'Test outcomes →'}
-          </button>
+          <div className="context-links">
+            {open.length > 0 && (
+              <button className="quiet" onClick={props.objections}>
+                {open.length} team {open.length === 1 ? 'note' : 'notes'}
+              </button>
+            )}
+            <button className="quiet" onClick={compare}>
+              {local ? 'Finish in Grill →' : 'Test outcomes →'}
+            </button>
+          </div>
         </div>
         <h3>{q.prompt}</h3>
         {q.picked ? (
@@ -340,42 +478,16 @@ export function NativeExchange(props) {
         ) : (
           data.base.summary && <p className="exchange-goal">{data.base.summary}</p>
         )}
-        <details>
-          <summary>
-            Decision context
-            {open.length > 0 && ' · ' + open.length + ' open team ' + (open.length === 1 ? 'note' : 'notes')}
-          </summary>
-          {q.situation && <p>{q.situation}</p>}
-          {open.map((n) => (
-            <blockquote key={n.id}>{n.text}</blockquote>
-          ))}
-          {open.length > 0 && <button onClick={props.objections}>Review notes</button>}
-        </details>
         {local && <p>Review and send your answers in Grill before bringing changes into the brief.</p>}
         {dirty && <p>Save the draft before asking the agent or sharing changes.</p>}
       </section>
-      <div className="options native-tabs">
-        <button
-          aria-label="Figma Spec · Review wording"
-          aria-pressed={kind === 'spec'}
-          onClick={() => select('spec')}
-        >
-          Figma Spec<span> · Review wording</span>
-        </button>
-        <button
-          aria-label="FigJam · Gather ideas"
-          aria-pressed={kind === 'jam'}
-          onClick={() => select('jam')}
-        >
-          FigJam<span> · Gather ideas</span>
-        </button>
-      </div>
-      <Target key={kind + props.question.id} kind={kind} {...props} />
+      <Target key={kind + props.question.id} kind={kind} select={select} {...props} />
     </div>
   )
 }
 function Target({
   kind,
+  select,
   data,
   question,
   brief,
@@ -394,6 +506,8 @@ function Target({
 }) {
   const findings = (data.focused || []).filter((f) => f.question === question.id)
   const spec = kind === 'spec'
+  const [showCopy, chooseCopy] = useState(reading?.copy || false)
+  const [manage, managing] = useState(false)
   const [unlink, confirmUnlink] = useState(false)
   const [link, setLink] = useState(null),
     [url, setURL] = useState(''),
@@ -446,6 +560,7 @@ function Target({
       wait('')
       const r = e.data.result
       show(r.preview || null)
+      if (r.preview || r.drift || p.action === 'pull') managing(false)
       if (r.error) {
         fail(r.error)
         if (p.action === 'write') {
@@ -456,9 +571,18 @@ function Target({
       }
       setLink(r.link)
       if (r.drift) say('Figma changed during review. Check the new return before publishing.')
-      if (p.action === 'write') say('Published and checked against Figma.')
+      if (p.action === 'write') {
+        chooseCopy(!!r.link.proposal)
+        say(
+          r.link.proposal
+            ? 'Created a review copy. The original Spec stays linked.'
+            : 'Published and checked against Figma.',
+        )
+      }
       if (p.action === 'pull') say('Checked just now. Your answers are unchanged.')
       if (p.action === 'unlink') {
+        managing(false)
+        chooseCopy(false)
         confirmUnlink(false)
         setURL('')
         say('Disconnected. The file is unchanged.')
@@ -489,15 +613,24 @@ function Target({
       window.removeEventListener('focus', returned)
     }
   }, [away])
+  const summary = useRef()
+  useEffect(() => {
+    if (preview?.direct) summary.current?.focus()
+  }, [preview?.id])
   const priorAgent = useRef(data.briefEdit)
   useEffect(() => {
     if (data.briefEdit && !priorAgent.current && link?.remote && !preview && !busy) latest.current('pull')
     priorAgent.current = data.briefEdit
   }, [data.briefEdit])
+  const copy = link?.proposal
+  const comparingCopy = !!(showCopy && copy && !copy.stale && !link.uncertain)
+  const comparison = comparingCopy ? copy : link
   const remote = link?.remote
   const name = spec ? 'Spec' : 'section'
+  const standalone =
+    spec && /^https:\/\/(?:www\.)?figma\.com\/(?:specs?|figspec)\//i.test(link?.url || url.trim())
   const available = spec
-    ? remote?.body !== brief.trimEnd()
+    ? remote?.body !== brief.trimEnd() && (!copy || copy.stale || copy.sent !== brief)
     : notes.some(
         (n) =>
           n.question === question.id &&
@@ -507,9 +640,78 @@ function Target({
           !(link && n.origin?.split('?')[0] === link.url.split('?')[0]),
       )
   const picks = data.base.questions.filter((q) => q.picked).map((q) => q.id)
-  const writeLabel = spec ? 'Preview sending brief to Figma' : 'Preview sending notes to FigJam'
+  const change = preview?.direct ? preview.body.change : null
+  const specTitle = remote?.header?.trim().replace(/^# /, '') || 'Untitled Spec'
+  const writeLabel = standalone
+    ? 'Preview update to this Spec'
+    : spec
+      ? 'Preview separate review copy'
+      : 'Preview sending notes to FigJam'
   return (
     <>
+      <div className="exchange-tools">
+        <div className="options native-tabs">
+          <button
+            aria-label="Figma Spec · Review wording"
+            aria-pressed={kind === 'spec'}
+            onClick={() => select('spec')}
+          >
+            Spec
+          </button>
+          <button
+            aria-label="FigJam · Gather ideas"
+            aria-pressed={kind === 'jam'}
+            onClick={() => select('jam')}
+          >
+            FigJam
+          </button>
+        </div>
+        {link && (
+          <div className="native-link">
+            {copy && !copy.stale && !link.uncertain && (
+              <button
+                disabled={!!busy}
+                onClick={() => {
+                  chooseCopy(!comparingCopy)
+                  show(null)
+                  managing(false)
+                }}
+              >
+                {comparingCopy ? 'Compare original' : 'Compare review copy'}
+              </button>
+            )}
+            <a
+              href={comparingCopy ? copy.url : link.url}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => {
+                visit(true)
+                show(null)
+              }}
+            >
+              {comparingCopy ? 'Open copy' : spec ? 'Open in Figma' : 'Open FigJam'} ↗
+            </a>
+            <button
+              disabled={!!busy}
+              onClick={() => {
+                visit(false)
+                request('pull')
+              }}
+            >
+              Check for changes
+            </button>
+            <button
+              aria-pressed={manage}
+              onClick={() => {
+                show(null)
+                managing(!manage)
+              }}
+            >
+              {manage ? 'Back to review' : spec ? 'Send to Figma' : 'Send to FigJam'}
+            </button>
+          </div>
+        )}
+      </div>
       {!link && (
         <p>
           {spec
@@ -517,59 +719,44 @@ function Target({
             : 'Give the team the question and its stakes. New notes come back for review.'}
         </p>
       )}
-      {link ? (
-        <div className="native-link">
-          <a
-            href={link.url}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => {
-              visit(true)
-              show(null)
-            }}
-          >
-            {spec ? 'Open in Figma' : 'Open FigJam'} ↗
-          </a>
-          <button
-            disabled={!!busy}
-            onClick={() => {
-              visit(false)
-              request('pull')
-            }}
-          >
-            Check for changes
-          </button>
-        </div>
-      ) : (
-        busy !== 'status' && (
-          <>
-            <label>
-              {spec ? 'Spec, Design or FigJam link' : 'FigJam board or section link'}
-              <input
-                type="url"
-                placeholder="https://www.figma.com/…"
-                value={url}
-                onChange={(e) => {
-                  setURL(e.target.value)
-                  show(null)
-                }}
-                disabled={!!busy}
-              />
-            </label>
-            <p>
-              Paste a node link to read it, or a file link without a selection to create a new {name} on the
-              canvas.
-            </p>
-            <div className="options">
-              <button disabled={!!busy || !url.trim()} onClick={() => request('pull')}>
-                Read existing {name}
-              </button>
+      {!link && busy !== 'status' && (
+        <>
+          <label>
+            {spec ? 'Spec, Design or FigJam link' : 'FigJam board or section link'}
+            <input
+              type="url"
+              placeholder="https://www.figma.com/…"
+              value={url}
+              onChange={(e) => {
+                setURL(e.target.value)
+                show(null)
+              }}
+              disabled={!!busy}
+            />
+          </label>
+          <p>
+            {spec
+              ? 'Link a standalone Spec to edit it here, or choose a Design or FigJam canvas for a review copy.'
+              : 'Read a section by its link or share notes on a board.'}
+          </p>
+          <div className="options">
+            <button disabled={!!busy || !url.trim()} onClick={() => request('pull')}>
+              Read existing {name}
+            </button>
+            {!standalone && (
               <button disabled={!!busy || locked || !url.trim()} onClick={() => request('preview')}>
                 Preview new {name}
               </button>
-            </div>
-          </>
-        )
+            )}
+          </div>
+        </>
+      )}
+      {copy?.stale && (
+        <p role="alert">
+          {copy.missing
+            ? 'Review copy unavailable.'
+            : 'The original changed. Reconcile it before sharing a fresh copy.'}
+        </p>
       )}
       {link?.uncertain && !error && <p role="alert">Check Figma to verify the last write.</p>}
       {away && (
@@ -584,16 +771,22 @@ function Target({
       {notice && <p role="status">{notice}</p>}
 
       {data.draft && !data.streaming && <button onClick={review}>Review agent proposal →</button>}
-      {spec && remote && remote.body !== brief.trimEnd() && picks.length > 0 && (
-        <p>Saving changed wording will reopen {picks.join(', ')}. Prior answers stay in Decision history.</p>
-      )}
-      {remote && !preview && (
+      {spec &&
+        !manage &&
+        !preview &&
+        remote &&
+        comparison.remote.body !== brief.trimEnd() &&
+        picks.length > 0 && <p>Saving a change reopens {picks.join(', ')} for review.</p>}
+      {remote && !manage && !preview && (
         <div className="native-review">
           {spec ? (
             <SpecReturn
               agent={data.briefEdit}
-              key={link.token}
-              {...{ link, brief, locked, stage, ask, grill, findings, reading, bookmark, question }}
+              key={comparison.token}
+              link={comparison}
+              locked={locked || link.uncertain || !!busy}
+              bookmark={(value) => bookmark({ ...value, copy: comparingCopy })}
+              {...{ brief, stage, ask, grill, findings, reading, question }}
             />
           ) : (
             <JamReturn
@@ -618,18 +811,55 @@ function Target({
       {preview && !locked && (
         <div className="native-review">
           <small>
-            Outbound · v{preview.version} · {preview.create ? 'New ' + name : 'Update ' + name}
+            Outbound · v{preview.version} ·{' '}
+            {preview.direct
+              ? 'Update linked Spec'
+              : preview.proposal
+                ? 'Separate review copy'
+                : preview.create
+                  ? 'New ' + name
+                  : 'Append to ' + name}
           </small>
-          <p>{preview.url}</p>
+          {change ? (
+            <>
+              <h3 ref={summary} tabIndex={-1}>
+                {change.entire ? 'Replace the entire body of ' : 'Update '}“{specTitle}”
+              </h3>
+              <p className="send-target">
+                <a target="_blank" rel="noreferrer" href={preview.url}>
+                  {preview.url}
+                </a>
+              </p>
+            </>
+          ) : (
+            <p>{preview.url}</p>
+          )}
           {spec ? (
-            preview.create ? (
-              <pre>{preview.body.content}</pre>
-            ) : (
-              <div className="word-change">
-                <del>{preview.body.change.oldText}</del>
-                <ins>{preview.body.change.newText}</ins>
-              </div>
-            )
+            <>
+              {preview.proposal && (
+                <p>
+                  This creates a separate Spec on the same canvas. The original and its comments stay
+                  untouched. Team edits to the copy come back for review.
+                </p>
+              )}
+              {preview.direct ? (
+                <>
+                  <p>
+                    {change.entire ? 'Entire Spec body' : 'Edited passage'} · {words(change.oldText)} words
+                    replaced with {words(change.newText)}. Workshop keeps a local copy of the previous
+                    Markdown.
+                  </p>
+                  <div className="word-change">
+                    <small>Removed from Figma</small>
+                    <del>{change.oldText}</del>
+                    <small>Added from the brief</small>
+                    <ins>{change.newText}</ins>
+                  </div>
+                </>
+              ) : (
+                <pre>{preview.body.content}</pre>
+              )}
+            </>
           ) : (
             <>
               <h3>{preview.body.title}</h3>
@@ -648,7 +878,13 @@ function Target({
           )}
           <div className="options">
             <button className="primary" disabled={!!busy} onClick={() => request('write')}>
-              Publish to Figma
+              {preview.direct
+                ? change.entire
+                  ? 'Replace entire Spec body'
+                  : 'Update linked Spec'
+                : preview.proposal
+                  ? 'Create review copy'
+                  : 'Publish to Figma'}
             </button>
             <button disabled={!!busy} onClick={() => show(null)}>
               Cancel
@@ -656,8 +892,29 @@ function Target({
           </div>
         </div>
       )}
-      {link && !preview && (
-        <div className="options native-footer">
+      {link && manage && !preview && (
+        <div className="native-footer">
+          <h3>
+            {standalone
+              ? 'Update this Spec'
+              : spec
+                ? 'Share a separate review copy'
+                : 'Share new sticky notes'}
+          </h3>
+          <p>
+            {standalone
+              ? 'Review the exact wording before updating the linked document.'
+              : spec
+                ? 'The team can edit the copy. Your original stays intact.'
+                : 'Only new notes from this question will be added.'}
+          </p>
+          {copy && (
+            <p>
+              <a href={copy.url} target="_blank" rel="noreferrer">
+                Review copy · v{copy.version} ↗
+              </a>
+            </p>
+          )}
           {remote && (
             <span>
               {remote.header?.trim().replace(/^# /, '') || 'Section ' + remote.id}
@@ -665,6 +922,7 @@ function Target({
               {new Date(link.checked).toLocaleTimeString()}
             </span>
           )}
+          {!available && <p>There are no new changes to share.</p>}
           {remote && available && (
             <button
               disabled={!!busy || locked || link.uncertain || (spec && data.conflicts.length > 0)}
@@ -673,11 +931,26 @@ function Target({
               {writeLabel}
             </button>
           )}
-          <details className="connection">
-            <summary>Connection</summary>
+          {link.recovery && (
+            <button onClick={() => downloadText('before-workshop-update.md', link.recovery)}>
+              Download Spec before last update attempt
+            </button>
+          )}
+          <div className="connection">
+            {link.previous?.map(({ url, version }) => (
+              <p key={url}>
+                <a href={url} target="_blank" rel="noreferrer">
+                  Earlier review copy · v{version} ↗
+                </a>
+              </p>
+            ))}
             {unlink ? (
               <>
-                <p>Forget the saved comparison and link? Workshop and Figma content will remain.</p>
+                <p>
+                  Forget the saved comparison and link?{' '}
+                  {link.recovery && 'This also deletes the local recovery copy. '}Workshop and Figma content
+                  will remain.
+                </p>
                 <button disabled={!!busy} onClick={() => request('unlink')}>
                   Forget link
                 </button>
@@ -688,7 +961,7 @@ function Target({
                 Disconnect locally
               </button>
             )}
-          </details>
+          </div>
         </div>
       )}
     </>

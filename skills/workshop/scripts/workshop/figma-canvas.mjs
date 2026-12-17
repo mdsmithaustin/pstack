@@ -1,10 +1,15 @@
 // These functions run inside Figma's Plugin API. Only serialized data crosses the boundary.
 async function specProgram() {
   if (!figma.spec) return { problem: 'disabled' }
-  const { node, title, content, change, before, standalone } = input
+  const { node, title, content, before, standalone } = input
   let id = node
-  const createdNodeIds = [],
-    mutatedNodeIds = []
+  const createdNodeIds = []
+  const read = async (specNodeId) => {
+    const root = await figma.getNodeByIdAsync(specNodeId)
+    if (!root || root.type !== 'SPEC_BLOCK' || root.specBlockType !== 'DOCUMENT') return null
+    const doc = await figma.spec.getContent({ specNodeId })
+    return { id: specNodeId, markdown: doc.markdown, more: !!doc.hasMore }
+  }
   if (!id && standalone) {
     const roots = figma.currentPage
       .findAllWithCriteria({ types: ['SPEC_BLOCK'] })
@@ -12,31 +17,46 @@ async function specProgram() {
     if (roots.length !== 1) return { problem: 'target' }
     id = roots[0].id
   }
-  if (!id && input.action === 'create' && !standalone) {
-    const x = figma.currentPage.children.reduce((a, n) => Math.max(a, n.x + n.width + 160), 120)
-    const created = await figma.spec.createOnCanvasAsync({ title, content })
-    id = created.specNodeId
-    createdNodeIds.push(id)
-    const root = await figma.getNodeByIdAsync(id)
-    if (root && 'x' in root) {
-      root.x = x
-      root.y = 120
+  if (input.action === 'read') {
+    const original = id && (await read(id))
+    if (!original) return { problem: 'target' }
+    if (input.proposal) original.proposal = await read(input.proposal)
+    return { workshop: original }
+  }
+  if (standalone && id && input.action === 'update') {
+    const original = await read(id)
+    if (!original || original.more || original.markdown !== before) return { problem: 'changed' }
+    const { pattern, newText } = input.change
+    try {
+      await figma.spec.editContent({ specNodeId: id, edits: [{ pattern, newText }] })
+    } catch {
+      return { problem: 'mismatch' }
     }
+    return { mutatedNodeIds: [id], workshop: await read(id) }
   }
-  const root = id && (await figma.getNodeByIdAsync(id))
-  if (!root || root.type !== 'SPEC_BLOCK' || root.specBlockType !== 'DOCUMENT') return { problem: 'target' }
-  let doc = await figma.spec.getContent({ specNodeId: id })
-  if (input.action === 'update') {
-    if (doc.markdown !== before) return { problem: 'changed' }
-    await figma.spec.editContent({ specNodeId: id, edits: [change] })
-    mutatedNodeIds.push(id)
-    doc = await figma.spec.getContent({ specNodeId: id })
+  const propose = input.action === 'propose'
+  if (standalone || (propose ? !id : input.action !== 'create' || id)) return { problem: 'target' }
+  if (propose) {
+    const original = await read(id)
+    if (!original || original.more || original.markdown !== before) return { problem: 'changed' }
+    let page = await figma.getNodeByIdAsync(id)
+    while (page && page.type !== 'PAGE') page = page.parent
+    if (!page) return { problem: 'target' }
+    if (page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page)
   }
-  return {
-    createdNodeIds,
-    mutatedNodeIds,
-    workshop: { id, markdown: doc.markdown, title: doc.title, more: !!doc.hasMore },
+  // The original stays read-only even if a teammate edits it during creation.
+  const x = figma.currentPage.children.reduce((a, n) => Math.max(a, n.x + n.width + 160), 120)
+  const created = await figma.spec.createOnCanvasAsync({ title, content })
+  if (!created.specNodeId || created.specNodeId === id) return { problem: 'target' }
+  createdNodeIds.push(created.specNodeId)
+  const root = await figma.getNodeByIdAsync(created.specNodeId)
+  if (root && 'x' in root) {
+    root.x = x
+    root.y = 120
   }
+  const workshop = await read(created.specNodeId)
+  if (propose) workshop.source = await read(id)
+  return { createdNodeIds, mutatedNodeIds: [], workshop }
 }
 
 async function jamProgram() {

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { checkSpec, checkFigJam } from '../../skills/workshop/scripts/workshop/figma-content.mjs'
-import { destination, exchange, surgical } from '../../skills/workshop/scripts/workshop/native-figma.mjs'
+import { destination, exchange, specChange } from '../../skills/workshop/scripts/workshop/native-figma.mjs'
 import { canvasCode } from '../../skills/workshop/scripts/workshop/figma-canvas.mjs'
 
 const board = 'https://www.figma.com/board/abcdefghijklmnopqrstuvwxyz'
@@ -70,16 +70,14 @@ function fixture(t) {
     spec: {
       async createOnCanvasAsync({ content }) {
         const n = node('SPEC_BLOCK')
-        Object.assign(n, { markdown: content, specBlockType: 'DOCUMENT' })
+        Object.assign(n, { parent: page, markdown: content, specBlockType: 'DOCUMENT' })
         return { specNodeId: n.id }
       },
       async getContent({ specNodeId }) {
         return nodes.get(specNodeId)
       },
-      async editContent({ specNodeId, edits }) {
-        const n = nodes.get(specNodeId),
-          [{ oldText, newText }] = edits
-        n.markdown = n.markdown.replace(oldText, () => newText)
+      async editContent() {
+        assert.fail('A shared Spec must never be mutated.')
       },
     },
   }
@@ -103,7 +101,7 @@ function fixture(t) {
   return { run, calls, save, state, figma, nodes, dir }
 }
 
-test('link scope, exact replacements, anchored threads and injection boundaries', () => {
+test('link scope and injection boundaries', () => {
   for (const url of [
     board.replace('www.figma.com', 'figma.com.invalid'),
     board + '?node-id=x',
@@ -113,8 +111,6 @@ test('link scope, exact replacements, anchored threads and injection boundaries'
     assert.throws(() => destination(url, 'jam'))
   assert.throws(() => destination(board.replace('board', 'design'), 'jam'))
   assert.equal(destination(board + '?node-id=1-2&t=secret', 'jam').node, '1:2')
-  assert.throws(() => surgical('# Title\n\n[comment:id]Old[/comment:id]', 'New'), /comments/)
-  assert.deepEqual(surgical('# T\n\nOne\n\nTwo', 'One\n\nThree'), { oldText: 'Two', newText: 'Three' })
 })
 
 test('native spec requires a current, one-use preview and detects remote drift before write', async (t) => {
@@ -150,7 +146,18 @@ test('native spec requires a current, one-use preview and detects remote drift b
   await assert.rejects(run('write', { token: next.preview.id }), /expired/)
   const plan = await run('preview', { token: current.link.token })
   const written = await run('write', { token: plan.preview.id })
-  assert.equal(written.link.remote.body, 'Two')
+  const copy = written.link.proposal
+  assert.equal(copy.remote.body, 'Two')
+  assert.notEqual(copy.remote.id, spec.id)
+  assert.equal(written.link.url, link.url)
+  assert.equal(written.link.remote.markdown, spec.markdown)
+  await assert.rejects(run('preview', { token: written.link.token }), /already exists/)
+  nodes.get(copy.remote.id).markdown += ' · reviewer input'
+  const updated = (await run('pull')).link.proposal
+  assert.match(updated.remote.body, /reviewer input/)
+  assert.notEqual(updated.token, copy.token)
+  spec.markdown += ' · owner input'
+  assert.equal((await run('pull')).link.proposal.stale, true)
   assert.deepEqual(JSON.parse(fs.readFileSync(dir + '/state.json')), state)
 })
 
@@ -204,8 +211,8 @@ test('team or local changes during a Spec write require a fresh read', async (t)
     state.key = 'new'
     save()
     const { preview } = await run('preview', { token: link.token })
-    const apply = figma.spec.editContent
-    figma.spec.editContent = async (args) => {
+    const apply = figma.spec.createOnCanvasAsync
+    figma.spec.createOnCanvasAsync = async (args) => {
       if (side === 'read-only') throw Error('no write permission')
       if (side === 'remote') doc.markdown += '\n\nTeam objection'
       if (side === 'local') {
@@ -213,14 +220,18 @@ test('team or local changes during a Spec write require a fresh read', async (t)
         state.brief = 'Edited in Workshop'
         save()
       }
-      await apply(args)
+      return apply(args)
     }
     await assert.rejects(run('write', { token: preview.id }), /Write unverified/)
     assert.equal((await run('status')).link.uncertain, true)
     await assert.rejects(run('write', { token: preview.id }), /expired/)
     const current = await run('pull')
     assert.equal(current.link.uncertain, false)
-    if (side === 'remote') assert.match(current.link.remote.body, /Team objection/)
+    if (side === 'remote') {
+      assert.equal(current.link.remote.body, 'Old rule\n\nTeam objection')
+      assert.equal(current.link.proposal.stale, true)
+      assert.equal(current.link.proposal.remote.body, 'New rule')
+    }
     if (side === 'local') assert.notEqual(current.link.remote.body, state.brief)
     if (side === 'read-only') assert.equal(current.link.remote.body, 'Old rule')
   }
@@ -275,4 +286,130 @@ test('FigJam checks new notes on append and leaves excluded notes local', async 
   save()
   await assert.rejects(run('preview', { token: link.token }, 'jam'), /FigJam sticky 1/)
   assert.deepEqual(calls, ['create', 'read'])
+})
+
+const standalone = board.replace('/board/', '/spec/')
+
+function directEdit(nodes, change = (s) => s) {
+  return async ({ specNodeId, edits: [{ pattern, newText }] }) => {
+    const doc = nodes.get(specNodeId)
+    doc.markdown = change(doc.markdown)
+    const match = new RegExp(pattern.slice(1, -1), 'g')
+    assert.equal([...doc.markdown.matchAll(match)].length, 1)
+    doc.markdown = doc.markdown.replace(match, () => newText)
+  }
+}
+
+test('standalone Spec updates the linked document and keeps its own title', async (t) => {
+  const { run, state, nodes, figma, save } = fixture(t)
+  const { specNodeId } = await figma.spec.createOnCanvasAsync({ content: '# Existing\n\nIntro\n\nOld rule\n\nEnd' })
+  figma.spec.editContent = directEdit(nodes)
+  state.brief = 'Intro\n\nNew rule\n\nEnd'
+  save()
+  const { link } = await run('pull', { url: standalone })
+  const { preview } = await run('preview', { token: link.token })
+  assert.equal(preview.direct, true)
+  assert.equal(preview.body.change.oldText, 'Old rule')
+  assert.equal(preview.body.change.newText, 'New rule')
+  const { link: updated } = await run('write', { token: preview.id })
+  assert.equal(updated.recovery, link.remote.markdown)
+  assert.equal(updated.remote.id, specNodeId)
+  assert.equal(updated.remote.markdown, '# Existing\n\n' + state.brief)
+  assert.equal(updated.uncertain, false)
+  assert.equal(nodes.size, 1)
+  await assert.rejects(run('write', { token: preview.id }), /expired/)
+})
+
+test('whole-body preview preserves the preimage on a lost standalone receipt', async (t) => {
+  const { run, nodes, figma, state } = fixture(t)
+  const content = '# Proof\n\nKeep this paragraph'
+  const { specNodeId } = await figma.spec.createOnCanvasAsync({ content })
+  figma.spec.editContent = async (request) => {
+    await directEdit(nodes)(request)
+    throw Error('Lost confirmation')
+  }
+  const { link } = await run('pull', { url: standalone })
+  const { preview } = await run('preview', { token: link.token })
+  assert.equal(preview.body.change.entire, true)
+  await assert.rejects(run('write', { token: preview.id }), /Write unverified/)
+  assert.equal(nodes.get(specNodeId).markdown, '# Proof\n\n' + state.brief.trimEnd())
+  const { link: pending } = await run('status')
+  assert.equal(pending.recovery, content)
+  assert.equal(pending.uncertain, true)
+  await assert.rejects(run('preview', { token: pending.token }), /Write unverified/)
+  const { link: fresh } = await run('pull')
+  assert.equal(fresh.recovery, content)
+  assert.equal(fresh.remote.body, state.brief.trimEnd())
+})
+
+test('standalone Spec guard treats punctuation literally and handles insertions and deletions', () => {
+  for (const [before, after] of [
+    ['Rule (1) / [2]. **bold**', 'New rule'],
+    ['First\n\nLast', 'First\n\nAdd\n\nLast'],
+    ['First\n\nLast', 'Last'],
+    ['First', 'First\n\nLast'],
+    ['First\n\nLast', 'First'],
+    ['Same\n\nSame', 'Same\n\nChanged'],
+    ['', 'New'],
+  ]) {
+    const old = '# Title\n\n' + before
+    const { pattern, newText } = specChange(old, after)
+    const re = new RegExp(pattern.slice(1, -1))
+    assert.equal((old + '\n').replace(re, () => newText).trimEnd(), '# Title\n\n' + after)
+    assert.equal(re.test('Other\n' + old), false)
+    assert.equal(re.test(old + '\nOther'), false)
+  }
+  assert.throws(() => specChange('# Title\n\n[comment:1] Rule', 'Other'), /comments/)
+  assert.throws(() => specChange('# Title\n\nRule', '$&'), /replacement/)
+  assert.throws(() => specChange('# Title\n\nRule', 'Rule'), /No changed/)
+})
+
+test('standalone Spec guards the target and surrounding paragraphs inside editContent', async (t) => {
+  const source = '# Title\n\nBefore\n\nRule\n\nAfter'
+  for (const word of ['Title', 'Before', 'Rule', 'After']) {
+    const { run, state, nodes, figma, save } = fixture(t)
+    const { specNodeId } = await figma.spec.createOnCanvasAsync({ content: source })
+    const changed = source.replace(word, 'Teammate')
+    figma.spec.editContent = directEdit(nodes, () => changed)
+    state.brief = 'Before\n\nProposed\n\nAfter'
+    save()
+    const { link } = await run('pull', { url: standalone })
+    const { preview } = await run('preview', { token: link.token })
+    await assert.rejects(run('write', { token: preview.id }), /Write unverified/)
+    assert.equal((await run('status')).link.uncertain, true)
+    assert.equal(nodes.get(specNodeId).markdown, changed)
+    assert.equal((await run('pull')).link.remote.markdown, changed)
+  }
+})
+
+test('two independent workshops racing on the same original retain all three documents', async (t) => {
+  const { run, state, save, nodes, figma, dir } = fixture(t)
+  const { preview } = await run('preview')
+  const { link } = await run('write', { token: preview.id })
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'second-workshop-'))
+  t.after(() => fs.rmSync(other, { force: true, recursive: true }))
+  fs.copyFileSync(dir + '/native-spec.json', other + '/native-spec.json')
+  state.brief = 'Reviewer A'
+  save()
+  fs.writeFileSync(other + '/state.json', JSON.stringify({ ...state, brief: 'Reviewer B' }))
+  const second = (action, token) => exchange(other, { action, kind: 'spec', question: 'Q1', key: state.key, token }, async () => ({
+    close() {},
+    async callTool() { return { structuredContent: { sessionId: 'other' } } },
+    async workshop(key, id, program) {
+      return { structuredContent: { workshop: (await new async function () {}.constructor('figma', canvasCode(program))(figma)).workshop } }
+    },
+  }))
+  const a = await run('preview', { token: link.token })
+  const b = await second('preview', link.token)
+  const [first, last] = await Promise.all([run('write', { token: a.preview.id }), second('write', b.preview.id)])
+  assert.notEqual(first.link.proposal.url, last.link.proposal.url)
+  assert.equal(nodes.get(link.remote.id).markdown, link.remote.markdown)
+  assert.equal(first.link.proposal.remote.body, 'Reviewer A')
+  assert.equal(last.link.proposal.remote.body, 'Reviewer B')
+  state.brief = 'Revision A2'
+  save()
+  const next = await run('preview', { token: first.link.token })
+  const updated = await run('write', { token: next.preview.id })
+  assert.equal(updated.link.previous[0].url, first.link.proposal.url)
+  assert.equal(nodes.get(first.link.proposal.remote.id).markdown, first.link.proposal.remote.markdown)
 })

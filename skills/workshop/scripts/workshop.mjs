@@ -111,6 +111,7 @@ try {
       'signal',
       'watch',
       'resolve',
+      'ack',
       'pause',
       'next',
       'reply',
@@ -146,7 +147,7 @@ try {
     if (target && !opening) throw Error('Select the harness when opening the workshop')
     if (['close', 'pause'].includes(cmd)) await pause(dir)
     const live = listener(dir)
-    const supervision = ['signal', 'watch', 'resolve'].includes(cmd)
+    const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
     if (live && cmd !== 'status' && !supervision) {
       if (!opening || arg) throw Error('Pause the listener before taking over this session')
       if (target && Object.keys(target).some((key) => target[key] !== live[key]))
@@ -169,7 +170,7 @@ try {
     console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs readiness | prepare | open DIR [design.json] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs readiness | prepare | open DIR [design.json] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | ack DIR receipt.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)

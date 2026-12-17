@@ -100,7 +100,31 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
           : 'Alignment checks this revision with the owner. Implementation still needs separate permission.'}
       </p>
       {data.returnReady && !pending ? (
-        <p role="status">Ready for Poteto mode. Alignment can pick up draft v{data.n} from poteto.md.</p>
+        <>
+          <p role="status">
+            {data.acknowledgments?.some((a) => !a.superseded && a.role === 'caller')
+              ? 'Received by ' + caller.playbook + ' through Alignment. Review only.'
+              : data.acknowledgments?.some((a) => !a.superseded && a.role === 'alignment')
+                ? 'Alignment reviewed this draft. Waiting for the calling playbook.'
+                : 'Ready for Poteto mode. Alignment can pick up draft v' + data.n + ' from poteto.md.'}
+          </p>
+          {data.acknowledgments?.length > 0 && (
+            <details>
+              <summary>Readbacks · {data.acknowledgments.length}</summary>
+              <p>Reported by the session operator. Approval is still required.</p>
+              {data.acknowledgments.map((a, index) => (
+                <details key={index}>
+                  <summary>
+                    {a.by}
+                    {a.superseded ? ' · Recheck after late feedback' : a.concerns ? ' · Concerns raised' : ''}
+                  </summary>
+                  {a.concerns && <p>Open · {a.concerns}</p>}
+                  <p>{a.readback}</p>
+                </details>
+              ))}
+            </details>
+          )}
+        </>
       ) : (
         <button
           className="primary"

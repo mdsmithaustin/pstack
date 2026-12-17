@@ -160,9 +160,33 @@ export async function run(cmd, dir, arg, links, plan) {
           .max(3600)
           .parse(arg || (cmd === 'signal' ? 3600 : 90))
     for (;;) {
-      const { checkRequest, ended, pending, followUp, key, returnKey, draft } = parse(stateFile)
-      if (!pending && !draft && returnKey && returnKey === key && fs.existsSync(dir + '/poteto.md'))
-        return { event: 'alignment', path: dir + '/poteto.md', key }
+      const {
+        checkRequest,
+        ended,
+        pending,
+        followUp,
+        key,
+        returnKey,
+        returnDigest,
+        n,
+        draft,
+        returnAcks,
+        context,
+      } = parse(stateFile)
+      if (!pending && !draft && returnKey && returnKey === key && fs.existsSync(dir + '/poteto.md')) {
+        const saved = read(dir + '/brief.md')
+        if (returnDigest !== briefDigest(saved) || read(dir + '/poteto.md') !== potetoReturn({ n }, saved))
+          throw Error('The saved handoff changed. Return the verified revision again.')
+        return {
+          event: 'alignment',
+          path: dir + '/poteto.md',
+          key,
+          digest: returnDigest,
+          caller: context.caller,
+          acknowledgments: returnAcks || [],
+          evidence: briefDigest(json(returnAcks || [])),
+        }
+      }
       if (ended) return { event: 'ended' }
       if (!pending && checkRequest && checkRequest.route !== 'auto') return { event: 'check', checkRequest }
       if (!pending && followUp?.kind === 'review') return { event: followUp.kind }
@@ -175,7 +199,9 @@ export async function run(cmd, dir, arg, links, plan) {
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'listen', 'resolve', 'reply', 'continuation', 'investigated'].includes(cmd) ? 8000 : 0)
+    (['writeBrief', 'listen', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+      ? 8000
+      : 0)
   for (;;) {
     try {
       fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
@@ -299,6 +325,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     finalBrief: dir + '/brief.md',
+    acknowledgments:
+      state.returnKey === state.key && !state.draft && !state.pending ? state.returnAcks || [] : [],
     potetoReturn:
       state.returnKey === state.key && !state.draft && !state.pending ? dir + '/poteto.md' : undefined,
     pending: state.pending?.feedback,
@@ -329,6 +357,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     ) {
       delete state.returnKey
       delete state.returnDigest
+      delete state.returnAcks
       fs.rmSync(dir + '/poteto.md', { force: true })
     }
     const data = {
@@ -358,6 +387,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       notes: state.notes || [],
       briefEdit: state.briefEdit,
       finalBrief: markdownBrief,
+      acknowledgments: state.returnAcks || [],
       returnReady: state.returnKey === state.key && !draft && !state.pending,
       focused: scopedDecisions(state),
       conflicts: mismatches(state),
@@ -421,6 +451,60 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     )
   }
   if (cmd === 'status') return status()
+  if (cmd === 'ack') {
+    const receipt = z
+      .strictObject({
+        key: z.uuid(),
+        digest: z.string().regex(/^[a-f0-9]{64}$/),
+        evidence: z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .optional(),
+        role: z.enum(['reviewer', 'alignment', 'caller']),
+        by: z.string().trim().min(1).max(100),
+        readback: z.string().trim().min(1).max(1200),
+        concerns: z.string().trim().max(800).optional(),
+      })
+      .parse(parse(arg))
+    const text = finalBrief(state)
+    if (
+      state.ended ||
+      state.pending ||
+      state.draft ||
+      state.returnKey !== state.key ||
+      receipt.key !== state.key ||
+      receipt.digest !== state.returnDigest ||
+      briefDigest(text) !== receipt.digest ||
+      fs.readFileSync(dir + '/brief.md', 'utf8') !== text ||
+      fs.readFileSync(dir + '/poteto.md', 'utf8') !== potetoReturn(state, text)
+    )
+      throw Error('Stale or altered handoff. Return the current brief first.')
+    const acks = (state.returnAcks ??= [])
+    if (receipt.role === 'reviewer' && !state.reviewers?.includes(receipt.by))
+      throw Error('Unknown workshop reviewer.')
+    if (receipt.role === 'alignment' && receipt.by !== 'Alignment')
+      throw Error('Expected the Alignment reviewer.')
+    if (
+      receipt.role === 'caller' &&
+      (receipt.by !== state.context.caller?.playbook ||
+        !acks.some((a) => !a.superseded && a.role === 'alignment'))
+    )
+      throw Error('The original caller can acknowledge only after Alignment.')
+    const prior = acks.find((a) => !a.superseded && a.role === receipt.role && a.by === receipt.by)
+    if (prior) {
+      if (json(prior) !== json(receipt))
+        throw Error('Already acknowledged. Reopen the question to change the brief.')
+      return status()
+    }
+    if (receipt.role === 'reviewer') {
+      for (const prior of acks) if (prior.role !== 'reviewer') prior.superseded = true
+    } else if (receipt.evidence !== briefDigest(json(acks))) {
+      throw Error('The readbacks changed. Read the latest watch result before acknowledging.')
+    }
+    acks.push(receipt)
+    publish()
+    return status()
+  }
   if (cmd === 'open' || cmd === 'reopen') {
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
@@ -701,9 +785,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       let via
       if (arg.via) {
         const link = parse(dir + '/native-spec.json')
-        if (link.token !== arg.via || !link.remote || link.uncertain)
+        const source = link.proposal?.token === arg.via ? link.proposal : link
+        if (source.token !== arg.via || !source.remote || link.uncertain || source.stale)
           throw Error('Spec was checked again. Compare the latest version before saving.')
-        via = link.url
+        via = source.url
       }
       const previous = state.brief
       const picks = state.base.questions.filter((q) => q.picked).map((q) => [q.id, choice(q)])

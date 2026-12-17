@@ -237,7 +237,7 @@ export function finalBrief(state) {
         bullet(
           [
             t.card.id,
-            t.stale ? 'Outdated' : t.closed ? 'Closed' : 'Open',
+            t.stale ? 'Earlier poll · outdated' : t.closed ? 'Voting ended · advisory' : 'Voting open',
             reviewer,
             r ? r.other || t.card.options[r.vote] || r.vote : 'No reply',
             r?.reason,

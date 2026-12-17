@@ -212,7 +212,9 @@ async function journey(i, mode, route, pick) {
     await click('Final brief ↗')
     await click('Return to Poteto mode')
     await dlg.getByText(/Ready for Poteto mode/).waitFor()
-    assert.equal((await session('watch', 1)).event, 'alignment')
+    const returned = await session('watch', 1)
+    assert.equal(returned.event, 'alignment')
+    assert.deepEqual(returned.caller, caller)
     const packet = read('poteto.md'),
       brief = read('brief.md')
     for (const s of [
@@ -235,6 +237,31 @@ async function journey(i, mode, route, pick) {
     assert.ok(packet.endsWith(brief))
     assert.ok(packet.includes(createHash('sha256').update(brief).digest('hex')))
     assert.match(packet, /implementation authorization are both outstanding/)
+    const { key, digest } = returned
+    const receipt = dir + '/readback.json'
+    for (const [role, by] of [
+      ['alignment', 'Alignment'],
+      ['caller', caller.playbook],
+    ]) {
+      const { evidence } = await session('watch', 1)
+      save('readback.json', {
+        role,
+        by,
+        key,
+        digest,
+        evidence,
+        readback: behaviors[i][1 + pick],
+        concerns: gap,
+      })
+      await session('ack', receipt)
+    }
+    const received = await session('watch', 1)
+    assert.deepEqual(
+      received.acknowledgments.map((a) => a.by),
+      ['Alignment', caller.playbook],
+    )
+    assert.ok(received.acknowledgments.every((a) => a.concerns === gap))
+    assert.equal(read('poteto.md'), packet)
     assert.deepEqual(errors, [])
     console.log('PASS', caller.item, mode, route, 'choice ' + (pick + 1), caller.playbook)
   } catch (e) {

@@ -4,7 +4,7 @@ import { FocusedGrill } from './FocusedGrill.jsx'
 import React, { useState, useEffect, useRef } from 'react'
 import { ready, choice, json, probeSummary } from './model.mjs'
 import { Writer } from './Writer.jsx'
-import { NativeExchange } from './NativeExchange.jsx'
+import { NativeExchange, changedParagraphs, words } from './NativeExchange.jsx'
 import { Exchange, downloadText } from './Exchange.jsx'
 import { Notebook } from './Ideas.jsx'
 
@@ -243,6 +243,11 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
   const blocked = busy || data.streaming
   const tooLong = brief.length > 12000
   const changed = data.brief !== brief
+  const replaceBrief =
+    changed &&
+    draft.via &&
+    data.brief.trim() &&
+    changedParagraphs(data.brief.trimEnd(), brief.trimEnd())[0] === data.brief.trimEnd()
   const canAsk = !blocked && !dirty && !local
   const proposal = data.draft && !data.streaming
   const modal = useRef()
@@ -382,6 +387,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
     review: 'Review changes',
     agent: 'Ask the agent',
     figma: 'Figma exchange',
+    files: 'Files and clipboard',
     trace: 'Decision history',
     focus: 'Focused grill',
   }
@@ -395,7 +401,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
         }
         onClick={() => write('save')}
       >
-        {busy ? 'Saving…' : 'Save draft'}
+        {busy ? 'Saving…' : replaceBrief ? 'Replace entire brief' : 'Save draft'}
       </button>
     )
   }
@@ -612,6 +618,16 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
       >
         <div className="modal-head">
           <h2 id="brief-title">{titles[panel]}</h2>
+          {panel === 'figma' && !dirty && (
+            <button className="quiet file-switch" onClick={() => open('files')}>
+              Files and clipboard
+            </button>
+          )}
+          {panel === 'files' && (
+            <button className="quiet" onClick={() => open('figma')}>
+              Back to Figma
+            </button>
+          )}
           {dirty && save()}
           <button onClick={() => open(panel === 'focus' ? prior : '')} aria-label="Close">
             ✕
@@ -741,20 +757,21 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
                 open('agent')
               }}
             />
-            <details className="manual-exchange">
-              <summary>Files and clipboard</summary>
-              <Exchange
-                notes={notes}
-                question={q.id}
-                brief={brief}
-                version={data.n}
-                change={(brief) => {
-                  update({ brief })
-                  open('review')
-                }}
-                add={(r) => add({ ...r, source: 'FigJam', group: 'FigJam' })}
-              />
-            </details>
+          </fieldset>
+        )}
+        {panel === 'files' && (
+          <fieldset disabled={busy}>
+            <Exchange
+              notes={notes}
+              question={q.id}
+              brief={brief}
+              version={data.n}
+              change={(brief) => {
+                update({ brief })
+                open('review')
+              }}
+              add={(r) => add({ ...r, source: 'FigJam', group: 'FigJam' })}
+            />
           </fieldset>
         )}
         {panel === 'handoff' && (
@@ -771,6 +788,12 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
           <>
             {dirty && (
               <>
+                {replaceBrief && (
+                  <p role="status">
+                    This replaces the entire brief from Figma. {words(data.brief)} words become {words(brief)}
+                    . Check both versions before saving.
+                  </p>
+                )}
                 {conflict && (
                   <>
                     <small>When you started</small>
