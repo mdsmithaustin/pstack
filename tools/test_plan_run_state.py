@@ -7,10 +7,11 @@ ENTRY = (MODE / "SKILL.md").read_text()
 
 
 class RunState(unittest.TestCase):
-    def test_gated_publish_is_required_before_committing(self):
-        rule = next(line for line in ENTRY.splitlines() if line.startswith("- Before the first commit, when the repository is gated"))
-        for check in ("your brief says so", "`NO_MISTAKES_GATE`", "`.no-mistakes.yaml`", "`git remote get-url no-mistakes`",
-                      "[gated publish](references/gated-publish.md) first."):
+    def test_gated_publish_precedes_review_or_commit(self):
+        rule = next(line for line in ENTRY.splitlines() if "(references/gated-publish.md)" in line)
+        for check in ("Before the first independent diff review or commit, whichever comes first",
+                      "your brief says so", "`NO_MISTAKES_GATE`", "`.no-mistakes.yaml`", "`git remote get-url no-mistakes`",
+                      "[gated publish](references/gated-publish.md)"):
             self.assertIn(check, rule)
         self.assertIn("[unattended runs](references/unattended.md)", ENTRY)
         self.assertIn("Write the budget in the first item", ENTRY)

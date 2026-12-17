@@ -1,0 +1,133 @@
+"""Exercise the installed candidate against the pull request's actual base suite."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
+# The first PR introduces the wrapper. Its parent has no suite to extract.
+PILOT_REV = "a409f1eb5702f7a714c64d5e323349fdfbc24fd7"
+PILOT_SHA = "b0b74842f39acae7c1ffb430c548ec3e6213ddeab3d5c2c3b39c978659101570"
+
+
+def base_wrapper(repo, base, candidate, directory):
+    if not re.fullmatch("[0-9a-f]{40}", base):
+        raise ValueError("Expected an immutable pull request base SHA")
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo)
+
+    previous = directory / WRAPPER.name
+    previous.with_suffix("").mkdir(parents=True)
+    if git("ls-tree", base, "--", str(WRAPPER)):
+        for name in ("no-mistakes.py", "no-mistakes/managed.py", "no-mistakes/anyharness.patch",
+                     "no-mistakes/LICENSE"):
+            (directory / name).write_bytes(git("show", f"{base}:{WRAPPER.parent / name}"))
+    else:
+        print("First managed release. Reconstructing the previous pilot pin.", flush=True)
+        patch = candidate["PATCH"]
+        if hashlib.sha256(patch.read_bytes()).hexdigest() != "e3ff70a7b2a22ed1e162ad214b686944add4f139b1e9d5ff8deb85ed21e57ccf":
+            raise ValueError("Cannot reconstruct the pilot with a different patch")
+        shutil.copytree(patch.parent, previous.with_suffix(""), dirs_exist_ok=True)
+        source = Path(candidate["__file__"]).read_text()
+        previous.write_text(source.replace(candidate["REV"], PILOT_REV).replace(candidate["SHA256"], PILOT_SHA))
+    return previous
+
+
+def round_trip(previous, candidate, old, new):
+    # Keep the Unix socket path short, even on a runner with a long workspace path.
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        root = Path(tmp).resolve()
+        checkout = root / "project"
+        checkout.mkdir()
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_STATE_HOME=str(root / "state"),
+                   XDG_CACHE_HOME=os.environ["XDG_CACHE_HOME"], GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
+
+        def run(*args, extra=None):
+            return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
+
+        def call(wrapper, *args):
+            return json.loads(run(sys.executable, "-IB", wrapper, *args))
+
+        def change(wrapper, action):
+            preview = call(wrapper, action)
+            if preview["status"] != "preview":
+                raise ValueError(f"Missing {action} preview")
+            return call(wrapper, action, "--accept", preview["digest"])
+
+        def verify(wrapper, expected):
+            info = call(wrapper, "readiness")
+            if info["status"] != "managed" or (info["revision"], info["build"]) != expected:
+                raise ValueError(f"Expected managed revision {expected}")
+            inventory = run(info["binary"], "axi", "status", "--branch", "main", extra=info["environment"])
+            if "branch-publication.v1" not in inventory:
+                raise ValueError("Cannot read the managed gate's branch inventory")
+            return Path(info["environment"]["NM_HOME"])
+
+        run("git", "init", "-q", "-b", "main")
+        run("git", "-c", "user.name=fixture", "-c", "user.email=fixture",
+            "commit", "-qm", "base", "--allow-empty")
+        run("git", "remote", "add", "origin", str(root / "offline.git"))
+        run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        config = checkout / ".git/config"
+        before = config.read_bytes()
+        if call(candidate, "readiness")["status"] != "off":
+            raise ValueError("New checkout was enrolled without approval")
+        change(previous, "activate")
+        first = verify(previous, old)
+        history = (first / "state.sqlite").read_bytes()
+        change(candidate, "upgrade")
+        second = verify(candidate, new)
+        if second == first:
+            raise ValueError("Upgrade reused the previous gate")
+        env["XDG_CACHE_HOME"] = str(root / "empty")
+        change(candidate, "rollback")
+        if verify(candidate, old) != first or (first / "state.sqlite").read_bytes() != history:
+            raise ValueError("Rollback did not restore the previous gate and database")
+        change(candidate, "deactivate")
+        if config.read_bytes() != before or call(candidate, "readiness")["status"] != "off":
+            raise ValueError("Deactivation did not restore the checkout")
+
+        stock = root / ".no-mistakes/repos/stock.git"
+        run("git", "init", "--bare", "-q", stock)
+        for name in ("pre-receive", "post-receive"):
+            (stock / "hooks" / name).touch(mode=0o700)
+        run("git", "remote", "add", "no-mistakes", stock)
+        registered = config.read_bytes()
+        if call(candidate, "readiness")["status"] != "upstream":
+            raise ValueError("Existing upstream gate was not recognized")
+        try:
+            call(candidate, "activate")
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 2 or json.loads(error.output)["route"] != "hold":
+                raise
+        else:
+            raise ValueError("Candidate offered to replace an upstream registration")
+        if config.read_bytes() != registered:
+            raise ValueError("Candidate modified an upstream registration")
+
+
+def check(repo, base, wrapper):
+    candidate = runpy.run_path(str(wrapper))
+    with tempfile.TemporaryDirectory() as tmp:
+        previous = base_wrapper(repo, base, candidate, Path(tmp))
+        prior = runpy.run_path(str(previous))
+        if prior["REV"] == candidate["REV"] and prior["SHA256"] != candidate["SHA256"]:
+            raise ValueError("Source digest changed without a new revision")
+        old = prior["REV"], prior["runtime"]().name
+        new = candidate["REV"], candidate["runtime"]().name
+        if old == new:
+            return {"status": "unchanged", "base": base}
+        print(f"Testing no-mistakes {old} -> {new} -> {old}", flush=True)
+        prior["prepare"]()
+        round_trip(previous, wrapper, old, new)
+        return {"status": "passed", "base": base, "from": old[0], "to": new[0],
+                "previous_build": old[1], "candidate_build": new[1]}

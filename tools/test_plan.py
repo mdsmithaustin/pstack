@@ -14,7 +14,9 @@ class PlaybookInstructions(unittest.TestCase):
     def test_a_sandbox_alone_is_not_a_gated_repository(self):
         text = (MODE / "playbooks/opening-a-pr.md").read_text(encoding="utf-8")
         self.assertIn("`SANDBOX_NAME` alone does not make a repository gated.", text)
-        self.assertIn("Before the first commit, when the repository is gated", (MODE / "SKILL.md").read_text())
+        entry = (MODE / "SKILL.md").read_text()
+        gate = next(line for line in entry.splitlines() if "(references/gated-publish.md)" in line)
+        self.assertNotIn("SANDBOX_NAME", gate)
 
     def test_no_playbook_or_reference_names_a_route(self):
         words = re.compile(r"risk facts|lightweight|intensive route|standard route|--route|routes\.md|raise the route")

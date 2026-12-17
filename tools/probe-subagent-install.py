@@ -11,6 +11,7 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = "skills@1.11.0"
 
 
 def run(command: list[str], project: Path, environment: dict[str, str]) -> str:
@@ -98,15 +99,40 @@ def probe_formatter(script: Path, project: Path, environment: dict[str, str], re
     return {"status": "passed", "receipt": str(receipt)}
 
 
+def probe_integrations(skills: Path, project: Path, environment: dict[str, str]) -> None:
+    scripts = "poteto-mode/scripts"
+    files = [f"{scripts}/gate-review.py", f"{scripts}/no-mistakes.py", f"{scripts}/figma.mjs"]
+    for folder in ("workshop", f"{scripts}/no-mistakes", f"{scripts}/figma"):
+        files.extend(str(p.relative_to(ROOT / "skills")) for p in (ROOT / "skills" / folder).rglob("*")
+                     if p.is_file() and not {"node_modules", "__pycache__"}.intersection(p.parts))
+    for name in files:
+        if (skills / name).read_bytes() != (ROOT / "skills" / name).read_bytes():
+            raise AssertionError(f"installed integration differs from source: {name}")
+    if (project / ".no-mistakes.yaml").exists() or "no-mistakes" in run(["git", "remote"], project, environment).splitlines():
+        raise AssertionError("installation registered a gate in the consumer repository")
+    wrapper = [sys.executable, "-IB", str(skills / scripts / "no-mistakes.py")]
+    audit = json.loads(run([*wrapper, "readiness"], project, environment))
+    if audit["status"] != "off":
+        raise AssertionError("ordinary checkout should have no gate")
+    plan = run([*wrapper, "plan", "--endpoint", "pr"], project, environment)
+    if json.loads(plan)["route"] != "pstack":
+        raise AssertionError(f"ordinary repository unexpectedly opted into no-mistakes: {plan}")
+
+
 def probe_case(run_root: Path, copy: bool, source_skills: list[str]) -> dict:
     case = run_root / ("copy" if copy else "symlink")
     project = case / "consumer project"
     project.mkdir(parents=True)
     source = case / "installer source"
-    shutil.copytree(ROOT / "skills", source / "skills", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(ROOT / "skills", source / "skills", ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
     (project / ".hermes").mkdir()
     environment = dict(os.environ, XDG_STATE_HOME=str(case / "installer-state"), DISABLE_TELEMETRY="1", CI="1")
-    command = ["npx", "--yes", "skills@1.5.25", "add", str(source), "--skill", "*", "--agent", "claude-code", "codex", "hermes-agent", "--yes"]
+    # Simulate a separate consumer even when this probe itself runs inside an attended gate.
+    for key in ("NO_MISTAKES_GATE", "NM_HOME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        environment.pop(key, None)
+    environment.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    run(["git", "init", "-q"], project, environment)
+    command = ["npx", "--yes", INSTALLER, "add", str(source), "--skill", "*", "--agent", "claude-code", "codex", "hermes-agent", "--yes"]
     if copy:
         command.append("--copy")
     try:
@@ -116,6 +142,8 @@ def probe_case(run_root: Path, copy: bool, source_skills: list[str]) -> dict:
         raise
     (case / "install.log").write_text(output, encoding="utf-8")
     source.rename(case / "source unavailable at runtime")
+    for parent in (".agents", ".claude", ".hermes"):
+        probe_integrations(project / parent / "skills", project, environment)
     environment["PATH"] = str(case / "no-git-or-network-tools")
     installed = project / ".agents/skills"
     actual = sorted(path.parent.name for path in installed.glob("*/SKILL.md"))
@@ -160,12 +188,15 @@ def probe_case(run_root: Path, copy: bool, source_skills: list[str]) -> dict:
         brief = run([sys.executable, str(logical_script), "brief", "poteto-agent"], project, environment)
         if str(project / directory / "skills/poteto-mode/SKILL.md") not in brief:
             raise AssertionError(f"{directory} briefing lost the logical sibling path")
-    return {"mode": case.name, "skills": len(actual), "payload": "ready", "native_files": "current", "native_activation": "unverified", "formatter": formatter, "log": str(case / "install.log")}
+    return {"mode": case.name, "skills": len(actual), "installed": str(installed),
+            "integrations": "matched", "ungated_route": "pstack", "payload": "ready",
+            "native_files": "current", "native_activation": "unverified", "formatter": formatter,
+            "log": str(case / "install.log")}
 
 
 def main() -> int:
     run_root = Path(tempfile.mkdtemp(prefix="pstack-install-probe-")).absolute()
-    report = {"installer": "skills@1.5.25", "run_root": str(run_root), "cases": []}
+    report = {"installer": INSTALLER, "run_root": str(run_root), "cases": []}
     source_skills = sorted(path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md"))
     failed = False
     for copy in (False, True):

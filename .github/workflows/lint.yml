@@ -100,8 +100,6 @@ jobs:
         run: |
           docker pull python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36
           python3 -m unittest -v
-      - name: Real npx skill installations preserve complete personas
-        run: python3 tools/probe-subagent-install.py
   skills-harness:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -156,9 +154,11 @@ jobs:
       - name: statechart script tests
         working-directory: tests/skills/statechart/scripts
         run: bun run test
+  skills-integrations:
+    uses: ./.github/workflows/integration-build.yml
   skills:
     if: ${{ always() }}
-    needs: [skills-tools, skills-promises, skills-oracles, skills-harness, skills-bun]
+    needs: [skills-tools, skills-promises, skills-oracles, skills-harness, skills-bun, skills-integrations]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -4,7 +4,36 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
+const cache = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop readiness-'))
+const inspect = (env) =>
+  JSON.parse(execFileSync(process.execPath, [launcher, 'readiness'], { env, encoding: 'utf8' }))
+try {
+  const env = { ...process.env, XDG_CACHE_HOME: cache, PATH: '' }
+  const cold = inspect(env)
+  assert.equal(cold.status, 'not-prepared')
+  assert.equal(cold.npm, false)
+  assert.deepEqual(fs.readdirSync(cache), [])
+  assert.equal(path.dirname(cold.cache), path.join(cache, 'pstack', 'workshop'))
+  assert.throws(() => execFileSync(process.execPath, [launcher, 'prepare'], { env, stdio: 'pipe' }), /npm/)
+  assert.deepEqual(fs.readdirSync(path.dirname(cold.cache)), [])
+  fs.mkdirSync(cold.cache, { recursive: true })
+  const partial = inspect(env)
+  assert.equal(partial.status, 'incomplete')
+  assert.ok(partial.missing.includes('assets/app.js'))
+  assert.ok(partial.missing.includes('editor/dist/cli.mjs'))
+  assert.throws(() => execFileSync(process.execPath, [launcher, 'prepare'], { env, stdio: 'pipe' }), /incomplete/)
+  assert.deepEqual(fs.readdirSync(cold.cache), [])
+} finally {
+  fs.rmSync(cache, { recursive: true })
+}
 const root = execFileSync(process.execPath, [launcher, 'prepare'], { encoding: 'utf8' }).trim()
+const offline = { ...process.env, PATH: '' }
+const warm = inspect(offline)
+assert.equal(warm.status, 'ready')
+assert.equal(warm.npm, false)
+assert.equal(warm.cache, root)
+assert.equal(execFileSync(process.execPath, [launcher, 'prepare'], { env: offline, encoding: 'utf8' }).trim(), root)
+console.log('Read-only Workshop inspection, incomplete cache refusal and offline reuse passed.')
 const { route: parseRoute, command } = await import(root + '/responder.mjs')
 assert.throws(() => parseRoute(['--harness', 'shell']))
 assert.throws(() => parseRoute(['--harness', 'fx', '--model', 'example']), /provider/)

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 
 process.umask(0o077)
 
-function prepare() {
+function buildPlan() {
   const source = path.join(import.meta.dirname, 'workshop')
   const hash = createHash('sha256').update(process.platform + process.arch + process.versions.modules)
   const grilling = fs.readFileSync(path.join(import.meta.dirname, '../references/grilling.md'))
@@ -24,7 +24,60 @@ function prepare() {
     'workshop',
   )
   const target = path.join(root, hash.digest('hex').slice(0, 24))
-  if (!fs.existsSync(target)) {
+  return { source, files, grilling, root, target }
+}
+
+function inspectCache({ files, target }) {
+  const dir = fs.lstatSync(target, { throwIfNoEntry: false })
+  if (!dir) return { status: 'not-prepared' }
+  if (!dir.isDirectory()) return { status: 'incomplete', missing: ['cache directory'] }
+  const required = [
+    ...files.filter((name) => name.endsWith('.mjs')),
+    'grilling.md',
+    'assets/app.js',
+    'assets/mermaid.min.js',
+    'assets/NOTICE.txt',
+    'editor/dist/cli.mjs',
+    'editor/dist/client.mjs',
+    'editor/dist/server.mjs',
+    'editor/dist/chrome-client.js',
+    'editor/dist/chrome.css',
+    'node_modules/@toon-format/toon/dist/index.mjs',
+    'node_modules/jsep/dist/jsep.js',
+    'node_modules/zod/v4/index.js',
+  ]
+  const missing = required.filter((file) => {
+    const stat = fs.statSync(path.join(target, file), { throwIfNoEntry: false })
+    return !stat?.isFile() || !stat.size
+  })
+  return missing.length ? { status: 'incomplete', missing } : { status: 'ready' }
+}
+
+function readiness() {
+  const plan = buildPlan()
+  const npm = (process.env.PATH || '').split(path.delimiter).some((dir) => {
+    if (!dir) return false
+    const file = path.join(dir, process.platform === 'win32' ? 'npm.cmd' : 'npm')
+    try {
+      fs.accessSync(file, fs.constants.X_OK)
+      return fs.statSync(file).isFile()
+    } catch {
+      return false
+    }
+  })
+  return { ...inspectCache(plan), cache: plan.target, node: process.version, npm }
+}
+
+function checkedCache(files, target) {
+  const result = inspectCache({ files, target })
+  if (result.status === 'incomplete')
+    throw Error(`Workshop cache incomplete at ${target}. Check ${result.missing.join(', ')}.`)
+  return result.status === 'ready'
+}
+
+function prepare() {
+  const { source, files, grilling, root, target } = buildPlan()
+  if (!checkedCache(files, target)) {
     fs.mkdirSync(root, { recursive: true })
     const tmp = fs.mkdtempSync(path.join(root, 'build-'))
     try {
@@ -33,10 +86,11 @@ function prepare() {
       const opts = { cwd: tmp, stdio: ['ignore', 2, 2] }
       execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-fund', '--no-audit'], opts)
       execFileSync(process.execPath, ['build.mjs'], opts)
+      if (!checkedCache(files, tmp)) throw Error('Workshop build directory disappeared')
       try {
         fs.renameSync(tmp, target)
       } catch (err) {
-        if (!fs.existsSync(target)) throw err
+        if (!checkedCache(files, target)) throw err
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })
@@ -47,7 +101,8 @@ function prepare() {
 const [cmd, folder, ...args] = process.argv.slice(2)
 try {
   if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
-  if (cmd === 'prepare') console.log(prepare())
+  if (cmd === 'readiness' && !folder) console.log(JSON.stringify(readiness()))
+  else if (cmd === 'prepare') console.log(prepare())
   else if (
     folder &&
     [
@@ -114,7 +169,7 @@ try {
     console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs prepare | open DIR [design.json] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs readiness | prepare | open DIR [design.json] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)
