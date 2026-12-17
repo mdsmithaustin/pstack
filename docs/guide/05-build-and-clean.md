@@ -64,7 +64,7 @@ In context, that's enough. [`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md#work
 
 ## Clean before you commit
 
-See the [task triggers](../../skills/poteto-mode/references/task-triggers.md) for when Poteto runs deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit). Poteto also applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. To request code cleanup in plain words, say `deslop it`.
+[Poteto mode](../../skills/poteto-mode/SKILL.md#standing-rules) runs [`/deslop`](../../skills/deslop/SKILL.md) on the diff before independent review and on repairs after review. Poteto also applies [`/unslop`](../../skills/unslop/SKILL.md) to the PR description and commit bodies. To request code cleanup in plain words, say `deslop it`.
 
 For prose, `/unslop` takes a target and any extra rules you have:
 

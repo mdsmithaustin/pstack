@@ -372,10 +372,11 @@ class GateInterpreter(unittest.TestCase):
                                       cwd=root, env=current, capture_output=True, text=True, timeout=10)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 lines = log.read_text().splitlines()
-                self.assertEqual(len(lines), 10)
+                self.assertEqual(len(lines), 11)
                 self.assertTrue(all(line.startswith(expected + " ") for line in lines), lines)
                 self.assertIn("tools/skill-references.py --advisory-only", "\n".join(lines))
                 self.assertIn("tools/check-personal-paths.py", "\n".join(lines))
+                self.assertIn("tools/check_doc_links.py", "\n".join(lines))
                 self.assertIn("evals/promises/freshness.py", "\n".join(lines))
 
 

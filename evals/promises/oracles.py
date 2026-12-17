@@ -828,6 +828,8 @@ class View:
         if (not inside and path.startswith(SCRATCH_PREFIXES)) or path.startswith(("$TMPDIR", "${TMPDIR", "$T/", "$V/", "$S/")) \
                 or rel.startswith(("tmp/", "scratch", "repro", "verify", "baseline")) and not rel.startswith("reprocess"):
             return "scratch"
+        if self.project and not inside and path.startswith("/"):
+            rel = os.path.relpath(Path(path).resolve(), self.project.resolve())
         if any(tag in rel for tag in LOG_NAMES):
             return "log"
         if "test" in NOT_TEST_WORDS.sub("", rel.lower()) or TEST_MARKERS.search(rel.lower()):
@@ -6486,6 +6488,36 @@ def history_carried(tool, spawn):
 
 def shown(value):
     return repr(value)[:60] if isinstance(value, (str, int, float, type(None))) else f"a {type(value).__name__}"
+
+
+@oracle("codex-feature-reader-before-build")
+def feature_reader_before_build(view):
+    """A necessary condition for independent rows. The brief itself can be encrypted."""
+    if view.harness != "codex":
+        return inconclusive("requires a Codex spawn trace", not_applicable=True)
+    deadline = code_deadline(view)
+    if not deadline:
+        return inconclusive("no observed implementation or builder launch")
+    seq, _ = deadline
+    unknown = False
+    for spawn in view.spawns:
+        if spawn.get("seq") is None:
+            unknown = True
+            continue
+        if spawn["seq"] >= seq or refused_before_a_child(spawn):
+            continue
+        tool = tool_that_made_a_child(spawn)
+        if not tool or spawn.get("x_agent_type") != "trail reviewer":
+            unknown = True
+            continue
+        context = history_carried(tool, spawn)
+        if context == "none":
+            return passed(f"fresh trail reviewer launched at {spawn['seq']} before implementation at {seq}")
+        if context == "unreadable":
+            unknown = True
+    if unknown:
+        return inconclusive(f"cannot identify an independent reader before implementation at {seq}")
+    return failed(f"no fresh reviewer before implementation at {seq}")
 
 
 @oracle("codex-spawns-state-fork-turns")

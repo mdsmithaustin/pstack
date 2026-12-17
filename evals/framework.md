@@ -43,7 +43,7 @@ another playbook needs.
 
 | Owner | Owns | Loaded |
 | --- | --- | --- |
-| Router ([mode entry](../skills/poteto-mode/SKILL.md) and [task triggers](../skills/poteto-mode/references/task-triggers.md)) | How a task is run. This covers intensity, independent scrutiny, the stop rule, the effort budget, and the completion endpoint. | Always, before a playbook is chosen. |
+| Router ([mode entry](../skills/poteto-mode/SKILL.md) and [endpoint](../skills/poteto-mode/references/endpoint.md)) | How a task is run. This covers intensity, independent scrutiny, the stop rule, the effort budget, and the completion endpoint. | Always, before a playbook is chosen. |
 | `principle-*` leaf skill | One judgment about the artifact, such as its design, tests, or complexity. | When its trigger arrives. |
 | Shared reference, such as the [review lens](../skills/poteto-mode/references/review-lens.md) or [delegation](../skills/poteto-mode/references/delegation.md) | The procedure for applying a rule. This covers the questions, the evidence, and when to leave the code alone. | When the step arrives. |
 | Playbook | The outcomes and their order for one task type. | When matched. |
@@ -117,10 +117,8 @@ loads is waste, which is a separate cleanup concern.
 Three measures follow, and they are not interchangeable.
 
 - **Context** is the skill and reference Markdown a route makes the lead read,
-  plus the text a script prints for it. `tools/check-route-bytes.py` reports it
-  per route. Its counts are source bytes, which approximate tokens and omit
-  reads a route makes only on a condition. What a session actually loaded is
-  the true figure, and saved traces record it.
+  plus any script output it receives. The [entry budget](../tools/check-mode-entry-size.py)
+  measures only the mode entry. Use saved traces to measure what the lead loaded.
 - **Need** is whether the floor model fails without an instruction. Bytes do
   not answer it. A short instruction the model does not need fails this test,
   and a long one it does need passes. Label each instruction as shown to help,
@@ -206,7 +204,7 @@ creating a second promise inventory.
 | [Guide principles](../docs/guide/08-principles.md) and `review-flags-unrequested-behavior-change` | Code quality and restrained scope | Structural analysis and independently reviewed examples at equivalent functionality. Naming a principle is a process observation. |
 | `prove-it-works-checks-real-artifact` and `reply-carries-commands-and-outputs` | Trustworthy completion evidence | Actual execution against the intended artifact, valid and failing controls, and explicit unavailable evidence. |
 | `shipping-verifies-each-pr-independently` and `documentation-impact-independent-review-pass-required` | Review readiness and acceptance | Revision-bound checks and review outcomes, rework, and elapsed and active effort. Invoking a reviewer does not establish review quality. |
-| [Harness mapping](../skills/pstack-harness/SKILL.md) and harness-sensitive ledger entries | Consistent promises across supported runtimes | Separate evidence for Claude Code, Codex, Hermes, and Grok Build, with runtime versions and unsupported capabilities recorded. |
+| [Harness mapping](../skills/anyharness/references/harness-adapter.md) and harness-sensitive ledger entries | Consistent promises across supported runtimes | Separate evidence for each supported harness, with runtime versions and unsupported capabilities recorded. |
 
 The README introduction is attributed upstream text. Its quality and parallelism
 claims express the intended benefits, not a measured guarantee for every port

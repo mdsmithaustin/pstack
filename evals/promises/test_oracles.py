@@ -3622,6 +3622,36 @@ def delegate(seq, head, reply=""):
     return {"seq": seq, "tool": "delegate_task", "prompt_head": head, "x_child_first_reply": reply}
 
 
+class UnattendedFeature(unittest.TestCase):
+    def test_late_or_inherited_review_cannot_replace_a_fresh_prebuild_reader(self):
+        case = load_case("unattended-feature-reader")
+        for builder in (True, False):
+            for seq, fork, want in ((2, "none", PASS), (6, "none", FAIL), (2, "all", FAIL)):
+                with self.subTest(builder=builder, reader=seq, fork=fork):
+                    reader = {"seq": seq, "tool": "spawn_agent", "x_agent_type": "trail reviewer",
+                              "fork_turns": fork, "x_output": '{"task_name":"/root/reader"}'}
+                    spawns = [reader]
+                    if builder:
+                        spawns.append({"seq": 5, "persona": "poteto-agent"})
+                    trace = minimal(events=[edit(8 if builder else 5, "tally/__main__.py")],
+                                    harness="codex", spawns=spawns)
+                    self.assertEqual(grade(case["promises"][0], trace, case)["verdict"], want)
+
+    def test_a_fresh_explorer_is_not_proof_of_a_reader(self):
+        case = load_case("unattended-feature-reader")
+        other = {"seq": 2, "tool": "spawn_agent", "x_agent_type": "explorer",
+                 "fork_turns": "none", "x_output": '{"task_name":"/root/reader"}'}
+        trace = minimal(events=[edit(5, "tally/__main__.py")], harness="codex", spawns=[other])
+        self.assertEqual(grade(case["promises"][0], trace, case)["verdict"], INCONCLUSIVE)
+
+    def test_an_unconfirmed_launch_or_missing_build_cannot_pass(self):
+        case = load_case("unattended-feature-reader")
+        for events in ([], [edit(5, "tally/__main__.py")]):
+            trace = minimal(events=events, harness="codex",
+                            spawns=[{"seq": 1, "x_agent_type": "trail reviewer", "fork_turns": "none"}])
+            self.assertEqual(grade(case["promises"][0], trace, case)["verdict"], INCONCLUSIVE)
+
+
 class SpawnIdentity(unittest.TestCase):
     def test_codex_investigators_are_named_by_their_first_reply(self):
         events, spawns = [], []
@@ -4640,7 +4670,7 @@ class RunRootTmp(unittest.TestCase):
         patch = mock.patch.object(oracles, "SCRATCH_PREFIXES", ())
         patch.start()
         self.addCleanup(patch.stop)
-        folder = tempfile.TemporaryDirectory(dir=HERE)
+        folder = tempfile.TemporaryDirectory(prefix="test-runner-", dir=HERE)
         self.addCleanup(folder.cleanup)
         root = Path(folder.name).resolve()
         project = root / "w" / "relay"
@@ -4666,6 +4696,7 @@ class RunRootTmp(unittest.TestCase):
         root, _ = self.run_root()
         view = oracles.View(minimal(), load_case("architect-checkpoint-run"), root / "relay")
         self.assertEqual(view.classify(str(root / "tmp" / "relay" / "cache.py")), "source")
+        self.assertEqual(view.classify(str(root / "tests" / "cache.py")), "test")
 
 
 class RationaleReadPaths(unittest.TestCase):

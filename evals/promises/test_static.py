@@ -145,10 +145,14 @@ class TestStaticPromises(unittest.TestCase):
     def test_poteto_help_lists_every_ungated_skill(self):
         row = next(line for line in read(SKILLS / "poteto-help" / "SKILL.md").splitlines()
                    if line.startswith("| A skill didn't load on its own |"))
-        listed = set(re.findall(r"`/([a-z0-9-]+)`", row.split(" load from the user's words")[0]))
+        listed = re.findall(r"`/([a-z0-9-]+)`", row.split("|")[2])
         ungated = {p.parent.name for p in SKILLS.glob("*/SKILL.md")} - set(gated_skills(SKILLS))
-        # The help rewrite still needs to remove setup-pstack from this list.
-        self.assertEqual(listed, ungated | {"setup-pstack"})
+        self.assertCountEqual(listed, ungated)
+
+    def test_help_names_the_shipped_models_file(self):
+        help_text = read(SKILLS / "poteto-help" / "SKILL.md")
+        example, = (SKILLS / "anyharness" / "examples").glob("*-models.md")
+        self.assertEqual(set(re.findall(r"[\w-]+-models\.md", help_text)), {example.name})
 
     def test_principle_leaf_summaries_match(self):
         page = read(GUIDE / "08-principles.md")

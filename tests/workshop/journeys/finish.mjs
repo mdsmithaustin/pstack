@@ -75,8 +75,9 @@ async function rehearsal(t, { passage, reviewers } = {}) {
     await submitAnswers()
     await click('Review proposal')
   }
-  async function submitAnswers() {
+  async function submitAnswers(reason) {
     await click('Review answers →')
+    if (reason) await frame.getByLabel(/Why these choices/).fill(reason)
     const receipt = page.waitForResponse(
       (response) => response.url().endsWith('/prompts') && response.request().method() === 'POST',
     )
@@ -468,4 +469,45 @@ test('a second browser sees the submitted answer while a local replacement stays
   assert.equal(prompts.length, 2)
   assert.ok(prompts[1].body.includes(question))
   assert.ok(!JSON.stringify(posts).includes(localText))
+})
+
+test('a teammate can resume a proposal and return the reason alongside the open objection', async (t) => {
+  const { browser, page, click, submitAnswers, read, session } = await rehearsal(t)
+  const reason = 'The buyer flagged the date before the press was booked.'
+  const objection = 'If the buyer never approves B, how long should the job stay on hold?'
+  await click('Guided interview')
+  await click(answer)
+  await submitAnswers(reason)
+  const url = page.url()
+  await page.close()
+  assert.ok(!read('brief.md').includes(reason))
+
+  const peer = await browser.newPage({ viewport: { width: 320, height: 720 } })
+  peer.setDefaultTimeout(7000)
+  await peer.goto(url)
+  const ui = peer.frameLocator('#artifact')
+  const dialog = ui.locator('dialog[open]')
+  const press = (name) => ui.getByRole('button', { name, exact: true }).click()
+  await press('Review proposal')
+  await dialog.getByText(answer, { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Decision history' }).click()
+  await dialog.getByText(reason, { exact: true }).waitFor()
+  await dialog.getByText('Objection · ' + objection, { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await press('Review proposal')
+  await press('Keep in draft')
+  await ui.locator('.brief-actions').getByText('Draft v2').waitFor()
+  await press('Final brief ↗')
+  const preview = ui.locator('.return-review pre')
+  const final = await preview.textContent()
+  const kept = final.split('### Q1 · ')[1].split('\n##')[0]
+  assert.ok(kept.includes('Working choice · ' + answer))
+  assert.ok(kept.includes('Operator · ' + reason))
+  const open = final.split('## Open questions')[1].split('\n##')[0]
+  assert.ok(open.includes('Objection · Q1 · ' + objection))
+  await press('Return to Poteto mode')
+  await ui.getByText(/Ready for Poteto mode/).waitFor()
+  assert.deepEqual((await session('watch', 1)).caller, { item: 'Disputed proof', playbook: 'Feature' })
+  assert.equal(read('brief.md'), final)
+  assert.ok(read('poteto.md').endsWith(final))
 })

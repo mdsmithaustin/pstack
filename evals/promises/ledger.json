@@ -4400,14 +4400,6 @@
    ],
    "text": "For a live symptom, such as a leak, an idle CPU spin, or a visual glitch, the [Runtime forensics playbook](../../skills/poteto-mode/playbooks/runtime-forensics.md) instruments the running process."
   },
-  "0bcb5f832d98": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "The coordinator skips the cross-judge, picks a base review, combines the findings, and verifies the result."
-  },
   "0be36a8b35de": {
    "class": "promise",
    "file": "05-build-and-clean.md",
@@ -4543,6 +4535,15 @@
     "upstream"
    ],
    "text": "Each PR gets one owner agent that carries it from build through merge, and no owner merges on its own verdict."
+  },
+  "1134d6388272": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "arena-skips-judge-without-other-model",
+   "sources": [
+    "port"
+   ],
+   "text": "If none differs, it skips the judge."
   },
   "1157d5dd9345": {
    "class": "context",
@@ -5687,6 +5688,15 @@
    ],
    "text": "For a migration, state the bar in the prompt:"
   },
+  "2c9d14e412c4": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "arena-skips-judge-without-other-model",
+   "sources": [
+    "port"
+   ],
+   "text": "Arena picks the first judge in the pool whose model differs from the lead’s."
+  },
   "2d0c8c50d7dc": {
    "class": "cursor-only",
    "file": "05-build-and-clean.md",
@@ -6059,14 +6069,6 @@
    ],
    "text": "pstack ships this as a dormant [automation pack](../../automations/benny/README.md) for Slack issue reports."
   },
-  "346db313f68f": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For template activation, see the [no-mistakes setup instructions](../../skills/setup-pstack/references/pr-template.md#connect-no-mistakes-when-configured)."
-  },
   "351bbb12fc2f": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -6202,6 +6204,14 @@
     "port"
    ],
    "text": "```text\napply prove it works. show me the real output, not the build log.\n```"
+  },
+  "38422b5044ed": {
+   "class": "context",
+   "file": "05-build-and-clean.md",
+   "sources": [
+    "port"
+   ],
+   "text": "[Poteto mode](../../skills/poteto-mode/SKILL.md#standing-rules) runs [`/deslop`](../../skills/deslop/SKILL.md) on the diff before independent review and on repairs after review."
   },
   "38630e6e62e2": {
    "class": "context",
@@ -6905,14 +6915,6 @@
    ],
    "text": "`/reflect` and `/correct` split the work."
   },
-  "4b55110b98b6": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On steps that call Opening a PR, the plan prints the [commit rule for a skipped push or PR](../../skills/poteto-mode/references/routes.md#endpoint)."
-  },
   "4b9ab4831e43": {
    "class": "promise",
    "file": "03-understand.md",
@@ -7535,14 +7537,6 @@
    ],
    "text": "It picks the strongest target, not the easiest to verify."
   },
-  "5eef2e1e7e21": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Arena tries a judge from a different model family first, then a different tier of the parent's family."
-  },
   "5f2032eaa98c": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -7652,15 +7646,6 @@
     "port"
    ],
    "text": "You don't write a spec."
-  },
-  "6082a055d33e": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "commits-go-on-a-branch-off-trunk",
-   "sources": [
-    "port"
-   ],
-   "text": "In an existing repository, the commits go on a branch off your main branch, not on main."
   },
   "61b9825f7364": {
    "class": "substituted",
@@ -8018,12 +8003,13 @@
    "text": "An agent in a Docker sandbox commits and leaves the push to the host."
   },
   "693f41286fd6": {
-   "class": "promise",
+   "class": "substituted",
    "file": "04-design.md",
-   "promise": "arena-candidate-count-adjustable",
+   "ported_as": [
+    "84bf199bc355"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The panel comes from your [`/setup-pstack`](../../skills/setup-pstack/SKILL.md) configuration, and you can adjust it per task."
   },
@@ -8859,14 +8845,6 @@
    ],
    "text": "In an unattended run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
   },
-  "7e7cc9da08ed": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Existing templates and explicit selections stay in place."
-  },
   "7f02f8b1458a": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -9126,6 +9104,15 @@
    ],
    "text": "It verifies one property and shows that property failing on a broken variant of the code, because a check you've never seen fail proves nothing."
   },
+  "84bf199bc355": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "arena-candidate-count-adjustable",
+   "sources": [
+    "port"
+   ],
+   "text": "The [models file](../../skills/anyharness/examples/anyharness-models.md) sets the runners and judge pool."
+  },
   "84c07c7af55d": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -9318,14 +9305,6 @@
     "upstream"
    ],
    "text": "When you change subjects, say so:"
-  },
-  "89a5e75de3f0": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "When the [model resolver](../../skills/setup-pstack/references/models-config.md#resolution) marks a comparison `skip`, the coordinator writes and verifies a new design itself, unless you ask for candidates, which then run labeled `same-model`."
   },
   "89c6f6957bf6": {
    "class": "context",
@@ -9971,15 +9950,6 @@
    ],
    "text": "Tests rarely reach those cases."
   },
-  "a0aa5151d9f1": {
-   "class": "promise",
-   "file": "04-design.md",
-   "promise": "arena-skips-judge-without-other-model",
-   "sources": [
-    "port"
-   ],
-   "text": "When no other model can run, the coordinator skips the judge."
-  },
   "a0d423d76423": {
    "class": "cursor-only",
    "file": "09-make-it-yours.md",
@@ -10461,14 +10431,6 @@
    ],
    "text": "Hand that churn to the [Babysit playbook](../../skills/poteto-mode/playbooks/babysit.md):"
   },
-  "ac1e639b4b53": {
-   "class": "context",
-   "file": "05-build-and-clean.md",
-   "sources": [
-    "port"
-   ],
-   "text": "See the [task triggers](../../skills/poteto-mode/references/task-triggers.md) for when Poteto runs deslop's [Before each commit check](../../skills/deslop/SKILL.md#before-each-commit)."
-  },
   "ac8ea222eafa": {
    "class": "context",
    "file": "07-overnight.md",
@@ -10553,14 +10515,6 @@
     "port"
    ],
    "text": "```text\n/poteto-mode open the pr. small ordered commits, evidence in the description.\n```"
-  },
-  "adb6445934b8": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For a review or second opinion with that marker, every configured reviewer runs with the `same-model` label."
   },
   "ade9c8f77734": {
    "class": "promise",
@@ -10761,6 +10715,15 @@
     "port"
    ],
    "text": "```sh\nnpx skills add mdsmithaustin/pstack\n```"
+  },
+  "b2315e375bfb": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "endpoint-follows-user-then-repository",
+   "sources": [
+    "port"
+   ],
+   "text": "A merge needs your explicit permission."
   },
   "b24c36cf52e7": {
    "class": "promise",
@@ -11261,14 +11224,6 @@
    ],
    "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) works from a worktree, rebases the work into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready."
   },
-  "c09cc0a93c69": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A full `/setup-pstack` in a repository installs the default template only when there is no existing template or custom format."
-  },
   "c19a8e5553df": {
    "class": "promise",
    "file": "08-principles.md",
@@ -11442,7 +11397,7 @@
    "class": "substituted",
    "file": "05-build-and-clean.md",
    "ported_as": [
-    "ac1e639b4b53",
+    "38422b5044ed",
     "81ad59cdd29c"
    ],
    "sources": [
@@ -12486,14 +12441,6 @@
    ],
    "text": "[Verify and ship](./06-verify-and-ship.md). Prove behavior on the real app, formally verify what tests rarely reach, vet numbers with `/benchmark-checklist`, then open a focused PR and drive it to merged."
   },
-  "e006725fda01": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For a repository using no-mistakes, setup also fills a missing `pr.template` selection."
-  },
   "e01e6ffc40e1": {
    "class": "promise",
    "file": "09-make-it-yours.md",
@@ -12571,6 +12518,15 @@
     "upstream"
    ],
    "text": "The coordinator doesn't write code."
+  },
+  "e20faa4850ec": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "commits-go-on-a-branch-off-trunk",
+   "sources": [
+    "port"
+   ],
+   "text": "In an existing repository, the commits go on a branch off your main branch."
   },
   "e2140cf33f68": {
    "class": "context",
@@ -12834,15 +12790,6 @@
     "upstream"
    ],
    "text": "Then it sketches two different shapes, each with types, signatures, and module boundaries, and picks the one where each piece of state has one owner, each task has one way to do it, and callers need to know least."
-  },
-  "e70ffe15a02d": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "pr-steps-run-unasked",
-   "sources": [
-    "port"
-   ],
-   "text": "You don't have to ask for the PR when the plan's default endpoint is one."
   },
   "e743b883bf0c": {
    "also": [
@@ -13413,6 +13360,15 @@
     "port"
    ],
    "text": "Point an agent at its [`FOR_AGENTS.md`](../../automations/benny/FOR_AGENTS.md) and name the target repository to set it up."
+  },
+  "f3f5d393203f": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "pr-steps-run-unasked",
+   "sources": [
+    "port"
+   ],
+   "text": "You don't have to ask for the PR when the default [endpoint](../../skills/poteto-mode/references/endpoint.md) is one."
   },
   "f43e01ba91ae": {
    "class": "substituted",

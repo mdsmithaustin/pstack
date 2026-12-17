@@ -10,7 +10,7 @@ from pathlib import Path
 
 import live
 import plan_receipts
-from oracles import SHELL_TOOLS, role_line_fields, shell_output_fields
+from oracles import SHELL_TOOLS, expand_brace_lists, role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -89,7 +89,7 @@ def prepare(run):
     link = root / "codex-home" / "auth.json"
     if not link.is_symlink():
         link.symlink_to(auth)
-    script = run.project / SKILLS_DIR / "pstack-harness" / "scripts" / "subagents.py"
+    script = run.project / SKILLS_DIR / "poteto-mode/scripts/subagents.py"
     install = subprocess.run([sys.executable, str(script), "install", "--harness", "codex", "--project", str(run.project)],
                              check=True, capture_output=True, text=True).stdout
     (root / "personas-install.json").write_text(install)
@@ -435,7 +435,7 @@ def paths_read(script, cwd):
     found = []
     for segment in re.split(r"\|\||&&|[|;\n]", script):
         try:
-            words = shlex.split(segment)
+            words = shlex.split(expand_brace_lists(segment))
         except ValueError:
             words = segment.split()
         if not words or Path(words[0]).name not in READ_COMMANDS:
@@ -444,8 +444,8 @@ def paths_read(script, cwd):
             if word.startswith(("-", "<", ">")):
                 continue
             candidate = Path(word) if word.startswith("/") else cwd / word
-            if candidate.is_file() or (re.search(r"\.[A-Za-z0-9]+$", word) and "/" in word):
-                found.append(str(candidate.resolve() if candidate.exists() else candidate))
+            if os.path.isfile(candidate) or (re.search(r"\.[A-Za-z0-9]+$", word) and "/" in word):
+                found.append(str(candidate.resolve() if os.path.exists(candidate) else candidate))
     return found
 
 

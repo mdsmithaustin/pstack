@@ -339,6 +339,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
   const { m, decision, focusQuestion, select, local } = ctx
   const questions = ready(m)
   const q = questions.find((item) => item.id === decision) || questions[0]
+  const currentFindings = (data.focused || []).filter((f) => f.question === q.id)
   const [panel, open] = useState(resume?.grill ? 'focus' : resume?.draft ? 'review' : ''),
     [desk, split] = useState(false),
     [notice, say] = useState('')

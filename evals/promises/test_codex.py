@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import tomllib
 import unittest
@@ -8,6 +9,28 @@ from unittest import mock
 
 from grade_boundary import GradeRefused
 from harnesses import codex
+
+
+class Registration(unittest.TestCase):
+    def test_prepare_installs_the_shipped_codex_agents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            project = root / "project"
+            skills = project / codex.SKILLS_DIR
+            source = Path(__file__).resolve().parents[2] / "skills"
+            for entry in source.glob("*/SKILL.md"):
+                (skills / entry.parent.name).mkdir(parents=True)
+                shutil.copy(entry, skills / entry.parent.name)
+            script = Path("poteto-mode/scripts/subagents.py")
+            (skills / script).parent.mkdir()
+            shutil.copy(source / script, skills / script)
+            bundle = Path("poteto-mode/references/subagents")
+            shutil.copytree(source / bundle, skills / bundle)
+            with mock.patch.object(codex, "host_auth", return_value=Path(__file__)), \
+                    mock.patch.object(codex, "resolve_binary", return_value={}):
+                codex.prepare(SimpleNamespace(root=root, project=project))
+            agents = {p.stem for p in (project / ".codex/agents").glob("*.toml")}
+            self.assertEqual(agents, {"poteto-agent", "trail-reviewer", "comment-sicko"})
 
 
 class CallIds(unittest.TestCase):
@@ -20,6 +43,13 @@ class CallIds(unittest.TestCase):
         path = self.tmp / name
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return path
+
+    def test_harvest_expands_long_brace_lists_before_checking_paths(self):
+        names = [f"principle-test-{n}" for n in range(20)]
+        command = "cat .agents/skills/{" + ",".join(names) + "}/SKILL.md"
+        self.assertEqual(codex.paths_read(command, self.tmp),
+                         [str(self.tmp / ".agents/skills" / name / "SKILL.md") for name in names])
+        self.assertEqual(codex.paths_read("cat " + "x" * 300, self.tmp), [])
 
     def test_codex_tool_events_carry_the_call_id(self):
         def item(payload):

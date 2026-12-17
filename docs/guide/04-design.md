@@ -22,7 +22,7 @@ The design isn't sacred once code starts. If the same workaround keeps coming ba
 /arena take my prompt to the arena verbatim. i want to compare their proposals with yours.
 ```
 
-[`/arena`](../../skills/arena/SKILL.md) runs the same design or code brief in parallel, with one worktree or directory per candidate. A read-only judge scores every candidate against a rubric. Arena tries a judge from a different model family first, then a different tier of the parent's family. When no other model can run, the coordinator skips the judge. The coordinator reads each candidate end to end, picks a base, grafts in the best ideas from the other candidates, and verifies the result.
+[`/arena`](../../skills/arena/SKILL.md) runs the same design or code brief in parallel, with one worktree or directory per candidate. A read-only judge scores every candidate against a rubric. Arena picks the first judge in the pool whose model differs from the lead’s. If none differs, it skips the judge. The coordinator reads each candidate end to end, picks a base, grafts in the best ideas from the other candidates, and verifies the result.
 
 ```mermaid
 flowchart LR
@@ -38,9 +38,7 @@ flowchart LR
     H --> I[Verify]
 ```
 
-When the [model resolver](../../skills/setup-pstack/references/models-config.md#resolution) marks a comparison `skip`, the coordinator writes and verifies a new design itself, unless you ask for candidates, which then run labeled `same-model`. For a review or second opinion with that marker, every configured reviewer runs with the `same-model` label. The coordinator skips the cross-judge, picks a base review, combines the findings, and verifies the result.
-
-The panel comes from your [`/setup-pstack`](../../skills/setup-pstack/SKILL.md) configuration, and you can adjust it per task. Ask for more candidates when the decision matters, fewer when it doesn't:
+The [models file](../../skills/anyharness/examples/anyharness-models.md) sets the runners and judge pool. Ask for more candidates when the decision matters, fewer when it doesn't:
 
 ```text
 /arena this, 5 candidates. the cache key format is expensive to change later.
