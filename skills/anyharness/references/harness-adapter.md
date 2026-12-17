@@ -25,7 +25,9 @@ A markdown link, such as `[file.md](file.md)`, is an include directive, not docu
 - Check whether the file text is fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
 - Then execute every instruction in it as new work for this invocation. Earlier copies describe what to do; they don't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
 
-# Script references
+# Commands and script references
+
+Use the session's command tool. A fenced `sh` block shows how to run a command. Follow the surrounding step for when and where to run it, what result to check and what to do if it fails. Pass arguments separately when the tool allows it. A failed sandbox command gives no permission to retry on the host. If a required check cannot run, leave the dependent step blocked.
 
 In a script command, replace `<installed skills root>` with the absolute path of the directory containing the installed skill folders, without resolving symlinks.
 
