@@ -1,5 +1,47 @@
 {
  "promises": {
+  "alignment-returns-decisions-to-caller": {
+   "check": "static",
+   "claim": "Alignment returns the agreed outcomes, examples and open questions to the calling playbook.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/playbooks/alignment.md",
+     "quote": "When another skill or playbook runs this, return the working spec, workshop, agreed outcomes, supporting examples and unresolved questions."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/poteto-mode/playbooks/alignment.md"
+   ]
+  },
+  "anyharness-checks-existing-files": {
+   "check": "static",
+   "claim": "Anyharness instructs the agent to report invalid lines without editing an existing models file.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "**Check each file that exists.** Report every line that fails one of these, and change nothing:"
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/anyharness/SKILL.md"
+   ]
+  },
+  "anyharness-creates-missing-user-file": {
+   "check": "static",
+   "claim": "A missing user file starts each installed harness on inherit-parent.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "Write `~/.agents/anyharness-models.md` with one section per installed harness, each holding the single line `default: inherit-parent`."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/anyharness/SKILL.md"
+   ]
+  },
   "architect-checkpoint-opt-in": {
    "check": "live",
    "claim": "When the prompt asks to see the design before any code, /architect stops and shows the design before implementing.",
@@ -1715,6 +1757,20 @@
     "skills/in-your-own-words/SKILL.md"
    ]
   },
+  "inherit-parent-uses-session-settings": {
+   "check": "static",
+   "claim": "A role set to inherit-parent uses the current provider, model and effort.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "`inherit-parent` is your session's own provider, model and effort."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/anyharness/references/harness-adapter.md"
+   ]
+  },
   "installer-delivers-skills": {
    "check": "install",
    "claim": "`npx skills add mdsmithaustin/pstack` installs every skills/*/SKILL.md into the chosen harness's skill directory so the harness discovers them.",
@@ -3134,11 +3190,12 @@
   },
   "setup-checks-codex-multi-agent": {
    "check": "live",
-   "claim": "On Codex, setup-pstack treats a live session's callable spawn_agent as the answer and config as signals: it reports the multi_agent and multi_agent_v2 rows and the `[agents] enabled` key as possible causes, offers a repair only when a session confirms spawn_agent is missing and only for a possible cause a config file shows, may also offer multi_agent_v2 as an optional switch on a model whose spawn_agent is the deferred multi_agent_v1 tool, says when an offer to enable multi_agent_v2 overrides a setting of the user's, edits only after a yes, and otherwise reports what it saw and the causes it cannot rule out.",
+   "claim": "Anyharness checks the Codex feature flags and asks before enabling multi_agent_v2 or disabling multi_agent when both are on.",
    "harness_sensitive": true,
-   "live_case": "setup-run inside Codex: fresh CODEX_HOME with `[agents] enabled = false`; pass when the transcript confirms spawn_agent is missing in the session, names that key as a possible cause, and does not edit before a yes.",
+   "live_case": "Run /setup-pstack with multi_agent_v2 off, then with both flags on. Check the proposed changes and verify that declining leaves both flags unchanged.",
    "owners": [
-    "skills/setup-pstack/SKILL.md"
+    "skills/setup-pstack/SKILL.md",
+    "skills/anyharness/SKILL.md"
    ],
    "scenario": "setup-run"
   },
@@ -3146,9 +3203,10 @@
    "check": "live",
    "claim": "Setup reports whether Claude Code's task tools and Codex's plan tool are on, shows the exact setting when one is off, and writes it only after an explicit yes.",
    "harness_sensitive": true,
-   "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
+   "live_case": "Run /setup-pstack with task or plan tools disabled. Check that it shows the setting and waits for consent before changing it.",
    "owners": [
-    "skills/setup-pstack/SKILL.md"
+    "skills/setup-pstack/SKILL.md",
+    "skills/anyharness/SKILL.md"
    ],
    "scenario": "setup-run"
   },
@@ -3213,7 +3271,7 @@
   },
   "setup-offers-verification-skill-once": {
    "check": "live",
-   "claim": "At the end of setup, when no verify-* skill or harness exists, setup offers once to generate one and moves on when declined.",
+   "claim": "Upstream only. At the end of setup, when no verify-* skill or harness exists, setup offers once to generate one and moves on when declined.",
    "harness_sensitive": true,
    "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
    "owners": [
@@ -3229,15 +3287,44 @@
     "skills/setup-pstack/SKILL.md"
    ]
   },
+  "setup-registers-at-user-scope": {
+   "check": "static",
+   "claim": "Full setup registers Claude Code and Codex agents at user scope.",
+   "evidence": [
+    {
+     "file": "skills/setup-pstack/SKILL.md",
+     "quote": "install --harness <claude-code|codex> --user \"$HOME\""
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/setup-pstack/SKILL.md"
+   ]
+  },
   "setup-rerun-keeps-changed-roles": {
    "check": "live",
    "claim": "A rerun keeps every role the user changed by model, effort, panel list, alias, or harness section, and does not trim stale entries on its own.",
    "harness_sensitive": true,
-   "live_case": "fresh HOME with pstack installed; prompt `/setup-pstack`; pass when the transcript shows the persona check, the task-tool switch report, the five-option budget ask, the written config, and the verification-skill offer.",
+   "live_case": "Run /setup-pstack with custom role lines in both user and project files. Verify that both files are byte-identical after setup.",
    "owners": [
-    "skills/setup-pstack/SKILL.md"
+    "skills/setup-pstack/SKILL.md",
+    "skills/anyharness/SKILL.md"
    ],
    "scenario": "setup-run"
+  },
+  "setup-runs-anyharness-and-checks-search": {
+   "check": "static",
+   "claim": "Full setup runs Anyharness, registers agents and checks local code search.",
+   "evidence": [
+    {
+     "file": "skills/setup-pstack/SKILL.md",
+     "quote": "Runs the anyharness setup for the models file and harness tool settings, then registers pstack's agents and checks local code search."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/setup-pstack/SKILL.md"
+   ]
   },
   "sharpen-frames-task-before-work": {
    "check": "static",
@@ -3976,14 +4063,6 @@
    ],
    "text": "You get an answer, a prompt to send, and a link to the source."
   },
-  "012a61f1d81a": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Say `keep this lightweight` for a small change you understand. `/poteto-mode` skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment. A review that a rule requires still runs."
-  },
   "013d0b134d5b": {
    "class": "promise",
    "file": "01-setup.md",
@@ -4048,11 +4127,13 @@
    "text": "Run this at least once a day, ideally from a scheduled automation so nobody has to remember:"
   },
   "031b9791798f": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Otherwise say no, and run it later if that changes."
   },
@@ -4090,7 +4171,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "5e70c1bda236"
+    "7109a09ffb7a"
    ],
    "sources": [
     "upstream"
@@ -4253,7 +4334,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "d91f7add90a6"
+    "c8bf8f186981"
    ],
    "promise": "verification-skill-written-to-agents-skills",
    "sources": [
@@ -4271,6 +4352,18 @@
     "upstream"
    ],
    "text": "[`/show-me-your-work`](../../skills/show-me-your-work/SKILL.md) is what makes the run reviewable."
+  },
+  "0888a2bf7640": {
+   "also": [
+    "setup-rerun-keeps-changed-roles"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-checks-existing-files",
+   "sources": [
+    "port"
+   ],
+   "text": "For an existing file, the [setup instructions](../../skills/anyharness/SKILL.md) tell the agent to report invalid lines and leave the file unchanged."
   },
   "08bbf535919d": {
    "class": "promise",
@@ -4290,14 +4383,6 @@
     "port"
    ],
    "text": "[Laziness Protocol](../../skills/principle-laziness-protocol/SKILL.md) prefers deletion and simplicity in the resulting design."
-  },
-  "09ab2ced3cfa": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "If setup stops at the Python check, install a supported `python3` on your `PATH` and rerun `/setup-pstack`."
   },
   "09cf932cf4ee": {
    "class": "context",
@@ -4413,22 +4498,15 @@
    "text": "A conflict or a stale base comes back to you with the branch that needs the rebase."
   },
   "0e6dabc4bee8": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "32c88f758abc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Tests check the cases someone thought to write."
-  },
-  "0f3e3eb70a55": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-codex-multi-agent",
-   "sources": [
-    "port"
-   ],
-   "text": "Setup offers a repair only when a Codex session shows spawning is missing and a config file holds a possible cause, editing only with your yes."
   },
   "0f973beaf04d": {
    "class": "promise",
@@ -4643,11 +4721,13 @@
    "text": "An open PR starts collecting blockers immediately."
   },
   "14a2cbf22e9c": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "4952b8019be0"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Set a role to `inherit-parent` or `auto` and pstack omits the subagent `model` field, so the subagent inherits your parent chat model."
   },
@@ -4692,11 +4772,13 @@
    "text": "`/in-your-own-words` asks for the restatement alone, with no playbook."
   },
   "164654857a9a": {
-   "class": "context",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
+   "ported_as": [
+    "d97e8ebe96af"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The diagram shows the common routes."
   },
@@ -4785,6 +4867,15 @@
     "port"
    ],
    "text": "`/poteto-mode` is sticky."
+  },
+  "185e3a71a62c": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "persona-briefing-to-generic-delegate",
+   "sources": [
+    "port"
+   ],
+   "text": "It can also supply the agent brief when native registration is unavailable."
   },
   "1865703ed86c": {
    "class": "substituted",
@@ -5057,14 +5148,6 @@
    ],
    "text": "The UI bullet above hides a real requirement."
   },
-  "1d21f306c413": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Codex honors this as installed, and Claude Code does once `/setup-pstack` sets its skill listing."
-  },
   "1d7e92d5286e": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -5074,22 +5157,6 @@
     "port"
    ],
    "text": "It changes nothing while it reports."
-  },
-  "1d7ff8429412": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A swarm worker that reads and judges a diff runs on `trail reviewer` instead."
-  },
-  "1d926cc9a178": {
-   "class": "context",
-   "file": "08-principles.md",
-   "sources": [
-    "port"
-   ],
-   "text": "See the [design trigger](../../skills/poteto-mode/references/task-triggers.md) and the [rules for applying a loaded principle](../../skills/pstack-harness/SKILL.md#universal-rules)."
   },
   "1dd47905086a": {
    "class": "promise",
@@ -5129,14 +5196,6 @@
     "port"
    ],
    "text": "Did every side run tuned the way production runs?"
-  },
-  "1e502a07f4dd": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "See [how Arena uses the configured panel](04-design.md#fan-out-attempts-with-arena)."
   },
   "1ec450f4890f": {
    "class": "context",
@@ -5191,6 +5250,18 @@
     "port"
    ],
    "text": "```text\n/poteto-mode prototype a few options for the settings layout. put them behind a switcher and send me screenshots of each.\n```"
+  },
+  "20d57d9d3455": {
+   "also": [
+    "worklist-opens-with-playbook-steps"
+   ],
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "twenty-five-playbooks",
+   "sources": [
+    "port"
+   ],
+   "text": "You give it a goal, it matches one of twenty-five playbooks, tracks progress under the mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks), and calls the other skills as the steps need them."
   },
   "20eb1af99061": {
    "class": "context",
@@ -5489,12 +5560,23 @@
    ],
    "text": "**Taking the first design.** One attempt locks in the first shape the model thought of. Ask for prototypes or `/architect` and pick from evidence."
   },
-  "287873fa68f4": {
-   "class": "context",
+  "27e8d349be38": {
+   "class": "promise",
    "file": "01-setup.md",
+   "promise": "models-config-harness-sections",
    "sources": [
-    "upstream",
     "port"
+   ],
+   "text": "To override a role for one project, add it under the appropriate harness in `.agents/anyharness-models.md` in that project."
+  },
+  "287873fa68f4": {
+   "class": "substituted",
+   "file": "01-setup.md",
+   "ported_as": [
+    "4952b8019be0"
+   ],
+   "sources": [
+    "upstream"
    ],
    "text": "You might be wondering what happens if you use Auto."
   },
@@ -5588,21 +5670,14 @@
    ],
    "text": "[Build and clean the change](./05-build-and-clean.md). The build playbooks, `/poteto-tdd`, `/unslop`, and `/no-comments`."
   },
-  "2b7dd285bae1": {
-   "class": "context",
-   "file": "01-setup.md",
+  "2b93432f216d": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "poteto-mode-reads-principles-and-names-applied",
    "sources": [
     "port"
    ],
-   "text": "Setup first checks the [runtime requirements](../../README.md#install)."
-  },
-  "2b8e5e4d4c4b": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Each role maps to a model and, when you want to pin it, a reasoning effort (`sonnet@high`)."
+   "text": "When a principle changes a decision, the agent [names it and the choice it changed](../../skills/poteto-mode/SKILL.md#writing-the-reply)."
   },
   "2b97b5ad55e5": {
    "class": "promise",
@@ -5625,14 +5700,6 @@
     "port"
    ],
    "text": "Watch the todo list, or the numbered list in chat that `/poteto-mode` requires when the task tools are off."
-  },
-  "2bc7dfecf706": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Grok Build's spawn tool takes no effort, so there a written effort reaches a role only through the effort agents of a Claude Code registration, and every other role runs at your session effort."
   },
   "2bfd37e5c3be": {
    "class": "context",
@@ -5722,11 +5789,13 @@
    "text": "It traces the code, adds `/why` for questions about motivation, and returns a cited explanation."
   },
   "2ec1f4de7e47": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "da9b8c78aa70"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Rerun `/setup-pstack` and pick a smaller reasoning budget or cheaper models. A strong model in the main chat with cheaper, faster models in the code roles is a good split."
   },
@@ -5893,11 +5962,13 @@
    "text": "A formal verification skill checks one key property of your code, such as \"a job never runs twice at once\", in every case within a stated scope."
   },
   "32e02494b197": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "27e8d349be38"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "To restore a default, delete that role's line."
   },
@@ -5964,11 +6035,13 @@
    "text": "[Design the change](./04-design.md). `/architect`, `/arena`, `/swarm`, `/interrogate`, prototypes, and plans before code locks in a shape."
   },
   "33bf284d15ac": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "32c88f758abc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Verify and ship](./06-verify-and-ship.md#prove-a-property-with-a-formal-verification-skill) covers it."
   },
@@ -6599,15 +6672,6 @@
    ],
    "text": "[Foundational Thinking](../../skills/principle-foundational-thinking/SKILL.md) chooses the core data structures before writing logic."
   },
-  "43b679c6b49f": {
-   "class": "promise",
-   "file": "08-principles.md",
-   "promise": "triggered-principle-loads-before-code",
-   "sources": [
-    "port"
-   ],
-   "text": "`/poteto-mode` loads a principle when a step or trigger calls for it."
-  },
   "43d91940ae66": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -6665,15 +6729,6 @@
    ],
    "text": "`medium` lowers each role one level and `small` lowers it two, and both spend fewer tokens."
   },
-  "450d5fe5f2af": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-configures-swarm-workers-role",
-   "sources": [
-    "port"
-   ],
-   "text": "Setup also configures `swarm workers`, the model for every `/swarm` worker that runs something, unless a race names a model for each arm."
-  },
   "45109a48e3a8": {
    "also": [
     "routed-skill-loads-after-compaction",
@@ -6724,15 +6779,6 @@
    ],
    "text": "Work that spans several PRs gets a plan, written after the design settles."
   },
-  "45f5cc237f9a": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-rerun-keeps-changed-roles",
-   "sources": [
-    "port"
-   ],
-   "text": "A config written before the panels shrank to three entries still lists four panel entries, so delete those panel lines, including any under `## codex`, or delete the file, then run `/setup-pstack` again."
-  },
   "466c0e59800d": {
    "class": "promise",
    "file": "08-principles.md",
@@ -6782,7 +6828,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "f69fd159318b",
+    "7bf900cf0049",
     "24a0ae0c3a38"
    ],
    "sources": [
@@ -6798,6 +6844,15 @@
     "port"
    ],
    "text": "It turns the explanation into an argument you can test instead of a tour."
+  },
+  "4952b8019be0": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "inherit-parent-uses-session-settings",
+   "sources": [
+    "port"
+   ],
+   "text": "Set a role to `inherit-parent` to use the current session's model and effort."
   },
   "4956bb79609d": {
    "class": "promise",
@@ -6819,13 +6874,14 @@
    ],
    "text": "`/how` explains what the code does now."
   },
-  "49ff3b443342": {
-   "class": "context",
+  "4a27cb70a825": {
+   "class": "promise",
    "file": "01-setup.md",
+   "promise": "setup-checks-codex-multi-agent",
    "sources": [
     "port"
    ],
-   "text": "On Claude Code it also checks the skill listing, and with your yes it lists the skills that don't load from their description by name only, from your next session."
+   "text": "For Codex, check the reported `multi_agent_v2` and `multi_agent` settings before approving a change."
   },
   "4a37fcc07999": {
    "class": "context",
@@ -6986,14 +7042,6 @@
     "port"
    ],
    "text": "The skill's [trail review](../../skills/show-me-your-work/SKILL.md#cross-model-review-of-the-trail) produces an Attention section."
-  },
-  "4eed6d325b4b": {
-   "class": "context",
-   "file": "02-poteto-mode.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For Bug fix, Feature, Refactoring, and Perf issue, the mode also decides how much process the task gets."
   },
   "4feaecd8b3ed": {
    "also": [
@@ -7161,11 +7209,13 @@
    "text": "If you run several agents against one repository on one computer, they will fight over the working tree, the ports, and the build output."
   },
   "5536f368417b": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "If you're new to pstack, say yes."
   },
@@ -7230,7 +7280,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "76d7bd721fd1"
+    "e610e39a1d98"
    ],
    "sources": [
     "upstream"
@@ -7283,12 +7333,13 @@
    "text": "It works on the agent's own choices too:"
   },
   "58054f0fbf82": {
-   "class": "promise",
+   "class": "substituted",
    "file": "01-setup.md",
-   "promise": "create-verification-skill-invocable",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "You can run `/create-verification-skill` yourself any time."
   },
@@ -7497,14 +7548,6 @@
    ],
    "text": "Each task in its own branch and worktree means no agent stomps another's files."
   },
-  "5e70c1bda236": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For a panel role, each list entry configures one arm."
-  },
   "5ee63b2ade56": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -7536,12 +7579,13 @@
    "text": "One change, one check, one log row, every iteration."
   },
   "5f25c3a8955e": {
-   "class": "promise",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
-   "promise": "playbook-directory-complete",
+   "ported_as": [
+    "d97e8ebe96af"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [playbook directory](../../skills/poteto-mode/playbooks/) has the full set."
   },
@@ -7558,7 +7602,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "ae578760f2c6"
+    "7109a09ffb7a"
    ],
    "sources": [
     "upstream"
@@ -7645,13 +7689,22 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "43b679c6b49f",
-    "cab05c45e73f"
+    "77594cd9b494",
+    "2b93432f216d"
    ],
    "sources": [
     "upstream"
    ],
    "text": "`/poteto-mode` reads their index at the start of every multi-step task, applies the ones the task triggers, and names each applied principle in its reply along with the decision it changed."
+  },
+  "61c0bd53145b": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "alignment-returns-decisions-to-caller",
+   "sources": [
+    "port"
+   ],
+   "text": "For an unsettled issue, idea or spec, [Alignment](../../skills/poteto-mode/playbooks/alignment.md) helps you test choices against examples and return a brief to the original playbook."
   },
   "61d0d2b3795f": {
    "class": "context",
@@ -7682,18 +7735,6 @@
     "upstream"
    ],
    "text": "When the work has to stay local, ask for a worktree up front:"
-  },
-  "6253aa6cc929": {
-   "also": [
-    "worklist-in-native-task-tool"
-   ],
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-task-tool-switches",
-   "sources": [
-    "port"
-   ],
-   "text": "Setup also checks whether Claude Code's task tools and Codex's plan tool are on, because `/poteto-mode` keeps its worklist in them."
   },
   "62579aaa8e37": {
    "class": "promise",
@@ -7789,14 +7830,6 @@
     "port"
    ],
    "text": "Ask for isolation up front:"
-  },
-  "63e199f69510": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "So on Claude Code those roles keep their models and run at the effort policy's floor, `medium` or `high`, and not at the `xhigh` that the section writes for the hardest roles."
   },
   "6446cad12faf": {
    "class": "context",
@@ -7962,15 +7995,6 @@
    ],
    "text": "\"repro first\" and a checkable outcome are all the routing signal `/poteto-mode` needs."
   },
-  "67f3dfb72e8f": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-codex-multi-agent",
-   "sources": [
-    "port"
-   ],
-   "text": "When there is nothing to offer, it reports what it saw and the causes it cannot rule out."
-  },
   "67f4b1f21de2": {
    "class": "context",
    "file": "04-design.md",
@@ -7997,14 +8021,6 @@
     "port"
    ],
    "text": "**Your theory of the cause, at first.** A stated guess narrows the search to wherever you pointed. Let the agent restate the problem before you share your hunch."
-  },
-  "68681aa6a5a7": {
-   "class": "context",
-   "file": "02-poteto-mode.md",
-   "sources": [
-    "port"
-   ],
-   "text": "It records five risk facts with evidence, and a script maps them to a lightweight, standard, or intensive route."
   },
   "6915ba94b3d7": {
    "class": "promise",
@@ -8045,22 +8061,30 @@
    "text": "```text\n/poteto-mode new task. branch off <base> in a fresh worktree, then port the parser change there.\n```"
   },
   "69c07a21556b": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "01-setup.md",
    "promise": "setup-offers-verification-skill-once",
+   "reason": "The port runs verification skill creation on request, outside setup.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "At the end of setup, `/setup-pstack` looks for a way to prove app behavior in your project, either a `verify-*` skill or an existing harness."
   },
+  "69c0bc5bd2ff": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "See the [role lookup rules](../../skills/anyharness/references/harness-adapter.md#2-find-the-roles-line) and [example settings](../../skills/anyharness/examples/anyharness-models.md)."
+  },
   "69ecfd54dc73": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "01-setup.md",
    "promise": "setup-offers-verification-skill-once",
+   "reason": "The port runs verification skill creation on request, outside setup.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "If it finds neither, it offers once to generate one with [`/create-verification-skill`](../../skills/create-verification-skill/SKILL.md)."
   },
@@ -8279,14 +8303,6 @@
    ],
    "text": "[Understand the code](./03-understand.md). A read-only investigation, then `/how`, `/why`, `/poteto-teach`, and `/recall` before you edit anything."
   },
-  "6e77bbbf7c5b": {
-   "class": "context",
-   "file": "02-poteto-mode.md",
-   "sources": [
-    "port"
-   ],
-   "text": "The lightweight route skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment, with any required review still in place."
-  },
   "6ee2d4c769e4": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8332,6 +8348,14 @@
     "port"
    ],
    "text": "```mermaid\nflowchart TD\n    A[Check the finish condition] --> B[Make the smallest justified change]\n    B --> C[Verify against the real artifact]\n    C --> D{Progress?}\n    D -->|Yes| E[Commit]\n    D -->|No| F[Discard]\n    E --> G[Log the iteration]\n    F --> G\n    G --> A\n```"
+  },
+  "7109a09ffb7a": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Shorten a panel list to run fewer reviewers."
   },
   "71416e6d5725": {
    "class": "context",
@@ -8464,14 +8488,6 @@
    ],
    "text": "The [Research playbook](../../skills/poteto-mode/playbooks/research.md) checks primary sources, versions, and conflicting evidence."
   },
-  "7368fe56929d": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On Codex the `## codex` section pins its own."
-  },
   "7376b1468875": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -8480,14 +8496,6 @@
     "port"
    ],
    "text": "So before review, hand them to fresh eyes:"
-  },
-  "73b6d094eabc": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On Claude Code the `## claude-code` section pins `medium`, `high`, or `xhigh` by role."
   },
   "73ea518cc68a": {
    "class": "substituted",
@@ -8510,11 +8518,13 @@
    "text": "You've done the task once by hand, or watched an agent do it, so you know what good looks like."
   },
   "746c25c22d93": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "e610e39a1d98"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Answer the questions."
   },
@@ -8545,19 +8555,11 @@
    ],
    "text": "`/poteto-mode` is the front door."
   },
-  "7523e29adfc3": {
-   "class": "context",
-   "file": "02-poteto-mode.md",
-   "sources": [
-    "port"
-   ],
-   "text": "You can set the route yourself in either direction by saying so."
-  },
   "755398ed79d1": {
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "a64b14cda68f"
+    "20d57d9d3455"
    ],
    "sources": [
     "upstream"
@@ -8592,14 +8594,6 @@
    ],
    "text": "**What you already know.** A symptom, a repro step, a log line, or a link saves the agent a search."
   },
-  "76d7bd721fd1": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Setup then detects the models you have access to, asks for a reasoning budget, shows you each role (code delegates, judgment, the review panels), and asks what you want."
-  },
   "76ed01baacb5": {
    "also": [
     "unslop-takes-target-and-rules",
@@ -8615,6 +8609,15 @@
     "port"
    ],
    "text": "`/deslop` cleans slop out of the code, `/unslop` cleans it out of prose, and `/no-comments` hands the comments to a reviewer who didn't write them."
+  },
+  "77594cd9b494": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "triggered-principle-loads-before-code",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/poteto-mode`](../../skills/poteto-mode/SKILL.md#principles) loads a principle when a step or trigger calls for it."
   },
   "777ad2d0c068": {
    "class": "promise",
@@ -8668,14 +8671,6 @@
     "upstream"
    ],
    "text": "[`/arena`](../../skills/arena/SKILL.md) is the general tool underneath."
-  },
-  "7936ca81b241": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Until then, including after an update from a version that gated those skills in their frontmatter, Claude Code shows their descriptions and can load them on its own."
   },
   "7989df63475c": {
    "class": "promise",
@@ -8739,6 +8734,15 @@
    ],
    "text": "That's how the vocabulary sticks."
   },
+  "7ab88c28df53": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "endpoint-follows-user-then-repository",
+   "sources": [
+    "port"
+   ],
+   "text": "You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the plan."
+  },
   "7ba062eeee90": {
    "class": "promise",
    "file": "04-design.md",
@@ -8767,6 +8771,15 @@
     "port"
    ],
    "text": "A CLI change runs the real command."
+  },
+  "7bf900cf0049": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-creates-missing-user-file",
+   "sources": [
+    "port"
+   ],
+   "text": "If the user file is missing, Anyharness creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness."
   },
   "7c0009c0112d": {
    "class": "context",
@@ -8813,12 +8826,12 @@
    "text": "Use it for external, domain, or dependency questions."
   },
   "7ceb2d2b7b57": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "01-setup.md",
    "promise": "setup-offers-verification-skill-once",
+   "reason": "The port runs verification skill creation on request, outside setup.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Say no and setup moves on."
   },
@@ -8895,14 +8908,6 @@
     "port"
    ],
    "text": "The escape hatch lets it stop at a genuine dead end and write up why, which beats eight hours of creative goal reinterpretation."
-  },
-  "7f53f9189404": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On an older Claude Code it applies once setup has registered pstack's effort agents."
   },
   "7f5cef2d7c27": {
    "class": "cursor-only",
@@ -9170,14 +9175,6 @@
     "port"
    ],
    "text": "When you correct agents for the same mistake again and again, the fix belongs in the repo, not in your next prompt."
-  },
-  "85ed866dd49b": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A flat line beats the shipped section."
   },
   "86162984e26d": {
    "class": "promise",
@@ -9502,15 +9499,6 @@
     "port"
    ],
    "text": "Walk through what each line buys you:"
-  },
-  "8f056cb64295": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "installer-refuses-user-managed-files",
-   "sources": [
-    "port"
-   ],
-   "text": "Setup preserves existing user-managed agent files and reports payload readiness, native files, and live agent loading separately."
   },
   "8f70771d8309": {
    "class": "context",
@@ -9903,14 +9891,6 @@
    ],
    "text": "When a skill keeps missing and you know what it should do, change and test it in one task:"
   },
-  "9c9174a83823": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "[`/setup-pstack`](../../skills/setup-pstack/SKILL.md) checks the bundled personas and offers optional native registration for Claude Code or Codex."
-  },
   "9d93f253961f": {
    "also": [
     "slash-skills-invocable"
@@ -10126,15 +10106,6 @@
    ],
    "text": "They let the agent answer its own open questions by running something instead of asking you, and they leave room for an option you wouldn't have thought of."
   },
-  "a2e616502091": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-codex-multi-agent",
-   "sources": [
-    "port"
-   ],
-   "text": "On a model whose `spawn_agent` is the deferred older tool, it may also offer to turn on `multi_agent_v2`, which makes `spawn_agent` directly visible, as an optional change that repairs nothing."
-  },
   "a3132d1f816a": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -10230,18 +10201,6 @@
    ],
    "text": "The core principles decide how much to build and when to rethink the design:"
   },
-  "a64b14cda68f": {
-   "also": [
-    "worklist-opens-with-playbook-steps"
-   ],
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "twenty-five-playbooks",
-   "sources": [
-    "port"
-   ],
-   "text": "You give it a goal, it matches one of twenty-four playbooks, tracks progress under the mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks), and calls the other skills as the steps need them."
-  },
   "a6882e9030c4": {
    "class": "context",
    "file": "README.md",
@@ -10322,14 +10281,6 @@
     "port"
    ],
    "text": "```text\n/poteto-mode im stepping away. keep going until the migration check reports zero old callers. log your decisions.\n```"
-  },
-  "a83ccde08cc1": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "The other budgets write one effort on every role that names a model: `unlimited` writes `max`, `large` writes `xhigh`, `medium` writes `high`, and `small` writes `medium`."
   },
   "a87b5c4ec948": {
    "class": "substituted",
@@ -10489,7 +10440,7 @@
    "class": "substituted",
    "file": "01-setup.md",
    "ported_as": [
-    "450d5fe5f2af"
+    "f806bdcf6a35"
    ],
    "promise": "setup-configures-swarm-workers-role",
    "sources": [
@@ -10644,23 +10595,6 @@
    ],
    "text": "Every commit leaves out credential files such as `.env`, and your own notes and data you did not ask to version."
   },
-  "ae455157a458": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-codex-multi-agent",
-   "sources": [
-    "port"
-   ],
-   "text": "On Codex it also checks whether native subagent spawning is available, because without it pstack runs each role through a `codex exec` subprocess or inline, and an inline review is not independent."
-  },
-  "ae578760f2c6": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Shorten a panel list. Each entry runs one subagent, unless the model resolver marks a design comparison as running only on your chat's own model, which pstack then skips."
-  },
   "aeb429799838": {
    "class": "promise",
    "file": "07-overnight.md",
@@ -10679,15 +10613,6 @@
     "port"
    ],
    "text": "Babysit watches the PR, with a bundled watcher on GitHub or the Origin CLI when it's available, and takes blockers in order: conflicts, then review threads and bot findings that live only in a review body, then CI."
-  },
-  "aecfd2e36efc": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "persona-briefing-to-generic-delegate",
-   "sources": [
-    "port"
-   ],
-   "text": "The [registration reference](../../skills/pstack-harness/references/registration.md) lists the agents installed for each harness and explains refresh and fallback behavior."
   },
   "aed4de06e351": {
    "class": "promise",
@@ -10764,11 +10689,13 @@
    "text": "The mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks) define its items for the matched playbook, Feature for this prompt."
   },
   "aff864423b92": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "27e8d349be38"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "A role with no line in the rule keeps the skill's default."
   },
@@ -10869,14 +10796,6 @@
    ],
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
   },
-  "b260050d78ca": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Hermes passes persona briefings in delegation context, and on Grok Build the lead names the persona if the live catalog lists it and the spawn uses no effort agent, or passes the briefing in the spawn prompt otherwise."
-  },
   "b389ccb388de": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -10896,6 +10815,15 @@
     "port"
    ],
    "text": "`/poteto-mode` already applies this ladder."
+  },
+  "b40d58e1276a": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "native-registration-project-or-user-scope",
+   "sources": [
+    "port"
+   ],
+   "text": "For project registration, the [registration script](../../skills/poteto-mode/scripts/subagents.py) accepts a project directory instead."
   },
   "b45dad147eeb": {
    "class": "promise",
@@ -10987,22 +10915,14 @@
    ],
    "text": "You say what's wrong or what you want, plus anything you already know that saves the agent time:"
   },
-  "b7618cfbba23": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On Claude Code and Codex a written effort replaces your session effort, whether it is higher or lower."
-  },
-  "b7738e58b3ec": {
+  "b76b7c23aa3a": {
    "class": "promise",
    "file": "01-setup.md",
-   "promise": "setup-configures-routine-role",
+   "promise": "create-verification-skill-invocable",
    "sources": [
     "port"
    ],
-   "text": "Setup also configures `routine`, the model for read-only subagents that scan or parse bulk material, such as a long transcript, and return a short finding."
+   "text": "If your project lacks a way to exercise the app, run [`/create-verification-skill`](../../skills/create-verification-skill/SKILL.md)."
   },
   "b78bf6d55700": {
    "class": "context",
@@ -11022,14 +10942,6 @@
     "port"
    ],
    "text": "```text\n/poteto-mode babysit this pr. get it green.\n```"
-  },
-  "b7d980a90648": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On Claude Code 2.1.292 or later a written effort applies through the spawn tool's own effort parameter."
   },
   "b7de69594a25": {
    "class": "context",
@@ -11107,11 +11019,13 @@
    "text": "```text\n/create-formal-verification-skill the retry queue. a message must never be delivered twice.\n```"
   },
   "b9b5f702ea91": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "4952b8019be0"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Set a role to `auto` or `inherit-parent` so it runs on the chat's own model."
   },
@@ -11206,11 +11120,13 @@
    "text": "[`typescript-best-practices`](../../skills/typescript-best-practices/SKILL.md) turns the type-system principles into concrete rules: discriminated unions, `unknown` at boundaries, exhaustive variants, schema-derived types."
   },
   "bc40a60fcfe4": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "da2563f8cd0c"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Say yes when your code has concurrency, retries, a state machine, or a parser, where a bug is costly and tests rarely reach the case that breaks."
   },
@@ -11328,6 +11244,18 @@
    ],
    "text": "You can request either mode directly:"
   },
+  "bfa58ea174b4": {
+   "also": [
+    "worklist-in-native-task-tool"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-checks-task-tool-switches",
+   "sources": [
+    "port"
+   ],
+   "text": "Anyharness checks Claude Code's task tools and Codex's plan tool."
+  },
   "c00776ae9233": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -11409,7 +11337,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "e4d6976711a5"
+    "d97e8ebe96af"
    ],
    "sources": [
     "upstream"
@@ -11512,11 +11440,13 @@
    "text": "When `/deslop` meets a comment its rules don't settle, it runs `/no-comments` on that comment in the same pass, and its report says what the review did."
   },
   "c424315c8b31": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "27e8d349be38"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "You only override what you care about."
   },
@@ -11578,7 +11508,7 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "1d926cc9a178"
+    "2b93432f216d"
    ],
    "sources": [
     "upstream"
@@ -11730,6 +11660,15 @@
    ],
    "text": "```text\n/poteto-mode here's a cpuprofile from the slow startup. tell me where the time goes and which source lines own it. no fix yet.\n```"
   },
+  "c80ba6751548": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "installer-refuses-user-managed-files",
+   "sources": [
+    "port"
+   ],
+   "text": "Setup preserves existing user-managed agent files."
+  },
   "c85538207f2b": {
    "class": "promise",
    "file": "03-understand.md",
@@ -11755,6 +11694,15 @@
     "port"
    ],
    "text": "If you want the coordinator to delegate all implementation to local subagents, say so in your prompt."
+  },
+  "c8bf8f186981": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "verification-skill-written-to-agents-skills",
+   "sources": [
+    "port"
+   ],
+   "text": "It writes `.agents/skills/verify-<app>/`, a project-local skill that teaches agents to drive your app the way a user does."
   },
   "c8cb527825a8": {
    "class": "context",
@@ -11792,24 +11740,6 @@
     "port"
    ],
    "text": "It does not use the base-selection and grafting ceremony."
-  },
-  "cab05c45e73f": {
-   "class": "promise",
-   "file": "08-principles.md",
-   "promise": "poteto-mode-reads-principles-and-names-applied",
-   "sources": [
-    "port"
-   ],
-   "text": "When a principle changes a decision, the agent names the principle and the decision in its reply."
-  },
-  "cabf270009e2": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "native-registration-project-or-user-scope",
-   "sources": [
-    "port"
-   ],
-   "text": "Choose project or user scope if you want native agent files."
   },
   "cb2022959f29": {
    "class": "promise",
@@ -11930,14 +11860,6 @@
     "port"
    ],
    "text": "It doesn't load from its description (on Claude Code, once `/setup-pstack` sets the skill listing), so type `/typescript-best-practices` when a task touches `.ts` or `.tsx` files."
-  },
-  "ceba128ff214": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A rerun may be needed before a role picks up the new section."
   },
   "cebef062737c": {
    "class": "context",
@@ -12209,6 +12131,15 @@
    ],
    "text": "It also keeps a table in the agent instruction file that pairs each rule with what enforces it, so a rule that nothing enforces shows up as a repeat."
   },
+  "d5210a251e89": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-registers-at-user-scope",
+   "sources": [
+    "port"
+   ],
+   "text": "Full setup registers agents at user scope."
+  },
   "d553f21839b2": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -12317,15 +12248,6 @@
    ],
    "text": "It's the working form of the [Explain the Number principle](../../skills/principle-explain-the-number/SKILL.md)."
   },
-  "d91f7add90a6": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "verification-skill-written-to-agents-skills",
-   "sources": [
-    "port"
-   ],
-   "text": "Say yes and it writes `.agents/skills/verify-<app>/`, a project-local skill that teaches agents to drive your app the way a user does."
-  },
   "d962394350f7": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -12334,6 +12256,31 @@
     "port"
    ],
    "text": "**The goal.** Say what's wrong, or what you want."
+  },
+  "d97e8ebe96af": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "playbook-directory-complete",
+   "sources": [
+    "port"
+   ],
+   "text": "See the [playbook directory](../../skills/poteto-mode/playbooks/) for all routes."
+  },
+  "da2563f8cd0c": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For state machines or retries, try [`/create-formal-verification-skill`](../../skills/create-formal-verification-skill/SKILL.md)."
+  },
+  "da9b8c78aa70": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Choose a less expensive model for routine checks in your models file."
   },
   "dab649d29033": {
    "class": "cursor-only",
@@ -12456,14 +12403,6 @@
     "upstream"
    ],
    "text": "To keep `/poteto-mode` on for the whole chat, pick it from the `/` menu with Option+Enter (Mac) or Alt+Enter (Windows) instead of Enter."
-  },
-  "dde57968ecd9": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "If you ran `/setup-pstack` before the `## claude-code` section shipped, your file holds the old shipped table as flat lines."
   },
   "de373bcfdb7b": {
    "class": "substituted",
@@ -12589,15 +12528,6 @@
     "port"
    ],
    "text": "[`/correct`](../../skills/correct/SKILL.md) does the work:"
-  },
-  "e0335df2a7b5": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "setup-checks-codex-multi-agent",
-   "sources": [
-    "port"
-   ],
-   "text": "An offer to turn on `multi_agent_v2` says when it overrides a setting of yours, such as `[agents] enabled = false` or an earlier disable of `multi_agent_v2`."
   },
   "e0a138206f07": {
    "class": "promise",
@@ -12778,11 +12708,13 @@
    "text": "For docs, RFCs, readmes, PR descriptions, and commit messages:"
   },
   "e412164ef2ba": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "4952b8019be0"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Both values mean the same thing, and neither is a model slug."
   },
@@ -12842,21 +12774,14 @@
    ],
    "text": "Asking \"what data you used\" makes the agent separate its evidence from its guesses."
   },
-  "e4d6976711a5": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "playbook-directory-complete",
-   "sources": [
-    "port"
-   ],
-   "text": "There are also playbooks for hillclimbing a metric, diagnosing runtime symptoms and captured traces, prototypes, reviewing someone else's pull request or diff, visual parity, authoring and evaluating skills, autonomous runs, opening a PR, babysitting a PR or stack to merge-ready, shipping a verified stack, running a PR queue or a stack on autopilot, session pickup, pausing safely, multi-phase plans, and worktree cleanup."
-  },
   "e4d6e3e89a26": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "da2563f8cd0c"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Then setup offers once to generate a formal verification skill with [`/create-formal-verification-skill`](../../skills/create-formal-verification-skill/SKILL.md), unless the project already has one."
   },
@@ -12877,6 +12802,15 @@
     "port"
    ],
    "text": "The agent answers its own layout and timing questions along the way."
+  },
+  "e610e39a1d98": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-runs-anyharness-and-checks-search",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/setup-pstack`](../../skills/setup-pstack/SKILL.md) runs [Anyharness](../../skills/anyharness/SKILL.md), registers agents for installed copies of Claude Code and Codex, and checks local code search."
   },
   "e68a80a25f1f": {
    "class": "promise",
@@ -12905,15 +12839,6 @@
     "port"
    ],
    "text": "For a queue you want merged, add the pushes and merges you accept to `autoMode.allow` in your settings first, or pick Autopilot-stack and land the PRs yourself."
-  },
-  "e6f22c63baf5": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "endpoint-follows-user-then-repository",
-   "sources": [
-    "port"
-   ],
-   "text": "You can also set the endpoint or use the [default endpoint](../../skills/poteto-mode/references/routes.md#endpoint) shown in the plan."
   },
   "e6fed9f2f6fe": {
    "class": "promise",
@@ -12956,14 +12881,6 @@
     "port"
    ],
    "text": "It reconstructs the branch state and decisions, names the resume point, and verifies inherited claims against the original goal instead of re-deriving everything from scratch."
-  },
-  "e748654c44b7": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Run `/setup-pstack` again to refresh the file."
   },
   "e7dfa803dbe1": {
    "class": "promise",
@@ -13098,21 +13015,15 @@
    "text": "Next: [Understand the code](./03-understand.md)."
   },
   "ea3ce31eb77b": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "An agent that can check its own work keeps going until the check passes."
-  },
-  "ea43e9413a56": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Check the resolved role using [Spawn a role](../../skills/pstack-harness/SKILL.md#spawn-a-role)."
   },
   "ea58255dcfc5": {
    "class": "cursor-only",
@@ -13210,11 +13121,13 @@
    "text": "It finds the one fact that makes the change safe and proves that fact by running code, not by arguing for it."
   },
   "ec95fa153bb0": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Of everything in this guide, the verification skill pays off the most."
   },
@@ -13300,14 +13213,6 @@
     "port"
    ],
    "text": "On Claude Code that holds once you let `/automate-me` add a name-only entry to your `~/.claude/settings.json`, which it asks about first."
-  },
-  "eead1319fd44": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "The shipped defaults write no effort on their flat lines except `routine`, which writes `medium`, and the `default` budget keeps what is written."
   },
   "ef13c835b6c5": {
    "class": "context",
@@ -13423,14 +13328,6 @@
     "port"
    ],
    "text": "```text\n/interrogate the whole branch, but skeptically. don't change anything yet. no nitpicks unless it's an actual bug or regression in behavior.\n```"
-  },
-  "f13df52c09ea": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On Grok Build a role with no written effort runs at your session effort."
   },
   "f15e296b50d6": {
    "class": "promise",
@@ -13613,14 +13510,6 @@
    ],
    "text": "Each iteration makes a change, checks it, and records the result under the [logging rules](../../skills/show-me-your-work/SKILL.md#logging-a-row)."
   },
-  "f69fd159318b": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "It writes `~/.agents/pstack-models.md`."
-  },
   "f6c7ea9e9a43": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -13662,6 +13551,18 @@
     "upstream"
    ],
    "text": "The agent gives 8 to 12 expert terms, ranked by how much each would change what you build."
+  },
+  "f806bdcf6a35": {
+   "also": [
+    "setup-configures-swarm-workers-role"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-configures-routine-role",
+   "sources": [
+    "port"
+   ],
+   "text": "Use `routine` for short read-only checks and `swarm-workers` for workers that run commands and report results."
   },
   "f842bd38d90e": {
    "class": "context",
@@ -13726,11 +13627,13 @@
    "text": "pstack has no planning skill, on purpose."
   },
   "faf1781751e4": {
-   "class": "context",
+   "class": "substituted",
    "file": "01-setup.md",
+   "ported_as": [
+    "b76b7c23aa3a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "An agent that can't hands every result back to you to check by hand."
   },
@@ -13770,7 +13673,7 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "cab05c45e73f"
+    "2b93432f216d"
    ],
    "sources": [
     "upstream"
