@@ -2,11 +2,11 @@
 import json
 import unittest
 
-from harnesses import grok, hermes
+from harnesses import codex, grok, hermes
 from legacy_inputs import plan_inputs
 from live import chat_worklist
 from oracles import FAIL, INCONCLUSIVE, PASS
-from test_oracles import grade, load_case, minimal
+from test_oracles import ROOT, grade, load_case, minimal
 
 PROMISE = "followup-turn-opens-own-plan-and-worklist"
 PLAN_HEAD = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: lightweight (table: all five facts are low)\n"
@@ -135,6 +135,100 @@ def graded(run, case=None, **extra):
 def story(result):
     return {row["turn"]: (row["verdict"], row["plan_returned"] is not None, row["new_worklist"] is not None, row["first_write"] is not None)
             for row in result["measures"]["turns"]}
+
+
+class CodexStreamOpening(unittest.TestCase):
+    def check_turn(self, *, ok=True, echo=True, anchor="pwd", title=None, early=False,
+                   read=True, closed=False, linked="units/__init__.py", streamed=True, extra="", repeat=False):
+        run = Run("codex")
+        calls, streams = [], []
+        case = two_turns()
+        case["turns"].insert(1, "/compact")
+        for turn, start in enumerate(("1234567", "89abcde")):
+            if turn:
+                run.user("/compact")
+                streams.append(b"")
+            run.user(case["turns"][-1 if turn else 0])
+            if not turn or read:
+                run.call("Read", {"file_path": ".agents/skills/poteto-mode/playbooks/feature.md"})
+            if early and turn:
+                run.edit()
+            if repeat and turn:
+                run.call("exec_command", {"cmd": "pwd"})
+            header = f"Playbook: playbooks/feature.md, start {start}, endpoint local commit"
+            run.call("exec_command", {"cmd": "pwd"})
+            plan = [{"step": header, "status": "completed"}, {"step": "Read and follow feature.md step 1: Preserved",
+                                                              "status": "completed" if closed else "pending"}]
+            code = f'await tools.update_plan({json.dumps({"plan": plan})})' + extra
+            seq = run.call("exec", {"code": code}, ok=ok)
+            for call in codex.js_update_plan_calls(code):
+                calls.append(seq)
+                run.items = codex.plan_items(call)
+                run.snapshot(seq, "update_plan (inside exec)")
+            run.call("exec_command", {"cmd": "ls"})
+            items = [{"text": x["step"], "completed": x["status"] == "completed"} for x in plan]
+            if title and turn:
+                items[0]["text"] = title
+            todo = {"type": "todo_list", "id": "list", "items": items}
+            rows = [{"type": "item.completed", "item": {"type": "command_execution", "command": anchor}},
+                    {"type": "item.started", "item": todo},
+                    {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}]
+            if echo:
+                rows.append({"type": "item.completed", "item": todo})
+            streams.append(("\n".join(map(json.dumps, rows)) if streamed or not turn else "").encode())
+        run.delegate(description="build and review")
+        run.spawns[-1]["x_thread_id"] = "child"
+        trace = run.trace(plan_calls=calls, x_child_edits_by={"child": [linked]})
+        codex.merge_stream_plans(trace, streams)
+        self.assertEqual(len(trace["worklist"]), 2)
+        if not streamed:
+            self.assertEqual(trace["worklist"][-1], run.worklist[-1])
+        self.assertEqual([entry["turn"] for entry in trace["worklist"]], [0, 2])
+        result = grade(PROMISE, trace, case, project=ROOT)
+        return result["measures"]["turns"][0]
+
+    def test_a_failed_command_after_a_playbook_read_leaves_the_read_unresolved(self):
+        case = two_turns()
+        for suffix, expected in ((" && rg missing", INCONCLUSIVE), ("", FAIL)):
+            run = Run("codex").user(case["turns"][0]).user(case["turns"][1])
+            run.call("exec_command", {"cmd": "cat .agents/skills/poteto-mode/playbooks/feature.md" + suffix}, ok=False)
+            run.replace(("Open playbooks/feature.md", "pending")).edit()
+            result = grade(PROMISE, run.trace(), case, project=ROOT)
+            self.assertEqual(result["verdict"], expected, result)
+
+    def test_read_returning_after_an_edit_is_late(self):
+        case = two_turns()
+        run = Run("codex").user(case["turns"][0]).user(case["turns"][1])
+        run.add(kind="tool_call", name="exec_command", id="late", input={"cmd": "cat .agents/skills/poteto-mode/playbooks/feature.md"})
+        run.replace(("Open playbooks/feature.md", "pending")).edit()
+        run.add(kind="tool_result", name="exec_command", id="late", ok=True)
+        self.assertEqual(grade(PROMISE, run.trace(), case, project=ROOT)["verdict"], FAIL)
+
+    def test_unlocated_update_in_another_turn_cannot_excuse_a_missing_list(self):
+        case = two_turns()
+        run = Run("codex").user(case["turns"][0])
+        run.replace(("First task", "completed"), carrier="update_plan (inside exec; items from exec --json todo_list)")
+        run.user(case["turns"][1])
+        run.call("Read", {"file_path": ".agents/skills/poteto-mode/playbooks/feature.md"})
+        result = grade(PROMISE, run.edit().trace(), case, project=ROOT)
+        self.assertEqual(result["verdict"], FAIL)
+
+    def test_native_start_and_writer_survive_terminal_echo_and_review_word(self):
+        for echo in (True, False):
+            row = self.check_turn(echo=echo)
+            self.assertEqual(row["verdict"], PASS, row)
+            self.assertLess(row["playbook_read"], row["new_worklist"])
+            self.assertLess(row["new_worklist"], row["first_write"])
+
+    def test_ambiguous_or_unfinished_calls_cannot_establish_order(self):
+        for change in ({"ok": False}, {"anchor": "other"}, {"repeat": True}, {"title": "unrelated"}, {"closed": True},
+                       {"streamed": False}, {"linked": ".audit/rows.tsv"}, {"extra": "; await tools.update_plan({plan:q})"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.check_turn(**change)["verdict"], INCONCLUSIVE)
+
+    def test_an_opening_never_excuses_an_early_write_or_missing_read(self):
+        for change in ({"early": True}, {"read": False}):
+            self.assertEqual(self.check_turn(**change)["verdict"], FAIL)
 
 
 class FollowupTurnPlans(unittest.TestCase):

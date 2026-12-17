@@ -639,6 +639,18 @@ class NativeParentBoundary(BoundaryFixtures):
                 finally:
                     target.write_bytes(contents)
 
+    def test_principle_attribution_uses_installed_titles_inside_the_grader(self):
+        pid = "poteto-mode-reads-principles-and-names-applied"
+        case = {**live.load_case("feature-run"), "promises": [pid]}
+        skills = self.project / ".agents/skills"
+        for name, body in (("poteto-mode", "$principle-check-output"),
+                           ("principle-check-output", "# Check the actual output")):
+            (skills / name).mkdir(parents=True)
+            (skills / name / "SKILL.md").write_text(body)
+        trace = {**self.trace(), "final_reply": "**Check the actual output.** I compared both CLI responses."}
+        result = live.grade(self.authority(case, trace))["promises"][pid]
+        self.assertEqual(result["failures"], ["named without reading the leaf: ['principle-check-output']"])
+
     def test_regular_project_grades_and_publishes_exact_existing_verdict_bytes(self):
         case = live.load_case("no-comments-run")
         trace = {**self.trace(), "spawns": [{"seq": 0, "persona": "comment-sicko"}], "final_reply": "offer to encode"}

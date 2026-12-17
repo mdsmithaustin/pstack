@@ -10,7 +10,7 @@ from pathlib import Path
 
 import live
 import plan_receipts
-from oracles import SHELL_TOOLS, expand_brace_lists, role_line_fields, shell_output_fields
+from oracles import CONFIRMED_PLAN, SHELL_TOOLS, expand_brace_lists, role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -618,26 +618,64 @@ def stamp_turns(snapshots, events):
     return snapshots
 
 
+def confirmed_opening(events, calls, records, index, items):
+    """Place a native opening only between two uniquely matched commands in the same turn."""
+    if not calls or not items or not items[0]["text"] or not 0 < index < len(records) - 1:
+        return False
+    anchors = []
+    for record, kind in ((records[index - 1], "item.completed"), (records[index + 1], "item.started")):
+        item = record.get("item") or {}
+        if record.get("type") != kind or item.get("type") != "command_execution" or not isinstance(item.get("command"), str):
+            return False
+        try:
+            script = shell_script(shlex.split(item["command"]))
+        except ValueError:
+            return False
+        hits = [e["seq"] for e in events if e["kind"] == "tool_call" and e["name"] == "exec_command"
+                and e["input"].get("cmd") == script]
+        if len(hits) != 1:
+            return False
+        anchors.append(hits[0])
+    if [seq for seq in calls if anchors[0] < seq < anchors[1]] != [calls[0]]:
+        return False
+    call = next(e for e in events if e["seq"] == calls[0])
+    code = call["input"]["code"]
+    if not call.get("id") or code.count("update_plan") != 1 or items[0]["text"] not in code:
+        return False
+    if any(e["kind"] == "tool_call" and e["name"] != "exec" and anchors[0] < e["seq"] < anchors[1] for e in events):
+        return False
+    return any(e["kind"] == "tool_result" and e.get("id") == call["id"] and e.get("ok") is True
+               and e["seq"] > call["seq"] for e in events)
+
+
 def merge_stream_plans(lead, streams):
-    """Replace plan snapshots whose arguments a code-mode exec script computed
-    at runtime with the todo_list items `exec --json` streamed, matching the
-    k-th todo_list event to the k-th update_plan call. The stream carries only
-    a completed flag, so a step is completed or pending there."""
-    snapshots = []
-    for data in streams:
-        for record in records(data):
+    """Keep runtime snapshots in their own turn. A terminal echo is not a new plan call."""
+    replaced, kept = set(), []
+    for turn, data in enumerate(streams):
+        events = [e for e in lead["events"] if e.get("turn") == turn]
+        calls = [seq for seq in lead["plan_calls"] if lead["events"][seq].get("turn") == turn]
+        rows = list(records(data))
+        last = None
+        count = 0
+        for index, record in enumerate(rows):
             item = record.get("item") or {}
-            if record.get("type") in ("item.started", "item.updated", "item.completed") and item.get("type") == "todo_list":
-                snapshots.append([{"text": s.get("text", ""), "state": "completed" if s.get("completed") else "pending"}
-                                  for s in item.get("items") or []])
-    if not snapshots:
-        return
-    calls = lead["plan_calls"]
-    kept = [e for e in lead["worklist"] if e["carrier"] != "update_plan (inside exec)"]
-    for index, items in enumerate(snapshots):
-        seq = calls[index] if index < len(calls) else (calls[-1] if calls else None)
-        kept.append({"seq": seq, "carrier": "update_plan (inside exec; items from exec --json todo_list)", "items": items})
-    lead["worklist"] = stamp_turns(sorted(kept, key=lambda e: (e["seq"] is None, e["seq"] or 0)), lead["events"])
+            kind = record.get("type")
+            if kind not in ("item.started", "item.updated", "item.completed") or item.get("type") != "todo_list":
+                continue
+            if kind == "item.completed" and item == last:
+                continue
+            last = item
+            items = [{"text": s.get("text", ""), "state": "completed" if s.get("completed") else "pending"}
+                     for s in item.get("items") or []]
+            carrier = "update_plan (inside exec; items from exec --json todo_list)"
+            if count == 0 and kind == "item.started" and confirmed_opening(events, calls, rows, index, items):
+                carrier = CONFIRMED_PLAN
+            seq = calls[min(count, len(calls) - 1)] if calls else None
+            replaced.add(turn)
+            kept.append({"seq": seq, "turn": turn, "carrier": carrier, "items": items})
+            count += 1
+    kept.extend(s for s in lead["worklist"] if s["carrier"] != "update_plan (inside exec)" or s.get("turn") not in replaced)
+    lead["worklist"] = sorted(kept, key=lambda e: (e.get("turn", -1), e["seq"] is None, e["seq"] or 0))
 
 
 def entry_state(run, lead):
@@ -693,7 +731,7 @@ def harvest(run):
     lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
-    merge_stream_plans(lead, streams.values())
+    merge_stream_plans(lead, (streams.get(t.get("stream"), b"") for t in run.turns))
     launch = json.loads((run.root / "launch.json").read_text())
     context = lead["context"]
     rollouts = copy_into({**leads, **children}, run.root / "transcripts" / "rollouts")

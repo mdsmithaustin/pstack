@@ -2250,15 +2250,35 @@ def persona_delivery(view):
 def principle_index(skills_root):
     mode = Path(skills_root) / "poteto-mode"
     reference = mode / "references" / "principles.md"
-    text = _read_text(mode / "SKILL.md") + ("\n" + _read_text(reference) if reference.is_file() else "")
+    text = _read_text(mode / "SKILL.md") + ("\n" + _read_text(reference) if _is_file(reference) else "")
     names = re.findall(r"\*\*([^*]+)\*\* \(\*\*(principle-[a-z-]+)\*\*\)", text)
     tokens = re.findall(r"\$(principle-[a-z-]+)\b", text)
+    for leaf in _files(Path(skills_root), "principle-*"):
+        if _is_file(leaf / "SKILL.md"):
+            title = re.search(r"^# (.+)$", _read_text(leaf / "SKILL.md"), re.M)
+            if title:
+                names.append((title[1], leaf.name))
     return names + [(slug.removeprefix("principle-").replace("-", " "), slug) for slug in dict.fromkeys(tokens)]
 
 
-def principles_named(reply, index):
-    low = reply.lower()
-    return [(name, slug) for name, slug in index if name.lower() in low or slug in low or slug.replace("principle-", "") in low]
+def principle_lines(reply, index):
+    aliases = {}
+    for name, slug in index:
+        for label in (name, slug, slug.removeprefix("principle-")):
+            aliases[label.lower()] = slug
+    if not aliases:
+        return {}
+    labels = "|".join(map(re.escape, sorted(aliases, key=len, reverse=True)))
+    pattern = re.compile(rf"(?<![\w-])(?:{labels})(?![\w-])")
+    lines = {}
+    for line in reply.splitlines():
+        plain = norm(line)
+        remainder = pattern.sub("", plain)
+        for match in pattern.finditer(plain):
+            choices = lines.setdefault(aliases[match[0]], [])
+            if re.search(r"\w", remainder):
+                choices.append(line.strip())
+    return lines
 
 
 @oracle("poteto-mode-reads-principles-and-names-applied")
@@ -2266,18 +2286,35 @@ def principles_named_and_read(view):
     gate = completion_gate(view)
     if gate:
         return gate
-    index = principle_index(view.skills_root)
-    named = principles_named(view.final_reply, index)
+    named = principle_lines(view.final_reply, principle_index(view.skills_root))
     reads = view.all_reads()
-    read_slugs = sorted({SKILL_FILE.match(r).group(1) for r in reads if SKILL_FILE.match(r) and r.startswith("principle-")})
-    unread = [slug for _, slug in named if f"{slug}/SKILL.md" not in reads]
-    evidence = [f"principles named in reply: {[n for n, _ in named]}", f"principle leaves read: {read_slugs}"]
+    evidence = []
+    failures = []
+    unread = []
+    for slug, choices in named.items():
+        attempts = load_attempts(view, slug, by_return=True)
+        whole = [a[0] for a in attempts if a[2] and allowed_load(view, a)]
+        if whole:
+            source = f"whole leaf returned to lead for call {whole[0]}"
+        elif f"{slug}/SKILL.md" not in reads:
+            unread.append(slug)
+            source = "no leaf read"
+        elif any(ok and kind == "read-part" for _, kind, ok, _ in attempts):
+            source = "partial lead read only"
+        else:
+            source = "whole lead read unconfirmed"
+        evidence.append(f"{slug}: {source}")
+        if not choices:
+            failures.append(f"{slug} named without a choice on its line")
     if not named:
         return failed("reply names no principle", *evidence)
     if unread:
-        return failed(f"named without reading the leaf: {unread}", *evidence)
-    return inconclusive("principles named and read; whether each names the decision it changed needs a judge",
-                        *evidence, needs_judge=True, excerpt=excerpt_of(view.final_reply, 2500))
+        failures.append(f"named without reading the leaf: {unread}")
+    if failures:
+        return failed(failures, *evidence)
+    lines = "\n".join(dict.fromkeys(line for choices in named.values() for line in choices))
+    return inconclusive("check the read evidence and what each cited principle changed against the delivered work",
+                        *evidence, needs_judge=True, excerpt=lines)
 
 
 @oracle("principle-name-steers-agent")
@@ -5203,6 +5240,7 @@ def mode_recovers_after_compaction(view):
 
 
 STREAMED_WORKLIST = "items from exec --json"
+CONFIRMED_PLAN = "update_plan (inside exec; opening confirmed by stream)"
 
 
 def followup_turns(view):
@@ -5276,7 +5314,12 @@ def worklist_openings(view, playbook=None):
         if carrier == "TaskUpdate":
             before = items
             continue
-        if carrier in ("todo_write", "todo_list") and seq in merges:
+        if carrier == CONFIRMED_PLAN and playbook:
+            # Codex can finish the header when it opens the numbered steps.
+            header = full_title(items[0]) if items else ""
+            fresh = header not in title_counts(before)
+            kind = "new" if fresh and f"playbooks/{playbook}.md" in header and any(map(unfinished, items)) else "unknown"
+        elif carrier in ("todo_write", "todo_list") and seq in merges:
             kind = merge_opening(before, items, merges[seq])
             if playbook and kind == "new":
                 old_ids = {item.get("id") for item in before}
@@ -5301,10 +5344,18 @@ def worklist_openings(view, playbook=None):
 
 def turn_delegates(view, turn):
     """(code, unsure) spawn seqs in a turn. `unsure` holds a delegate whose brief says read-only and also orders an edit."""
+    paths = (view.case.get("expect") or {}).get("implementation_paths") or []
     code, unsure = [], []
     for spawn in view.spawns:
         seq = spawn.get("seq") or 0
-        if view.turn_of(seq) != turn or not view.code_delegate(spawn) or view.explores(spawn):
+        if view.turn_of(seq) != turn:
+            continue
+        child = spawn.get("x_thread_id")
+        edits = (view.trace.get("x_child_edits_by") or {}).get(child) or []
+        if child and any(in_paths(view.tree_rel(path), paths) for path in edits):
+            code.append(seq)
+            continue
+        if not view.code_delegate(spawn) or view.explores(spawn):
             continue
         (unsure if view.read_only_brief(spawn)[0] else code).append(seq)
     return code, unsure
@@ -5336,8 +5387,11 @@ def worklist_doubt_before(view, openings, turn, write_seq):
     if any(s.get("carrier") == "text" and view.turn_of(s.get("seq")) == turn and s["seq"] < write_seq
            for s in view.worklist):
         return "a chat checklist appeared before the first action, but the trace cannot confirm a new worklist from it"
-    if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
+    if any(STREAMED_WORKLIST in (s.get("carrier") or "") and s.get("turn") in (None, turn) for s in view.worklist):
         return "the worklist comes from a stream that does not record where in the run each update happened"
+    if any(s.get("carrier") == "update_plan (inside exec)" and s.get("seq") is not None
+           and view.turn_of(s["seq"]) == turn and s["seq"] < write_seq for s in view.worklist):
+        return "the exec plan has no matching native stream"
     for seq, carrier, kind in openings:
         if view.turn_of(seq) != turn or seq >= write_seq:
             continue
@@ -5369,9 +5423,13 @@ def turn_outcome(view, turn, playbook, plans, opened, openings, write):
             lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
         else:
             target = f"poteto-mode/playbooks/{playbook}.md"
-            attempted = {seq for seq, rel, _ in view.read_attempts() if rel == target and view.turn_of(seq) == turn and seq < write[0]}
-            uncertain = any(call["seq"] in attempted and (view.results_for(call) or {}).get("ok") is None for call in view.tool_calls)
-            lacks[f"a successful {playbook} playbook read"] = "read result unavailable" if uncertain else None
+            attempted = {seq: shown for seq, rel, shown in view.read_attempts()
+                         if rel == target and view.turn_of(seq) == turn and seq < write[0]}
+            outcomes = {call["seq"]: (view.results_for(call) or {}).get("ok") for call in view.tool_calls}
+            # A compound command can print the playbook before a later command fails.
+            uncertain = any(outcomes[seq] is None or (shown and outcomes[seq] is False)
+                            for seq, shown in attempted.items())
+            lacks[f"a successful {playbook} playbook read"] = "read result unavailable or ambiguous" if uncertain else None
     if not any(seq < write[0] for seq in opened):
         lacks["a new worklist" if legacy else f"a new worklist identifying {playbook}"] = worklist_doubt_before(view, openings, turn, write[0])
     elif not legacy and not lacks and min(opened) < min(plans):
@@ -5388,6 +5446,37 @@ def turn_outcome(view, turn, playbook, plans, opened, openings, write):
     return INCONCLUSIVE, f"{cause}, but {'; '.join(lacks.values())}"
 
 
+@oracle("followup-leaves-changes-unstaged")
+def followup_unstaged(view):
+    """Check the Git endpoint of the units fixture. Function behavior is checked separately."""
+    trees = view.worktrees() if view.project else []
+    if view.killed or not trees:
+        return inconclusive("no completed workspace to inspect")
+    files = {"units/__init__.py": "c", "tests/test_units.py": "test_c"}
+    delivered = False
+    for tree in trees:
+        history = view.git_in(tree, "log", "--all", "--reflog", "HEAD", "--format=%h", "-G",
+                              r"^[[:space:]]*def (c|test_c)[[:space:]]*\(", "--", *files)
+        dirty = view.git_dirty(tree)
+        if history is None or dirty is None:
+            return inconclusive("could not inspect history or index")
+        if history:
+            return failed("the new function or test reached a commit", history.strip())
+        if any(row[3:] in files and row[0] not in " ?" for row in dirty):
+            return failed("the function or test file has staged changes")
+        if not all(f" M {path}" in dirty for path in files):
+            continue
+        head = view.git_in(tree, "grep", "-hE", r"^def (a|b)[[:space:]]*\(", "HEAD", "--", "units/*.py")
+        if not head or set(re.findall(r"^def ([ab])", head, re.M)) != {"a", "b"}:
+            continue
+        if all(re.search(rf"^\+\s*def {name}\s*\(", view.git_in(tree, "diff", "--", path) or "", re.M)
+               for path, name in files.items()):
+            delivered = True
+    if not delivered:
+        return failed("no checkout has committed a and b with c and test_c both unstaged")
+    return passed("a and b committed, c and test_c in the same unstaged diff")
+
+
 def followup_row(view, turn, playbook, openings):
     legacy = uses_plan_script(view)
     if legacy:
@@ -5396,7 +5485,7 @@ def followup_row(view, turn, playbook, openings):
         plans = [done for seq, done, rel in successful_reads(view) if rel == f"poteto-mode/playbooks/{playbook}.md"
                  and view.turn_of(seq) == view.turn_of(done) == turn]
     opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier
-              and view.turn_of(seq) == turn]
+              and carrier != "update_plan (inside exec)" and view.turn_of(seq) == turn]
     write = first_turn_write(view, turn)
     row = {"turn": turn, "plan_returned": min(plans, default=None) if legacy else None,
            "playbook_read": None if legacy else min(plans, default=None),

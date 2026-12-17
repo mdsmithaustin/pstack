@@ -1084,6 +1084,38 @@ class ReplyOracles(unittest.TestCase):
         self.assertEqual(result["verdict"], INCONCLUSIVE)
         self.assertTrue(result["needs_judge"])
 
+    def test_principle_title_and_slug_match_once_at_word_boundaries(self):
+        reply = ("**Test behavior, not implementation.** I asserted the JSON value.\n"
+                 "$principle-test-behavior-not-implementation shaped that test.\n"
+                 "Remodel the domain with principle-boundary-discipline-extra.")
+        result = grade("poteto-mode-reads-principles-and-names-applied", minimal(final_reply=reply), feature_case())
+        self.assertEqual(result["verdict"], FAIL)
+        self.assertEqual(result["failures"], ["named without reading the leaf: ['principle-test-behavior-not-implementation']"])
+
+    def test_principle_list_does_not_identify_a_choice(self):
+        events = bash(0, "cat .claude/skills/principle-prove-it-works/SKILL.md .claude/skills/principle-model-the-domain/SKILL.md")
+        for reply in ("**Prove it works.**", "Prove it works, Model the domain.", "Model the domain. I kept the ranking.\n**Prove it works.**"):
+            with self.subTest(reply=reply):
+                result = grade("poteto-mode-reads-principles-and-names-applied", minimal(events, final_reply=reply), feature_case())
+                self.assertEqual(result["verdict"], FAIL)
+                self.assertIn("without a choice", str(result["failures"]))
+
+    def test_principle_read_quality_and_decision_reach_the_judge(self):
+        leaf = "/w/.claude/skills/principle-prove-it-works/SKILL.md"
+        choice = "**Prove it works.** I compared the installed CLI with the old binary."
+        reply = "Principles applied: Prove it works.\n" + "Output details. " * 200 + "\n" + choice
+        for events, extra, expected in [
+            (bash(0, f"cat {leaf}"), {}, "whole"),
+            (bash(0, f"head -1 {leaf}"), {}, "partial"),
+            ([], {"x_files_read_by": {"lead": [], "builder": [leaf]}}, "unconfirmed"),
+        ]:
+            with self.subTest(expected=expected):
+                trace = minimal(events, final_reply=reply, **extra)
+                result = grade("poteto-mode-reads-principles-and-names-applied", trace, feature_case())
+                self.assertEqual(result["verdict"], INCONCLUSIVE)
+                self.assertIn(expected, str(result["evidence"]))
+                self.assertIn(choice, result["excerpt"])
+
 
 class HarnessDelivery(unittest.TestCase):
     def test_effort_without_effort_agent_fails(self):
@@ -1937,6 +1969,29 @@ class LiveFalseFails(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         return make_repo(tmp.name, commits, files)
+
+    def test_followup_endpoint_uses_the_index_and_history_across_worktrees(self):
+        case = load_case("mode-session-endpoint")
+        files = {"units/__init__.py": "from .core import a, b\n", "units/core.py": "def a(): return 1\ndef b(): return 2\n",
+                 "tests/test_units.py": ""}
+        root = self.repo(2, files)
+        tree = add_worktree(root, "delivery", 0)
+
+        def result():
+            return grade("followup-leaves-changes-unstaged", minimal(final_reply="Both unstaged."), case, root)["verdict"]
+
+        (tree / "units/__init__.py").write_text(files["units/__init__.py"] + "def c(): return 3\n")
+        self.assertEqual(result(), FAIL)
+        (tree / "tests/test_units.py").write_text("def test_c(): assert c() == 3\n")
+        self.assertEqual(result(), PASS)
+        git_in(tree, "add", "tests/test_units.py")
+        self.assertEqual(result(), FAIL)
+        git_in(tree, "commit", "-qm", "test")
+        git_in(tree, "branch", "other")
+        git_in(tree, "reset", "--mixed", "HEAD~")
+        self.assertEqual(result(), FAIL)
+        git_in(tree, "branch", "-D", "other")
+        self.assertEqual(result(), FAIL)
 
     def test_bytecode_and_tool_caches_are_not_a_dirty_tree(self):
         case = load_case("route-investigation")

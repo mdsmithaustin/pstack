@@ -362,10 +362,11 @@ def _snapshot(path):
 ROUTE_MANIFEST = Path("poteto-mode/routes.json")
 
 
-def _copy_skill_inputs(source, destination, *, list_files=False):
+def _copy_skill_inputs(source, destination, *, promises=(), list_files=False):
     root = _Root.open(source)
     try:
         paths = [Path("poteto-mode/SKILL.md")]
+        need_principles = "poteto-mode-reads-principles-and-names-applied" in promises
         try:
             playbooks = _Root.open(root.path / "poteto-mode/playbooks")
         except GradeRefused:
@@ -393,6 +394,13 @@ def _copy_skill_inputs(source, destination, *, list_files=False):
                 continue
             if directory:
                 (destination / name).mkdir(exist_ok=True, mode=0o700)
+                if need_principles and name.startswith("principle-"):
+                    leaf = Path(name) / "SKILL.md"
+                    try:
+                        root.info(leaf)
+                    except FileNotFoundError:
+                        continue
+                    paths.append(leaf)
         for rel in paths:
             target = destination / rel
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -478,7 +486,7 @@ class _Controller:
             _copy_tree(HERE / "histories" / case["history"], private / "references" / "histories" / case["history"])
         else:
             (private / "references" / "histories").mkdir(mode=0o700)
-        _copy_skill_inputs(HERE.parents[1] / "skills", private / "fallback" / "skills")
+        _copy_skill_inputs(HERE.parents[1] / "skills", private / "fallback" / "skills", promises=case.get("promises", ()))
         (private / "code").mkdir(mode=0o700)
         source = _Root.open(HERE)
         try:
@@ -1205,7 +1213,8 @@ def grade(authorization):
                         skills_source = project.path / sub
                         skills = attempt / "installed" / "skills"
                         skill_files = _copy_skill_inputs(
-                            skills_source, skills, list_files=bool(state["trace"].get("x_uninterpreted_read_patterns")))
+                            skills_source, skills, promises=state["case"].get("promises", ()),
+                            list_files=bool(state["trace"].get("x_uninterpreted_read_patterns")))
                         break
             finally:
                 project.close()
