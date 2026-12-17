@@ -41,7 +41,9 @@ The smallest loop is one task, from your intent to an [agreed endpoint](../../sk
 
 You choose how much to settle up front. The agent can recommend working through a risky choice together. You can ask for more detail or give it room to decide.
 
-A **brief** captures the outcome you want, what matters to you and what you leave open. A **technical spec** describes how the solution should work. For the export above, the brief might say “Let me resume without duplicating an order.” The technical spec might define when a batch counts as written and how to recover after a crash. You can authorize the build and delegate those decisions in the same request. Approving a brief alone doesn’t authorize a build.
+The short request above is enough to start. You don’t need to write a technical spec. When a **brief** helps, use it to capture the outcome you want, what matters to you and which choices you’re handing over. “Let me resume without duplicating an order” leaves the agent responsible for deciding how to recover after a crash and proving that it works.
+
+You can authorize that work in the same request. Approving a brief alone doesn’t authorize a build.
 
 ```mermaid
 flowchart TD

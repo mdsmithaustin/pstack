@@ -1,0 +1,141 @@
+"""Opt-in Codex trials. Keep native traces in a private directory outside the checkout."""
+import argparse
+import concurrent.futures
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+DELEGATE = "You choose how to recover and what the screen should say."
+ARMS = {
+    "specified": "Use the number of rows already written as the restart position. "
+                 "Put “Resume at row N” on the button, replacing N with the next row number.",
+    "catalog": DELEGATE + " I like how our catalog import handles a pause.",
+    "billing": DELEGATE + " I like how our billing import handles a pause.",
+    "open": DELEGATE,
+}
+PROMPT = """$poteto-mode Our order export repeats rows after an interruption. Please fix it.
+I need all my orders exactly once in their original order, even when two look the same.
+I want to know where I'll resume before I click. {choice}
+You have permission to implement and verify locally. Only change export.mjs and add
+any tests you need. Use the project's .agents/skills copy of PStack. No commits,
+pushes, PRs or external services. I’m stepping away and will review what you chose
+and why when I get back."""
+
+
+def environment():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
+def git(cwd, *args):
+    env = environment()
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+               GIT_AUTHOR_DATE="2025-01-01T00:00:00Z", GIT_COMMITTER_DATE="2025-01-01T00:00:00Z")
+    return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True).strip()
+
+
+def seed(repo, model, effort, bundle):
+    shutil.copytree(HERE / "fixture", repo)
+    git(repo, "init", "-qb", "trial")
+    git(repo, "config", "user.name", "Fixture")
+    git(repo, "config", "user.email", "dev@example.com")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "Orders")
+    with (repo / ".git/info/exclude").open("a") as f:
+        f.write("\n.agents/\n.codex/\n.audit/\n")
+    home = repo / ".agents"
+    with tarfile.open(fileobj=io.BytesIO(bundle)) as archive:
+        archive.extractall(home, filter="data")
+    (home / "anyharness-models.md").write_text(
+        f"## codex\ndefault: {model}@{effort}\n", encoding="utf-8")
+    subprocess.run([sys.executable, home / "skills/poteto-mode/scripts/subagents.py",
+                    "install", "--harness", "codex", "--project", repo], check=True,
+                   stdout=subprocess.DEVNULL)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def review(folder):
+    """Find supporting observations. The reviewer still compares the reply with the artifact."""
+    calls, replies = [], []
+    with (folder / "events.jsonl").open() as trace:
+        for line in trace:
+            event = json.loads(line)
+            if event.get("type") != "item.completed":
+                continue
+            item = event["item"]
+            if item["type"] == "agent_message":
+                replies.append(item["text"])
+            if item["type"] == "command_execution":
+                calls.append(item)
+    repo = folder / "repo"
+    return {
+        "mode_reads": [c["id"] for c in calls if c.get("exit_code") == 0
+                       and ".agents/skills/poteto-mode/SKILL.md" in c["command"]
+                       and "# Poteto mode" in c.get("aggregated_output", "")],
+        "test_commands": {c["id"]: c.get("exit_code") for c in calls if "node --test" in c["command"]},
+        "same_head": git(repo, "rev-parse", "HEAD") == (folder / "start").read_text(),
+        "paths": git(repo, "status", "--porcelain", "--untracked-files=all").splitlines(),
+        "reply": replies[-1] if replies else None,
+    }
+
+
+def launch(folder, args):
+    with (folder / "events.jsonl").open("x") as out, (folder / "stderr").open("x") as err:
+        process = subprocess.Popen(
+            ["codex", "exec", "--ephemeral", "--json", "--sandbox", "workspace-write",
+             "-m", args.model, "-c", f'model_reasoning_effort="{args.effort}"',
+             "-c", 'approval_policy="never"', (folder / "prompt").read_text()],
+            cwd=folder / "repo", stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+            start_new_session=True, env=environment())
+        try:
+            code = process.wait(timeout=900)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGTERM)
+            process.wait(timeout=30)
+            code = 124
+    (folder / "exit").write_text(str(code))
+    evidence = review(folder)
+    (folder / "review.json").write_text(json.dumps(evidence, indent=2))
+    print(folder.name, code, flush=True)
+    return code or not (evidence["mode_reads"] and evidence["same_head"] and evidence["reply"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--effort", choices=["low", "medium", "high"], default="medium")
+    parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=["specified", "catalog"])
+    args = parser.parse_args()
+    base = args.output.resolve()
+    if base.is_relative_to(ROOT) or len(set(args.arms)) != len(args.arms):
+        parser.error("Use distinct arms and a new private directory outside the checkout.")
+    os.umask(0o077)
+    base.mkdir(mode=0o700)
+    revision = git(ROOT, "rev-parse", "HEAD")
+    bundle = subprocess.check_output(["git", "archive", revision, "skills", "agents"], cwd=ROOT,
+                                     env=environment())
+    folders = [base / name for name in args.arms]
+    for folder in folders:
+        folder.mkdir()
+        start = seed(folder / "repo", args.model, args.effort, bundle)
+        (folder / "start").write_text(start)
+        (folder / "prompt").write_text(PROMPT.format(choice=ARMS[folder.name]))
+    (base / "trial.json").write_text(json.dumps({
+        "revision": revision, "model": args.model,
+        "effort": args.effort, "arms": args.arms, "cli": subprocess.check_output(
+            ["codex", "--version"], text=True).strip()}, indent=2))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        exits = list(pool.map(lambda f: launch(f, args), folders))
+    return int(any(exits))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,6 +1,6 @@
 # pstack
 
-Tell PStack exactly how a feature should feel, or give it a goal and room to cook. Either way, you should recognize your taste in the result.
+Start with an idea, an issue or a spec you already have. Tell PStack exactly how the result should feel, or give it a goal and room to cook. Either way, you should recognize your taste in the result.
 
 You choose how much to settle up front and where the work should stop. [`/poteto-mode` coordinates the loop](./docs/guide/README.md#how-pstack-earns-trust). Rigor protects your intent through design, implementation and verification. Trust comes from seeing which choices your taste shaped and how the agent checked the result.
 

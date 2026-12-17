@@ -126,6 +126,8 @@ Run `python3 evals/promises/interrupted_feature.py OUTPUT --model MODEL --effort
 
 The `unattended-feature-reader` case checks whether a fresh Codex trail reviewer launched before the first observed implementation edit or builder. A review after the edit is too late. The launch alone cannot establish that the reader worked independently or that the lead used its findings. Check the two rows files and their reconciliation in the trace. Use the same prompt with direct Feature as a control.
 
+[Paired taste eval](taste/README.md) checks how much of the requester’s intent survives when they delegate both the recovery design and the words on the screen.
+
 ### Feature spec edges
 
 `feature-edges-run` and `feature-edges-implied-run` measure whether Feature leads deliver a spec's edges on the `strides` running-log fixture. The first spec states the edges directly. The second leaves them to follow from definitions and rules. Each case adds its spec through a history step, so the implied case's git history contains no stated-edge spec. Their `-edge-pass` arm cases apply the pre-review Feature step 4 and task-triggers text of `fc418bee` through overlays with pinned file digests.

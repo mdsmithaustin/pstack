@@ -4456,6 +4456,14 @@
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
   },
+  "0d8db8656f30": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The short request above is enough to start."
+  },
   "0dcedeb0f470": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -5375,6 +5383,14 @@
     "port"
    ],
    "text": "Give `/loop` a predicate that can pass or fail."
+  },
+  "22a7b7718c33": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You don’t need to write a technical spec."
   },
   "22bfa4ea5ec1": {
    "class": "cursor-only",
@@ -7503,6 +7519,14 @@
    ],
    "text": "An approval you type clears a block only when it names the action and its specifics, such as the branch of a force push, and it covers that one action."
   },
+  "5b0b96d102dd": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You can authorize that work in the same request."
+  },
   "5b1025259412": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8214,14 +8238,6 @@
    ],
    "text": "[`/swarm`](../../skills/swarm/SKILL.md) fans N workers across independent slices, coverage matrices, gauntlet lanes, exploration partitions, or declared race arms."
   },
-  "6bbe8c032bfa": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A **brief** captures the outcome you want, what matters to you and what you leave open."
-  },
   "6bcd34fc5a60": {
    "also": [
     "skipped-step-stays-in-worklist",
@@ -8234,6 +8250,14 @@
     "port"
    ],
    "text": "In a repository with no remote, Feature and Bug fix still commit and record the PR step as skipped."
+  },
+  "6bec85cf8701": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "When a **brief** helps, use it to capture the outcome you want, what matters to you and which choices you’re handing over. “Let me resume without duplicating an order” leaves the agent responsible for deciding how to recover after a crash and proving that it works."
   },
   "6becdca4aa3d": {
    "class": "promise",
@@ -10399,14 +10423,6 @@
    ],
    "text": "```text\n/poteto-mode im stepping away. keep going until the migration check reports zero old callers. log your decisions.\n```"
   },
-  "a8700051ad5e": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "You can authorize the build and delegate those decisions in the same request."
-  },
   "a87b5c4ec948": {
    "class": "substituted",
    "file": "README.md",
@@ -11632,14 +11648,6 @@
    ],
    "text": "A principle citation with no decision behind it means the agent named the rule without applying it."
   },
-  "c53b11bba133": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For the export above, the brief might say “Let me resume without duplicating an order.” The technical spec might define when a batch counts as written and how to recover after a crash."
-  },
   "c54f818d0cc4": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -12627,14 +12635,6 @@
     "port"
    ],
    "text": "\"new task\" tells `/poteto-mode` to re-match rather than continue the prior playbook."
-  },
-  "df28dea5a220": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A **technical spec** describes how the solution should work."
   },
   "df586522413a": {
    "class": "promise",
