@@ -116,7 +116,7 @@ function Reference({ source, context, id }) {
 export function Interview({ context, streaming }) {
   const { m, saved, decision, focusQuestion, local, select, reset, queue, example, widgets, setWidgets } =
     context
-  const qs = ready(m)
+  const qs = React.useMemo(() => ready(m), [m])
   const q = qs.find((item) => item.id === decision) || qs[0]
   const ids = context.grill?.ids.includes(q.id)
     ? context.grill.ids
@@ -125,11 +125,12 @@ export function Interview({ context, streaming }) {
     ? qs.filter((item) => ids.includes(item.id))
     : qs.filter((item) => !context.earlierGroups.some((group) => group.includes(item.id)))
   const original = saved.questions.find((item) => item.id === q.id)
-  const models = variants(m, q)
+  const models = React.useMemo(() => variants(m, q), [m, q])
   const exp = m.experiments.find((e) => e.id === q.compare)
   const source = caseFor(m, q, m.cases[example])
-  const steps = exp ? source.steps : firstDifference(models, q)
-  const rows = steps ? models.map((model) => replay(model, steps).at(-1)) : []
+  const steps = React.useMemo(() => exp ? source.steps : firstDifference(models, q), [models, exp, source, q])
+  const rows = React.useMemo(() => steps ? models.map((model) => replay(model, steps).at(-1)) : [], [models, steps])
+  const run = React.useMemo(() => exp && experimentComparison(models, exp, steps), [models, exp, steps])
   const inputs = exp ? { ...defaults(exp), ...widgets[exp.id] } : null
   const update = (patch) => setWidgets((old) => ({ ...old, [exp.id]: { ...inputs, ...patch } }))
   let views,
@@ -138,7 +139,6 @@ export function Interview({ context, streaming }) {
     presses = []
   if (exp) {
     try {
-      const run = experimentComparison(models, exp, steps)
       views = run(inputs)
       formula = exp.formulas.find((f) => views.some((v) => v.values[f.name] !== views[0].values[f.name]))
       scans = exp.sliders.map((s) => sweep(s, inputs, run, Math.max(0, q.answer)))

@@ -14,6 +14,7 @@ import {
   Evidence,
   Predict,
 } from './Labs.jsx'
+import { Ideas } from './Ideas.jsx'
 import { Architecture } from './Architecture.jsx'
 import { Sketch, Actors } from './Flow.jsx'
 import { engine, briefs, route, describe, outcomes } from './policy.mjs'
@@ -32,6 +33,7 @@ const names = {
   predict: 'Test agreement',
   sketch: 'Design a flow',
   modules: 'Explore scenarios',
+  ideas:'Idea lab',
 }
 const tools = {
   arch: Architecture,
@@ -137,6 +139,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           ...labels,
           flow: names.flow,
           modules: names.modules,
+          ideas:names.ideas,
           ...(m.architecture.length || m.delivery ? { arch: names.arch } : {}),
         }
   const view =
@@ -187,7 +190,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     revision: data.key,
     ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
     focus: demo ? choices[s.answer ?? 0] : view,
-    ...(view === 'Interview'
+    ...(view === 'Interview' || view === 'ideas'
       ? {
           question: ctx.decision,
           inputs: widgets[m.questions.find((q) => q.id === ctx.decision)?.compare],
@@ -225,7 +228,8 @@ export function Canvas({ context, data, download, labels, status, update, dismis
       '*',
     )
   }, [json(info)])
-  const owners = (e) => ready(m).filter(q => q.compare === e.id)
+  const available = useMemo(() => ready(m), [m])
+  const owners = (e) => available.filter(q => q.compare === e.id)
   const scenarios = m.experiments.filter(e => owners(e).length || !m.questions.some(q=>q.compare===e.id))
   const experiment = scenarios.find((e) => e.id === view)
   const revisit = (id) => { ctx.focusQuestion(id); go('Interview') }
@@ -279,7 +283,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     <Work.Provider value={props}>
       <header id="top">
         <strong>
-          <b className="mark">↗</b> {demo ? 'Design lab' : view === 'Interview' ? m.title : 'Working spec'}
+          <b className="mark">↗</b> {demo ? 'Design lab' : ['Interview','ideas'].includes(view) ? m.title : 'Working spec'}
         </strong>
         <div className="options">
           <button
@@ -292,6 +296,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           >
             Edit brief
           </button>
+          {view!=='ideas'&&<button className="lab-launch" onClick={()=>go('ideas')}>Idea lab</button>}
           {scenarios.length>0 && view==='Interview' && <button type="button" onClick={()=>go('modules')}>Explore scenarios</button>}
           <button
             onClick={() => {
@@ -450,6 +455,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
                     sequences: m.architecture.map((v, i) =>
                       s.variants?.[i]?.base === JSON.stringify(v) ? s.variants[i].value : v,
                     ),
+                    notebook: m.notebook,
                     tests: s.tests,
                     examples: s.lessons,
                     alternatives: s.forks,
@@ -554,7 +560,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           </div>
         </>
       )}
-      {!demo && view !== 'Interview' && (
+      {!demo && view !== 'Interview' && view !== 'ideas' && (
         <div className="intro">
           <small>{data.label} · Simulation</small>
           <h1>{m.title}</h1>
@@ -572,7 +578,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         <p className="tray">Choose one of the directions above to open a starting view.</p>
       ) : (
         <>
-          {view !== 'Interview' && !(mode === 'arch' && view === 'arch') && (
+          {view !== 'Interview' && view !== 'ideas' && !(mode === 'arch' && view === 'arch') && (
             <div className="strip">
               <small>
                 {view === focus ? 'Suggested' : 'Exploring'} · {all[view]}
@@ -603,6 +609,8 @@ export function Canvas({ context, data, download, labels, status, update, dismis
                 isStreaming={false}
               />
             </section>
+          ) : view === 'ideas' ? (
+            <Ideas context={ctx} back={()=>go('Interview')} streaming={data.streaming}/>
           ) : view === 'modules' ? (
             <section className="panel">
               <button className="link" onClick={()=>go('Interview')}>← Back to decisions</button>

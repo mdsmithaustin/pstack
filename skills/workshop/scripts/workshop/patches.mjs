@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
-import { active, validate, answers, replay, json } from './model.mjs'
+import { active, validate, answers, replay, json, ready } from './model.mjs'
 import { compileExperiment, defaults } from './experiment.mjs'
+import { notebook } from './ideas.mjs'
 import { scenario, validateScenario } from './scenario.mjs'
 import { variants } from './compare.mjs'
 const obj = z.strictObject,
@@ -143,6 +144,7 @@ const schema = obj({
   unknowns: list(s).max(30),
   views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])),
   experiments: list(experiment).default([]),
+  notebook: notebook.optional(),
 })
 export function check(m) {
   const result = schema.safeParse(m)
@@ -292,6 +294,20 @@ export function localChange(m, text) {
     return { pick: id, other: other.data, reply: id + ' · Other saved for review.' }
   }
   const t = text.trim().replace(/[.!]$/, '').trim()
+  const lookup =
+    /^(what did i (?:choose|pick|answer) for|what are the (?:options|choices) for|what is my (?:answer|choice) for) (Q[1-9]\d*)\??$/i.exec(
+      t,
+    )
+  if (lookup) {
+    const id = lookup[2].toUpperCase()
+    const item = ready(m).find((q) => q.id === id)
+    if (!item) return { defer: id + ' is unavailable in the saved choices.' }
+    const options = item.options.map((value, i) => String.fromCharCode(65 + i) + '. ' + value).join('\n')
+    const status = item.picked
+      ? 'You chose “' + (item.other ?? item.options[item.answer]) + '”.'
+      : 'No answer saved.'
+    return { lookup: true, reply: id + ' · ' + item.prompt + '\n' + status + '\n' + options }
+  }
   const q = /^(?:set |change |choose )?(Q\d+)\s*(?:to |[=:] *)?(.+)$/i.exec(t)
   if (q) {
     const index = m.questions.findIndex((a) => a.id === q[1].toUpperCase())

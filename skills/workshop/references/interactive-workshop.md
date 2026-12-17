@@ -16,6 +16,20 @@ Use **Visual** to step through a round with a progress count. Switch to **Text**
 
 Use **Explore scenarios** to revisit an example, see which decision it illustrates and compare the alternatives. Changing inputs leaves the answer alone. Save a distinguishing result from Decisions after choosing an answer. Reusable definitions are under **Advanced**. Generated scenarios stay with their questions.
 
+## Idea lab
+
+Start from the decision in question. Choose the smallest exercise that will expose a difference. In conversation, ask the same question with a concrete example. In a visual workshop, **Idea lab** builds the available exercises from the decision, active rules, traces and comparison inputs.
+
+- **Through their eyes** follows a person or service across paths. Distinguish acting, appearing in an outcome and actually receiving a message. Ask who is missing.
+- **Flip a choice** shows the first step that changes in each affected trace and the questions that open or close. Try to preserve the benefit while addressing the cost.
+- **Mix outcomes** combines results by situation. Test whether an existing rule already covers the mix. Invent a situation to challenge the boundary. A new row is a proposal until modeled. **Draft as Other** places the proposal in Decisions for editing before submission.
+- **Blind test** collects an expectation before revealing the simulated result. Let someone unfamiliar with the example try it. Turn a mismatch into a field test.
+- **Field test** records who or what to observe, the signal, the number of trials and a threshold for revisiting the choice. Log actual observations with context. Ask the owner about the decision when the threshold is reached.
+
+Save useful results in the experiment notebook. Saved entries belong to the proposal. Keeping that revision carries the notebook into the handoff. Check entries against the current example before drawing conclusions. Leave unresolved observations visible. A simulated result or a count alone cannot authorize a change.
+
+For quick lookups, ask `What did I choose for Q2?` or `What are the options for Q2?` in Conversation. The workshop reads the saved choices locally. Questions that require judgment go to the listener.
+
 ## Poll reviewers
 
 For a collaborative review, put a list of distinct reviewer labels in `reviewers` alongside `brief` and `design`. Omit it for solo work. Use **Poll reviewers** beside the current question. Check the example and earlier choices before starting. Each reviewer gets a separate offline ballot with the same question, example and outcomes. Share only the intended ballot through an approved channel. The operator can work on independent choices while waiting.

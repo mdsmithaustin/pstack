@@ -1,4 +1,5 @@
 import { Interview as Decision } from './Interview.jsx'
+import { Notebook } from './Ideas.jsx'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -23,6 +24,7 @@ import { reconcile } from './rebase.mjs'
 import { flushSync } from 'react-dom'
 let d = JSON.parse(document.querySelector('#payload').textContent),
   saved = d.draft || d.base
+const View = React.memo(Renderer)
 const C = React.createContext(null)
 const use = () => useContext(C)
 const drawing = document.getElementById('drawing')
@@ -178,6 +180,7 @@ function Work() {
           </li>
         ))}
       </ul>
+      <Notebook m={m} />
       <h3>Still to verify</h3>
       <ul>
         {m.unknowns.map((s, i) => (
@@ -272,6 +275,7 @@ function Changes() {
         .map((e) => (
           <p key={e.id}>Removed experiment · {e.title}</p>
         ))}
+      <Notebook m={m} />
       {m.questions.map((q) => {
         const prev = d.base.questions.find((p) => p.id === q.id)
         return (
@@ -322,14 +326,14 @@ function App() {
     [notice, note] = useState('')
   const [questionId, focusQuestion] = useState(null)
   const [textMode, setTextMode] = useState(false)
-  const qs = ready(m)
+  const qs = React.useMemo(() => ready(m), [m])
   const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0]).id
   const [widgets, setWidgets] = useState({}),
     [update, announce] = useState(null)
   const library = React.useMemo(() => libraryFor(allViews()), [json(allViews())])
 
-  const local = json(m) !== json(saved),
-    delta = impact(d.base, m)
+  const local = React.useMemo(() => m !== saved && json(m) !== json(saved), [m, saved])
+  const delta = React.useMemo(() => impact(d.base, m), [d.base, m])
   const [example, choose] = useState(() =>
     Math.max(
       0,
@@ -340,7 +344,7 @@ function App() {
       ),
     ),
   )
-  const rows = replay(m, m.cases[example].steps)
+  const rows = React.useMemo(() => replay(m, m.cases[example].steps), [m, example])
   useEffect(() => {
     function receive(ev) {
       if (ev.source !== window.parent || ev.origin !== location.origin || ev.data?.type !== 'workshop-update')
@@ -430,14 +434,18 @@ function App() {
   function queue(e, command, pin, sendNow = false, reason) {
     if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
     const message =
-      command === 'resume' ? 'Continue review' : command === 'figma' ? 'Check Figma' : command === 'answers'
-        ? active(m)
-            .qs.filter((q) => q.picked)
-            .map((q) => q.id + ' · ' + (q.other ? 'Other' : choice(q)))
-            .join(' / ')
-        : command === 'keep'
-          ? 'Keep as next draft'
-          : 'Discard proposal'
+      command === 'resume'
+        ? 'Continue review'
+        : command === 'figma'
+          ? 'Check Figma'
+          : command === 'answers'
+            ? active(m)
+                .qs.filter((q) => q.picked)
+                .map((q) => q.id + ' · ' + (q.other ? 'Other' : choice(q)))
+                .join(' / ')
+            : command === 'keep'
+              ? 'Keep as next draft'
+              : 'Discard proposal'
     window.lavish.queuePrompt(
       'Workshop / ' +
         message +
@@ -458,9 +466,13 @@ function App() {
       },
     )
     note(
-      command === 'figma' ? 'Checking linked frames in Figma…' : sendNow && command !== 'answers' ? 'Sending review…' : sendNow
-        ? 'Sending your answers. Check Conversation for the receipt.'
-        : 'Queued in Conversation. Click Send to Agent to submit.',
+      command === 'figma'
+        ? 'Checking linked frames in Figma…'
+        : sendNow && command !== 'answers'
+          ? 'Sending review…'
+          : sendNow
+            ? 'Sending your answers. Check Conversation for the receipt.'
+            : 'Queued in Conversation. Click Send to Agent to submit.',
     )
   }
   function download() {
@@ -525,7 +537,7 @@ function App() {
           update={update}
           dismiss={() => announce(null)}
           renderView={(id) => (
-            <Renderer
+            <View
               key={id}
               library={library}
               response={

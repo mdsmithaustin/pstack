@@ -20,6 +20,12 @@ Add `"reviewers": ["Instructor", "Front desk"]` to the top level of a copy of th
 
 The grilling test exercises generated scenarios, replay against the originating example, a private evidence check and a lead handoff. Watch for a single event with `signal DIR` or read the private request with `watch DIR 90`. Check `status DIR` after a pause.
 
+## Idea lab
+
+Run `node ideas.mjs` for a headless interview with the waitlist fixture. It verifies fast local lookups, scoped alternatives, a mix of results, a prediction, a field test through reload, the Markdown record and an unsent custom answer. The temporary CLI fails if called.
+
+To try it by hand, send `Q1: B`, open **Idea lab** on Q2 and vary who can book at 4:48 and 4:59. Check the result against both original options. Add a situation of your own and try **Draft as Other**. Check the answer in Decisions before sending.
+
 ## Figma decisions
 
 Use the [capture format](../../skills/workshop/references/workshop-design.md#reference-for-a-decision) and [refresh and transfer steps](../../skills/workshop/references/interactive-workshop.md#refresh-and-transfer-a-decision). For live MCP see [live frame links](../../skills/workshop/references/interactive-workshop.md#live-figma-frames). `node live-figma.mjs` uses simulated tool results to test intake, deduplication, changed evidence, incomplete reads and lost permissions. No Figma account or MCP connection is needed by the regression suite. `node snapshots.mjs` checks frame matching, data and image changes, stale keys, discard, offline transfer and tampering in disposable sessions. `node --test figma.test.mjs` covers the separate review path.

@@ -127,6 +127,14 @@ export function editor(dir) {
     }
     replace(before, after)
     fs.writeFileSync(out + '/dist/' + file, src)
+    if (file === 'cli.mjs') {
+      // Reuse the pinned editor's protocol without launching a CLI for each message.
+      replace(
+        'await run(process.argv.slice(2));',
+        'export { canonicalFile, sessionKey, fetchJson, createPollOutput, postAgentReply, readAgentReplyStream };',
+      )
+      fs.writeFileSync(out + '/dist/client.mjs', src)
+    }
   }
   const hook = '  function reportArtifactRevisions() {'
   patch('cli.mjs', hook, '  window.addEventListener("workshop-updated", reportArtifactRevisions);\n' + hook)

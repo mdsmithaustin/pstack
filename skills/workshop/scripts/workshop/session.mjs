@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull } from './figma.mjs'
 import { frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
@@ -7,6 +8,7 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
+import { logIdea, trialStatus } from './ideas.mjs'
 import { requestCheck, finding } from './investigation.mjs'
 import { grounding, beginReview, continueInterview } from './grilling.mjs'
 import { pinExample } from './compare.mjs'
@@ -351,6 +353,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alignment Workshop</title><style>' +
         read(root + '/style.css') +
         read(root + '/canvas.css') +
+        read(root + '/ideas.css') +
         '</style><script type="application/json" data-lavish-revisions>' +
         inline(rounds.slice(-6)) +
         '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
@@ -397,13 +400,25 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     persist()
     return status()
   }
-  function receipt() {
+  async function connection() {
+    if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
+    const client = await import('./editor/dist/client.mjs')
+    const absolute = await client.canonicalFile(file)
+    const origin = 'http://127.0.0.1:' + state.port
+    const key = client.sessionKey(absolute)
+    if (state.url !== origin + '/session/' + key)
+      throw Error('Workshop session changed. Reopen the directory.')
+    return { client, origin, absolute, key }
+  }
+  async function receipt() {
     if (!state.receipt || state.ended) return
-    editor(['reply', file, '--agent-reply-file', '-'], state.receipt)
+    const { client, origin, absolute, key } = await connection()
+    const text = await client.readAgentReplyStream(Readable.from([state.receipt]))
+    await client.postAgentReply(origin + '/api/' + key + '/agent-reply', text, absolute)
     delete state.receipt
     persist()
   }
-  receipt()
+  await receipt()
   if (cmd === 'investigated') {
     const t = state.checkRequest
     if (
@@ -471,7 +486,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     publish()
     return status()
   }
-  function finish(model, reply, outcomes = [], decision, submission) {
+  async function finish(model, reply, outcomes = [], decision, submission) {
     let question
     try {
       question = JSON.parse(state.pending?.feedback[0]?.focus || '{}')?.question
@@ -507,7 +522,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       question,
     })
     const changedModel = decision || json(old) !== json(current())
-    if (decision === 'keep' && state.checkRequest) {
+    if (submission?.idea) {
+      state.key = randomUUID()
+      delete state.carryAnswers
+    } else if (decision === 'keep' && state.checkRequest) {
       state.key = randomUUID()
       state.checkRequest.key = state.key
     } else if (changedModel || submission?.poll || submission?.resume) {
@@ -552,7 +570,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     publish()
     fs.rmSync(dir + '/pending.json', { force: true })
     fs.rmSync(dir + '/request.json', { force: true })
-    receipt()
+    await receipt()
     return { ...status(), reply }
   }
   async function sync() {
@@ -593,7 +611,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       return status()
     }
     const { design, changes, reply } = result
-    if (changes.length) return { ...finish(design, reply), changes }
+    if (changes.length) return { ...(await finish(design, reply)), changes }
     publish()
     return { ...status(), changes, reply }
   }
@@ -604,7 +622,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     const { design, changes } = attach(state.base, captures, path.dirname(arg), dir)
     if (!changes.length) return { ...status(), changes }
     const reply = 'Updated Figma evidence for ' + changes.join(', ') + '. Review these choices again.'
-    return { ...finish(design, reply), changes }
+    return { ...(await finish(design, reply)), changes }
   }
   if (cmd === 'continuation') {
     if (state.ended || state.pending || arg.key !== state.key || state.followUp?.kind !== 'pending')
@@ -668,7 +686,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         ': A.'
       : state.followUp.summary
     publish()
-    receipt()
+    await receipt()
     return status()
   }
   if (cmd === 'next' || cmd === 'listen') {
@@ -686,12 +704,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       .min(1)
       .max(3600)
       .parse(arg || 90)
-    const { session, prompts, artifact_failures } = editor([
-      'poll',
-      file,
-      '--timeout-ms',
-      String(seconds * 1000),
-    ])
+    const { client, absolute, origin } = await connection()
+    const query = new URLSearchParams({ file: absolute, timeoutMs: String(seconds * 1000) })
+    const response = await client.fetchJson(origin + '/api/poll?' + query, { retries: 0 })
+    if (response.code === 'LISTENER_REPLACED') throw Error('Workshop listener replaced')
+    const { session, prompts, artifact_failures } = client.createPollOutput({ file: absolute, response })
     if (session.session_ended || session.status === 'ended') {
       state.ended = true
       persist()
@@ -744,6 +761,16 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             model = result.design
             reason = result.reply
             verdict = result.changes.length ? 'Proposed' : 'Explained'
+          } else if (p.command === 'idea') {
+            if (feedback.length !== 1 || state.followUp?.kind === 'pending' || state.checkRequest)
+              throw Error('Save the experiment separately after the current check.')
+            model = check(logIdea(model, p))
+            const trial = p.observation && model.notebook[p.index].record
+            reason =
+              trial && trialStatus(trial).review
+                ? 'Field test reached its threshold. Revisit ' + p.question + '.'
+                : 'Saved to the experiment notebook for ' + p.question + '.'
+            submission = { idea: true }
           } else if (p.command === 'poll') {
             if (feedback.length !== 1) throw Error('Send a poll action separately.')
             const preview = structuredClone(model)
@@ -804,7 +831,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         const lines = message.trim().split(/(?:\n|[,;])\s*(?=Q[1-9]\d*\s*:)/i)
         const batch = lines.length > 1 && /^Q[1-9]\d*\s*:/i.test(lines[0])
         const changes =
-          feedback.length === 1 && tag === 'message'
+          feedback.length === 1 && tag === 'message' && !attachments?.length
             ? (batch ? lines : [message]).map((line) => localChange(model, line))
             : []
         if (changes.length && (changes[0] || batch)) {
@@ -813,6 +840,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             const deferred = changes.find((c) => c?.defer)
             if (deferred) throw Error(deferred.defer)
             let reply = first?.reply
+            if (first?.lookup && !batch) {
+              outcomes.push({ uid, verdict: 'Explained', reason: reply })
+              continue
+            }
             if (first?.pick || batch) {
               if (focus && JSON.parse(focus).revision !== state.key)
                 throw Error('The question may have changed. Check the current choices and reply again.')

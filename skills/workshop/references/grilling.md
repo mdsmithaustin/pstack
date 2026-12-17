@@ -10,6 +10,8 @@ Ask only when two plausible answers within scope lead to observably different ou
 
 When the operator gives a different answer, preserve their words. Separate the intent from what remains open. Follow a complete answer to its next consequence. If they ask for options, use the next question to compare ways to meet that intent. Leave the original options unselected. Revisit any dependent examples when the intent changes.
 
+Use the experiment notebook to challenge assumptions. When a field test reaches its threshold, bring the observation back to the owner. Preserve the answer until the owner changes it.
+
 Treat reviewer responses as evidence. Bring a disagreement back as one focused example showing where the outcomes diverge. Leave unanswered polls open while exploring independent choices. Neither silence nor a majority establishes agreement.
 
 Restore missing steps that follow from the recorded choices and facts. Show which answers justify each change. Preserve settled outcomes and saved examples. When the outcome depends on an open choice, put the alternatives to the operator before changing the example. In a hypothetical design, explore a disputed assumption with a concrete example.

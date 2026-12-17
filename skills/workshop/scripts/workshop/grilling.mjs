@@ -1,3 +1,4 @@
+import { currentEntry, describeRecord } from './ideas.mjs'
 import { attachScenario, caseFor } from './scenario.mjs'
 import { z } from 'zod/v4'
 import { defaults } from './experiment.mjs'
@@ -76,6 +77,9 @@ export function interviewInput(model) {
   const { qs, edges, tasks } = active(model)
   return {
     problem: model.summary,
+    observations: model.notebook
+      ?.filter((n) => currentEntry(model, n))
+      .map((n) => ({ question: n.question, kind: n.record.kind, note: describeRecord(n.record) })),
     picks: qs
       .filter((q) => q.picked)
       .map((q) => ({

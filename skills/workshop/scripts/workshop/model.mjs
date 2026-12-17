@@ -1,3 +1,4 @@
+import { describeRecord, currentEntry } from './ideas.mjs'
 import { currentResult, changedCheck } from './compare.mjs'
 import { deliveryBrief } from './delivery.mjs'
 import { validateExperiments } from './experiment.mjs'
@@ -312,6 +313,11 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
           ),
         ]
       : []),
+    ...(m.notebook?.length ? [
+      '## Experiment notebook',
+      'Observations and ideas are provisional. They do not change answers.',
+      ...m.notebook.map(n=>[n.question+' · '+n.prompt, (currentEntry(m,n)?'At capture':'Earlier draft')+' · '+n.basis,describeRecord(n.record)].join('\n'))
+    ]:[]),
     ...(m.delivery ? [deliveryBrief(m.delivery)] : []),
     ...(m.architecture?.length
       ? [
