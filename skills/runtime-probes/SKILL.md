@@ -60,7 +60,7 @@ Every finding is a hypothesis. Judge each in a @default@judgment-and-prose spawn
 2. **A real caller can reach it.** Name the caller and the path from a real entry point to the failure. A supplied source statement that maps the executed driver or operation to that caller path is reachability evidence; do not require the probe to invoke the real entry point again or ask the maintainer to reconfirm a mapping the source already states. Strict reachability still means a defect behind a guard no caller gets past does not promote. Escalate when the source leaves the caller mapping or an applicable guard unresolved, not when it states the mapping directly.
 3. **A maintainer would take the fix.** The consequence is user-visible, data-affecting, or crosses a security or privacy boundary. Internal untidiness is not a defect.
 
-Triage every finding against the `fix` / `dismiss` / `ask` rubric in `../poteto-mode/references/bugbot-triage.md`, whose three verdicts are tagged on the states below. Record a learned dismissal pattern there in its own format instead of re-deriving it next run.
+When a probe produces a finding, use only the decision rubric and learned pattern format in [Bugbot triage](../poteto-mode/references/bugbot-triage.md). Apply the three conditions above and choose a state below. Skip bot replies and thread resolution. A verdict grants no authority to run extra probes, write files, add tests or implement a fix. Record a learned dismissal pattern in that reference only when the task authorizes editing it.
 
 Each finding ends the run in exactly one state.
 
