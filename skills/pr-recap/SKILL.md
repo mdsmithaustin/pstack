@@ -138,8 +138,8 @@ me=$(gh api --hostname <host> user --jq .login)
 gh api --hostname <host> --paginate "repos/<owner>/<repo>/issues/<n>/comments" \
 	--jq ".[] | select(.user.login == \"$me\" and (.body | startswith(\"<!-- pstack-recap:start -->\"))) | .id" | grep -c .
 gh api --hostname <host> "repos/<owner>/<repo>/issues/comments/<keep>" --jq .body > saved.md
-bun "<skill>/scripts/attachment.mjs" check --host <host> --head <head SHA, 8 characters> saved.md
-curl -s -o /dev/null -w '%{http_code} %{content_type}' -L -H "Authorization: Bearer $(gh auth token --hostname <host>)" "<url that check printed>"
+url=$(bun "<skill>/scripts/attachment.mjs" check --host <host> --head <head SHA, 8 characters> saved.md) &&
+bun "<skill>/scripts/attachment.mjs" fetch --host <host> "$url"
 ```
 
 `check` confirms the start marker, the end marker, the head SHA, and an image on this host in either form. When a record is present, it checks that the recorded URL is an image URL in the body. It does not require a record or verify its hash. Read its error to identify which check failed. The count must print `1`. Any other number means step 4 failed, so run it again. The fetch must print `200 image/png`. A 404 means the asset is unavailable to this request. When a reused URL fails the fetch, treat the record as dead and upload again from step 3. A signed-out fetch can fail on a working upload, so it proves nothing. Without a sketch, run `check` with `--no-image`, which checks the markers and the head SHA only, and skip the fetch.
