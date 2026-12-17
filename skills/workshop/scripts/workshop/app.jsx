@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import { createLibrary, defineComponent, Renderer, useRenderNode } from '@openuidev/react-lang'
 import { z } from 'zod/v4'
 import {
+  choice,
+  ready,
   probeSummary,
   replay,
   active,
@@ -69,8 +71,14 @@ function Replay() {
               <strong>{r.action}</strong>
             </div>
             <div>
-              <small>{r.allowed ? 'v' + r.version + ' · ' + r.to : 'Blocked · ' + r.from}</small>
-              {r.allowed ? r.event : 'No write or event'}
+              <small>
+                {r.unresolved
+                  ? 'Unresolved'
+                  : r.allowed
+                    ? 'v' + r.version + ' · ' + r.to
+                    : 'Blocked · ' + r.from}
+              </small>
+              {r.unresolved ? 'Waiting for a rule' : r.allowed ? r.event : 'No write or event'}
             </div>
             <div className="refs">
               {r.when
@@ -269,8 +277,8 @@ function Changes() {
         return (
           json(q) !== json(prev) && (
             <p key={q.id}>
-              {q.id} · {q.prompt} {prev ? prev.options[prev.answer] + ' → ' : ''}
-              {q.options[q.answer]}
+              {q.id} · {q.prompt} {prev ? choice(prev) + ' → ' : ''}
+              {choice(q)}
             </p>
           )
         )
@@ -313,7 +321,8 @@ function App() {
   const [m, set] = useState(saved),
     [notice, note] = useState('')
   const [questionId, focusQuestion] = useState(null)
-  const { qs } = active(m)
+  const [textMode, setTextMode] = useState(false)
+  const qs = ready(m)
   const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0]).id
   const [widgets, setWidgets] = useState({}),
     [update, announce] = useState(null)
@@ -353,10 +362,27 @@ function App() {
       const idx = active
         ? [...active.querySelectorAll('input,select,button,summary,[tabindex]')].indexOf(focus)
         : -1
+      const arrived =
+        next.followUp?.kind === 'ask' &&
+        next.key !== d.key &&
+        !saved.questions.some((q) => q.id === next.followUp.question)
+      const textPicks = next.rounds.length > d.rounds.length && next.rounds.at(-1)?.textPicks
+      const incoming = next.draft || next.base
+      if (textPicks)
+        result.model.questions = result.model.questions.map((q, i) =>
+          textPicks.includes(q.id) ? incoming.questions[i] : q,
+        )
+      const advance = (arrived || textPicks) && json(result.model) === json(incoming)
       d = next
       saved = d.draft || d.base
       document.querySelector('[data-lavish-revisions]').textContent = json(d.rounds.slice(-6))
       flushSync(() => {
+        if (advance)
+          focusQuestion(
+            arrived
+              ? next.followUp.question
+              : ready(result.model).find((q) => !q.picked)?.id || textPicks.at(-1),
+          )
         set(result.model)
         setWidgets(result.widgets)
         choose(result.example)
@@ -374,7 +400,8 @@ function App() {
           .getElementById(active.id)
           ?.querySelectorAll('input,select,button,summary,[tabindex]')
           [idx]?.focus({ preventScroll: true })
-      if (anchor) {
+      if (advance && document.querySelector('.interview')) window.scrollTo(0, 0)
+      else if (anchor) {
         const target = document.getElementById(anchor.id)
         if (target) window.scrollBy(0, target.getBoundingClientRect().top - top)
       }
@@ -383,11 +410,13 @@ function App() {
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
   }, [m, widgets, example])
-  function select(id, i) {
+  function select(id, i, other) {
     focusQuestion(id)
     const next = {
       ...m,
-      questions: m.questions.map((q) => (q.id === id ? { ...q, answer: i, picked: true } : q)),
+      questions: m.questions.map((q) =>
+        q.id === id ? { ...q, answer: i, other, picked: i !== -1 || !!other?.trim() } : q,
+      ),
     }
     const diff = impact(m, next).changed
     if (
@@ -398,13 +427,13 @@ function App() {
       choose(m.cases.findIndex((c) => diff.includes(c.title)))
     set(next)
   }
-  function queue(e, command, pin, sendNow = false) {
+  function queue(e, command, pin, sendNow = false, reason) {
     if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
     const message =
       command === 'resume' ? 'Continue review' : command === 'figma' ? 'Check Figma' : command === 'answers'
         ? active(m)
             .qs.filter((q) => q.picked)
-            .map((q) => q.id + ' · ' + q.options[q.answer])
+            .map((q) => q.id + ' · ' + (q.other ? 'Other' : choice(q)))
             .join(' / ')
         : command === 'keep'
           ? 'Keep as next draft'
@@ -420,9 +449,11 @@ function App() {
         data: {
           key: d.key,
           command,
+          ...(sendNow && command === 'answers' ? { review: true, reason } : {}),
           pin,
           picked: m.questions.filter((q) => q.picked).map((q) => q.id),
           answers: m.questions.map((q) => q.answer),
+          other: Object.fromEntries(m.questions.filter((q) => q.other).map((q) => [q.id, q.other])),
         },
       },
     )
@@ -433,7 +464,15 @@ function App() {
     )
   }
   function download() {
-    const text = markdown(m, local ? 'Local preview' : d.label, d.brief, d.log)
+    const text = markdown(
+      m,
+      local ? 'Local preview' : d.label,
+      d.brief,
+      d.log,
+      d.context,
+      local ? undefined : d.followUp,
+      d.polls,
+    )
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
     a.download = 'alignment-' + (local ? 'preview' : d.draft ? 'proposal' : 'draft') + '-v' + d.n + '.md'
@@ -449,6 +488,14 @@ function App() {
         revision: d.key,
         round: d.rounds.length,
         figma: d.figma,
+        reviewers: d.reviewers,
+        polls: d.polls || [],
+        pollMessage: d.log.at(-1)?.verdict === 'Deferred' ? d.log.at(-1).reason : '',
+        followUp: d.followUp,
+        grill: d.grill,
+        earlierGroups: d.rounds.flatMap((r) => (r.followUp?.questions ? [r.followUp.questions] : [])),
+        textMode,
+        setTextMode,
         decision,
         focusQuestion,
         rows,

@@ -1,8 +1,12 @@
+import { caseFor } from './scenario.mjs'
 import { active, answers, json, replay } from './model.mjs'
 import { compileExperiment, defaults } from './experiment.mjs'
 
 export function variant(model, id, answer) {
-  return { ...model, questions: model.questions.map((q) => (q.id === id ? { ...q, answer } : q)) }
+  return {
+    ...model,
+    questions: model.questions.map((q) => (q.id === id ? { ...q, answer, other: undefined } : q)),
+  }
 }
 
 export function variants(model, question) {
@@ -51,6 +55,7 @@ export function firstDifference(models, question) {
 }
 
 export function result(row) {
+  if (row.unresolved) return 'Unresolved'
   return row.allowed
     ? [...new Set([row.to, row.event].filter(Boolean))].join(' · ')
     : 'Denied · stays at ' + row.from
@@ -100,7 +105,7 @@ export function sweep(slider, inputs, simulate, index) {
 
 export function currentResult(m, c) {
   const { probe } = c
-  if (!active(m).qs.some((q) => q.id === probe.question)) return null
+  if (!active(m).qs.some((q) => q.id === probe.question && !q.other)) return null
   const rows = replay(m, c.steps)
   if (!probe.experiment) return result(rows.at(-1))
   const exp = m.experiments.find((e) => e.id === probe.experiment)
@@ -144,8 +149,8 @@ export function changedCheck(m, c) {
 
 export function pinExample(m, { question, inputs, example, boundary }) {
   const q = active(m).qs.find((q) => q.id === question)
-  if (!q?.picked) throw Error('Choose a result for an active question first.')
-  const steps = q.compare ? m.cases[example]?.steps : firstDifference(variants(m, q), q)
+  if (!q?.picked || q.other) throw Error('Choose a result for an active question first.')
+  const steps = q.compare ? caseFor(m, q, m.cases[example])?.steps : firstDifference(variants(m, q), q)
   if (!steps) throw Error('No distinguishing example to keep.')
   const exp = m.experiments.find((e) => e.id === q.compare)
   if (exp && (!inputs || Object.values(inputs).some((n) => !Number.isFinite(n))))

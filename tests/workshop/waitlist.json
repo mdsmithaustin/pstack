@@ -1,5 +1,5 @@
 {
-  "brief": "One wheel opens for a 6 pm class. Ana is first in line. Bo is second. A regular offer lasts four hours, capped at class start. In the final hour, new private offers last five minutes. Ana never responds. Booking stays open until class. Try the timing separately from the fixed 4:59 replay.",
+  "brief": "One wheel opens for a 6 pm pottery class. Ana is first on the waitlist and Bo is second. In the starting example Ana receives an offer at 4:59 pm and never responds. The studio wants to fill the last wheel fairly without breaking a promise.",
   "design": {
     "title": "The last wheel",
     "summary": "A pottery studio has one cancellation. Try the rules for the last hour before class.",
@@ -14,7 +14,7 @@
           "Keep waitlist priority"
         ],
         "answer": 0,
-        "why": "A wider offer could fill the class faster. But Ana and Bo joined the waitlist expecting first dibs.",
+        "why": "A wider offer could fill the class faster, but Ana and Bo would lose their place in line.",
         "when": "",
         "compare": "Access"
       },
@@ -28,7 +28,7 @@
         "answer": 0,
         "when": "Q1=1",
         "compare": "OfferClock",
-        "why": "An offer before 5 pm promised Ana until 6. Shortening it gives Bo a turn. New offers from 5 pm already last just five minutes."
+        "why": "Honoring the original promise protects Ana. If she stays silent, Bo gets no turn. New offers from 5 pm last just five minutes."
       }
     ],
     "edges": [
@@ -86,9 +86,7 @@
         "when": "Q1=1"
       }
     ],
-    "unknowns": [
-      "Confirm whether ordinary booking stays open until class."
-    ],
+    "unknowns": [],
     "views": [
       "Interview",
       "Replay",
@@ -183,6 +181,21 @@
         "buttons": [],
         "output": "Q1 == 0 ? 'Any member can book before Ana or Bo.' : 'Ana goes first. Bo is next if her offer expires.'"
       }
+    ]
+  },
+  "context": {
+    "goal": "Agree who can book the last wheel in the final hour, what Ana and Bo see, and what happens when an offer expires or is declined.",
+    "facts": [
+      "Class starts at 6 pm. Booking closes at class start.",
+      "An ordinary offer lasts four hours, capped at class start.",
+      "New private offers in the last hour last five minutes, capped at class start."
+    ],
+    "constraints": [
+      "There is only one wheel available. Never give two people the same reservation.",
+      "Limit the interview to last-hour access and what the customer sees. Exclude payments, cancellations after booking and staffing."
+    ],
+    "decisions": [
+      "Use the existing waitlist order for priority because Ana joined before Bo. The studio can choose when to end exclusive access."
     ]
   }
 }

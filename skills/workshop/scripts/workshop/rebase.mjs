@@ -5,17 +5,25 @@ export function reconcile({ saved, m, example, widgets }, next) {
     lost = []
   for (const q of m.questions) {
     const original = saved.questions.find((o) => o.id === q.id)
-    if (!original || (original.answer === q.answer && original.picked === q.picked)) continue
+    if (
+      !original ||
+      (original.answer === q.answer && original.picked === q.picked && original.other === q.other)
+    )
+      continue
     const target = model.questions.find((o) => o.id === q.id)
-    const value = q.options[q.answer],
+    const value = q.other ?? q.options[q.answer],
       index = target?.options.indexOf(value) ?? -1
     if (
-      index >= 0 &&
+      target &&
+      (q.other !== undefined ? JSON.stringify(target.options) === JSON.stringify(q.options) : index >= 0) &&
+      JSON.stringify(target.resolves) === JSON.stringify(q.resolves) &&
       target.prompt === q.prompt &&
+      target.situation === q.situation &&
       target.when === q.when &&
       JSON.stringify(target.reference) === JSON.stringify(q.reference)
     ) {
-      target.answer = index
+      target.answer = q.other !== undefined ? -1 : index
+      target.other = q.other?.trim() === target.other ? target.other : q.other
       target.picked = q.picked
     } else lost.push(q.id + ' · ' + value)
   }

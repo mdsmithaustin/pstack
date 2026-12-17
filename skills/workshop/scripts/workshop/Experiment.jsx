@@ -1,6 +1,7 @@
 import React from 'react'
 import { compileExperiment, defaults, colors } from './experiment.mjs'
-import { answers } from './model.mjs'
+import { caseFor } from './scenario.mjs'
+import { answers, choice } from './model.mjs'
 
 export function Mark({ shape, experiment, update, state }) {
   const { kind, a } = shape
@@ -50,6 +51,7 @@ export function Mark({ shape, experiment, update, state }) {
           aria-label={label}
           tabIndex={0}
           aria-valuenow={state[variable]}
+          aria-valuetext={experiment.scenario?.samples[state[variable]]?.label}
           aria-valuemin={min}
           aria-valuemax={max}
           onKeyDown={keyboard}
@@ -68,6 +70,8 @@ export function Mark({ shape, experiment, update, state }) {
 }
 export function Experiment({ experiment: e, context }) {
   const { m, rows, widgets, setWidgets, note } = context
+  const owner = m.questions.find((q) => q.compare === e.id)
+  const example = owner ? caseFor(m, owner, m.cases[context.example]) : m.cases[context.example]
   const initial = defaults(e),
     state = { ...initial, ...widgets[e.id] }
   const update = (patch) => setWidgets((current) => ({ ...current, [e.id]: { ...state, ...patch } }))
@@ -91,7 +95,7 @@ export function Experiment({ experiment: e, context }) {
         experiment: e.id,
         inputs: state,
         answers: answers(m),
-        example: m.cases[context.example].title,
+        example: example.title,
         result: view.output,
       },
     })
@@ -100,6 +104,23 @@ export function Experiment({ experiment: e, context }) {
   return (
     <div className="experiment">
       <p>{e.hint}</p>
+      {owner && (
+        <p>
+          <strong>
+            {owner.id} · {owner.picked ? 'Your answer' : 'Suggested'}
+          </strong>{' '}
+          · {choice(owner)}
+        </p>
+      )}
+      {e.scenario && (
+        <div className="options samples">
+          {e.scenario.samples.map((row, i) => (
+            <button key={i} aria-pressed={state.sample === i} onClick={() => update({ sample: i })}>
+              {row.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="bench">
         <div className="plot">
           {view.drawing.length > 0 && (
@@ -145,7 +166,7 @@ export function Experiment({ experiment: e, context }) {
           </div>
           <div className="options">
             <button className="primary" onClick={share}>
-              Queue example
+              Queue example for discussion
             </button>
             <button onClick={() => update(initial)}>Reset experiment</button>
           </div>

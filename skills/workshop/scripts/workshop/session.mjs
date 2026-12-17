@@ -7,12 +7,30 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
+import { requestCheck, finding } from './investigation.mjs'
+import { grounding, beginReview, continueInterview } from './grilling.mjs'
 import { pinExample } from './compare.mjs'
-import { check, apply, localChange } from './patches.mjs'
+import { check, apply, localChange, customAnswer } from './patches.mjs'
 import { moduleStore } from './modules.mjs'
-import { markdown, diagram, json } from './model.mjs'
+import { markdown, diagram, json, active, choice, ready } from './model.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
+import { reviewers, pollCommand, stale, challenge, tally } from './polls.mjs'
 import { palette } from './palette.mjs'
+
+function roundText(questions) {
+  return questions
+    .map((q) =>
+      [
+        q.id + ' · ' + q.prompt,
+        q.situation,
+        ...q.options.map((option, i) => String.fromCharCode(65 + i) + '. ' + option),
+        q.why,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+    .join('\n\n')
+}
 
 const root = import.meta.dirname
 const read = (file) => fs.readFileSync(file, 'utf8')
@@ -67,9 +85,13 @@ function control(m, p) {
       if (!Array.isArray(p.answers) || p.answers.length !== m.questions.length) throw Error('Missing answers')
       m.questions.forEach((q, i) => {
         q.answer = p.answers[i]
+        if (q.answer === -1) q.other = customAnswer.parse(p.other?.[q.id])
+        else delete q.other
         if (p.picked?.includes(q.id)) q.picked = true
         else delete q.picked
       })
+      if (m.questions.some((q) => q.other && !q.picked))
+        throw Error('Choose a result or enter your own answer.')
       if (p.pin) {
         const checked = check(m)
         pinExample(checked, p.pin)
@@ -77,6 +99,8 @@ function control(m, p) {
       }
       break
     case 'module':
+      if (p.module.scenario || m.experiments.some((e) => e.scenario && e.id === p.module.id))
+        throw Error('A generated scenario belongs to its decision.')
       m.experiments = m.experiments.filter((e) => e.id !== p.module.id).concat(p.module)
       break
     case 'architecture':
@@ -92,7 +116,7 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg, links) {
+export async function run(cmd, dir, arg, links, plan) {
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -106,21 +130,51 @@ export async function run(cmd, dir, arg, links) {
       .min(1)
       .max(3600)
       .parse(arg || 90)
+  if (cmd === 'watch' || cmd === 'signal') {
+    const end =
+      Date.now() +
+      1000 *
+        z.coerce
+          .number()
+          .int()
+          .min(1)
+          .max(3600)
+          .parse(arg || (cmd === 'signal' ? 3600 : 90))
+    for (;;) {
+      const { checkRequest, ended, pending, followUp } = parse(stateFile)
+      if (ended) return { event: 'ended' }
+      if (!pending && checkRequest && checkRequest.route !== 'auto') return { event: 'check', checkRequest }
+      if (!pending && followUp?.kind === 'review') return { event: followUp.kind }
+      if (Date.now() >= end) return { event: 'waiting' }
+      await delay(250)
+    }
+  }
   if (cmd === 'status') return session(cmd, dir, arg, stateFile)
   const lock = dir + '/session.lock'
-  if (fs.existsSync(lock)) {
-    const pid = Number(read(lock))
+  // A listener can be inside a five-second editor poll when a finding arrives.
+  const deadline =
+    Date.now() + (['listen', 'resolve', 'reply', 'continuation', 'investigated'].includes(cmd) ? 8000 : 0)
+  for (;;) {
     try {
-      process.kill(pid, 0)
-      throw Error('Another workshop command is active')
-    } catch (e) {
-      if (e.code !== 'ESRCH') throw e
+      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      break
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      try {
+        const pid = Number(read(lock))
+        if (pid) process.kill(pid, 0)
+      } catch (owner) {
+        if (owner.code === 'ENOENT') continue
+        if (owner.code !== 'ESRCH') throw owner
+        fs.rmSync(lock, { force: true })
+        continue
+      }
+      if (Date.now() >= deadline) throw Error('Another workshop command is active')
+      await delay(25)
     }
-    fs.unlinkSync(lock)
   }
-  fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links)
+    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
     const stem = dir + '/exchange-' + request.key
@@ -148,7 +202,7 @@ export async function run(cmd, dir, arg, links) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links) {
+async function session(cmd, dir, arg, stateFile, links, plan) {
   const site = dir + '/site',
     file = site + '/index.html'
   let state
@@ -157,9 +211,13 @@ async function session(cmd, dir, arg, stateFile, links) {
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
-    const { brief, design, captures } = parse(arg)
+    const { brief, design, context, captures, reviewers: seats } = parse(arg)
     state = {
       brief: z.string().trim().min(1).max(12000).parse(brief),
+      context: grounding.parse(context || {}),
+      reviewers: reviewers.parse(seats),
+      investigation: plan,
+      polls: [],
       base: check(design),
       draft: null,
       key: randomUUID(),
@@ -171,7 +229,7 @@ async function session(cmd, dir, arg, stateFile, links) {
       sequence: 0,
     }
     if (links) {
-      if (captures || state.base.questions.some(q => q.reference?.snapshot))
+      if (captures || state.base.questions.some((q) => q.reference?.snapshot))
         throw Error('Open the portable draft first, then use sync to review live links')
       state.figma = bindings(state.base, links)
       state.base = (await pull(state.base, state.figma, dir)).design
@@ -215,7 +273,17 @@ async function session(cmd, dir, arg, stateFile, links) {
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     pending: state.pending?.feedback,
+    followUp: state.followUp,
+    checkRequest: state.checkRequest,
+    investigator: state.investigation?.target,
+    grill: state.grill,
     ended: state.ended,
+    polls: state.polls?.map((t) => ({
+      question: t.card.id,
+      closed: !!t.closed,
+      stale: !!t.stale,
+      responses: t.stale ? [] : tally(t),
+    })),
   })
   function publish(preview, step = 0) {
     const { key, brief, base, n, log, last, rounds } = state
@@ -223,18 +291,28 @@ async function session(cmd, dir, arg, stateFile, links) {
       m = draft || base
     const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
+    if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
     const data = {
       figma: (state.figma || state.nextFigma) && {
         images: comparisonImages(dir, base, draft),
-        changed: (draft?.questions || []).filter(q => q.reference?.snapshot &&
-          json(q.reference) !== json(base.questions.find(prev => prev.id === q.id)?.reference)).map(q => q.id),
+        changed: (draft?.questions || [])
+          .filter(
+            (q) =>
+              q.reference?.snapshot &&
+              json(q.reference) !== json(base.questions.find((prev) => prev.id === q.id)?.reference),
+          )
+          .map((q) => q.id),
         checked: state.checked,
         ids: Object.keys(state.nextFigma || state.figma),
         message: state.figmaMessage || 'Linked frames loaded',
         error: state.figmaError,
-        previous: draft ? Object.fromEntries(base.questions.map(q => [q.id, q.reference])) : {},
-        enabled: !draft && base.questions.some(q => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
+        previous: draft ? Object.fromEntries(base.questions.map((q) => [q.id, q.reference])) : {},
+        enabled:
+          !draft &&
+          base.questions.some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
       },
+      reviewers: state.reviewers,
+      polls: state.polls,
       key,
       brief,
       base,
@@ -245,6 +323,9 @@ async function session(cmd, dir, arg, stateFile, links) {
       rounds,
       sequence,
       label,
+      followUp: state.followUp,
+      grill: state.grill,
+      context: state.context,
       streaming: !!preview,
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
@@ -253,8 +334,15 @@ async function session(cmd, dir, arg, stateFile, links) {
     persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
-      save(dir + '/handoff.md', markdown(base, 'Draft v' + n, brief, log))
-      if (draft) save(dir + '/proposal.md', markdown(draft, label, brief, log))
+      save(
+        dir + '/handoff.md',
+        markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
+      )
+      if (draft)
+        save(
+          dir + '/proposal.md',
+          markdown(draft, label, brief, log, state.context, state.followUp, state.polls),
+        )
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
     save(site + '/snapshot.json', inline(data))
@@ -292,10 +380,10 @@ async function session(cmd, dir, arg, stateFile, links) {
     if (!arg) throw Error('Supply a new export directory')
     fs.mkdirSync(arg, { mode: 0o700 })
     try {
-      const { brief, base: design } = state
+      const { brief, base: design, context } = state
       copySnapshots(dir, arg, design)
-      save(arg + '/design.json', JSON.stringify({ brief, design }, null, 2))
-      save(arg + '/handoff.md', markdown(design, 'Draft v' + state.n, brief))
+      save(arg + '/design.json', JSON.stringify({ brief, design, context }, null, 2))
+      save(arg + '/handoff.md', markdown(design, 'Draft v' + state.n, brief, [], context))
       return { bundle: path.resolve(arg) }
     } catch (error) {
       fs.rmSync(arg, { recursive: true })
@@ -316,7 +404,74 @@ async function session(cmd, dir, arg, stateFile, links) {
     persist()
   }
   receipt()
-  function finish(model, reply, outcomes = [], decision) {
+  if (cmd === 'investigated') {
+    const t = state.checkRequest
+    if (
+      state.ended ||
+      state.pending ||
+      t?.route !== 'auto' ||
+      state.key !== arg.key ||
+      t.id !== arg.id ||
+      t.key !== arg.key
+    )
+      return status()
+    const result = finding(state.investigation, t, arg.result)
+    if (result) {
+      state.findings ??= []
+      state.findings.push(result)
+      delete state.checkRequest
+      state.key = randomUUID()
+      state.followUp = {
+        kind: 'pending',
+        summary:
+          'Claim ' +
+          result.verdict +
+          ' by ' +
+          result.evidence.map((e) => e.label).join(', ') +
+          '. Reviewing your answers…',
+      }
+    } else {
+      delete t.route
+      delete t.fact
+      state.followUp = {
+        kind: 'check',
+        subject: t.subject,
+        summary:
+          'The available sources did not settle this. Your answers are saved while the project check is queued.',
+      }
+    }
+    publish()
+    return status()
+  }
+  if (cmd === 'resolve') {
+    const item = z
+      .strictObject({
+        key: z.uuid(),
+        id: z.uuid(),
+        finding: z.string().trim().min(1).max(600),
+        evidence: z.array(z.string().trim().min(1).max(300)).min(1).max(8),
+      })
+      .parse(parse(arg))
+    item.origin = 'lead'
+    const prior = state.findings?.find((x) => x.id === item.id)
+    if (prior && json(prior) === json(item)) return status()
+    if (
+      state.ended ||
+      state.pending ||
+      state.key !== item.key ||
+      state.checkRequest?.id !== item.id ||
+      state.checkRequest.route === 'auto'
+    )
+      throw Error('Stale project check')
+    state.findings ??= []
+    state.findings.push(item)
+    delete state.checkRequest
+    state.key = randomUUID()
+    state.followUp = { kind: 'pending', summary: 'Project check complete. Reviewing the saved answers…' }
+    publish()
+    return status()
+  }
+  function finish(model, reply, outcomes = [], decision, submission) {
     let question
     try {
       question = JSON.parse(state.pending?.feedback[0]?.focus || '{}')?.question
@@ -327,6 +482,7 @@ async function session(cmd, dir, arg, stateFile, links) {
       state.base = state.draft
       state.n++
     }
+    if (decision === 'discard') delete state.grill
     if (decision) {
       if (decision === 'keep' && state.nextFigma) state.figma = state.nextFigma
       delete state.nextFigma
@@ -339,16 +495,44 @@ async function session(cmd, dir, arg, stateFile, links) {
     state.changed = changed(old, current())
     for (const name of state.changed) state.last[name] = id
     state.log.push(...outcomes.map((o) => ({ ...o, rev: id })))
+    if (submission?.reason)
+      state.log.push({ rev: id, uid: 'operator', verdict: 'Reason for choices', reason: submission.reason })
     state.rounds.push({
       id,
-      label: 'Round ' + (state.rounds.length + 1),
+      label: 'Update ' + (state.rounds.length + 1),
       timestamp: new Date().toISOString(),
       summary: reply,
+      textPicks: submission?.textPicks,
+      ...(submission?.reason && { reason: submission.reason, picks: submission.picks }),
       question,
     })
-    if (decision || json(old) !== json(current())) {
-      const before = state.key
+    const changedModel = decision || json(old) !== json(current())
+    if (decision === 'keep' && state.checkRequest) {
       state.key = randomUUID()
+      state.checkRequest.key = state.key
+    } else if (changedModel || submission?.poll || submission?.resume) {
+      const before = state.key
+      if (changedModel) state.key = randomUUID()
+      delete state.checkRequest
+      delete state.followUp
+      if (submission && !state.ended) {
+        state.followUp = submission.resume
+          ? { kind: 'pending', summary: 'Reviewing your saved answers…' }
+          : beginReview(model)
+        if (
+          state.followUp?.kind === 'pending' &&
+          state.polls?.some((t) => !t.closed && !t.stale && !stale(t, model))
+        )
+          state.followUp = {
+            kind: 'poll',
+            summary: 'Answers saved. Close the open polls to review the next question.',
+          }
+        if (state.followUp?.kind === 'pending' && cmd !== 'listen')
+          state.followUp = {
+            kind: 'manual',
+            summary: 'Answers saved for the next review.',
+          }
+      }
       // Only a non-behavioral reply can carry queued choices across one revision.
       state.carryAnswers =
         !decision && state.pending && answerBasis(old) === answerBasis(current()) ? before : undefined
@@ -372,10 +556,16 @@ async function session(cmd, dir, arg, stateFile, links) {
     return { ...status(), reply }
   }
   async function sync() {
-    if (state.pending || state.draft || state.ended) throw Error('Settle the current proposal before checking Figma.')
+    if (state.pending || state.draft || state.ended)
+      throw Error('Settle the current proposal before checking Figma.')
     const sources = links ? bindings(state.base, links) : state.figma
-    if (!sources || !links && Object.entries(sources).some(([id, url]) =>
-      frame(state.base.questions.find(q => q.id === id)?.reference?.url) !== url))
+    if (
+      !sources ||
+      (!links &&
+        Object.entries(sources).some(
+          ([id, url]) => frame(state.base.questions.find((q) => q.id === id)?.reference?.url) !== url,
+        ))
+    )
       throw Error('Confirm the current frame links with sync DIR --figma Q1=URL.')
     const result = await pull(state.base, sources, dir)
     state.checked = new Date().toISOString()
@@ -386,7 +576,9 @@ async function session(cmd, dir, arg, stateFile, links) {
     }
     state.figmaMessage = result.changes.length ? 'Changed · ' + result.changes.join(', ') : 'No changes'
     const reply = result.changes.length
-      ? 'Figma changed for ' + result.changes.join(', ') + '. Compare both versions before keeping this proposal.'
+      ? 'Figma changed for ' +
+        result.changes.join(', ') +
+        '. Compare both versions before keeping this proposal.'
       : 'Checked Figma. No changes to the linked frames.'
     return { ...result, reply }
   }
@@ -414,7 +606,79 @@ async function session(cmd, dir, arg, stateFile, links) {
     const reply = 'Updated Figma evidence for ' + changes.join(', ') + '. Review these choices again.'
     return { ...finish(design, reply), changes }
   }
-  if (cmd === 'next') {
+  if (cmd === 'continuation') {
+    if (state.ended || state.pending || arg.key !== state.key || state.followUp?.kind !== 'pending')
+      return status()
+    const old = current()
+    try {
+      const { model, followUp, request, fact } = continueInterview(old, arg.result)
+      state.followUp = followUp
+      if (followUp.kind === 'ask') state.grill = { ids: followUp.questions }
+      if (model !== old) {
+        state.draft = model
+        state.key = randomUUID()
+        delete state.carryAnswers
+        state.changed = changed(old, model)
+        for (const name of state.changed) state.last[name] = state.rounds.at(-1).id
+      }
+      if (request) {
+        state.checkRequest = requestCheck(
+          state,
+          { id: randomUUID(), key: state.key, request, subject: followUp.subject },
+          fact,
+        )
+        if (state.checkRequest.route === 'auto')
+          state.followUp = {
+            ...followUp,
+            kind: 'investigating',
+            summary: 'Checking the project evidence. Your answers are saved.',
+          }
+      }
+    } catch (error) {
+      if (arg.retry) return { validation: error.message.slice(0, 300) }
+      state.followUp = {
+        kind: 'retry',
+        summary: 'Your answers are saved. We couldn’t finish this round. Try again when you’re ready.',
+      }
+    }
+    for (const t of state.polls || [])
+      if (
+        ['review', 'ask'].includes(state.followUp.kind) &&
+        t.closed &&
+        !t.stale &&
+        !t.reviewed &&
+        challenge(t, old)
+      )
+        t.reviewed = state.followUp.question || state.followUp.kind
+    const round = state.rounds.at(-1)
+    round.followUp = state.followUp
+    save(
+      dir + '/' + round.id + '-review.json',
+      JSON.stringify(
+        { source: arg.key, key: state.key, followUp: state.followUp, model: current() },
+        pack,
+        2,
+      ),
+    )
+    const questions = current().questions.filter((q) => state.followUp.questions?.includes(q.id))
+    state.receipt = questions.length
+      ? roundText(questions) +
+        '\n\nChoose on the page or reply with question IDs and letters, one per line. For example, ' +
+        questions[0].id +
+        ': A.'
+      : state.followUp.summary
+    publish()
+    receipt()
+    return status()
+  }
+  if (cmd === 'next' || cmd === 'listen') {
+    if (
+      cmd === 'listen' &&
+      !state.ended &&
+      !state.pending &&
+      (state.followUp?.kind === 'pending' || state.checkRequest?.route === 'auto')
+    )
+      return status()
     if (state.pending || state.ended) return status()
     const seconds = z.coerce
       .number()
@@ -444,8 +708,13 @@ async function session(cmd, dir, arg, stateFile, links) {
     const reviews = [],
       outcomes = []
     let model = structuredClone(current()),
-      decision
+      decision,
+      submission
     for (const { uid, prompt, tag, selector, text, attachments } of feedback) {
+      if (tag === 'layout-warnings') {
+        outcomes.push({ uid, verdict: 'Deferred', reason: 'Layout diagnostics stay in the local workshop.' })
+        continue
+      }
       if (tag === 'button' && prompt.startsWith('Workshop / ')) {
         let verdict = 'Proposed',
           reason = 'Updated the proposal.'
@@ -453,28 +722,78 @@ async function session(cmd, dir, arg, stateFile, links) {
           const p = JSON.parse(prompt.split('\n\nContext data:\n')[1])
           if (
             p.key !== state.key &&
+            !(p.command === 'poll' && ['reply', 'close'].includes(p.action)) &&
             !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
           )
             throw Error('Outdated revision. Review the latest design and send again.')
-          if (p.command === 'figma') {
+          if (p.command === 'resume') {
+            if (feedback.length !== 1 || !['retry', 'changed'].includes(state.followUp?.kind))
+              throw Error('This review has moved on.')
+            submission = { resume: true }
+            reason = 'Reviewing your saved answers.'
+          } else if (p.command === 'figma') {
             if (feedback.length !== 1) throw Error('Check Figma separately from other feedback.')
             let result
             try {
               result = await sync()
             } catch {
-              state.figmaError = 'Could not verify Figma. The last capture is unchanged. Check access and retry.'
+              state.figmaError =
+                'Could not verify Figma. The last capture is unchanged. Check access and retry.'
               throw Error(state.figmaError)
             }
             model = result.design
             reason = result.reply
             verdict = result.changes.length ? 'Proposed' : 'Explained'
+          } else if (p.command === 'poll') {
+            if (feedback.length !== 1) throw Error('Send a poll action separately.')
+            const preview = structuredClone(model)
+            if (p.action === 'start') {
+              const index = preview.questions.findIndex((q) => q.id === p.question)
+              for (const value of p.earlier || []) {
+                const item = preview.questions.slice(0, index).find((q) => q.id === value.id)
+                if (!item) throw Error('Invalid earlier choice')
+                item.answer = value.answer
+                item.picked = true
+                item.other = item.answer === -1 ? customAnswer.parse(value.other) : undefined
+              }
+            }
+            const checked = check(preview)
+            reason = pollCommand(state, checked, p)
+            model = checked
+            verdict = 'Poll'
+            if (
+              p.action === 'close' &&
+              (state.followUp?.kind === 'poll' ||
+                challenge(
+                  state.polls.find((t) => t.id === p.poll),
+                  model,
+                )) &&
+              active(model).qs.every((q) => q.picked)
+            )
+              submission = { poll: p.poll }
           } else if (['keep', 'discard'].includes(p.command)) {
             if (feedback.length !== 1 || !state.draft)
               throw Error('Send keep or discard separately for a pending proposal.')
             decision = p.command
             verdict = decision === 'keep' ? 'Kept' : 'Discarded'
             reason = decision === 'keep' ? 'Saved as the next draft.' : 'Restored the prior draft.'
-          } else model = control(structuredClone(model), p)
+          } else {
+            const updated = control(structuredClone(model), p)
+            if (p.command === 'answers' && p.review === true && feedback.length === 1) {
+              submission = {
+                reason: z
+                  .string()
+                  .max(600)
+                  .parse(p.reason ?? '')
+                  .trim(),
+                picks: active(updated)
+                  .qs.filter((q) => q.picked)
+                  .map((q) => [q.id, choice(q)]),
+              }
+              reason = 'Answers saved for review.'
+            }
+            model = updated
+          }
         } catch (e) {
           verdict = 'Deferred'
           reason = e.message.slice(0, 240)
@@ -482,19 +801,53 @@ async function session(cmd, dir, arg, stateFile, links) {
         outcomes.push({ uid, verdict, reason })
       } else {
         const [message, focus] = prompt.split('\n\nCanvas focus: ')
-        const local = feedback.length === 1 && tag === 'message' && localChange(model, message)
-        if (local) {
+        const lines = message.trim().split(/(?:\n|[,;])\s*(?=Q[1-9]\d*\s*:)/i)
+        const batch = lines.length > 1 && /^Q[1-9]\d*\s*:/i.test(lines[0])
+        const changes =
+          feedback.length === 1 && tag === 'message'
+            ? (batch ? lines : [message]).map((line) => localChange(model, line))
+            : []
+        if (changes.length && (changes[0] || batch)) {
           try {
-            model = apply(model, local.batch)
-            if (local.pick) model.questions.find((q) => q.id === local.pick).picked = true
-            outcomes.push({ uid, verdict: 'Proposed', reason: local.reply })
+            const first = changes[0]
+            const deferred = changes.find((c) => c?.defer)
+            if (deferred) throw Error(deferred.defer)
+            let reply = first?.reply
+            if (first?.pick || batch) {
+              if (focus && JSON.parse(focus).revision !== state.key)
+                throw Error('The question may have changed. Check the current choices and reply again.')
+              const next = structuredClone(model)
+              const available = new Map(ready(next).map((q) => [q.id, q]))
+              const ids = []
+              for (const change of changes) {
+                const q = available.get(change?.pick)
+                if (!q || ids.includes(q.id))
+                  throw Error('Use each ready question once, with a listed answer or Other.')
+                q.answer = change.other ? -1 : change.answer
+                q.other = change.other
+                q.picked = true
+                ids.push(q.id)
+              }
+              const remaining = ready(next)
+              if (ids.some((id) => !remaining.some((q) => q.id === id)))
+                throw Error('A changed answer closed another question. Review this round again.')
+              model = check(next)
+              submission = { textPicks: ids }
+              const open = remaining.filter((q) => !q.picked)
+              reply = changes.map((c) => c.reply).join('\n') + (open.length ? '\n\n' + roundText(open) : '')
+            } else model = apply(model, first.batch)
+            outcomes.push({ uid, verdict: 'Proposed', reason: reply })
             continue
-          } catch {}
+          } catch (e) {
+            outcomes.push({ uid, verdict: 'Deferred', reason: e.message.slice(0, 240) })
+            continue
+          }
         }
         reviews.push({ uid, tag, selector, text, attachments, prompt: message, focus })
       }
     }
-    if (!reviews.length) return finish(model, outcomes.map((o) => o.reason).join(' '), outcomes, decision)
+    if (!reviews.length)
+      return finish(model, outcomes.map((o) => o.reason).join(' '), outcomes, decision, submission)
     state.pending = { key: randomUUID(), model, feedback: reviews, outcomes }
     save(dir + '/pending.json', JSON.stringify(model, null, 2))
     persist()

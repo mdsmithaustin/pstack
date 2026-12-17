@@ -1,3 +1,4 @@
+import { runScenario } from './scenario.mjs'
 import jsep from 'jsep'
 const math = {
   min: Math.min,
@@ -102,6 +103,7 @@ export function compileExperiment(exp, questions) {
       exp.buttons.length <= 12,
     'too many elements',
   )
+  if (exp.scenario) return runScenario(exp)
   const names = new Set([...questions.map((q) => q.id), 'writes', 'denied', 'finalState'])
   const add = (name) => {
     requireValue(
@@ -176,7 +178,7 @@ export function compileExperiment(exp, questions) {
   return (state, answers, rows) => {
     const values = Object.assign(Object.create(null), initial, state, answers, {
       writes: rows.filter((e) => e.allowed).length,
-      denied: rows.filter((e) => !e.allowed).length,
+      denied: rows.filter((e) => !e.allowed && !e.unresolved).length,
       finalState: rows.at(-1).to,
     })
     for (const [k, fn] of derived) values[k] = fn(values)
@@ -190,7 +192,7 @@ export function compileExperiment(exp, questions) {
 }
 export function validateExperiments(m, rows, answers) {
   const list = m.experiments || []
-  requireValue(list.length <= 20, 'at most twenty components')
+  requireValue(list.filter((e) => !e.scenario).length <= 20, 'at most twenty components')
   const ids = new Set([
     'root',
     'board',

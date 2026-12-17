@@ -11,6 +11,8 @@ process.umask(0o077)
 function prepare() {
   const source = path.join(import.meta.dirname, 'workshop')
   const hash = createHash('sha256').update(process.platform + process.arch + process.versions.modules)
+  const grilling = fs.readFileSync(path.join(import.meta.dirname, '../references/grilling.md'))
+  hash.update(grilling)
   const files = fs
     .readdirSync(source)
     .filter((f) => /\.(jsx|css|mjs|json|txt)$/.test(f))
@@ -27,6 +29,7 @@ function prepare() {
     const tmp = fs.mkdtempSync(path.join(root, 'build-'))
     try {
       for (const file of files) fs.copyFileSync(path.join(source, file), path.join(tmp, file))
+      fs.writeFileSync(path.join(tmp, 'grilling.md'), grilling)
       const opts = { cwd: tmp, stdio: ['ignore', 2, 2] }
       execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-fund', '--no-audit'], opts)
       execFileSync(process.execPath, ['build.mjs'], opts)
@@ -47,16 +50,39 @@ try {
   if (cmd === 'prepare') console.log(prepare())
   else if (
     folder &&
-    ['open', 'reopen', 'pause', 'next', 'reply', 'preview', 'revise', 'close', 'status', 'sync', 'refresh', 'export', 'exchange'].includes(
-      cmd,
-    )
+    [
+      'open',
+      'reopen',
+      'signal',
+      'watch',
+      'resolve',
+      'pause',
+      'next',
+      'reply',
+      'preview',
+      'revise',
+      'close',
+      'status',
+      'sync',
+      'refresh',
+      'export',
+      'exchange',
+    ].includes(cmd)
   ) {
     const root = prepare()
     const { run } = await import(pathToFileURL(path.join(root, 'session.mjs')))
     const { route, listener, launch, pause, checkHost } = await import(
       pathToFileURL(path.join(root, 'responder.mjs'))
     )
-    const { arg, target, figma } = route(args)
+    const { arg, target, figma, investigation } = route(args)
+    let plan
+    if (investigation) {
+      if (cmd !== 'open' || !arg || !target)
+        throw Error('Use --investigation FILE when starting a new live workshop.')
+      const { prepareInvestigation } = await import(pathToFileURL(path.join(root, 'investigation.mjs')))
+      plan = prepareInvestigation(JSON.parse(fs.readFileSync(investigation, 'utf8')), target)
+      checkHost(plan.target)
+    }
     if (figma && !(cmd === 'open' && arg) && cmd !== 'sync')
       throw Error('Use --figma with a new workshop or sync')
     if (cmd === 'sync' && arg) throw Error('Use sync DIR [--figma Q1=URL]')
@@ -65,19 +91,30 @@ try {
     if (target && !opening) throw Error('Select the harness when opening the workshop')
     if (['close', 'pause'].includes(cmd)) await pause(dir)
     const live = listener(dir)
-    if (live && cmd !== 'status') {
+    const supervision = ['signal', 'watch', 'resolve'].includes(cmd)
+    if (live && cmd !== 'status' && !supervision) {
       if (!opening || arg) throw Error('Pause the listener before taking over this session')
       if (target && Object.keys(target).some((key) => target[key] !== live[key]))
         throw Error('Pause the current listener before switching routes')
     }
     if (opening && target && !live) checkHost(target)
-    const result = await run(cmd === 'pause' || live ? 'status' : cmd, dir, arg, figma)
+    const result = await run(
+      cmd === 'pause' || (live && !supervision) ? 'status' : cmd,
+      dir,
+      arg,
+      figma,
+      plan,
+    )
+    if (cmd === 'signal') {
+      if (result.event !== 'waiting') console.log('Workshop · ' + result.event)
+      process.exit(0)
+    }
     if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
     result.listener = live || (opening && target ? await launch(dir, target) : null)
     console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs prepare | open DIR [design.json] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs prepare | open DIR [design.json] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)

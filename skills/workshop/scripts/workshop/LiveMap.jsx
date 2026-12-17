@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { diagram, active } from './model.mjs'
+import { diagram, active, choice } from './model.mjs'
 let nextId = 0
 function drawSource(model, rows) {
   const nodes = [...new Set([model.start, ...active(model).edges.flatMap((e) => [e.from, e.to])])]
@@ -95,7 +95,7 @@ export function LiveMap({ context, board, source, streaming }) {
           <div className="options">
             {active(m).qs.map((q) => (
               <a key={q.id} href={'#' + q.id}>
-                {q.id} · {q.options[q.answer]}
+                {q.id} · {choice(q)}
               </a>
             ))}
           </div>

@@ -84,6 +84,7 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      replace('warningsWrap.hidden = count === 0 || ended;', 'warningsWrap.hidden = true;')
       remove('const exportArtifactButton =', 'const endButton =')
       remove('function exportFileName()', 'function cancelArtifactLoadRecovery()')
       remove('exportArtifactButton.onclick =', 'endButton.onclick =')

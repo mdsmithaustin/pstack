@@ -88,7 +88,7 @@ try {
   )
   call('reply', run + '/clarify.json')
   await f
-    .getByText(/Round 1 · Review feedback/)
+    .getByText(/Update 1 · Review feedback/)
     .first()
     .waitFor()
   const listener = next()
@@ -138,7 +138,7 @@ try {
   assert.doesNotMatch(rebased.reply, /Outdated/)
   assert.equal(JSON.parse(fs.readFileSync(rebased.design)).questions[0].answer, 0)
   await f
-    .getByText(/Round 4 · Review feedback/)
+    .getByText(/Update 4 · Review feedback/)
     .first()
     .waitFor()
   await p.setViewportSize({ width: 390, height: 830 })
@@ -147,19 +147,20 @@ try {
   await f.locator('#Q2').waitFor()
   assert.equal(await f.locator('body').evaluate((b) => b.scrollWidth <= b.clientWidth), true)
   const suggestion = next()
-  await f.getByText("I'd answer differently").click()
+  await click('Other')
+  assert.equal(await f.getByRole('button', { name: 'Continue' }).isDisabled(), true)
   await f.getByLabel('Your own answer').fill('Let Bo book only after Ana declines.')
-  await click('Ask the agent to show my alternative')
+  await click('Review answers →')
+  await click('Send answers')
   const idea = await suggestion
-  assert.match(idea.pending[0].prompt, /only after Ana declines/)
-  assert.equal(JSON.parse(idea.pending[0].focus).question, 'Q2')
-  fs.writeFileSync(
-    run + '/idea.json',
-    JSON.stringify({ key: idea.key, changes: [], reply: 'What counts as a decline?' }),
-  )
-  call('reply', run + '/idea.json')
+  assert.equal(idea.pending, undefined)
+  assert.equal(idea.followUp.kind, 'manual')
+  const custom = JSON.parse(fs.readFileSync(idea.design)).questions[1]
+  assert.equal(custom.other, 'Let Bo book only after Ana declines.')
+  assert.equal(custom.answer, -1)
+  assert.equal(custom.picked, true)
   await f
-    .getByText(/Round 5 · Review feedback/)
+    .getByText(/Update 5 · Review feedback/)
     .first()
     .waitFor()
   await click('All tools +')

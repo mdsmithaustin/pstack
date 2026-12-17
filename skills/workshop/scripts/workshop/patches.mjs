@@ -1,6 +1,7 @@
 import { z } from 'zod/v4'
-import { validate, answers, replay, json } from './model.mjs'
+import { active, validate, answers, replay, json } from './model.mjs'
 import { compileExperiment, defaults } from './experiment.mjs'
+import { scenario, validateScenario } from './scenario.mjs'
 import { variants } from './compare.mjs'
 const obj = z.strictObject,
   list = z.array,
@@ -9,7 +10,13 @@ const obj = z.strictObject,
   name = s.min(1).max(100)
 const formula = obj({ name, expression: s })
 export const sourceText = name.refine((v) => !!v.trim() && !/[\r\n<>]/.test(v))
-export const facts = list(s.trim().min(1).max(240).regex(/^[^\x00-\x1f<>]+$/)).max(12)
+export const facts = list(
+  s
+    .trim()
+    .min(1)
+    .max(240)
+    .regex(/^[^\x00-\x1f<>]+$/),
+).max(12)
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const reference = obj({
   snapshot: obj({
@@ -33,6 +40,7 @@ const reference = obj({
 })
 const pose = obj({ actor: name, action: name })
 const experiment = obj({
+  scenario: scenario.extend({ question: name, example: name, outcomes: list(name).min(2).max(4) }).optional(),
   id: name,
   title: name,
   hint: s,
@@ -87,6 +95,7 @@ const delivery = obj({
     }),
   ).length(4),
 })
+export const customAnswer = z.string().trim().min(1).max(800)
 const schema = obj({
   returnsLab: z.boolean().optional(),
   focus: name.default('Replay'),
@@ -105,17 +114,20 @@ const schema = obj({
       options: list(name),
       answer: z.int(),
       picked: z.boolean().optional(),
+      other: customAnswer.optional(),
+      resolves: obj({ id: name, other: customAnswer }).optional(),
       reference: reference.optional(),
       compare: name.optional(),
+      situation: s.optional(),
       why: s,
-      when: s,
+      when: z.string(),
     }),
   ),
-  edges: list(pose.extend({ from: name, to: name, event: s, when: s })),
+  edges: list(pose.extend({ from: name, to: name, event: s, when: z.string() })),
   cases: list(
     obj({
       title: name,
-      steps: list(pose).max(70),
+      steps: list(pose.extend({ when: z.string().optional() })),
       probe: obj({
         question: name,
         option: name,
@@ -126,8 +138,8 @@ const schema = obj({
         inputs: z.record(z.string(), num).optional(),
       }).optional(),
     }),
-  ).max(20),
-  tasks: list(obj({ text: s, when: s })).max(40),
+  ),
+  tasks: list(obj({ text: s, when: z.string() })).max(40),
   unknowns: list(s).max(30),
   views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])),
   experiments: list(experiment).default([]),
@@ -162,6 +174,7 @@ export function check(m) {
     throw Error('Preserve the shared eligibility contract and Q4')
   validate(m)
   for (const exp of m.experiments) {
+    if (exp.scenario) validateScenario(m, exp)
     const run = compileExperiment(exp, m.questions),
       vars = defaults(exp)
     for (const c of m.cases) run(vars, answers(m), replay(m, c.steps))
@@ -229,18 +242,38 @@ export function apply(model, batch) {
     } else node[key] = structuredClone(value)
   }
   const checked = check(m)
+  for (const exp of model.experiments.filter((e) => e.scenario)) {
+    const next = checked.experiments.find((e) => e.id === exp.id)
+    if (
+      model.questions.some((q) => q.compare === exp.id && q.picked) ||
+      model.cases.some((c) => c.probe?.experiment === exp.id)
+    ) {
+      if (json(next?.scenario) !== json(exp.scenario)) throw Error('Preserve reviewed scenarios.')
+    }
+  }
   const protectedCases = (cases) => json(cases.filter((c) => c.probe))
   if (protectedCases(checked.cases) !== protectedCases(model.cases))
     throw Error('Preserve saved examples and their expected results.')
 
   for (const q of checked.questions) {
     const old = model.questions.find((prev) => prev.id === q.id)
+    if (q.other !== old?.other || json(q.resolves) !== json(old?.resolves))
+      throw Error('Preserve operator answers and their follow-ups.')
     if (q.reference?.snapshot && json(old?.reference) !== json(q.reference))
       throw Error('Use refresh to attach or change a snapshot')
     if (
+      old?.other &&
+      (old.prompt !== q.prompt ||
+        old.when !== q.when ||
+        old.situation !== q.situation ||
+        json(old.options) !== json(q.options))
+    )
+      throw Error('Review the custom answer before changing its question.')
+    if (
       !old?.picked ||
-      json(old.reference) !== json(q.reference) ||
       old.prompt !== q.prompt ||
+      old.situation !== q.situation ||
+      json(old.reference) !== json(q.reference) ||
       old.options[old.answer] !== q.options[q.answer] ||
       old.when !== q.when
     )
@@ -250,17 +283,36 @@ export function apply(model, batch) {
   return checked
 }
 export function localChange(m, text) {
+  const custom = /^\s*(Q[1-9]\d*)\s*:\s*other(?:\s*[:—-]\s*|\s+|$)([\s\S]*)$/i.exec(text)
+  if (custom) {
+    const id = custom[1].toUpperCase()
+    if (!active(m).qs.some((q) => q.id === id)) return { defer: 'Answer an active question.' }
+    const other = customAnswer.safeParse(custom[2])
+    if (!other.success) return { defer: 'Enter your answer in 1 to 800 characters.' }
+    return { pick: id, other: other.data, reply: id + ' · Other saved for review.' }
+  }
   const t = text.trim().replace(/[.!]$/, '').trim()
   const q = /^(?:set |change |choose )?(Q\d+)\s*(?:to |[=:] *)?(.+)$/i.exec(t)
   if (q) {
     const index = m.questions.findIndex((a) => a.id === q[1].toUpperCase())
     const item = m.questions[index]
-    if (!item) return
-    const answer = item.options.findIndex((o) => o.toLowerCase() === q[2].trim().toLowerCase())
-    if (answer === -1) return
+    if (!item || !active(m).qs.includes(item)) {
+      if (/^[a-d]$/i.test(q[2].trim()))
+        return { defer: 'This question is not active in the saved answers. Send the earlier choices first.' }
+      return
+    }
+    const value = q[2].trim().toLowerCase()
+    const answer =
+      /^[a-d]$/.test(value) && value.charCodeAt(0) - 97 < item.options.length
+        ? value.charCodeAt(0) - 97
+        : item.options.findIndex((o) => o.toLowerCase() === value)
+    if (answer === -1) {
+      if (/^[a-d]$/i.test(value)) return { defer: 'Choose a letter shown for ' + item.id + '.' }
+      return
+    }
     return {
       pick: item.id,
-      batch: [['/questions/' + index + '/answer', answer]],
+      answer,
       reply: item.id + ' now uses “' + item.options[answer] + '”.',
     }
   }
@@ -274,6 +326,7 @@ export function localChange(m, text) {
   const hits = []
   m.experiments.forEach((exp, i) =>
     exp.sliders.forEach((s) => {
+      if (exp.scenario) return
       const n = normalize(slider[1])
       if (!n || ![s.label, s.variable, exp.title + ' ' + s.label].some((x) => normalize(x) === n)) return
       const value = Number(slider[2]),

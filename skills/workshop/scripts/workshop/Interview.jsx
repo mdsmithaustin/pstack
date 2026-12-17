@@ -1,8 +1,10 @@
 import React from 'react'
 import { FrameChange } from './FrameChange.jsx'
-import { active, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
+import { Poll } from './Poll.jsx'
+import { ready, choice, active, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
 import { variants, firstDifference, experimentComparison, distinct, sweep, result } from './compare.mjs'
 import { defaults } from './experiment.mjs'
+import { caseFor } from './scenario.mjs'
 import { Mark } from './Experiment.jsx'
 
 function Reference({ source, context, id }) {
@@ -38,7 +40,7 @@ function Reference({ source, context, id }) {
       )}
       {figma?.ids.includes(id) && (
         <div className="figma-check">
-          {figma.changed.filter(key => key !== id && active(context.m).qs.some(q => q.id === key)).map(key => (
+          {figma.changed.filter(key => key !== id && ready(context.m).some(q => q.id === key)).map(key => (
             <button key={key} type="button" onClick={() => context.focusQuestion(key)}>Review {key} change →</button>
           ))}
           {figma.enabled && (
@@ -114,12 +116,19 @@ function Reference({ source, context, id }) {
 export function Interview({ context, streaming }) {
   const { m, saved, decision, focusQuestion, local, select, reset, queue, example, widgets, setWidgets } =
     context
-  const { qs } = active(m)
+  const qs = ready(m)
   const q = qs.find((item) => item.id === decision) || qs[0]
+  const ids = context.grill?.ids.includes(q.id)
+    ? context.grill.ids
+    : context.earlierGroups.findLast((group) => group.includes(q.id))
+  const members = ids
+    ? qs.filter((item) => ids.includes(item.id))
+    : qs.filter((item) => !context.earlierGroups.some((group) => group.includes(item.id)))
   const original = saved.questions.find((item) => item.id === q.id)
   const models = variants(m, q)
   const exp = m.experiments.find((e) => e.id === q.compare)
-  const steps = exp ? m.cases[example].steps : firstDifference(models, q)
+  const source = caseFor(m, q, m.cases[example])
+  const steps = exp ? source.steps : firstDifference(models, q)
   const rows = steps ? models.map((model) => replay(model, steps).at(-1)) : []
   const inputs = exp ? { ...defaults(exp), ...widgets[exp.id] } : null
   const update = (patch) => setWidgets((old) => ({ ...old, [exp.id]: { ...inputs, ...patch } }))
@@ -132,7 +141,7 @@ export function Interview({ context, streaming }) {
       const run = experimentComparison(models, exp, steps)
       views = run(inputs)
       formula = exp.formulas.find((f) => views.some((v) => v.values[f.name] !== views[0].values[f.name]))
-      scans = exp.sliders.map((s) => sweep(s, inputs, run, q.answer))
+      scans = exp.sliders.map((s) => sweep(s, inputs, run, Math.max(0, q.answer)))
       presses = views[0].buttons.flatMap((b, i) => {
         if (!views.every((v) => v.buttons[i].enabled)) return []
         try {
@@ -150,7 +159,54 @@ export function Interview({ context, streaming }) {
   const same = views?.every((v) => v.output === views[0].output)
 
   const outcomes = q.options.map((_, i) => (exp ? views?.[i].output : rows[i] && result(rows[i])))
-  const unique = distinct(outcomes, q.answer)
+  const unique = q.answer !== -1 && distinct(outcomes, q.answer)
+  const { textMode, setTextMode, followUp } = context
+  const [reason, setReason] = React.useState('')
+  const reviewStatus = !local && followUp && (
+    <>
+      {followUp.restored?.length > 0 && (
+        <details className="round-status restored">
+          <summary>Updated {followUp.restored.length === 1 ? 'one example' : followUp.restored.length + ' examples'} from your answers</summary>
+          {followUp.restored.map(({title,basedOn,additions}, i) => (
+            <div key={i}>
+              <strong>{title}</strong>
+              {additions.map(({actor,action,event}, j) => <p key={j}>{actor} · {action} → {event}</p>)}
+              {basedOn.map(id => <button key={id} className="link" onClick={() => advance(id)}>Revisit {id}</button>)}
+            </div>
+          ))}
+        </details>
+      )}
+      {followUp.kind !== 'ask' && (
+        <div className={'round-status ' + followUp.kind} aria-live="polite">
+          <strong>
+            {{
+              pending: 'Checking this round',
+              investigating: 'Checking · ' + followUp.subject,
+              check: 'Queued for verification · ' + followUp.subject,
+              retry: 'Review interrupted',
+              changed: 'A saved outcome changed',
+              manual: 'Answers saved',
+              poll: 'Waiting for reviewer input',
+              review: 'Ready for review',
+            }[followUp.kind]}
+          </strong>
+          <div>{followUp.kind === 'lead' ? 'Answers saved for review.' : followUp.summary}</div>
+          {followUp.examples?.map(title => {
+            const c = m.cases.find(c => c.title === title && c.probe)
+            return c && <div key={title}>
+              <p>{probeSummary(m,c)}</p>
+              <button className="link" onClick={() => advance(c.probe.question)}>Revisit {c.probe.question}</button>
+            </div>
+          })}
+          {['retry','changed'].includes(followUp.kind) && (
+            <button onClick={e => queue(e,'resume',undefined,true)}>
+              {followUp.kind === 'retry' ? 'Try again' : 'Continue with these answers'}
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  )
   const [review, showReview] = React.useState(false)
   const [suggest, write] = React.useState({})
   const [sent, submitted] = React.useState(null)
@@ -181,7 +237,7 @@ export function Interview({ context, streaming }) {
     .sort((a, b) => a.distance - b.distance)[0]
   const complete = qs.every((item) => item.picked)
   const pin =
-    steps && (boundary || unique) && (!exp || views) && m.cases.length <= (boundary ? 18 : 19)
+    q.answer !== -1 && steps && (boundary || unique) && (!exp || views)
       ? {
           question: q.id,
           example,
@@ -189,23 +245,16 @@ export function Interview({ context, streaming }) {
           ...(boundary ? { boundary: { variable: boundary.variable, left: boundary.left } } : {}),
         }
       : undefined
-  const custom = suggest[q.id] || ''
+  const custom = q.other ?? suggest[q.id] ?? ''
   React.useEffect(() => {
     submitted(null)
   }, [context.round])
-  const sendCustom = (event) => {
-    if (!custom.trim()) return
-    if (!window.lavish?.queuePrompt) return context.note('Open the live workshop to send your alternative.')
-    window.lavish.queuePrompt(
-      'For “' +
-        q.prompt +
-        '” I would answer “' +
-        custom.trim() +
-        '” Please show this as an alternative with its implications before I decide. Call out any new assumptions and leave them open for review.',
-      { element: event.currentTarget, queueKey: 'idea-' + q.id, sendNow: true },
-    )
-    submitted({ idea: custom })
-  }
+  React.useEffect(() => {
+    if (!local) setReason('')
+  }, [local])
+  React.useEffect(() => {
+    if (!complete) showReview(false)
+  }, [complete])
   if (review && complete)
     return (
       <div className="interview guided">
@@ -216,7 +265,7 @@ export function Interview({ context, streaming }) {
             <span>{i + 1}</span>
             <div>
               {item.prompt}
-              <strong>{item.options[item.answer]}</strong>
+              <strong>{choice(item)}</strong>
             </div>
             <button onClick={() => advance(item.id)}>Change</button>
           </div>
@@ -229,12 +278,31 @@ export function Interview({ context, streaming }) {
               : 'Save this example to check future revisions.'}
           </label>
         )}
+        {reviewStatus}
+        {context.polls
+          ?.filter((t) => !t.closed && !t.stale)
+          .map((t) => (
+            <button key={t.id} onClick={() => advance(t.card.id)}>
+              Return to {t.card.id} poll
+            </button>
+          ))}
         {local ? (
-          <p>Send these choices to the workshop as a proposal. You can still revise them.</p>
+          <label className="answer-reason">
+            Why these choices? (optional)
+            <textarea
+              rows={2}
+              maxLength={600}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="A constraint or reason the next round should respect"
+            />
+          </label>
         ) : (
-          <p>
-            These answers are in the workshop. Use Review proposal to keep or discard a proposed revision.
-          </p>
+          !reviewStatus && (
+            <p>
+              These answers are in the workshop. Use Review proposal to keep or discard a proposed revision.
+            </p>
+          )
         )}
         <div className="pager">
           <button onClick={() => advance(q.id)}>← Back</button>
@@ -243,7 +311,7 @@ export function Interview({ context, streaming }) {
               className="primary"
               disabled={streaming || sent?.answers}
               onClick={(e) => {
-                queue(e, 'answers', include ? pin : undefined, true)
+                queue(e, 'answers', include ? pin : undefined, true, reason)
                 submitted({ answers: true })
               }}
             >
@@ -253,6 +321,99 @@ export function Interview({ context, streaming }) {
         </div>
       </div>
     )
+  const format = (
+    <div className="format" role="group" aria-label="Interview format">
+      <button aria-pressed={!textMode} onClick={() => setTextMode(false)}>
+        Visual
+      </button>
+      <button aria-pressed={textMode} onClick={() => setTextMode(true)}>
+        Text
+      </button>
+    </div>
+  )
+  if (textMode && members.length > 1) {
+    const answered = members.filter((item) => item.picked).length
+    const pending = qs.find((item) => !item.picked)
+    return (
+      <div className="interview guided text-mode">
+        {reviewStatus}
+        <div className="trail">
+          {format}
+          <small aria-live="polite">
+            {answered} of {members.length} answered
+          </small>
+        </div>
+        <h3 tabIndex={-1}>This round</h3>
+        <p className="setting">
+          Choose here or reply in Conversation, one answer per line. Use {members[0].id}: A or {members[0].id}
+          : Other — your answer.
+        </p>
+        {members.map((item) => (
+          <article key={item.id} className="text-question" id={item.id}>
+            <h4>
+              {item.id} · {item.prompt}
+            </h4>
+            {item.situation && <p>{item.situation}</p>}
+            <p className="stakes">{item.why}</p>
+            <div className="outcomes" role="group" aria-label={item.id + ' choices'}>
+              {item.options.map((option, i) => (
+                <button
+                  type="button"
+                  className="pick"
+                  key={i}
+                  aria-pressed={!!item.picked && item.answer === i}
+                  disabled={streaming}
+                  onClick={() => select(item.id, i)}
+                >
+                  <b>{String.fromCharCode(65 + i)}.</b> {option}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="pick"
+                aria-pressed={item.answer === -1}
+                disabled={streaming}
+                onClick={() => select(item.id, -1, suggest[item.id] || '')}
+              >
+                Other
+              </button>
+            </div>
+            {item.answer === -1 && (
+              <textarea
+                aria-label={item.id + ' your own answer'}
+                maxLength={800}
+                value={item.other}
+                placeholder="What should happen instead?"
+                onChange={(e) => {
+                  write({ ...suggest, [item.id]: e.target.value })
+                  select(item.id, -1, e.target.value)
+                }}
+              />
+            )}
+            <button
+              className="link"
+              onClick={() => {
+                setTextMode(false)
+                advance(item.id)
+              }}
+            >
+              View {item.id} visually
+            </button>
+          </article>
+        ))}
+        <div className="pager">
+          <span>{pending ? 'Next · ' + pending.id : 'Ready to review this round.'}</span>
+          <button
+            className="primary"
+            disabled={streaming || (pending && members.includes(pending))}
+            onClick={() => advance(pending?.id)}
+          >
+            {pending ? 'Continue' : 'Review answers →'}
+          </button>
+        </div>
+      </div>
+    )
+  }
   const cards = (
     <div className="outcomes" role="group" aria-label="Choose your answer">
       {q.options.map((option, i) => {
@@ -265,33 +426,42 @@ export function Interview({ context, streaming }) {
           <div
             key={i}
             className="answer"
-            onClick={(e) => {
-              if (disabled || e.target.closest('.knob')) return
-              select(q.id, i)
-              saveExample(false)
-            }}
           >
             <button
               type="button"
               className="pick"
               aria-label={option}
+              onClick={() => {select(q.id,i); saveExample(false)}}
               aria-describedby={'why-' + i}
               aria-pressed={!!chosen}
               disabled={disabled}
             >
               <i aria-hidden>{chosen ? '✓' : ''}</i>
+              {textMode && <b>{String.fromCharCode(65 + i)}.</b>}
               {option}
             </button>
-            {view?.drawing.length > 0 && (
+            {q.situation && rows[i] && !textMode && !exp?.scenario && (
+              <div className="branch-outcome" id={'why-' + i}>
+                <span>
+                  {rows[i].actor} · {rows[i].action}
+                </span>
+                {rows[i].to !== rows[i].from && <span>{rows[i].to}</span>}
+                <strong>{rows[i].event || rows[i].to}</strong>
+              </div>
+            )}
+            {!textMode && view?.drawing.length > 0 && (
               <svg viewBox="0 0 640 190" role="group" aria-label={option + ' preview'}>
                 {view.drawing.map((shape, j) => (
                   <Mark key={j} shape={shape} experiment={exp} state={inputs} update={update} />
                 ))}
               </svg>
             )}
-            <span id={'why-' + i} className="effect">
-              {outcomes[i]}
-            </span>
+            {(exp?.scenario || !q.situation || textMode || !rows[i]) && (
+              <span id={'why-' + i} className="effect">
+                {outcomes[i]}
+                {exp?.scenario && inputs.sample === exp.vars[0].value && <small>{rows[i].event}</small>}
+              </span>
+            )}
             <small>
               {chosen ? 'Your answer' : proposed ? 'Suggested' : 'Alternative'}
               {tie >= 0 ? ' · Same result' : ''}
@@ -299,17 +469,63 @@ export function Interview({ context, streaming }) {
           </div>
         )
       })}
+      <div className="answer other">
+        <button
+          type="button"
+          className="pick"
+          aria-label="Other"
+          aria-pressed={q.answer === -1}
+          disabled={streaming}
+          onClick={() => {
+            select(q.id, -1, custom)
+            saveExample(false)
+          }}
+        >
+          <i aria-hidden>{q.answer === -1 ? '✓' : ''}</i> Other
+        </button>
+        {q.answer === -1 && (
+          <>
+            <textarea
+              disabled={streaming}
+              autoFocus
+              aria-label="Your own answer"
+              placeholder="What should happen instead? Include any questions you still have."
+              value={custom}
+              rows={3}
+              maxLength={800}
+              onChange={(e) => {
+                const value = e.target.value
+                write({ ...suggest, [q.id]: value })
+                select(q.id, -1, value)
+              }}
+            />
+            <small>Your words guide the next question. The listed options remain unselected.</small>
+          </>
+        )}
+      </div>
     </div>
   )
   return (
-    <div className="interview guided">
+    <div className={'interview guided' + (textMode ? ' text-mode' : '')}>
+      {reviewStatus}
       <div className="trail">
-        <small>Question {position + 1} · Simulation</small>
-        {previous?.picked && <span>After “{previous.options[previous.answer]}”</span>}
+        {format}
+        <small>{q.id} · Simulation</small>
+        <span aria-live="polite">
+          Question {members.indexOf(q) + 1} of {members.length}
+        </span>
       </div>
+      {context.polls
+        ?.filter((t) => !t.closed && !t.stale && t.card.id !== q.id)
+        .map((t) => (
+          <button className="link" key={t.id} onClick={() => advance(t.card.id)}>
+            Return to {t.card.id} poll
+          </button>
+        ))}
       <h3 tabIndex={-1} id={q.id}>
         {q.prompt}
       </h3>
+      {q.situation && <p className="setting">{q.situation}</p>}
       {q.reference && <Reference key={JSON.stringify([q.id, q.reference])} source={q.reference} context={context} id={q.id} />}
       {exp && !exp.sliders.length && !exp.buttons.length && <p className="setting">{exp.hint}</p>}
       <p className="stakes">
@@ -320,6 +536,21 @@ export function Interview({ context, streaming }) {
           <div className="shared-inputs">
             <p>{exp.hint}</p>
             {scans.map(({ slider: s, ticks, partial }) => {
+              if (exp.scenario)
+                return (
+                  <div key={s.variable} className="options samples" role="group" aria-label={s.label}>
+                    {ticks.map((t) => (
+                      <button
+                        key={t.value}
+                        type="button"
+                        aria-pressed={t.value === inputs.sample}
+                        onClick={() => update({ sample: t.value })}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                )
               const nearest = ticks
                 .filter((t) => t.split !== null && t.split !== unique)
                 .sort(
@@ -367,7 +598,7 @@ export function Interview({ context, streaming }) {
                       <i />{' '}
                       {q.options.length === 2
                         ? 'Different outcomes'
-                        : String.fromCharCode(65 + q.answer) + ' differs'}{' '}
+                        : String.fromCharCode(65 + Math.max(0, q.answer)) + ' differs'}{' '}
                       <i /> {q.options.length === 2 ? 'Same outcome' : 'Tied with another option'}
                     </span>
                     <span>{ticks.at(-1).label}</span>
@@ -397,17 +628,19 @@ export function Interview({ context, streaming }) {
           </div>
         )
       ) : steps ? (
-        <div className="fork-path">
-          <span>{m.start}</span>
-          {steps.map((s, i) => (
-            <React.Fragment key={i}>
-              <b>→</b>
-              <span>
-                <small>{s.actor}</small> {s.action}
-              </span>
-            </React.Fragment>
-          ))}
-        </div>
+        !q.situation && (
+          <div className="fork-path">
+            <span>{m.start}</span>
+            {steps.map((s, i) => (
+              <React.Fragment key={i}>
+                <b>→</b>
+                <span>
+                  <small>{s.actor}</small> {s.action}
+                </span>
+              </React.Fragment>
+            ))}
+          </div>
+        )
       ) : (
         <p className="hint">
           No reachable difference in the modeled states, permissions or events. What example should separate
@@ -419,38 +652,33 @@ export function Interview({ context, streaming }) {
           All options give the same result here · {views[0].output}
         </p>
       )}
-      <div className="answer-label">Choose your answer</div>
+      <div className="answer-label">
+        {textMode
+          ? 'Choose below or type “' + q.id + ': A” or “' + q.id + ': Other — …” in Conversation.'
+          : 'Choose your answer'}
+      </div>
       {cards}
-      <details key={q.id + '-idea'} className="other">
-        <summary>I'd answer differently</summary>
-        <textarea
-          aria-label="Your own answer"
-          placeholder="What should happen instead?"
-          value={custom}
-          maxLength={800}
-          rows={2}
-          onChange={(e) => write({ ...suggest, [q.id]: e.target.value })}
-        />
-        <button disabled={!custom.trim() || sent?.idea === custom || streaming} onClick={sendCustom}>
-          {sent?.idea === custom ? 'Sent to Conversation' : 'Ask the agent to show my alternative'}
-        </button>
-      </details>
       <div className="pager">
         {previous && <button onClick={() => advance(previous.id)}>← Back</button>}
         <span aria-live="polite">
           {!q.picked
-            ? 'Select a card to continue.'
+            ? q.answer === -1
+              ? 'Enter your answer to continue.'
+              : textMode
+                ? 'Choose an option or reply in Conversation.'
+                : 'Choose an answer to continue.'
             : next
               ? 'Next · ' + next.prompt
               : 'Ready to review this round.'}
         </span>
+        <Poll key={q.id} context={{...context, example: m.cases.indexOf(source)}} q={q} inputs={inputs} advance={advance} streaming={streaming} />
         <button className="primary" disabled={streaming || !q.picked} onClick={() => advance(next?.id)}>
           {!q.picked ? 'Continue' : next ? 'Next question →' : 'Review answers →'}
         </button>
       </div>
       <details key={q.id + '-info'} className="more">
         <summary>See the rules behind this example</summary>
-        {exp && <p>Input example · {m.cases[example].title}</p>}
+        {exp && <p>Input example · {source.title}</p>}
         {formula && (
           <code>
             {formula.name} = {formula.expression}

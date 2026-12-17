@@ -3,6 +3,7 @@ import { deliveryBrief } from './delivery.mjs'
 import { validateExperiments } from './experiment.mjs'
 export const json = JSON.stringify
 export const revisionLabel = (revision) => revision === 'Figma MCP' ? 'Figma' : revision
+export const choice = (q) => (q.answer === -1 ? 'Other · ' + q.other : q.options[q.answer])
 export function answers(m) {
   const { qs } = active(m)
   return Object.fromEntries(m.questions.map((q) => [q.id, qs.includes(q) ? q.answer : -1]))
@@ -17,7 +18,10 @@ export function active(m) {
   const a = {},
     qs = []
   for (const q of m.questions)
-    if (applies(q.when, a)) {
+    if (
+      applies(q.when, a) &&
+      (!q.resolves || qs.some((parent) => parent.id === q.resolves.id && parent.other === q.resolves.other))
+    ) {
       a[q.id] = q.answer
       qs.push(q)
     }
@@ -27,17 +31,21 @@ export function active(m) {
     tasks: m.tasks.filter((t) => applies(t.when, a)),
   }
 }
+// Simulation can use proposed defaults. An interview can only rely on explicit answers.
+export function ready(m) {
+  const settled = {}
+  const questions = []
+  for (const q of active(m).qs) {
+    if (!applies(q.when, settled) || (q.resolves && settled[q.resolves.id] !== -1)) continue
+    questions.push(q)
+    if (q.picked) settled[q.id] = q.answer
+  }
+  return questions
+}
+
 export function validate(m) {
-  if (
-    !m.questions.length ||
-    m.questions.length > 8 ||
-    !m.cases.length ||
-    !m.edges.length ||
-    m.edges.length > 70 ||
-    json({ ...m, experiments: [] }).length > 40000 ||
-    m.experiments?.some((e) => json(e).length > 16000)
-  )
-    throw Error('Design size')
+  if (!m.questions.length || !m.cases.length || !m.edges.length) throw Error('Design size')
+  if (m.experiments?.some((e) => json(e).length > 16000)) throw Error('Experiment size')
   const options = {}
   function check(when) {
     if (when)
@@ -54,41 +62,70 @@ export function validate(m) {
       q.options.length < 2 ||
       q.options.length > 4 ||
       !Number.isInteger(q.answer) ||
-      !q.options[q.answer]
+      (q.other === undefined ? !q.options[q.answer] : q.answer !== -1) ||
+      (q.resolves && !options[q.resolves.id])
     )
       throw Error('Invalid choice ' + q.id)
     options[q.id] = q.options
   }
   for (const e of [...m.edges, ...m.tasks]) check(e.when)
-  for (const c of m.cases) if (!c.steps.length) throw Error('Empty replay')
+  for (const c of m.cases) {
+    if (!c.steps.some(step => !step.when)) throw Error('Empty replay')
+    for (const step of c.steps) check(step.when)
+  }
   if (new Set(m.views).size !== m.views.length || !['Interview', 'Replay'].every((v) => m.views.includes(v)))
     throw Error('Missing or repeated view')
-  const test = (i, a) => {
-    if (i < m.questions.length) {
-      const q = m.questions[i]
-      if (!applies(q.when, a)) return test(i + 1, a)
-      return q.options.forEach((_, j) => test(i + 1, { ...a, [q.id]: j }))
-    }
-    const keys = new Set()
-    for (const e of m.edges)
-      if (applies(e.when, a)) {
-        const key = json([e.from, e.actor, e.action])
-        if (keys.has(key)) throw Error('Conflicting rule ' + key)
-        keys.add(key)
-        if (m.returnsLab && /other tenant|cross[- ]tenant/i.test(e.actor)) throw Error('Tenant boundary')
+  // Only rules for the same command need comparing. Each condition requires a
+  // conjunction of earlier answers, including the prerequisites of those answers.
+  const gates = new Map()
+  function requirements(when, resolves) {
+    const values = new Map()
+    const terms = when ? when.split('&').map((t) => t.split('=')) : []
+    if (resolves) terms.push([resolves.id, 'other:' + resolves.other])
+    for (const [id, value] of terms) {
+      const prior = gates.get(id)
+      if (!prior) return null
+      for (const [key, need] of [...prior, [id, value]]) {
+        if (values.has(key) && values.get(key) !== need) return null
+        values.set(key, need)
       }
+    }
+    return values
   }
-  test(0, {})
+  for (const q of m.questions) gates.set(q.id, requirements(q.when, q.resolves))
+  const byCommand = new Map()
+  for (const e of m.edges) {
+    const needs = requirements(e.when)
+    if (!needs) continue
+    if (m.returnsLab && /other tenant|cross[- ]tenant/i.test(e.actor)) throw Error('Tenant boundary')
+    const key = json([e.from, e.actor, e.action])
+    const prior = byCommand.get(key) || []
+    if (prior.some((other) => [...needs].every(([id, value]) => !other.has(id) || other.get(id) === value)))
+      throw Error('Conflicting rule ' + key)
+    prior.push(needs)
+    byCommand.set(key, prior)
+  }
   validateExperiments(m, replay(m, m.cases[0].steps), answers(m))
   return m
 }
 export function replay(m, steps) {
-  const { edges } = active(m)
+  const { edges, qs } = active(m)
+  const unresolved = new Set(qs.filter((q) => q.answer === -1).map((q) => q.id))
+  const depends = (when) => when.split('&').some((term) => unresolved.has(term.split('=')[0]))
+  for (const q of m.questions) if (depends(q.when)) unresolved.add(q.id)
+  let unknown = false
   let state = m.start,
     version = 0
-  return steps.map(({ actor, action }) => {
+  const selected = Object.fromEntries(qs.map(q => [q.id, q.answer]))
+  return steps.filter(step => applies(step.when, selected)).map(({ actor, action }) => {
     const from = state,
-      rule = edges.find((e) => e.from === from && e.actor === actor && e.action === action)
+      rule = !unknown && edges.find((e) => e.from === from && e.actor === actor && e.action === action)
+    if (
+      !rule &&
+      unresolved.size &&
+      m.edges.some((e) => e.from === from && e.actor === actor && e.action === action && depends(e.when))
+    )
+      unknown = true
     if (rule) {
       state = rule.to
       version++
@@ -100,6 +137,7 @@ export function replay(m, steps) {
       to: state,
       version,
       allowed: !!rule,
+      ...(unknown && { unresolved: true }),
       event: rule?.event || '',
       when: rule?.when || '',
     }
@@ -156,13 +194,46 @@ function evidence(snapshot) {
   ].join('\n\n')
 }
 
-export function markdown(m, label, brief, history = []) {
+export function markdown(m, label, brief, history = [], context, followUp, polls = []) {
   const { edges, tasks, qs } = active(m)
   return [
     '# ' + m.title + ' · ' + label,
     'Design exercise only. No approval to implement.',
     brief,
     m.summary,
+    ...(context?.goal ? ['Goal · ' + context.goal] : []),
+    ...(context?.acceptedRevision ? ['Prior accepted revision · ' + context.acceptedRevision] : []),
+    ...['facts', 'constraints', 'decisions', 'openQuestions'].flatMap((k) =>
+      context?.[k]?.length
+        ? [
+            '## ' +
+              {
+                facts: 'Established facts',
+                constraints: 'Constraints',
+                decisions: 'Prior decisions',
+                openQuestions: 'Original open questions',
+              }[k],
+            ...context[k].map((v) => '- ' + v),
+          ]
+        : [],
+    ),
+    ...(followUp ? ['## Interview status', followUp.summary] : []),
+    ...polls.flatMap((t) => [
+      '### ' +
+        t.card.id +
+        ' · Reviewer input · ' +
+        (t.stale ? 'Outdated' : t.closed ? 'Closed' : 'Open') +
+        ' · advisory only',
+      ...t.slots.map(
+        ({ reviewer, response: r }) =>
+          '- ' +
+          reviewer +
+          ' · ' +
+          (!r
+            ? 'No reply'
+            : (r.other || t.card.options[r.vote] || r.vote) + (r.reason ? ' · ' + r.reason : '')),
+      ),
+    ]),
     '## Interview',
     ...m.questions.map(
       (q) =>
@@ -170,14 +241,14 @@ export function markdown(m, label, brief, history = []) {
         q.id +
         ' · ' +
         q.prompt +
+        (q.situation ? '\n\n' + q.situation : '') +
         '\n\n' +
-        (qs.includes(q)
-          ? (q.picked ? 'Picked for review · ' : 'Proposed · ') + q.options[q.answer]
-          : 'Inactive') +
+        (qs.includes(q) ? (q.picked ? 'Picked for review · ' : 'Proposed · ') + choice(q) : 'Inactive') +
         '. Alternatives include ' +
         q.options.join(' / ') +
         '. ' +
         q.why +
+        (q.resolves ? ' Clarifies ' + q.resolves.id + '.' : '') +
         (q.when ? ' Applies when ' + q.when + '.' : '') +
         (q.reference
           ? '\n\nReference · ' +
@@ -188,6 +259,9 @@ export function markdown(m, label, brief, history = []) {
             evidence(q.reference.snapshot)
           : ''),
     ),
+    ...(qs.some((q) => q.other)
+      ? ['Custom answers are recorded for review. Their effects remain unresolved until modeled.']
+      : []),
     '## Rules for the selected answers',
     'Start at ' +
       m.start +
@@ -212,7 +286,11 @@ export function markdown(m, label, brief, history = []) {
               ' → ' +
               e.to +
               ' · ' +
-              (e.allowed ? 'v' + e.version + ' · ' + e.event : 'denied, no write or event'),
+              (e.unresolved
+                ? 'unresolved'
+                : e.allowed
+                  ? 'v' + e.version + ' · ' + e.event
+                  : 'denied, no write or event'),
           )
           .join('\n'),
     ),
@@ -230,8 +308,7 @@ export function markdown(m, label, brief, history = []) {
               e.vars.map((v) => v.name + ' = ' + v.value).join(', ') +
               '\n\n' +
               e.formulas.map((f) => f.name + ' = ' + f.expression).join('\n') +
-              '\n\nOutput expression · ' +
-              e.output,
+              (e.scenario ? e.scenario.samples.map(r => r.label + ' · ' + r.outcomes.map(i => e.scenario.outcomes[i]).join(' / ')).join('\n') : '\n\nOutput expression · ' + e.output),
           ),
         ]
       : []),

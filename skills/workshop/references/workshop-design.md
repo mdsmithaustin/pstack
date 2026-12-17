@@ -1,6 +1,6 @@
 # Workshop design format
 
-Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Up to eight questions can each have two to four options. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Give each question two to four options. Include all independent choices that are ready in the same round. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
 
 ## Reference for a decision
 
@@ -37,6 +37,16 @@ An experiment is a named OpenUI component. Include it in `experiments`. Set `foc
 With `"compare":"RetryPreview"` on Q1, Decisions shows the same inputs under each answer. Use the output for the observable result. For each slider the workshop compares up to 129 nearby ticks. Give a slider an optional `readout` naming a formula for display, such as a clock time. Shared buttons need the same enabled action and input changes for every option. At answer review, offer to save both sides of a boundary to preserve the two neighboring inputs and expected outcomes. Recheck any saved example that changes. Make the question's effect visible even if no slider is needed. Use `-1` for an inactive question in formulas. Keep the experiment consistent with the replay under the same inputs.
 
 Expressions use numeric variables, earlier formulas, question IDs, `finalState`, `writes`, `denied`, single-quoted text, arithmetic, comparisons, boolean operators, ternaries and min, max, round, floor, ceil or abs. Sliders take variable, label, min, max and step. Use the 640 by 190 drawing area for rect, circle, line, text and draggable handle shapes. Keep the model illustrative and verify its predictions against the examples.
+
+## Scenarios during grilling
+
+For a follow-up where the result depends on a shared input, the listener can add a scenario to the question. For example, two answers may disagree about notifying someone who closed a page, but agree while the page stays open.
+
+```json
+{"title":"Offer visibility","input":"Booking page","samples":[{"label":"Closed","outcomes":[0,1]},{"label":"Open","outcomes":[1,1]}]}
+```
+
+Each sample maps every option in order to an existing outcome by zero-based index. Include the original split and a situation where all answers agree. The workshop binds the control to the new example. It drops an invalid comparison and keeps the question. Preserve generated scenarios and saved examples when editing the draft.
 
 ## Sequences
 

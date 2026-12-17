@@ -177,7 +177,11 @@ export function Actors({ s, change, m, select, go }) {
                   {r.actor} · {r.action}
                   <br />
                   <b className={r.allowed ? 'pass' : 'fail'}>
-                    {r.allowed ? r.event + ' · v' + r.version : 'Denied · no write'}
+                    {r.unresolved
+                      ? 'Unresolved'
+                      : r.allowed
+                        ? r.event + ' · v' + r.version
+                        : 'Denied · no write'}
                   </b>
                 </div>
               ))
