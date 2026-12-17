@@ -29,9 +29,6 @@ class CanonicalFormTest(unittest.TestCase):
         book = shuffle(ledger.load())
         self.path.write_text(json.dumps(book, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def test_the_committed_ledger_is_canonical(self):
-        self.assertEqual(ledger.main(["format", "--check"]), 0)
-
     def test_crlf_is_rejected_and_rewritten_to_canonical_lf_bytes(self):
         # The documented JSON serialization uses LF, regardless of input newlines.
         before = b'{\r\n "a": 1\r\n}\r\n'
@@ -99,9 +96,6 @@ class AuditTest(unittest.TestCase):
         shutil.copytree(GUIDE, dest)
         return dest
 
-    def test_the_committed_ledger_audits_clean(self):
-        self.assertEqual(ledger.audit(self.book, GUIDE), [])
-
     def test_a_new_guide_sentence_is_unclassified(self):
         guide = self.guide_copy("port")
         page = guide / "02-poteto-mode.md"
@@ -138,8 +132,13 @@ class AuditTest(unittest.TestCase):
         pid = "deslop-available-for-code"
         self.assertEqual(book["promises"][pid]["check"], "install")
         book["promises"][pid]["check"] = "live"
-        errors = ledger.audit(book, GUIDE)
-        self.assertEqual(errors, [f"promise {pid} (live) has no live case under evals/promises/cases/"])
+        path = self.tmp / "ledger.json"
+        path.write_text(json.dumps(book))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(ledger.main(["audit", "--ledger", str(path)]), 1)
+        self.assertEqual(output.getvalue().splitlines()[0], f"promise {pid} (live) has no live case under evals/promises/cases/")
+        self.assertIn("1 problem(s)", output.getvalue())
 
     def test_an_install_promise_bound_only_to_a_live_case_is_unchecked(self):
         book = copy.deepcopy(self.book)

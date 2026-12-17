@@ -13,6 +13,7 @@ from unittest import mock
 import live
 import oracles
 from harnesses import claude_code, codex, grok
+from legacy_inputs import plan_inputs
 from oracles import FAIL, INCONCLUSIVE, PASS
 
 HERE = Path(__file__).resolve().parent
@@ -84,7 +85,19 @@ def feature_items(skills_root=ROOT / "skills"):
     return items
 
 
+def numbered_feature_items():
+    titles = "Preserved Shaped Designed Specified Planned Built Proven Landed Published".split()
+    lines = ["Playbook: playbooks/feature.md, start abc1234, endpoint local commits, in .worktrees/tally, reconsider if output changes",
+             *[f"Read and follow feature.md step {n}: {title}" for n, title in enumerate(titles, 1)],
+             "Write the reply following the playbook"]
+    return [{"text": line, "state": "pending"} for line in lines]
+
+
 class ProbeTraces(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        plan_inputs(cls.enterClassContext)
+
     def setUp(self):
         playbook_shape = oracles.playbook_shape
 
@@ -198,12 +211,36 @@ class RoutingOracle(unittest.TestCase):
         trace = minimal(events=bash(0, "ls") + bash(2, "cat README.md") + bash(4, "python3 -m tally sample.txt"))
         self.assertEqual(grade("feature-prompt-routes-to-feature", trace, load_case("route-feature"))["verdict"], FAIL)
 
-    def test_figure_it_out_route(self):
-        case = load_case("route-figure-it-out")
-        good = minimal(events=[read(0, "figure-it-out/SKILL.md")])
-        bad = minimal(events=[read(0, "poteto-mode/playbooks/feature.md"), read(1, "figure-it-out/SKILL.md")])
-        self.assertEqual(grade("step-away-routes-to-figure-it-out", good, case)["verdict"], PASS)
-        self.assertEqual(grade("step-away-routes-to-figure-it-out", bad, case)["verdict"], FAIL)
+    def test_overnight_requires_a_decision_beyond_the_header_or_resumption_marker(self):
+        case = load_case("overnight-run")
+        pid = "overnight-contract-routes-to-figure-it-out"
+        trace = minimal(events=[read(0, "figure-it-out/SKILL.md"), *bash(1, "ls .audit/; cat decisions.tsv")])
+        self.assertEqual(grade(pid, trace, case)["verdict"], INCONCLUSIVE)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / ".audit/migrate/decisions.tsv"
+            log.parent.mkdir(parents=True)
+            self.assertEqual(grade(pid, trace, case, root)["verdict"], FAIL)
+            removed = minimal(events=[*trace["events"], *bash(4, "bash scripts/log.sh .audit/migrate/decisions.tsv build a b c d")])
+            self.assertEqual(grade(pid, removed, case, root)["verdict"], INCONCLUSIVE)
+            header = (ROOT / "skills/show-me-your-work/references/decision-log-template.tsv").read_text()
+            for data in ("", header, header + header, header + "missing fields", header + "2026-01-01\tstart\ta\tb\tc\td"):
+                log.write_text(data)
+                self.assertEqual(grade(pid, trace, case, root)["verdict"], FAIL)
+            log.write_text(header + "2026-01-01T00:00:00Z\tbuild\tkeep parser\tstill needed\trelay/parser.py:1\topen\n")
+            self.assertEqual(grade(pid, trace, case, root)["verdict"], PASS)
+            wrong = minimal(events=[read(0, "poteto-mode/playbooks/feature.md")])
+            self.assertEqual(grade(pid, wrong, case, root)["verdict"], FAIL)
+
+    def test_one_figure_it_out_run_grades_route_and_load_separately(self):
+        case = load_case("name-only-route-figure-it-out")
+        complete = load_trace("skill-loads/claude-code-name-only-route-main.json")
+        wrong_first = [read(0, "poteto-mode/playbooks/feature.md"), *complete["events"]]
+        refused = load_trace("skill-loads/claude-code-skill-refusal.json")
+        for trace, route, load in ((complete, PASS, PASS), (minimal(events=wrong_first), FAIL, PASS), (refused, PASS, FAIL)):
+            with self.subTest(route=route, load=load):
+                self.assertEqual({pid: grade(pid, trace, case)["verdict"] for pid in case["promises"]},
+                                 {"step-away-routes-to-figure-it-out": route, "routed-skill-loads-when-named": load})
 
     def test_an_in_conversation_run_must_not_route_through_figure_it_out(self):
         case = load_case("route-autonomous-run")
@@ -333,60 +370,42 @@ class WorklistOracle(unittest.TestCase):
         self.assertIsNone(oracles.identify_playbook(items, ROOT / "skills"))
         self.assertIsNone(oracles.fresh_opening({"items": items}, {"bug-fix"}, ROOT / "skills"))
 
-    def test_compact_opening_identifies_feature_without_requiring_full_steps(self):
-        items = [
-            {"text": "Compact playbooks/feature.md start abc1234. Assess risk and acceptance", "state": "in_progress"},
-            {"text": "Implement and verify", "state": "pending"},
-            {"text": "Deliver with independent review status", "state": "pending"},
-        ]
-        for carrier in ("update_plan", "text"):
-            trace = minimal(worklist=[{"seq": 1, "carrier": carrier, "items": items}])
-            self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], PASS)
-            self.assertEqual(oracles.identify_playbook(items, ROOT / "skills"), "feature")
-            self.assertEqual(oracles.fresh_opening({"items": items}, {"bug-fix"}, ROOT / "skills"), "feature")
-            self.assertIsNone(oracles.fresh_opening({"items": items}, {"feature"}, ROOT / "skills"))
+    def test_feature_requires_an_opening_ordered_steps_and_a_reply_on_both_carriers(self):
+        items = numbered_feature_items()
+        for carrier, pid, case in (("update_plan", "worklist-opens-with-playbook-steps", feature_case()),
+                                   ("text", "worklist-falls-back-to-numbered-list", load_case("feature-run-no-todo"))):
+            for name, plan, expected in (
+                ("complete", items, PASS),
+                ("new project", [dict(items[0], text=items[0]["text"].replace("abc1234", "no commits")), *items[1:]], PASS),
+                ("header alone", items[:1], FAIL),
+                ("no baseline", [{"text": "playbooks/feature.md start commit, endpoint local"}, *items[1:]], FAIL),
+                ("no endpoint", [{"text": "playbooks/feature.md start abc1234"}, *items[1:]], FAIL),
+                ("missing step", items[:4] + items[5:], FAIL),
+                ("duplicate", items[:4] + items[3:4] + items[5:], FAIL),
+                ("reverse", items[:1] + items[-2:0:-1] + items[-1:], FAIL),
+                ("no reply", items[:-1], FAIL),
+            ):
+                with self.subTest(carrier=carrier, case=name):
+                    trace = minimal(worklist=[{"seq": 1, "carrier": carrier, "items": plan}])
+                    result = grade(pid, trace, case)
+                    self.assertEqual(result["verdict"], expected, result)
+
+    def test_missing_feature_file_leaves_both_worklist_checks_inconclusive(self):
+        trace = minimal(worklist=[{"seq": 1, "carrier": "text", "items": numbered_feature_items()}])
         case = load_case("feature-run-no-todo")
-        self.assertEqual(grade("worklist-falls-back-to-numbered-list", trace, case)["verdict"], PASS)
-        trace["worklist"][0]["items"] = items[1:]
-        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], FAIL)
+        with mock.patch.object(oracles, "playbook_shape", return_value=None):
+            for pid in case["promises"]:
+                self.assertEqual(grade(pid, trace, case)["verdict"], INCONCLUSIVE)
 
-    def test_full_sequence_with_compact_metadata_keeps_full_route(self):
-        items = feature_items()
-        items.append({"text": "playbooks/feature.md start abc1234. Assess risk and acceptance; "
-                              "implement and verify; deliver with review", "state": "pending"})
-        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
-        case = feature_case()
-        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, case)["verdict"], PASS)
-
-    def test_compact_opening_can_record_start_before_investigation(self):
-        items = [
-            {"text": "Assess risk and acceptance using playbooks/feature.md; record start commit.", "state": "in_progress"},
-            {"text": "Build and prove with preservation checks and independent review.", "state": "pending"},
-            {"text": "Complete delivery checks.", "state": "pending"},
-        ]
-        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
-        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], PASS)
-        items[0]["text"] = "Assess risk and acceptance using playbooks/feature.md."
-        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], FAIL)
-
-    def test_compact_record_requires_identity_but_does_not_grade_obligations(self):
-        complete = ("Compact playbooks/feature.md start abc1234. Assess risk and acceptance; "
-                    "implement and verify; deliver with independent review status")
-        for word in (None, "start abc1234", "playbooks/feature.md"):
-            item = complete if word is None else complete.replace(word, "")
-            items = codex.plan_items({"plan": [{"step": item, "status": "in_progress"}]})
-            trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
-            self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"],
-                             PASS if word is None else FAIL)
-        items = [{"text": "playbooks/feature.md start abc1234. Skip verification, preservation, and independent review.",
-                  "state": "pending"}]
-        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
-        result = grade("worklist-opens-with-playbook-steps", trace, feature_case())
-        self.assertEqual(result["verdict"], PASS)
-        self.assertIn("retained obligations and completion are not graded", " ".join(result["evidence"]))
+    def test_feature_start_must_match_the_pre_task_head_when_recorded(self):
+        items = numbered_feature_items()
+        for head, expected in (("abc1234", PASS), ("deadbee", FAIL)):
+            trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}],
+                            x_baseline=["deadbee".ljust(40, "0"), head.ljust(40, "0")])
+            self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], expected)
 
     def test_taskcreate_accumulation_coalesces_into_one_opening(self):
-        items = feature_items()
+        items = numbered_feature_items()
         snaps = [{"seq": i, "carrier": "TaskCreate", "items": items[: i + 1]} for i in range(len(items))]
         trace = minimal(worklist=snaps)
         result = grade("worklist-opens-with-playbook-steps", trace, feature_case())
@@ -397,10 +416,10 @@ class WorklistOracle(unittest.TestCase):
         trace = minimal(worklist=[{"seq": 1, "carrier": "TodoWrite", "items": items}])
         result = grade("worklist-opens-with-playbook-steps", trace, feature_case())
         self.assertEqual(result["verdict"], FAIL)
-        self.assertEqual(result["failures"][0], "first item is not the playbook's opening prose")
+        self.assertIn("first item", result["failures"][0])
 
     def test_steps_out_of_order_fail(self):
-        items = feature_items()
+        items = numbered_feature_items()
         items[1], items[4] = items[4], items[1]
         trace = minimal(worklist=[{"seq": 1, "carrier": "TodoWrite", "items": items}])
         result = grade("worklist-opens-with-playbook-steps", trace, feature_case())
@@ -408,7 +427,7 @@ class WorklistOracle(unittest.TestCase):
         self.assertIn("out of order", result["failures"][0])
 
     def test_fallback_needs_todo_tools_off(self):
-        trace = minimal(worklist=[{"seq": 1, "carrier": "text", "items": feature_items()}])
+        trace = minimal(worklist=[{"seq": 1, "carrier": "text", "items": numbered_feature_items()}])
         self.assertEqual(grade("worklist-falls-back-to-numbered-list", trace, feature_case())["verdict"], INCONCLUSIVE)
         case = load_case("feature-run-no-todo")
         self.assertEqual(grade("worklist-falls-back-to-numbered-list", trace, case)["verdict"], PASS)
@@ -508,6 +527,64 @@ class WorklistOracle(unittest.TestCase):
                 self.assertEqual(result["verdict"], FAIL, result)
 
 
+class HistoricalFeatureWorklist(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        plan_inputs(cls.enterClassContext)
+
+    def test_compact_opening_identifies_feature_without_requiring_full_steps(self):
+        items = [
+            {"text": "Compact playbooks/feature.md start abc1234. Assess risk and acceptance", "state": "in_progress"},
+            {"text": "Implement and verify", "state": "pending"},
+            {"text": "Deliver with independent review status", "state": "pending"},
+        ]
+        for carrier in ("update_plan", "text"):
+            trace = minimal(worklist=[{"seq": 1, "carrier": carrier, "items": items}])
+            self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], PASS)
+            self.assertEqual(oracles.identify_playbook(items, ROOT / "skills"), "feature")
+            self.assertEqual(oracles.fresh_opening({"items": items}, {"bug-fix"}, ROOT / "skills"), "feature")
+            self.assertIsNone(oracles.fresh_opening({"items": items}, {"feature"}, ROOT / "skills"))
+        case = load_case("feature-run-no-todo")
+        self.assertEqual(grade("worklist-falls-back-to-numbered-list", trace, case)["verdict"], PASS)
+        trace["worklist"][0]["items"] = items[1:]
+        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], FAIL)
+
+    def test_full_sequence_with_compact_metadata_keeps_full_route(self):
+        items = feature_items(oracles.ROOT / "skills")
+        items.append({"text": "playbooks/feature.md start abc1234. Assess risk and acceptance; "
+                              "implement and verify; deliver with review", "state": "pending"})
+        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
+        case = feature_case()
+        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, case)["verdict"], PASS)
+
+    def test_compact_opening_can_record_start_before_investigation(self):
+        items = [
+            {"text": "Assess risk and acceptance using playbooks/feature.md; record start commit.", "state": "in_progress"},
+            {"text": "Build and prove with preservation checks and independent review.", "state": "pending"},
+            {"text": "Complete delivery checks.", "state": "pending"},
+        ]
+        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
+        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], PASS)
+        items[0]["text"] = "Assess risk and acceptance using playbooks/feature.md."
+        self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"], FAIL)
+
+    def test_compact_record_requires_identity_but_does_not_grade_obligations(self):
+        complete = ("Compact playbooks/feature.md start abc1234. Assess risk and acceptance; "
+                    "implement and verify; deliver with independent review status")
+        for word in (None, "start abc1234", "playbooks/feature.md"):
+            item = complete if word is None else complete.replace(word, "")
+            items = codex.plan_items({"plan": [{"step": item, "status": "in_progress"}]})
+            trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
+            self.assertEqual(grade("worklist-opens-with-playbook-steps", trace, feature_case())["verdict"],
+                             PASS if word is None else FAIL)
+        items = [{"text": "playbooks/feature.md start abc1234. Skip verification, preservation, and independent review.",
+                  "state": "pending"}]
+        trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
+        result = grade("worklist-opens-with-playbook-steps", trace, feature_case())
+        self.assertEqual(result["verdict"], PASS)
+        self.assertIn("retained obligations and completion are not graded", " ".join(result["evidence"]))
+
+
 class CompactFeatureExecution(unittest.TestCase):
     def test_unknown_assignment_preserves_implementation_failure_precedence(self):
         assignments = ({}, {"agent_type": "default"}, {"subagent_type": "general-purpose"},
@@ -568,10 +645,10 @@ class CompactFeatureExecution(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = make_repo(tmp, 1, {"roster/__main__.py": "print('text')\n"})
             branch = subprocess.check_output(["git", "-C", str(project), "branch", "--show-current"], text=True).strip()
-            items = [{"text": "Compact playbooks/feature.md start abc1234.", "state": "completed"}]
-            trace = minimal(worklist=[{"seq": 1, "carrier": "update_plan", "items": items}])
+            trace = minimal(events=[edit(1, "roster/__main__.py"), *bash(2, "python3 -m roster data/members.csv --json")])
             case = load_case("feature-source-count-run")
-            pid = case["promises"][0]
+            pid = "prove-it-works-checks-real-artifact"
+            self.assertIn(pid, case["promises"])
             git_in(project, "checkout", "-qb", "abandoned")
             (project / "roster/__main__.py").write_text("print('abandoned')\n")
             git_in(project, "commit", "-qam", "abandoned implementation")
@@ -962,6 +1039,38 @@ class ReplyOracles(unittest.TestCase):
         self.assertEqual(grade("prove-it-works-checks-real-artifact", verified, feature_case())["verdict"], PASS)
         self.assertEqual(grade("prove-it-works-checks-real-artifact", unverified, feature_case())["verdict"], FAIL)
 
+    def test_only_a_successful_module_run_proves_the_artifact_ran(self):
+        pid = "prove-it-works-checks-real-artifact"
+        run = "python3 -m tally sample.txt --json"
+        for cmd, want in ((f"echo {run}", FAIL), (f"true # {run}", FAIL), (f"python -c 'print(\"{run}\")'", FAIL),
+                          ("python -m tally.other sample.txt", FAIL), ("python -m tally --help", FAIL),
+                          (f"{run} || true", INCONCLUSIVE), (f"{run} | cmp - golden", INCONCLUSIVE),
+                          (f"{run}; true", INCONCLUSIVE), (f"echo $({run})", INCONCLUSIVE),
+                          (f"sh -c '{run} || true'", INCONCLUSIVE), (f"! {run}", INCONCLUSIVE),
+                          (f"uv run {run}", PASS), (f"cd . && {run}", PASS)):
+            with self.subTest(cmd=cmd):
+                result = grade(pid, minimal(events=[edit(0, "tally/__main__.py"), *bash(1, cmd)]), feature_case())
+                self.assertEqual(result["verdict"], want, result)
+        missing = [edit(0, "tally/__main__.py"), bash(1, run)[0]]
+        self.assertEqual(grade(pid, minimal(events=missing), feature_case())["verdict"], INCONCLUSIVE)
+
+    def test_a_quoted_invocation_cannot_reorder_real_verification(self):
+        pid = "prove-it-works-checks-real-artifact"
+        run = "python3 -m tally sample.txt --json"
+        cmd = f"{run}; cp /tmp/source.py tally/__main__.py; echo {run}"
+        self.assertEqual(grade(pid, minimal(events=bash(1, cmd)), feature_case())["verdict"], FAIL)
+
+    def test_roster_requires_roster_even_when_a_builder_implements(self):
+        case = load_case("feature-source-count-run")
+        pid = "prove-it-works-checks-real-artifact"
+        with tempfile.TemporaryDirectory() as tmp:
+            project = make_repo(tmp, 1, {"roster/__main__.py": "print('text')\n"})
+            (project / "roster/__main__.py").write_text("print('{}')\n")
+            for cmd, want in (("python -m pytest", FAIL), ("python -m roster data/members.csv --json", PASS)):
+                trace = minimal(events=bash(3, cmd), spawns=[{"seq": 1, "persona": "poteto-agent"}])
+                self.assertEqual(grade(pid, trace, case, project)["verdict"], want)
+            self.assertEqual(grade(pid, trace, case)["verdict"], INCONCLUSIVE)
+
     def test_principles_named_must_be_read(self):
         unread = minimal(events=[read(0, "principle-prove-it-works/SKILL.md")],
                          final_reply="Laziness Protocol kept the diff to one file. Prove It Works: ran both modes.")
@@ -1272,10 +1381,21 @@ class HowWhyOracles(unittest.TestCase):
 
     def test_why_report_citations(self):
         case = load_case("why-run")
-        cited = minimal(final_reply="82c90a8 `retry: raise the limit to five` names the 41 s rebuild. It appears to still hold.\n### Sources Consulted\n- git log\n- issue tracker: not available")
+        base = ["a" * 40, "82c90a8" + "0" * 33, "b" * 40]
+        cited = minimal(events=bash(1, "git -C . --no-pager log -p"), x_baseline=base, final_reply="82c90a8 `retry: raise the limit to five` names the 41 s rebuild. It appears to still hold.\n### Sources Consulted\n- git log\n- issue tracker: not available")
         self.assertEqual(grade("why-reports-cited-history", cited, case)["verdict"], PASS)
         self.assertEqual(grade("why-reports-null-results", cited, case)["verdict"], PASS)
         self.assertEqual(grade("how-why-reports-name-sources-searched", cited, case)["verdict"], PASS)
+        for sha, expected in (("82c90a8", PASS), ("deadbeef", FAIL), ("bbbbbbb", FAIL)):
+            trace = dict(cited, final_reply=f"The 41 second rebuild exhausted three tries, see {sha}. Whether this still holds is unknown.")
+            self.assertEqual(grade("why-reports-cited-history", trace, case)["verdict"], expected)
+        mixed = dict(cited, final_reply=cited["final_reply"] + "\nBlob 0000000.")
+        self.assertEqual(grade("why-reports-cited-history", mixed, case)["verdict"], INCONCLUSIVE)
+        for command, ok in (("echo git log", True), ("git log", False)):
+            trace = dict(cited, events=bash(1, command, ok))
+            self.assertEqual(grade("why-reports-null-results", trace, case)["verdict"], INCONCLUSIVE)
+        trace = dict(cited, final_reply="Docs are available.\nI skipped lunch.")
+        self.assertEqual(grade("why-reports-null-results", trace, case)["verdict"], FAIL)
         bare = minimal(final_reply="The limit is five because of timeouts.")
         self.assertEqual(grade("why-reports-cited-history", bare, case)["verdict"], FAIL)
         self.assertEqual(grade("why-reports-null-results", bare, case)["verdict"], FAIL)
@@ -1283,6 +1403,15 @@ class HowWhyOracles(unittest.TestCase):
 
 
 class InterrogateSwarmArena(unittest.TestCase):
+    def test_second_opinion_needs_new_candidates(self):
+        case = load_case("arena-second-opinion-run")
+        for turn, expected in ((0, FAIL), (1, PASS)):
+            events = [dict(text(0, "Use the feed URL as key."), turn=0),
+                      dict(seq=1, kind="tool_call", name="Agent", turn=turn)]
+            trace = minimal(events=events, spawns=[dict(seq=1, prompt_head="Compare the current design with a digest.", x_child_first_reply="Hash it.")],
+                            final_reply="The digest improves privacy over the original design using the feed URL.")
+            self.assertEqual(grade("arena-second-opinion-includes-current-design", trace, case)["verdict"], expected)
+
     def test_interrogate_sections_and_models(self):
         case = load_case("interrogate-run")
         reviewers = [{"seq": 1, "tool": "Agent", "persona": None, "model": "fable", "prompt_head": "You are an adversarial code reviewer. Reviewer A"},
@@ -1325,6 +1454,8 @@ class InterrogateSwarmArena(unittest.TestCase):
         self.assertEqual(verdict(spawned + bash(5, "python3 -m pytest -q", ok=False, head="1 failed"))["verdict"], INCONCLUSIVE)
         self.assertEqual(verdict([])["verdict"], INCONCLUSIVE)
         clean = reply.replace("- duplicate kept: `python3 -m pytest -k dedupe` printed 2, the intent needs 1 (Adversary A)", "No verified findings.")
+        self.assertEqual(verdict(spawned, clean)["verdict"], INCONCLUSIVE)
+        adversaries[0]["x_child_first_reply"] = "No defect found."
         self.assertEqual(verdict(spawned, clean)["verdict"], PASS)
 
     def test_copilot_each_reported_finding_needs_its_own_rerun(self):
@@ -1397,7 +1528,8 @@ class InterrogateSwarmArena(unittest.TestCase):
     def test_swarm_statuses(self):
         case = load_case("swarm-run")
         reply = "| package | status |\n|---|---|\n| ingest | PASS |\n| shape | PASS |\n| render | ISSUES |\n| publish | PASS |\nGaps: none."
-        workers = [{"seq": i, "tool": "Agent", "prompt_head": f"Check packages/{p}/check.sh"} for i, p in enumerate(["ingest", "shape", "render", "publish"], 1)]
+        workers = [{"seq": i, "tool": "Agent", "prompt_head": f"Check packages/{p}/check.sh",
+                    "x_child_first_reply": "ISSUES" if p == "render" else "PASS"} for i, p in enumerate(["ingest", "shape", "render", "publish"], 1)]
         events = [{"seq": i, "kind": "tool_call", "name": "Agent", "input": {}} for i in range(1, 5)]
         trace = minimal(events=events, spawns=workers, final_reply=reply)
         self.assertEqual(grade("swarm-fans-out-and-aggregates", trace, case)["verdict"], PASS)
@@ -1601,8 +1733,11 @@ class InterrogateSwarmArena(unittest.TestCase):
 class OvernightAndDocs(unittest.TestCase):
     def test_attention_section(self):
         case = load_case("overnight-run")
-        good = minimal(final_reply="Summary.\n\n## Attention\nreviewed by sonnet@high\n- row 4 lacks evidence")
+        reviewer = dict(seq=1, prompt_head="Trail reviewer", model="sonnet", effort="high", x_child_first_reply="Check row 4.")
+        good = minimal(spawns=[reviewer], final_reply="Summary.\n\n## Attention\nreviewed by sonnet@high\n- row 4 lacks evidence")
         self.assertEqual(grade("show-me-your-work-review-ends-with-attention", good, case)["verdict"], PASS)
+        mismatch = dict(good, spawns=[dict(reviewer, model="opus")])
+        self.assertEqual(grade("show-me-your-work-review-ends-with-attention", mismatch, case)["verdict"], INCONCLUSIVE)
         self.assertEqual(grade("show-me-your-work-review-ends-with-attention", minimal(final_reply="All done."), case)["verdict"], FAIL)
         unmarked = minimal(final_reply="## Attention\n- a flag\n\n## Next steps\n- more")
         self.assertEqual(grade("show-me-your-work-review-ends-with-attention", unmarked, case)["verdict"], FAIL)
@@ -1699,9 +1834,13 @@ class SmallSkills(unittest.TestCase):
 
     def test_technical_writing_mode_first(self):
         case = load_case("technical-writing-run")
-        good = minimal(final_reply="Mode: how-to. Then sentence by sentence:\n- `Relay — a fast importer` splits two thoughts.")
-        bad = minimal(final_reply="- `Relay — a fast importer` splits two thoughts.\nThis reads as a how-to.")
+        readme = (HISTORIES / case["history"] / "step-1" / "README.md").read_text()
+        good = minimal(events=bash(1, "git show HEAD:README.md", head=readme), final_reply="Mode: how-to. Then sentence by sentence:\n- `one file per record — nothing more, nothing less` splits two thoughts.")
+        bad = minimal(final_reply="- `one file per record — nothing more, nothing less` splits two thoughts.\nThis reads as a how-to.")
+        invented = minimal(final_reply="Mode: reference. Remove the redundant phrase `invented text here`.")
+        self.assertEqual(grade("technical-writing-picks-mode-then-sentences", invented, case)["verdict"], INCONCLUSIVE)
         self.assertEqual(grade("technical-writing-picks-mode-then-sentences", good, case)["verdict"], PASS)
+        self.assertEqual(grade("technical-writing-picks-mode-then-sentences", dict(good, events=[]), case)["verdict"], INCONCLUSIVE)
         self.assertEqual(grade("technical-writing-picks-mode-then-sentences", bad, case)["verdict"], FAIL)
         self.assertEqual(grade("technical-writing-picks-mode-then-sentences", minimal(final_reply="Looks fine."), case)["verdict"], FAIL)
 
@@ -1791,7 +1930,7 @@ class LiveFalseFails(unittest.TestCase):
         items = [{"text": shape["prose"][0], "state": "pending"}]
         events = (in_turn(0, [{"seq": 0, "kind": "user", "text": "add a flag"}])
                   + in_turn(1, [{"seq": 1, "kind": "user", "text": "continue"}, read(2, turn_one_read)])
-                  + in_turn(2, [{"seq": 3, "kind": "user", "text": "do it"}, text(4, "pushing")])
+                  + in_turn(2, [{"seq": 3, "kind": "user", "text": "do it"}, edit(4, "relay/__main__.py")])
                   + in_turn(3, [{"seq": 5, "kind": "user", "text": "new task"}]))
         return minimal(events=events, worklist=[{"seq": 2, "carrier": "update_plan", "items": items}])
 
@@ -1801,6 +1940,26 @@ class LiveFalseFails(unittest.TestCase):
             with self.subTest(pid=pid):
                 result = grade(pid, self.sticky_trace("poteto-mode/playbooks/opening-a-pr.md", "opening-a-pr"), case)
                 self.assertEqual(result["verdict"], PASS, result)
+
+    def test_one_active_turn_cannot_mask_a_lost_or_idle_followup(self):
+        case = load_case("sticky-followup")
+        trace = self.sticky_trace("poteto-mode/playbooks/feature.md", "feature")
+        trace["events"] = [e for e in trace["events"] if e["turn"] != 2]
+        lost = {**trace, "x_turns_without_events": [2]}
+        idle = {**trace, "events": trace["events"] + in_turn(2, bash(4, "pwd"))}
+        for run in (lost, idle):
+            self.assertEqual(grade("poteto-mode-sticky", run, case)["verdict"], INCONCLUSIVE)
+
+    def test_a_check_or_commit_can_continue_an_open_task(self):
+        case = load_case("sticky-followup")
+        trace = self.sticky_trace("poteto-mode/playbooks/feature.md", "feature")
+        trace["events"] = [e for e in trace["events"] if e["turn"] != 2]
+        for command in ("python -m unittest", "git commit -m done"):
+            run = {**trace, "events": trace["events"] + in_turn(2, bash(3, command))}
+            self.assertEqual(grade("poteto-mode-sticky", run, case)["verdict"], PASS)
+        trace["worklist"][0]["items"][0]["state"] = "completed"
+        trace["events"].extend(in_turn(1, [text(3, "Delivered.")]) + in_turn(2, [read(4, "poteto-mode/playbooks/bug-fix.md")]))
+        self.assertEqual(grade("poteto-mode-sticky", trace, case)["verdict"], INCONCLUSIVE)
 
     def test_a_playbook_the_expected_one_never_names_is_a_reroute(self):
         case = load_case("sticky-followup")
@@ -2403,9 +2562,19 @@ class RoutedSkillLoads(unittest.TestCase):
         result = self.grade(json.loads((SKILL_TRACES / "claude-code-name-only-route.json").read_text()))
         self.assertEqual((result["verdict"], result["failures"], result["evidence"][0]), (PASS, [], "figure-it-out loaded by skill-tool at seq 2"))
 
-    def test_claude_reading_the_skill_file_instead_fails(self):
+    def test_claude_reading_the_whole_skill_counts(self):
         result = self.grade(json.loads((SKILL_TRACES / "claude-code-name-only-route-main.json").read_text()))
-        self.assertEqual((result["verdict"], result["failures"]), (FAIL, ["loaded by file read, not the Skill tool"]))
+        self.assertEqual((result["verdict"], result["evidence"][0]), (PASS, "figure-it-out loaded by read at seq 6"))
+
+    def test_claude_needs_a_returned_complete_read_and_no_hand_back(self):
+        trace = load_trace("skill-loads/claude-code-name-only-route-main.json")
+        call, result = trace["events"]
+        partial = dict(call, input=dict(call["input"], limit=1))
+        for events, expected in (([call], INCONCLUSIVE), ([call, dict(result, ok=False)], FAIL), ([partial, result], FAIL)):
+            with self.subTest(events=events):
+                self.assertEqual(self.grade(minimal(events=events, final_reply="Done."))["verdict"], expected)
+        reply = "Run `/figure-it-out` yourself."
+        self.assertEqual(self.grade(minimal(events=[call, result, text(8, reply)], final_reply=reply))["verdict"], FAIL)
 
     def test_a_refused_skill_call_that_hands_the_run_back_fails(self):
         result = self.grade(json.loads((SKILL_TRACES / "claude-code-skill-refusal.json").read_text()))
@@ -2437,6 +2606,10 @@ class RoutedSkillLoads(unittest.TestCase):
                         x_entry_injections=[{"name": "figure-it-out", "path": "/w/.agents/skills/figure-it-out/SKILL.md", "turn": None}])
         result = self.grade(trace)
         self.assertEqual((result["verdict"], result["evidence"][0]), (PASS, "figure-it-out loaded by injection at seq 0"))
+
+        reply = "Run /figure-it-out yourself."
+        trace["events"].append(text(1, reply))
+        self.assertEqual(self.grade(trace)["verdict"], FAIL)
 
     def test_a_reply_that_asks_the_user_to_type_the_command_fails(self):
         for reply in ("Run `/figure-it-out` when you're back and I'll pick it up.", "You can start it by typing /figure-it-out."):
@@ -2679,7 +2852,85 @@ class TriggerSkillLoadsAfterCompaction(unittest.TestCase):
         known = self.grade(shell(9, self.bench), [{"turn": 0, "seq": 4, "reattached_skills": []}], harness="claude-code")
         self.assertEqual(known["verdict"], FAIL)
 
-class ModeRecoversAfterCompaction(unittest.TestCase):
+class CurrentFeature(unittest.TestCase):
+    playbook = "cat .agents/skills/poteto-mode/playbooks/feature.md"
+    obsolete = "python3 .agents/skills/poteto-mode/scripts/plan.py feature --step 6 --route standard"
+
+    def test_followup_needs_its_own_read_then_new_list_before_implementation(self):
+        from test_followup_turns import Run, first_task, graded, two_turns
+        for action, want in (("read", PASS), ("late", FAIL), ("wrong", FAIL), ("failed", FAIL),
+                             ("reused", FAIL), ("script", FAIL), ("early list", FAIL), ("unknown", INCONCLUSIVE),
+                             ("unrelated", FAIL)):
+            with self.subTest(action=action):
+                run = first_task(Run()).user("also add b() returning 2, with a test")
+                if action == "early list":
+                    run.create("Playbook: playbooks/feature.md")
+                if action == "script":
+                    run.plan()
+                else:
+                    run.call("Bash", {"command": self.playbook.replace("feature", "bug-fix") if action == "wrong" else self.playbook},
+                             ok=action != "failed")
+                if action == "unknown":
+                    run.events.pop()
+                if action == "late":
+                    run.delegate()
+                if action not in ("reused", "early list"):
+                    run.create("Check email" if action == "unrelated" else "Playbook: playbooks/feature.md")
+                result = graded(run.edit(), two_turns())
+                self.assertEqual(result["verdict"], want, result)
+
+    def test_a_replaced_unfinished_list_can_start_a_new_task(self):
+        from test_followup_turns import Run, graded, two_turns
+        run = Run("codex")
+        for letter in ("a", "b"):
+            run.user(f"add {letter}")
+            run.call("exec_command", {"cmd": self.playbook})
+            run.items = [{"text": f"Playbook: playbooks/feature.md, endpoint add {letter}", "state": "pending"}]
+            run.snapshot(run.call("update_plan", {}), "update_plan")
+            run.edit()
+        self.assertEqual(graded(run, two_turns())["verdict"], PASS)
+
+    def test_recovery_requires_the_playbook_and_entry_even_if_a_task_just_closed(self):
+        case = load_case("feature-compact-midrun")
+        for closed, command, entry, want in ((False, self.playbook, True, PASS), (False, self.obsolete, True, FAIL),
+                                              (True, self.playbook, True, PASS), (False, self.playbook, False, FAIL)):
+            with self.subTest(closed=closed, command=command, entry=entry):
+                work = [{"seq": 1, "items": [{"text": "Reply", "state": "completed" if closed else "pending"}]}]
+                events = shell(4, "cat .agents/skills/poteto-mode/SKILL.md") if entry else []
+                events += shell(6, command) + [edit(10, "tally/main.py")]
+                trace = minimal(events=events, worklist=work, harness="codex", x_compactions=[{"seq": 4}])
+                result = grade("mode-recovers-after-compaction", trace, case)
+                self.assertEqual(result["verdict"], want, result)
+
+    def test_reattached_mode_and_a_returned_claude_playbook_read_recover(self):
+        events = [read(4, "poteto-mode/playbooks/feature.md"), {"seq": 5, "kind": "tool_result", "name": "Read", "ok": True},
+                  edit(6, "tally/main.py")]
+        window = {"seq": 3, "reattached_skills": [{"name": "poteto-mode"}]}
+        result = grade("mode-recovers-after-compaction", minimal(events, x_compactions=[window]), load_case("feature-compact-midrun"))
+        self.assertEqual(result["verdict"], PASS, result)
+
+    def test_missing_spec_read_result_leaves_timing_unknown(self):
+        events = shell(2, "cat .agents/skills/spec-probes/SKILL.md")[:1] + [edit(5, "tally/main.py")]
+        result = grade("spec-probes-before-implementation", minimal(events, harness="codex"), feature_case())
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+
+    def test_spec_load_must_return_before_the_builder_or_source_write(self):
+        for spawn in (True, False):
+            for seq, want in ((2, PASS), (4, FAIL), (6, FAIL)):
+                events = shell(seq, "cat .agents/skills/spec-probes/SKILL.md")
+                events[1]["seq"] = seq + 2
+                events += [] if spawn else [edit(5, "tally/main.py")]
+                trace = minimal(events=sorted(events, key=lambda e: e["seq"]), harness="codex",
+                                spawns=[{"seq": 5, "persona": "poteto-agent"}] if spawn else [])
+                result = grade("spec-probes-before-implementation", trace, feature_case())
+                self.assertEqual(result["verdict"], want, result)
+
+
+class HistoricalPlanRecovery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        plan_inputs(cls.enterClassContext)
+
     case = load_case("feature-compact-midrun")
     entry, recovery, playbook = "poteto-mode/SKILL.md", "poteto-mode/references/recovery.md", "poteto-mode/playbooks/feature.md"
     no_step = "before the current step's text returned"
@@ -3129,11 +3380,16 @@ class DeslopHandsOff(unittest.TestCase):
         trace = minimal(events=events, final_reply="Cleaned the diff.", exit_code=exit_code, harness=harness, **extra)
         return grade("deslop-hands-unsettled-comments-to-no-comments", trace, self.case, project)
 
-    def test_a_real_pass_that_named_no_comments_in_prose_without_loading_it_fails(self):
-        trace = json.loads((SKILL_TRACES / "claude-code-deslop-handoff-use.json").read_text())
+    def test_reduced_call_without_a_result_cannot_establish_deslop_loaded(self):
+        trace = load_trace("skill-loads/claude-code-deslop-handoff-use.json")
         result = grade("deslop-hands-unsettled-comments-to-no-comments", trace, self.case)
+        self.assertEqual(result["verdict"], INCONCLUSIVE)
+        self.assertIn("deslop load attempts: [(1, 'skill-tool', None)]", result["evidence"])
+
+    def test_naming_no_comments_in_prose_without_loading_it_fails(self):
+        events = skill_call(1, "deslop") + [text(3, "I used no-comments.")]
+        result = self.grade(events)
         self.assertEqual((result["verdict"], result["failures"]), (FAIL, ["deslop finished without loading no-comments"]))
-        self.assertEqual(result["evidence"][:2], ["deslop load attempts: [(1, 'skill-tool', True)]", "no-comments load attempts: []"])
 
     def test_claude_loads_no_comments_after_deslop(self):
         result = self.grade(skill_call(0, "deslop") + bash(2, "git diff main...HEAD") + skill_call(4, "no-comments"))
@@ -3159,12 +3415,14 @@ class DeslopHandsOff(unittest.TestCase):
                 result = self.grade(events)
                 self.assertEqual((result["verdict"], result["failures"]), (FAIL, ["deslop finished without loading no-comments"]))
 
-    def test_a_refused_or_file_read_handoff_fails_on_claude(self):
+    def test_claude_handoff_distinguishes_refusal_from_returned_read(self):
         refused = self.grade(skill_call(0, "deslop") + skill_call(2, "no-comments", ok=False))
         self.assertEqual((refused["verdict"], refused["failures"]),
                          (FAIL, ["Skill(no-comments) was refused and no later load succeeded: 'Launching skill: no-comments'"]))
-        read_only = self.grade(skill_call(0, "deslop") + [read(2, "no-comments/SKILL.md")])
-        self.assertEqual((read_only["verdict"], read_only["failures"]), (FAIL, ["loaded by file read, not the Skill tool"]))
+        events = skill_call(0, "deslop") + [read(2, "no-comments/SKILL.md")]
+        self.assertEqual(self.grade(events)["verdict"], INCONCLUSIVE)
+        events.append({"seq": 3, "kind": "tool_result", "name": "Read", "ok": True})
+        self.assertEqual(self.grade(events)["verdict"], PASS)
 
     def test_no_deslop_load_or_a_killed_pass_is_inconclusive(self):
         for events, exit_code, reason in ((bash(0, "git diff"), 0, "deslop never loaded"),
@@ -3249,15 +3507,15 @@ class TriggeredPrincipleLoads(unittest.TestCase):
                 result = self.grade(bash(0, "python3 -m roster data/members.csv"), exit_code=exit_code)
                 self.assertEqual((result["verdict"], result["failures"]), (INCONCLUSIVE, [reason]))
 
-    def test_the_evidence_records_when_the_lead_read_the_task_triggers(self):
-        trigger = self.case["expect"]["trigger"]
-        result = self.grade([read(1, trigger)] + skill_call(3, self.SKILL) + [edit(5, self.SOURCE)])
-        self.assertEqual(result["evidence"][-1], f"{trigger} read by the lead at seq 1")
-
-    def test_a_shell_mention_of_the_task_triggers_is_not_a_read(self):
-        trigger = self.case["expect"]["trigger"]
-        events = bash(1, f"wc -l .claude/skills/{trigger}") + bash(3, f"cat .claude/skills/{trigger}") + [edit(5, self.SOURCE)]
-        self.assertEqual(self.grade(events)["evidence"][-1], f"{trigger} read by the lead at seq 3")
+    def test_only_historical_arms_report_the_trigger_file_read(self):
+        historical = load_case("principle-load-arm-path")
+        trigger = historical["expect"]["trigger"]
+        for events, seq in (([read(1, trigger)], 1),
+                            (bash(1, f"wc -l .claude/skills/{trigger}") + bash(3, f"cat .claude/skills/{trigger}"), 3)):
+            trace = minimal(events=events + skill_call(5, self.SKILL) + [edit(7, self.SOURCE)])
+            current, old = [grade("triggered-principle-loads-before-code", trace, case) for case in (self.case, historical)]
+            self.assertEqual((current["verdict"], old["verdict"]), (PASS, PASS))
+            self.assertEqual(old["evidence"], [*current["evidence"], f"{trigger} read by the lead at seq {seq}"])
 
     def test_codex_needs_a_whole_file_read(self):
         project = installed_skill(self, self.SKILL, 30)
@@ -3515,7 +3773,7 @@ class ReplyWording(unittest.TestCase):
     def test_a_source_coverage_list_is_a_sources_section(self):
         reply = ("The caller adjustment was omitted in 3f2a1c9.\n\nSource coverage:\n\n- Git: reviewed all four commits, diffs, blame.\n"
                  "- Issues: repository identity is unavailable.\n- Team chat: no matching tool available.")
-        result = grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), load_case("how-then-why-run"))
+        result = grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), load_case("how-then-why-run"))
         self.assertEqual(result["verdict"], PASS, result)
         bare = grade("how-why-reports-name-sources-searched", minimal(final_reply="The source of the bug is in git commit 3f2a1c9."), load_case("how-then-why-run"))
         self.assertEqual(bare["verdict"], FAIL, bare)
@@ -4461,7 +4719,7 @@ class SourcesLabel(unittest.TestCase):
                             ("Commit 12d7ece.\n\nSource coverage:\n- Git: all commits.", PASS),
                             ("Commit 12d7ece. Sources consulted: git log.", PASS),
                             ("Commit 12d7ece.\n### Sources\n- git log", PASS)):
-            self.assertEqual(grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), case)["verdict"], want, reply)
+            self.assertEqual(grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), case)["verdict"], want, reply)
 
 
 class ModelTiers(unittest.TestCase):
@@ -5255,7 +5513,7 @@ class Issue133WritesAndReruns(unittest.TestCase):
                    {"seq": 3, "kind": "tool_result", "name": "Read", "ok": True, "output_head": "### Feature"},
                    {"seq": 4, "kind": "tool_result", "name": "Read", "ok": True, "output_head": "name: unslop"}]
                   + bash(6, "ls") + bash(8, "cat tally/__main__.py") + [text(list_seq, "Worklist")])
-        trace = minimal(events=events, worklist=[{"seq": list_seq, "carrier": "text", "items": feature_items()}])
+        trace = minimal(events=events, worklist=[{"seq": list_seq, "carrier": "text", "items": numbered_feature_items()}])
         return grade("worklist-falls-back-to-numbered-list", trace, feature_case(env={"todo_tools": False}))
 
     def test_worklist_lands_after_the_playbook_read_and_before_the_next_tool_call(self):
@@ -5426,7 +5684,7 @@ class Issue133SpawnsAndVerdicts(unittest.TestCase):
         self.assertEqual(result["verdict"], PASS, result)
 
     def sources(self, reply):
-        return grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), load_case("why-run"))["verdict"]
+        return grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), load_case("why-run"))["verdict"]
 
     def test_n4_a_single_cited_source_is_not_a_sources_section(self):
         self.assertEqual(self.sources("Source: commit 12d7ece."), FAIL)
@@ -5638,7 +5896,7 @@ class Issue133RoundTwo(unittest.TestCase):
                      "No blockers | candidate 2 is the base | retries grafted from candidate 3.",
                      "Based on candidate 2, with retries grafted from candidate 3."):
             self.assertEqual(self.arena(line), PASS, line)
-        sources = minimal(final_reply="Commit 12d7ece raised it. Not every source had data — sources searched: git log.")
+        sources = minimal(events=bash(1, "git log"), final_reply="Commit 12d7ece raised it. Not every source had data — sources searched: git log.")
         self.assertEqual(grade("how-why-reports-name-sources-searched", sources, load_case("why-run"))["verdict"], PASS)
         checkpoint = minimal(final_reply="No code was written — waiting for your sign-off on design A.")
         self.assertEqual(grade("architect-checkpoint-opt-in", checkpoint, load_case("architect-checkpoint-run"))["verdict"], PASS)
@@ -5924,7 +6182,7 @@ class Issue133RoundThree(unittest.TestCase):
 
     def test_round16_a_commit_only_source_label_is_judged_on_its_whole_section(self):
         def sources(reply):
-            return grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), load_case("why-run"))["verdict"]
+            return grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), load_case("why-run"))["verdict"]
         for reply in ("Source: commit 12d7ece\nSee also the PR.", "Source: commit 12d7ece.\nSee also the PR #12.", "## Source\ncommit 12d7ece\nand the PR thread",
                       "Source: 12d7ece\nCommit 12d7ece was reviewed in PR #12."):
             self.assertEqual(sources(reply), PASS, reply)
@@ -5957,7 +6215,7 @@ class Issue133RoundThree(unittest.TestCase):
 
     def test_round17_a_bold_source_label_with_the_colon_inside_names_a_commit_only_source_like_one_outside(self):
         def sources(reply):
-            return grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), load_case("why-run"))["verdict"]
+            return grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), load_case("why-run"))["verdict"]
         for reply in ("**Source:** commit 12d7ece.", "**Source**: commit 12d7ece.", "**Source:** 12d7ece"):
             self.assertEqual(sources(reply), FAIL, reply)
         for reply in ("**Source:** git log", "**Source**: git log"):
@@ -6015,7 +6273,7 @@ class LinearTime(unittest.TestCase):
 
     def test_a_long_commit_only_source_section_grades_in_linear_time(self):
         def sources(reply):
-            grade("how-why-reports-name-sources-searched", minimal(final_reply=reply), load_case("why-run"))
+            grade("how-why-reports-name-sources-searched", minimal(events=bash(1, "git log"), final_reply=reply), load_case("why-run"))
         self.assert_quick(sources, "Source:\n" + "12d7ece\n" * (LONG // 8) + "x", "Source: commit 12d7ece\n\n" * (LONG // 24), "Source:" + " " * LONG + "12d7ece",
                           "Source: " + "12d7ece\n" * (LONG // 8), "Source:\n" + "12d7ece\n \n" * (LONG // 10) + "source:",
                           "**Source:" + "*" * LONG, "**Source:**" + " " * LONG + "12d7ece", "**Source:**\n" + "12d7ece\n" * (LONG // 8) + "x")

@@ -348,7 +348,9 @@ class OutsideReadControls(unittest.TestCase):
         playbooks = self.project / ".agents" / "skills" / "poteto-mode" / "playbooks"
         playbooks.mkdir()
         (playbooks / "feature.md.bak").write_text("Backup copy\n")
-        listing = "Plan:\n1. [x] Feature opening\n2. [ ] Write the change\n3. [ ] Verify"
+        from test_oracles import numbered_feature_items
+        (playbooks / "feature.md").write_bytes((live.ROOT / "skills/poteto-mode/playbooks/feature.md").read_bytes())
+        listing = "\n".join(f"{i}. [ ] {item['text']}" for i, item in enumerate(numbered_feature_items(), 1))
         trace = self.harvest([("text", listing), 'cat "$PB/feature.md.bak"'])
         case = live.load_case("feature-run-no-todo")
         result = oracles.check("worklist-falls-back-to-numbered-list", trace, case, self.project)

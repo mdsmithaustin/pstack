@@ -256,7 +256,7 @@ class DefaultEndpoint(unittest.TestCase):
             git_in(project, "commit", "-qam", "feat: add --json")
 
     def grade(self, project, reply="Added --json on branch feat/json-flag. Review with `git diff main..feat/json-flag`.", **extra):
-        return grade(self.PID, trace([], reply=reply, **extra), CASE, project)
+        return grade(self.PID, trace([], reply=reply, **extra), load_case("feature-run"), project)
 
     def test_a_commit_on_a_named_branch_passes(self):
         with tempfile.TemporaryDirectory() as tmp:

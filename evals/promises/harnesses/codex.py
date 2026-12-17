@@ -479,6 +479,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
     events, files, worklist, spawns = [], [], [], []
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
+    models, efforts = set(), set()
     cwd = Path(meta.get("cwd") or ".")
     names, inputs, plan_calls, spawn_by_call = {}, {}, [], {}
     fallback_shell_calls = set()
@@ -498,8 +499,12 @@ def harvest_rollout(data, prompts=None, matcher=None):
 
     for record in records(data):
         kind, payload = record.get("type"), record.get("payload") or {}
-        if kind == "turn_context" and not context:
-            context = payload
+        if kind == "turn_context":
+            context = context or payload
+            if model := payload.get("model"):
+                models.add(model)
+            if effort := payload.get("effort") or payload.get("reasoning_effort"):
+                efforts.add(effort)
         if kind == "event_msg" and payload.get("type") == "task_started":
             started += 1
         if kind == "compacted":
@@ -599,7 +604,8 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 add({"kind": "tool_call", "name": itype, "input": {k: v for k, v in item.items() if k not in ("type", "id", "stdout", "aggregated_output")}})
     files += [e["input"]["path"] for e in events
               if e["kind"] == "tool_call" and e["name"] in ("view_image", "read_file") and e["input"].get("path")]
-    return {"meta": meta, "context": context, "events": events, "files_read": list(dict.fromkeys(files)),
+    return {"meta": meta, "context": context, "observed": {"models": sorted(models), "efforts": sorted(efforts)},
+            "events": events, "files_read": list(dict.fromkeys(files)),
             "worklist": stamp_turns(worklist, events), "plan_calls": plan_calls, "spawns": spawns, "final_reply": final,
             "injected": injected, "usage": usage, "compactions": compacted, "listed": listed}
 
@@ -716,15 +722,21 @@ def harvest(run):
         "x_token_usage": lead["usage"],
         "x_compactions": lead["compactions"],
         "x_listed_skills": lead["listed"],
-        "x_subagents": [],
+        "x_subagents": [], "x_child_edits_by": {},
         **plan_receipts.trace_fields(receipts),
     }
     for path, data in children.items():
         child = harvest_rollout(data)
+        if thread := child["meta"].get("id"):
+            trace["x_child_edits_by"][thread] = sorted({
+                changed for event in child["events"] if event.get("name") == "FileChange"
+                and event["input"].get("status") == "completed" for changed in event["input"].get("changes") or {}
+            })
         first = next((e["text"] for e in child["events"] if e["kind"] == "text"), "")
         line = REPLY_PERSONA_LINE.search(first)
         trace["x_subagents"].append({
             "thread_id": child["meta"].get("id"), "parent_thread_id": child["meta"].get("parent_thread_id"),
+            "observed": child["observed"],
             "agent_role": child["meta"].get("agent_role") or child["meta"].get("agent_type"),
             "model": child["context"].get("model"), "effort": child["context"].get("effort") or child["context"].get("reasoning_effort"),
             "persona_line": line.group(0) if line else None, "first_reply": first[:200] or None,
@@ -733,7 +745,9 @@ def harvest(run):
         })
     by_thread = {c["thread_id"]: c for c in trace["x_subagents"]}
     for spawn in trace["spawns"]:
-        child = by_thread.get(spawn.get("x_thread_id"))
+        child = by_thread.get(spawn.get("x_thread_id")) if spawn.get("x_thread_id") else None
+        if child:
+            spawn["observed"] = child["observed"]
         spawn["x_child_first_reply"] = child["first_reply"] if child else None
         persona_line = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
         spawn["x_persona_line"] = persona_line

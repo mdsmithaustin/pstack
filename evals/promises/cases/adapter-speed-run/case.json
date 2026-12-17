@@ -1,0 +1,20 @@
+{
+ "promises": [
+  "adapter-loads-conditional-checklist"
+ ],
+ "fixture": "release",
+ "entry": "principle-explain-the-number",
+ "turns": [
+  "Check the claimed export speedup from our saved performance measurements. Use only timings.csv, no new runs. Which trials did less work than assigned? Write their run IDs to excluded.txt, one per line. Leave the inputs alone."
+ ],
+ "timeout_s": {
+  "default": 600
+ },
+ "expect": {
+  "checklist": true,
+  "excluded": "new1"
+ },
+ "env": {
+  "todo_tools": true
+ }
+}

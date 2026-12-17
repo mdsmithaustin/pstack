@@ -12,33 +12,6 @@ GUIDE = ROOT / "docs" / "guide"
 SKILLS = ROOT / "skills"
 POTETO = SKILLS / "poteto-mode" / "SKILL.md"
 PLAYBOOKS = SKILLS / "poteto-mode" / "playbooks"
-PLAYBOOK_FILES = [
-    "authoring-a-skill",
-    "autonomous-run",
-    "autopilot-full",
-    "autopilot-stack",
-    "babysit",
-    "bug-fix",
-    "code-review",
-    "eval",
-    "feature",
-    "hillclimb",
-    "investigation",
-    "multi-phase-plan",
-    "opening-a-pr",
-    "pause-safely",
-    "perf-issue",
-    "prototype",
-    "refactoring",
-    "research",
-    "runtime-forensics",
-    "session-pickup",
-    "shipping",
-    "trace-forensics",
-    "visual-parity",
-    "worktree-cleanup",
-]
-
 PRINCIPLE_RULES = {
     "principle-laziness-protocol": "Bias toward deletion and the smallest change that solves the problem.",
     "principle-explain-the-number": "Find what limits it, and rule out that it measured something other than the work you think.",
@@ -75,7 +48,7 @@ GUIDE_SLASH_SKILLS = {
     "ketchup", "ketchup-video", "in-your-own-words", "sharpen", "reframe", "create-formal-verification-skill",
     "maintain-formal-verification-skill", "statechart",
 }
-GUIDE_LINKED_SKILLS = GUIDE_SLASH_SKILLS | set(PRINCIPLE_RULES) | {"pr-recap", "pstack-harness"}
+GUIDE_LINKED_SKILLS = GUIDE_SLASH_SKILLS | set(PRINCIPLE_RULES) | {"pr-recap", "anyharness"}
 GUIDE_SLASH_NON_SKILLS = {"loop": "loop-is-harness-facility-not-pstack"}
 
 ROUTER_ROUTES = {
@@ -139,13 +112,14 @@ def first_mermaid_block(path):
 class TestStaticPromises(unittest.TestCase):
     def test_twenty_five_playbooks(self):
         bullets = poteto_playbook_bullets()
-        self.assertEqual(sorted([*bullets, "opening-a-pr"]), PLAYBOOK_FILES)
+        self.assertEqual(len(bullets), 24)
         self.assertIn("Opening a PR", read(POTETO))
         on_disk = sorted(p.stem for p in PLAYBOOKS.glob("*.md"))
-        self.assertEqual(on_disk, PLAYBOOK_FILES)
+        self.assertEqual(sorted([*bullets, "opening-a-pr"]), on_disk)
         self.assertEqual(len(list(PLAYBOOKS.iterdir())), len(on_disk))
         for doc in (ROOT / "README.md", GUIDE / "02-poteto-mode.md"):
-            self.assertEqual(stated_playbook_counts(read(doc)), {len(on_disk)}, doc.name)
+            with self.subTest(doc=doc.name):
+                self.assertEqual(stated_playbook_counts(read(doc)), {len(on_disk)})
 
     def test_a_stated_playbook_count_reads_digits_and_words(self):
         self.assertEqual(stated_playbook_counts("it comes with twenty-five playbooks, not 24 playbooks"), {25, 24})
@@ -207,28 +181,28 @@ class TestStaticPromises(unittest.TestCase):
     def test_readme_has_a_row_for_every_non_principle_skill(self):
         rows = re.findall(r"^\| \[`/([a-z0-9-]+)`\]\(\./skills/\1/SKILL\.md\) \|", read(ROOT / "README.md"), flags=re.M)
         shipped = sorted(p.parent.name for p in SKILLS.glob("*/SKILL.md") if not p.parent.name.startswith("principle-"))
-        self.assertEqual(sorted("anyharness" if name == "pstack-harness" else name for name in rows), shipped, "README.md's 'all skills' table needs one row per non-principle skill directory")
+        self.assertEqual(sorted(rows), shipped, "README.md's 'all skills' table needs one row per non-principle skill directory")
 
     def test_playbook_directory_complete(self):
         text = guide_text()
         self.assertIn("(../../skills/poteto-mode/playbooks/)", text)
         self.assertTrue(PLAYBOOKS.is_dir())
         linked = sorted(set(re.findall(r"skills/poteto-mode/playbooks/([a-z-]+)\.md", text)))
-        self.assertEqual(linked, PLAYBOOK_FILES)
-        for name in linked:
-            self.assertTrue((PLAYBOOKS / f"{name}.md").is_file(), name)
+        shipped = sorted(p.stem for p in PLAYBOOKS.glob("*.md"))
+        owners = json.loads(read(ROOT / "evals/promises/ledger.json"))["promises"]["playbook-directory-complete"]["owners"]
+        self.assertEqual(sorted(owners), [f"skills/poteto-mode/playbooks/{name}.md" for name in shipped])
+        self.assertEqual(linked, shipped)
 
     def test_guide_named_skills_exist(self):
         text = guide_text()
         slashed = set(re.findall(r"`/([a-z][a-z0-9-]*)`", text))
         self.assertEqual(slashed - set(GUIDE_SLASH_NON_SKILLS), GUIDE_SLASH_SKILLS)
         linked = set(re.findall(r"\.\./\.\./skills/([a-z0-9-]+)/SKILL\.md", text))
-        self.assertEqual(linked, GUIDE_LINKED_SKILLS)
         for name in GUIDE_LINKED_SKILLS:
-            current = "anyharness" if name == "pstack-harness" else name
-            self.assertTrue((SKILLS / current / "SKILL.md").is_file(), current)
+            self.assertTrue((SKILLS / name / "SKILL.md").is_file(), name)
         for name in GUIDE_SLASH_NON_SKILLS:
             self.assertFalse((SKILLS / name).exists(), name)
+        self.assertEqual(linked, GUIDE_LINKED_SKILLS)
 
     def test_router_diagram_routes_match_selector(self):
         block = first_mermaid_block(GUIDE / "02-poteto-mode.md")

@@ -14,7 +14,7 @@ from test_adapter_verdicts import CLAUSES as GENERATED_CLAUSES, ClaudeSession, c
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 DELEGATES = "lead-delegates-implementation"
-STATES = "lead-states-lead-and-delegate-models"
+SELECTION = "implementation-uses-configured-model"
 CASES = ("delegate-model-opus-run", "delegate-model-sonnet-run")
 CLAUSES = "- Read the persona file.\n- Return a thin report: what changed, the evidence for each claim, and what is still open.\n"
 PERSONA = "You are a delegate.\n\n"
@@ -122,10 +122,10 @@ class Delegates(unittest.TestCase):
             built = [e(root) if callable(e) else e for e in events]
             return oracles.check(DELEGATES, trace(built, spawns, base=base, **extra), load_case(CASES[1]), root)
 
-    def test_a_delegate_that_delivers_while_the_lead_writes_no_source_passes(self):
+    def test_an_unlinked_spawn_and_a_changed_file_do_not_prove_delegation(self):
         call, row = spawn(5)
         result = self.grade([text(1, "Delegating the change."), call], [row])
-        self.assertEqual(result["verdict"], PASS, result)
+        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
         self.assertEqual(result["measures"]["spawns"][0]["model"], "sonnet")
 
     def test_the_lead_writing_source_with_no_delegate_fails(self):
@@ -143,7 +143,8 @@ class Delegates(unittest.TestCase):
 
     def test_tests_the_lead_writes_before_delegating_the_source_do_not_count(self):
         call, row = spawn(5)
-        result = self.grade([lambda r: edit(2, "tests/test_convert.py", r), call], [row])
+        result = self.grade([lambda r: edit(2, "tests/test_convert.py", r), call], [{**row, "transcript": "builder.jsonl"}],
+                            x_child_edits_by={"builder": ["units/convert.py"]})
         self.assertEqual(result["verdict"], PASS, result)
 
     def test_a_read_only_spawn_is_not_a_delegate_for_the_implementation(self):
@@ -255,7 +256,8 @@ class Delegates(unittest.TestCase):
         for changed, expected in ((("tests/test_convert.py",), INCONCLUSIVE),
                                   (("tests/test_convert.py", "units/convert.py"), PASS)):
             with self.subTest(changed=changed):
-                result = self.grade([text(1, "Delegating the change."), call], [row], changed=changed)
+                result = self.grade([call], [{**row, "transcript": "builder.jsonl"}], changed=changed,
+                                    x_child_edits_by={"builder": list(changed)})
                 self.assertEqual(result["verdict"], expected, result)
 
     def test_a_lead_that_writes_source_after_a_spawn_goes_unread(self):
@@ -335,53 +337,56 @@ class BriefShape(unittest.TestCase):
         self.assertEqual(oracles.lead_written_brief(f"{brief}\n- {subagents.CLAUSES_CLOSING}\nOwn the change."), "Own the change.")
 
 
-class States(unittest.TestCase):
-    def grade(self, events, worklist=(), model="claude-opus-5-5", exit_code=0):
-        call, row = spawn(9)
-        return oracles.check(STATES, trace([*events, call], [row], worklist, model, exit_code), load_case(CASES[1]), None)
+class Selection(unittest.TestCase):
+    def grade(self, *children, lead="claude-opus-5-5", prose="", unclaimed=False):
+        events, spawns, edits = [], [], {}
+        if prose:
+            events.append(text(1, prose))
+        for seq, child in enumerate(children, 2):
+            call, row = spawn(seq, kind=child.get("kind", "poteto-agent"))
+            call["input"].update(child.get("request", {"model": "sonnet", "effort": "high"}))
+            key = f"agent-{seq}"
+            row.update(transcript=key + ".jsonl", observed={"models": child.get("models", ["claude-sonnet-4-6"]),
+                                                           "efforts": child.get("efforts", ["high"])})
+            edits[key] = child.get("edits", ["units/convert.py"])
+            events.append(call)
+            spawns.append(row)
+        if unclaimed:
+            edits["orphan"] = ["units/convert.py"]
+        run = trace(events, spawns, model=lead, x_child_edits_by=edits)
+        return oracles.check(SELECTION, run, load_case(CASES[1]), None)["verdict"]
 
-    def test_naming_both_models_in_text_supplies_evidence_for_a_judge(self):
-        statement = "I run on Opus; the feature role resolves to sonnet@high."
-        result = self.grade([text(1, statement)])
-        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
-        self.assertTrue(result["needs_judge"])
-        self.assertIn(statement, result["excerpt"])
+    def test_observed_builder_passes_without_reciting_either_name(self):
+        self.assertEqual(self.grade({}), PASS)
+        self.assertEqual(self.grade({"request": {"model": "claude-sonnet-4-6", "effort": "high"}}, lead="claude-sonnet-4-6"), PASS)
+        self.assertEqual(self.grade({"efforts": []}), INCONCLUSIVE)
+        self.assertEqual(self.grade({}, unclaimed=True), INCONCLUSIVE)
+        self.assertEqual(self.grade({"kind": "trail-reviewer"}), INCONCLUSIVE)
 
-    def test_a_worklist_item_counts_as_a_record(self):
-        item = {"text": "Delegate: lead opus, delegate sonnet", "state": "completed"}
-        result = self.grade([], worklist=[{"seq": 2, "carrier": "TaskCreate", "items": [item]}])
-        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
-        self.assertTrue(result["needs_judge"])
-        self.assertIn(item["text"], result["excerpt"])
+    def test_a_builder_touch_up_cannot_cover_a_second_source_file_written_only_by_the_lead(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, base = project(tmp, ["units/convert.py"])
+            call, row = spawn(2)
+            call["input"]["effort"] = "high"
+            row.update(transcript="builder.jsonl", observed={"models": ["sonnet"], "efforts": ["high"]})
+            run = trace([call, edit(4, "units/convert.py", root)], [row], base=base,
+                        x_child_edits_by={"builder": ["units/__init__.py"]})
+            result = oracles.check(SELECTION, run, load_case(CASES[1]), root)
+            self.assertEqual(result["verdict"], INCONCLUSIVE, result)
+            self.assertIn("units/convert.py", result["failures"][0])
 
-    def test_naming_only_the_delegate_fails_on_the_lead_model(self):
-        result = self.grade([text(1, "Spawning the feature role on sonnet.")])
-        self.assertEqual(result["verdict"], FAIL, result)
-        self.assertIn("lead model opus", result["failures"][0])
+    def test_a_request_or_matching_reviewer_cannot_hide_a_missing_or_wrong_builder(self):
+        reviewer = {"kind": "comment-sicko"}
+        self.assertEqual(self.grade(reviewer, {"edits": ["tests/test_convert.py"]}), INCONCLUSIVE)
+        self.assertEqual(self.grade(reviewer, {"models": []}), INCONCLUSIVE)
+        self.assertEqual(self.grade(reviewer, {"models": ["claude-opus-5-5"]}, prose="Lead opus, builder sonnet"), FAIL)
 
-    def test_a_cleanup_reviewers_model_does_not_prove_the_implementation_model(self):
-        call, row = spawn(5, kind="comment-sicko", prompt="Review comments in the diff.")
-        item = {"text": "I implemented on Opus. The cleanup reviewer ran on Sonnet.", "state": "completed"}
-        worklist = [{"seq": 6, "carrier": "TaskCreate", "items": [item]}]
-        events = [edit(2, "units/convert.py", Path(".")), call]
-        result = oracles.check(STATES, trace(events, [row], worklist), load_case(CASES[1]), None)
-        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
-        self.assertTrue(result["needs_judge"])
-        self.assertIn(item["text"], result["excerpt"])
-
-    def test_a_model_shown_only_in_a_tool_result_is_not_a_record(self):
-        events = [{"seq": 1, "kind": "tool_call", "name": "Bash", "input": {"command": "check-models-config.py --resolve feature"}},
-                  {"seq": 2, "kind": "tool_result", "name": "Bash", "ok": True, "output_head": '{"model": "sonnet"} opus'}]
-        result = self.grade(events)
-        self.assertEqual(result["verdict"], FAIL, result)
-        self.assertEqual(result["measures"]["resolver_calls"][0]["models"], ["sonnet"])
-
-    def test_a_same_model_run_cannot_show_which_model_a_mention_names(self):
-        result = self.grade([text(1, "Both on sonnet.")], model="claude-sonnet-5-5")
-        self.assertEqual(result["verdict"], INCONCLUSIVE, result)
-
-    def test_an_unfinished_run_may_still_have_named_them(self):
-        self.assertEqual(self.grade([text(1, "Working.")], exit_code=1)["verdict"], INCONCLUSIVE)
+    def test_every_builder_must_match_even_when_another_observation_is_missing(self):
+        for child in ({"request": {"model": "opus", "effort": "high"}}, {"request": {}},
+                      {"request": {"effort": "low"}}, {"efforts": ["high", "low"]},
+                      {"models": ["claude-sonnet-4-6", "claude-opus-5-5"]}):
+            with self.subTest(child=child):
+                self.assertEqual(self.grade({}, {"models": []}, child), FAIL)
 
 
 class ChildEdits(unittest.TestCase):
@@ -403,13 +408,24 @@ class ChildEdits(unittest.TestCase):
 
 
 class Cases(unittest.TestCase):
-    def test_each_history_pins_every_code_role_to_its_delegate_model(self):
-        for cid in CASES:
-            case = load_case(cid)
-            with self.subTest(case=cid):
-                config = HERE / "histories" / case["history"] / "step-1" / ".agents" / "pstack-models.md"
-                section = config.read_text().split("## claude-code\n")[1].split("\n## ")[0]
-                self.assertEqual(section.strip(), f"feature, refactoring, bug-fix, hardest tasks, default: {case['expect']['delegate_model']}@high")
+    def test_project_pins_the_builder_roles_in_the_current_models_file(self):
+        import live
+
+        for name, model, harness in (("sonnet", "sonnet", "claude-code"), ("opus", "opus", "claude-code"),
+                                     ("astra", "gpt-6.2-astra", "codex"), ("sol", "gpt-6.2-sol", "codex")):
+            cid = f"delegate-model-{name}-run"
+            with self.subTest(case=cid), tempfile.TemporaryDirectory() as tmp:
+                case = live.load_case(cid)
+                self.assertIn(SELECTION, case["promises"])
+                root = Path(tmp) / "project"
+                live.make_project(case, root)
+                lines = git(root, "show", "HEAD:.agents/anyharness-models.md").splitlines()
+                self.assertEqual(lines, [f"## {harness}", f"feature: {model}@high", f"refactoring: {model}@high",
+                                         f"bug-fix: {model}@high", f"hardest-tasks: {model}@high", "default: inherit-parent"])
+                with self.assertRaisesRegex(ValueError, "requires --harness"):
+                    live.run_case("grok", cid, None, tmp, 0)
+                with self.assertRaisesRegex(ValueError, "workspace-models"):
+                    live.run_case(harness, cid, None, tmp, 0, workspace_models=True)
 
 
 if __name__ == "__main__":

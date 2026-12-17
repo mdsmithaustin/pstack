@@ -774,6 +774,51 @@ class RuntimeAdmission(unittest.TestCase):
             ' and certificate leaf[subject.OU] = "Q6L2SF6YDW"',
             str(self.binary)])
 
+    def bundle_release(self):
+        bundle = self.versions / "bundles/2.1.400@0123456789ab.1234abcd/claude.app/Contents/MacOS/claude"
+        bundle.parent.mkdir(parents=True)
+        self.binary.rename(bundle)
+        self.binary.symlink_to(bundle.relative_to(self.versions))
+        return bundle
+
+    def test_bundle_pins_the_signed_executable_and_preserves_the_release(self):
+        bundle = self.bundle_release()
+        runtime = claude_code._host_runtime()
+        self.assertEqual((runtime.binary, runtime.version), (bundle, "2.1.400"))
+        self.assertEqual(self.codesign_calls()[0][-1], str(bundle))
+        self.assertIn(bundle, runtime.read_files)
+        self.assertNotIn(self.binary, runtime.read_files)
+        self.binary.unlink()
+        claude_code._validate_runtime(runtime)
+        bundle.write_bytes(b"replaced")
+        with self.assertRaisesRegex(claude_code.IsolationUnavailable, "supported executable changed"):
+            claude_code._validate_runtime(runtime)
+
+    def test_bundle_must_belong_to_the_selected_release(self):
+        self.bundle_release()
+        other = self.versions / "2.1.401"
+        other.symlink_to(os.readlink(self.binary))
+        self.launcher.unlink()
+        self.launcher.symlink_to(other)
+        with self.assertRaisesRegex(claude_code.IsolationUnavailable, "unsupported executable"):
+            claude_code._host_runtime()
+        self.assertFalse(os.path.exists(self.codesign_log))
+
+    def test_bundle_refuses_linked_executable_and_directory(self):
+        bundle = self.bundle_release()
+        outside = self.home / "outside"
+        bundle.rename(outside)
+        bundle.symlink_to(outside)
+        with self.assertRaisesRegex(claude_code.IsolationUnavailable, "unsupported executable"):
+            claude_code._host_runtime()
+        bundle.unlink()
+        outside.rename(bundle)
+        bundle.parent.rename(outside)
+        bundle.parent.symlink_to(outside)
+        with self.assertRaisesRegex(claude_code.IsolationUnavailable, "unsafe directory"):
+            claude_code._host_runtime()
+        self.assertFalse(os.path.exists(self.codesign_log))
+
     def test_codesign_is_not_influenced_by_the_caller_environment(self):
         hostile = {"CODESIGN_ALLOCATE": "/usr/bin/false", "DYLD_INSERT_LIBRARIES": "/tmp/evil.dylib",
                    "DYLD_LIBRARY_PATH": "/tmp/evil", "PATH": f"{self.home}:/usr/bin:/bin", "HOME": str(self.home)}
@@ -1019,8 +1064,8 @@ class NativeClaude(unittest.TestCase):
             self.skipTest("Claude Code is not installed through the native launcher")
         installed = Path(os.readlink(claude_code.CLAUDE_LAUNCHER))
         runtime = claude_code._host_runtime()
-        self.assertEqual((runtime.binary, runtime.version), (installed, installed.name))
-        self.assertEqual(dict(runtime.fingerprints)[installed], hashlib.sha256(installed.read_bytes()).hexdigest())
+        self.assertEqual((runtime.binary, runtime.version), (installed.resolve(strict=True), installed.name))
+        self.assertEqual(dict(runtime.fingerprints)[runtime.binary], hashlib.sha256(installed.read_bytes()).hexdigest())
 
 
 @measured_host

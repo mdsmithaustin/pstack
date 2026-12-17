@@ -149,6 +149,13 @@ def _installed_claude():
         raise IsolationUnavailable(f"Claude launcher {CLAUDE_LAUNCHER} does not select a release in {CLAUDE_VERSIONS}: {target}")
     os.close(_open_dir(CLAUDE_VERSIONS))
     try:
+        if target.is_symlink():
+            link = os.readlink(target)
+            layout = rf"bundles/{re.escape(target.name)}@[0-9a-f]{{12}}\.[0-9a-f]{{8}}/claude\.app/Contents/MacOS/claude"
+            if not re.fullmatch(layout, link):
+                raise IsolationUnavailable(f"unsupported executable: {target}")
+            target = CLAUDE_VERSIONS / link
+            os.close(_open_dir(target.parent))
         regular = stat.S_ISREG(os.lstat(target).st_mode)
     except OSError:
         regular = False
@@ -200,7 +207,8 @@ def _host_runtime():
     pins.append((RG_BINARY, _signed_digest(RG_BINARY, RG_REQUIREMENT)))
     if not Path("/usr/bin/sandbox-exec").is_file() or any(not path.exists() for path in (*files, *trees)):
         raise IsolationUnavailable("measured Seatbelt runtime dependencies are missing")
-    return HostRuntime(claude, claude.name, home, account.pw_name, files, trees, tuple(pins),
+    version = claude.name if claude.parent == CLAUDE_VERSIONS else claude.relative_to(CLAUDE_VERSIONS / "bundles").parts[0].split("@")[0]
+    return HostRuntime(claude, version, home, account.pw_name, files, trees, tuple(pins),
                        f"{PYTHON_ROOT}/bin:{NODE_ROOT}/bin:{RG_BINARY.parent}:{GIT_ROOT}/usr/bin:/usr/bin:/bin", "/bin/bash")
 
 

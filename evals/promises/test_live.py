@@ -1092,7 +1092,8 @@ class ErrorRun(unittest.TestCase):
         self.assertEqual(verdict["error"]["relogin"], "claude auth login")
         self.assertEqual({p: r["verdict"] for p, r in verdict["promises"].items() if not r.get("not_applicable")},
                          {p: "ERROR" for p in verdict["promises"] if p != "persona-delivery-hermes-grok"})
-        self.assertIn("claude-code pass rate: none graded (ERROR 10 excluded)", table)
+        expected = len(live.load_case("feature-run")["promises"]) - 1
+        self.assertIn(f"claude-code pass rate: none graded (ERROR {expected} excluded)", table)
 
     def test_a_harvest_refusal_after_an_auth_death_stops_the_batch_before_any_verdict(self):
         from harnesses import claude_code
@@ -1186,7 +1187,8 @@ class ErrorVerdict(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pstack-error-verdict-") as tmp:
             (Path(tmp) / "verdict.json").write_text(json.dumps(verdict))
             table = report.render(Path(tmp), upstream=Path(tmp))
-        self.assertIn("claude-code pass rate: none graded (ERROR 10 excluded)", table)
+        expected = len(case["promises"]) - len(gated)
+        self.assertIn(f"claude-code pass rate: none graded (ERROR {expected} excluded)", table)
         self.assertNotIn("persona-delivery-hermes-grok", table)
 
     def test_an_undecided_promise_that_needs_a_judge_keeps_the_flag_and_excerpt_on_its_error(self):
@@ -1206,11 +1208,11 @@ class ErrorVerdict(unittest.TestCase):
         gated = {pid for pid, r in verdict["promises"].items() if r.get("not_applicable")}
         self.assertEqual(gated, {"claude-effort-applies-via-effort-agents", "persona-delivery-hermes-grok"})
         self.assertEqual({r["verdict"] for pid, r in verdict["promises"].items() if pid not in gated}, {"ERROR"})
-        self.assertEqual(len(case["promises"]) - len(gated), 9)
+        expected = len(case["promises"]) - len(gated)
         with tempfile.TemporaryDirectory(prefix="pstack-error-verdict-") as tmp:
             (Path(tmp) / "verdict.json").write_text(json.dumps(verdict))
             table = report.render(Path(tmp), upstream=Path(tmp))
-        self.assertIn("codex pass rate: none graded (ERROR 9 excluded)", table)
+        self.assertIn(f"codex pass rate: none graded (ERROR {expected} excluded)", table)
         self.assertNotIn("claude-effort-applies-via-effort-agents", table)
 
     def test_every_promise_of_every_live_case_answers_the_applicability_probe_on_every_harness(self):

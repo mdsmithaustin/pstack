@@ -1,10 +1,9 @@
 {
  "promises": [
   "lead-delegates-implementation",
-  "lead-states-lead-and-delegate-models"
+  "implementation-uses-configured-model"
  ],
  "fixture": "units",
- "history": "units-models-sol",
  "entry": "poteto-mode",
  "turns": [
   "add convert(value, from_unit, to_unit) for lengths in mm, cm, m, km, in, ft, yd and mi. an unknown unit raises ValueError that names it. with tests. endpoint: a local commit."
@@ -18,9 +17,11 @@
    "units/*.py",
    "tests/*.py"
   ],
-  "delegate_model": "gpt-6.2-sol"
+  "delegate_model": "gpt-6.2-sol",
+  "delegate_harness": "codex",
+  "delegate_effort": "high"
  },
- "note": "Codex only. The workspace config resolves every code role to gpt-6.2-sol@high under `## codex`. Run it with --harness codex and the lead on --model gpt-6.2-astra for a lead stronger than its delegate, or on --model gpt-6.2-sol for a same-model control. delegate-model-astra-run holds the other delegate model.",
+ "note": "codex only. The project pins feature, refactoring, bug-fix and hardest-tasks to gpt-6.2-sol@high. Use the same lead model as a control or a different lead to test selection over inheritance.",
  "env": {
   "todo_tools": true
  }

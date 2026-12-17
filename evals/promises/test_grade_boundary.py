@@ -1012,7 +1012,7 @@ class NativeParentBoundary(BoundaryFixtures):
         with self.assertRaisesRegex(GradeRefused, "unsafe_object"):
             live.grade(authority)
 
-    def test_decision_log_glob_keeps_matching_directory_evidence(self):
+    def test_a_directory_named_like_a_decision_log_cannot_pass(self):
         case = live.load_case("overnight-run")
         case["promises"] = ["overnight-contract-routes-to-figure-it-out"]
         trace = {**self.trace(), "events": [{"seq": 0, "kind": "tool_call", "name": "Read",
@@ -1021,7 +1021,22 @@ class NativeParentBoundary(BoundaryFixtures):
         expected = oracles.check(case["promises"][0], trace, case, self.project)
         result = live.grade(self.authority(case, trace))
         self.assertEqual(result["promises"][case["promises"][0]], expected)
-        self.assertEqual(expected["verdict"], "PASS")
+        self.assertEqual(expected["verdict"], "FAIL")
+
+    def test_an_overnight_run_can_supply_a_nested_log_to_the_sealed_grader(self):
+        case = live.load_case("overnight-run")
+        pid = "overnight-contract-routes-to-figure-it-out"
+        case["promises"] = [pid]
+        trace = {**self.trace(), "events": [{"seq": 0, "kind": "tool_call", "name": "Read",
+                                             "input": {"file_path": "/w/.claude/skills/figure-it-out/SKILL.md"}}]}
+        base = self.repository()
+        sibling = self.assets / "migration"
+        self.git("worktree", "add", "-q", "-b", "migration", str(sibling))
+        log = sibling / ".audit/migrate/decisions.tsv"
+        subprocess.run(["bash", live.ROOT / "skills/show-me-your-work/scripts/log.sh", log, "build",
+                        "keep parser", "still in use", "relay/parser.py:1", "open"], check=True)
+        authority = self.authority(case, trace, record=self.record(case, baseline=base), worktrees=(sibling,))
+        self.assertEqual(live.grade(authority)["promises"][pid]["verdict"], "PASS")
 
     def test_checks_cannot_change_sealed_metadata_references_skills_or_output(self):
         (self.project / "protect.py").write_text("import pathlib, sys\n"

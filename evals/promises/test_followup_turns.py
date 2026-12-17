@@ -3,6 +3,7 @@ import json
 import unittest
 
 from harnesses import grok, hermes
+from legacy_inputs import plan_inputs
 from live import chat_worklist
 from oracles import FAIL, INCONCLUSIVE, PASS
 from test_oracles import grade, load_case, minimal
@@ -11,6 +12,10 @@ PROMISE = "followup-turn-opens-own-plan-and-worklist"
 PLAN_HEAD = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: lightweight (table: all five facts are low)\n"
 PLAN_COMMAND = ('python3 .claude/skills/poteto-mode/scripts/plan.py feature --harness claude-code '
                 '--consequence "low:additive" --reach "low:one caller"')
+
+
+def setUpModule():
+    plan_inputs()
 
 
 class Run:

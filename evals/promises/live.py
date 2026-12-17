@@ -316,6 +316,14 @@ def git_run(dest, *args, **kwargs):
 
 def make_project(case, dest):
     shutil.copytree(FIXTURES / case["fixture"], dest, copy_function=shutil.copy)
+    expect = case.get("expect", {})
+    if harness := expect.get("delegate_harness"):
+        arm = f"{expect['delegate_model']}@{expect['delegate_effort']}"
+        config = dest / ".agents" / MODELS_EXAMPLE.name
+        config.parent.mkdir(exist_ok=True)
+        roles = ("feature", "refactoring", "bug-fix", "hardest-tasks")
+        pins = "".join(f"{role}: {arm}\n" for role in roles)
+        config.write_text(f"## {harness}\n{pins}default: inherit-parent\n", encoding="utf-8")
     git_run(dest, "init", "-q", "-b", "main")
     git_run(dest, "add", "-A")
     git_run(dest, "commit", "-qm", case.get("commit_message", "initial import"))
@@ -396,6 +404,9 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
     case = load_case(case_id)
     if case.get("deferred") or case.get("kind", "live") != "live":
         raise SystemExit(f"{case_id} does not run live: kind {case.get('kind', 'live')}, deferred {case.get('deferred')}")
+    target = case.get("expect", {}).get("delegate_harness")
+    if target and (target != harness or workspace_models):
+        raise ValueError(f"{case_id} requires --harness {target} and supplies its own models file. Omit --workspace-models.")
     module = adapter(harness)
     root = Path(tempfile.mkdtemp(prefix=f"{case['fixture']}-", dir=out)).resolve()
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", skills_at or case.get("skills_at", "HEAD")],

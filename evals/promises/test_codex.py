@@ -236,6 +236,37 @@ class HarvestCopies(unittest.TestCase):
         spawn, = codex.harvest(self.run_)["spawns"]
         self.assertEqual((spawn["persona"], spawn["x_persona_source"]), ("comment-sicko", "child first reply"))
 
+    def test_builder_selection_uses_the_linked_rollout_and_only_completed_source_changes(self):
+        import live
+        import oracles
+
+        case = live.load_case("delegate-model-sol-run")
+        args = {"agent_type": "poteto-agent", "model": "gpt-6.2-sol", "reasoning_effort": "high", "fork_turns": "none"}
+
+        def append(thread, kind, **payload):
+            with self.rollouts[thread].open("a") as stream:
+                print(json.dumps({"type": kind, "payload": payload}), file=stream)
+
+        def grade(status="completed", models=("gpt-6.2-sol",), **overrides):
+            self.write("native")
+            append("lead", "response_item", type="function_call", name="spawn_agent", call_id="spawn",
+                   arguments=json.dumps({**args, **overrides}))
+            append("lead", "event_msg", type="item_completed",
+                   item={"type": "SubAgentActivity", "kind": "started", "id": "spawn", "agent_thread_id": "kid"})
+            for model in models:
+                append("kid", "turn_context", model=model, effort="high")
+            append("kid", "event_msg", type="item_completed",
+                   item={"type": "FileChange", "id": "edit", "status": status, "changes": {"units/convert.py": {}}})
+            trace = codex.harvest(self.run_)
+            return oracles.check("implementation-uses-configured-model", trace, case, None)["verdict"]
+
+        self.assertEqual(grade(), oracles.PASS)
+        self.assertEqual(grade(status="failed"), oracles.INCONCLUSIVE)
+        self.assertEqual(grade(models=()), oracles.INCONCLUSIVE)
+        self.assertEqual(grade(models=("gpt-6.2-sol", "gpt-6.2-astra")), oracles.FAIL)
+        self.assertEqual(grade(fork_turns="all"), oracles.FAIL)
+        self.assertEqual(grade(reasoning_effort="low"), oracles.FAIL)
+
     def test_harvest_refuses_a_linked_or_vanished_turn_stream(self):
         outside = self.run_.root / "outside.jsonl"
         outside.write_text(json.dumps({"type": "item.completed", "item": {"type": "todo_list", "items": []}}) + "\n")
