@@ -127,7 +127,9 @@ async function journey(i, mode, route, pick) {
   } = input.context
   const [, , , , , a, b, why] = cases[i]
   fs.writeFileSync(dir + '.json', JSON.stringify(input))
-  const page = await browser.newPage({ viewport: { width: i % 2 ? 1360 : 980, height: 930 } })
+  const viewport =
+    route === 'local' ? { width: 390, height: 844 } : { width: i % 2 ? 1360 : 980, height: 930 }
+  const page = await browser.newPage({ viewport })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(8000)
@@ -146,10 +148,22 @@ async function journey(i, mode, route, pick) {
     assert.ok(before.includes(gap))
     assert.ok(!before.includes('Working choice ·'))
     await page.goto(url)
-    await f.locator('.starting-point summary').first().click()
-    for (const detail of Object.values(point))
-      assert.ok((await f.locator('.starting-point').first().innerText()).includes(detail))
+    const start = f.locator('.starting-point').first()
+    const checkContext = async () => {
+      await start.waitFor()
+      const visible = await start.innerText()
+      if (point.preserve) assert.ok(visible.includes('Preserve · ' + point.preserve))
+      if (point.hypothesis) assert.ok(visible.includes('Hypothesis · ' + point.hypothesis))
+      if (!point.current) assert.equal(await start.locator('summary').count(), 0)
+    }
+    await checkContext()
+    if (point.current) {
+      await start.locator('summary').click()
+      const expanded = await start.innerText()
+      for (const detail of Object.values(point)) assert.ok(expanded.includes(detail))
+    }
     await click('Edit brief')
+    await checkContext()
     let n = 1
     if (spec || jam) {
       const common = { checked: new Date().toISOString(), token: 'local-test' }
@@ -193,6 +207,7 @@ async function journey(i, mode, route, pick) {
     await dlg.locator('.modal-head button.primary').waitFor({ state: 'hidden' })
     await click('Close')
     await click('Guided interview')
+    await checkContext()
     await click([a, b][pick])
     await click('Review answers →')
     await click('Send answers')

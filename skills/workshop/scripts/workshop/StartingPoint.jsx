@@ -2,35 +2,34 @@ import React from 'react'
 
 export function StartingPoint({ point }) {
   if (!point) return null
+  const { current, evidence, preserve, hypothesis } = point
+  const today = current && (
+    <div>
+      <b>Today</b> · {current}
+    </div>
+  )
   return (
-    <details className="starting-point">
-      <summary>
-        {point.current
-          ? point.hypothesis
-            ? 'Existing behavior and new assumption'
-            : 'What must still work?'
-          : 'What are we assuming?'}
-      </summary>
-      {point.current && (
-        <p>
-          <b>Today</b> · {point.current}
-        </p>
+    <div className="starting-point">
+      {!preserve && today}
+      {preserve && (
+        <div>
+          <b>Preserve</b> · {preserve}
+        </div>
       )}
-      {point.current && (
-        <p>
-          <b>Evidence</b> · {point.evidence || 'Still needed'}
-        </p>
+      {hypothesis && (
+        <div>
+          <b>Hypothesis</b> · {hypothesis}
+        </div>
       )}
-      {point.preserve && (
-        <p>
-          <b>Preserve</b> · {point.preserve}
-        </p>
+      {current && (
+        <details>
+          <summary>{preserve ? 'Current behavior and evidence' : 'Evidence'}</summary>
+          {preserve && today}
+          <div>
+            <b>Evidence</b> · {evidence || 'Still needed'}
+          </div>
+        </details>
       )}
-      {point.hypothesis && (
-        <p>
-          <b>To test</b> · {point.hypothesis}
-        </p>
-      )}
-    </details>
+    </div>
   )
 }

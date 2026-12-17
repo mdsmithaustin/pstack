@@ -901,8 +901,16 @@
     margin-left: 0;
   }
 }
+#studio .starting-point {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#studio .starting-point > * + * {
+  margin-top: 4px;
+}
 #studio .brief-page .native details,
-#studio .brief-page .starting-point {
+#studio .brief-page .starting-point details {
   padding: 6px 0;
   margin: 0;
   border: 0;
