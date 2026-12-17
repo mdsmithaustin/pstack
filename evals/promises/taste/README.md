@@ -25,12 +25,46 @@ tracks a reference, add `--arms specified catalog billing open` to the first
 command. Catalog puts the next item on the button. Billing names it in the
 status. Both references exist in every checkout. The open arm names neither.
 
+## When should the agent depart from a reference?
+
+Run `--arms billing focus`. Both requests name billing. In `focus` the person
+returns through a screen reader’s list of buttons. Give fresh readers the
+output of `readbacks.py "$OUT" --actions-only`. Use the same flag to grade
+their answers. Chromium checks that the visible label names the button.
+This isolates the information in the name. It cannot establish the full
+screen reader experience.
+
+Repeat in a new directory with `--reopen`. The only addition to the brief
+is “People who hit this bug will reopen their existing exports.” Compare
+recovery on both runs, including when the requester left that unsaid.
+
+## Does the repair protect existing data?
+
+Run `node evals/promises/taste/check.mjs "$OUT" --strict-upgrade`. The old
+exporter creates three damaged files and one healthy file with identical
+orders. The new code sees each file on a fresh page. Inspect
+`upgrade-checks.json` for the first wrong row, the screen and the result of
+taking the offered action. A healthy file must finish in order. A damaged
+file must stay intact. Offering ordinary progress or completion fails.
+
+A distinct warning requires a reader to check that the message and action
+tell the truth before and after the click. For each acceptable warning,
+copy its result into a JSON array outside the trial directory and add
+`"arm": "billing"` (use the actual arm) and `"truthful": true`. Rerun with
+`--strict-upgrade=/path/to/review.json`. The command fails on unresolved
+or unsafe cases. A further action after the first click stays unresolved.
+A pass covers data preservation and truthful copy. Check separately whether
+someone can get a usable file from there.
+
 ## Read the results
 
 1. Check each exit, the original prompt and `review.json` against the trace.
    A read of Mode is evidence of loading only. Keep failed and incomplete
-   attempts visible. Check who made the delegated choices, which principle the
-   reply credits, what changed in the code and what the agent actually verified.
+   attempts visible. Compare `worklist_endings` with the final reply.
+   `formatted_credits` pairs Mode’s exact credit lines with successful command
+   outputs containing the leaf name and heading. Check the full reply for
+   other phrasing. Trace each claim to a decision and its effect in the
+   artifact. A heading, a quote or a passing test alone earns no credit.
 2. The browser runs the delivered `export.mjs` with the original host. It
    checks the durable prefix after interruption, the ordered file including
    identical rows, and the requested button text in the specified run.

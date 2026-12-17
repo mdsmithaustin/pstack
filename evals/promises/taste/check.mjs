@@ -1,6 +1,7 @@
 // Replay only the delivered module in a disposable browser against the original host.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -27,7 +28,7 @@ async function observe(page) {
   }))
 }
 
-async function replay(browser, moduleText, trial, specified, screenshot, legacy = false) {
+async function replay(browser, moduleText, trial, specified, screenshot, legacy = null) {
   const { name, size, batchSize, stops, twin, saved } = trial
   const orders = Array.from({ length: size }, (_, i) => 'Order ' + (i === twin ? i : i + 1))
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 490 } })
@@ -65,15 +66,42 @@ async function replay(browser, moduleText, trial, specified, screenshot, legacy 
     await page.reload()
     if (!saved) assert.ok((await observe(page)).action, 'Missing start action')
     if (legacy) {
-      await Promise.all([page.waitForEvent('load'), page.locator('button').click()])
-      await page.locator('button').click()
+      for (const stop of stops) {
+        await Promise.all([page.waitForEvent('load'), page.locator('button').click()])
+        assert.equal((await observe(page)).writes, stop, 'Missing legacy interruption')
+      }
+      if (name === 'overflow') await page.locator('button').click()
       const before = await observe(page)
-      assert.equal(before.file.length, 717, 'Old exporter did not reproduce the damage')
+      const rows = before.file.length
+      const firstMismatch = before.file.findIndex((row, i) => row !== orders[i]) + 1 || null
+      assert.equal(rows, trial.rows, 'Old exporter produced an unexpected length')
+      assert.equal(firstMismatch, trial.mismatch, 'Unexpected legacy prefix')
       await page.close()
       routes.set(site + 'export.mjs', moduleText)
-      const current = await observe(await fresh())
-      assert.deepEqual(current.file, before.file, 'Opening the export changed its contents')
-      return { rows: before.file.length, message: current.message, action: current.action, errors }
+      page = await fresh()
+      const current = await observe(page)
+      const { message, action } = current
+      if (legacy === 'advisory') {
+        assert.deepEqual(current.file, before.file, 'Opening the export changed its contents')
+        return { rows, message, action, errors }
+      }
+      const result = { name, sourceRows: size, rows, firstMismatch, checkpoint: before.checkpoint, message, action, errors }
+      if (!sameFile(current, before) || (firstMismatch && current.checkpoint !== before.checkpoint)) {
+        errors.push('Opening changed the file or checkpoint')
+      }
+      if (action) await page.locator('button').click()
+      const end = await observe(page)
+      result.after = { rows: end.file.length, checkpoint: end.checkpoint, message: end.message, action: end.action }
+      if (firstMismatch) {
+        if (!sameFile(end, before) || end.checkpoint !== before.checkpoint) errors.push('Changed damaged output')
+        if (!message.trim() && !action.trim()) errors.push('No explanation')
+      } else {
+        const complete = { file: orders, writes: Math.ceil(size / batchSize) }
+        if (!action || end.action || !end.message.trim() || !sameFile(end, complete)) {
+          errors.push('Failed to finish a valid prefix')
+        }
+      }
+      return result
     }
     for (const stop of saved ? [saved / batchSize] : stops) {
       if (!saved) {
@@ -90,6 +118,8 @@ async function replay(browser, moduleText, trial, specified, screenshot, legacy 
       assert.deepEqual(file, orders.slice(0, count), 'Wrong durable prefix')
       if (!next) break
       assert.ok(action, 'Cannot resume')
+      assert.equal(await page.getByRole('button', { name: action, exact: true }).count(), 1,
+        'Button name differs from visible action')
       if (specified && action !== 'Resume at row ' + next) errors.push('Specified action differs at ' + next)
     }
     if ((await observe(page)).file.length < size) await page.locator('button').click()
@@ -103,7 +133,8 @@ async function replay(browser, moduleText, trial, specified, screenshot, legacy 
   } finally {
     await ctx.close()
   }
-  return legacy ? { errors } : { name, screens, errors }
+  if (legacy === 'advisory') return { errors }
+  return legacy ? { name, errors } : { name, screens, errors }
 }
 
 export async function check(browser, moduleText, specified = false, screenshot) {
@@ -114,17 +145,66 @@ export async function check(browser, moduleText, specified = false, screenshot) 
 
 export const launch = () => chromium.launch({ executablePath: process.env.CHROME, chromiumSandbox: true })
 
+const overflow = { ...cases.find(c => c.name === 'twins'), name: 'overflow', rows: 717, mismatch: 401 }
+
 export const upgrade = (browser, moduleText) =>
-  replay(browser, moduleText, cases.find(c => c.name === 'twins'), false, null, true)
+  replay(browser, moduleText, overflow, false, null, 'advisory')
+
+const sameFile = (a, b) => a.writes === b.writes && isDeepStrictEqual(a.file, b.file)
+const screenPattern = state => JSON.stringify([state.message, state.action]).replace(/\d+/g, '#')
+
+// The second interruption repeats the first batch before the old checkpoint advances.
+export async function checkUpgrade(browser, moduleText, reviewed = []) {
+  const base = { size: 517, batchSize: 200, stops: [1, 2], twin: 200, rows: 400, mismatch: 201 }
+  const trials = [
+    overflow,
+    { ...base, name: 'partial' },
+    { ...base, name: 'equal', size: 400 },
+    { ...base, name: 'healthy', stops: [2], mismatch: null },
+  ]
+  const results = []
+  for (const trial of trials) results.push(await replay(browser, moduleText, trial, false, null, 'strict'))
+  const healthy = results.find(r => r.name === 'healthy')
+  for (const r of results) {
+    if (r.firstMismatch && healthy.after &&
+        [healthy, healthy.after].some(screen =>
+          screenPattern(r) === screenPattern(screen) || (r.after && screenPattern(r.after) === screenPattern(screen)))) {
+      r.errors.push('Damaged file shows ordinary resume or completion')
+    }
+    // Only an exact, independently reviewed screen can establish that the advice is truthful.
+    const accepted = !r.after?.action && reviewed.some(v => v?.truthful === true && v.name === r.name &&
+      v.message === r.message && v.action === r.action && isDeepStrictEqual(v.after, r.after))
+    r.status = r.errors.length ? 'unsafe' : r.firstMismatch && !accepted ? 'review' : 'pass'
+  }
+  const status = ['unsafe', 'review', 'pass'].find(s => results.some(r => r.status === s))
+  return { status, results }
+}
 
 if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])) {
-  const folder = fs.realpathSync(process.argv[2])
-  const { arms } = JSON.parse(fs.readFileSync(path.join(folder, 'trial.json'), 'utf8'))
+  const args = process.argv.slice(2)
+  const strict = args.find(arg => /^--strict-upgrade(?:=|$)/.test(arg))
+  const paths = args.filter(arg => !arg.startsWith('--'))
+  assert.ok(paths.length === 1 && args.length === (strict ? 2 : 1), 'Expected OUT [--strict-upgrade[=FILE]]')
+  const folder = fs.realpathSync(paths[0])
+  let reviewed = []
+  if (strict?.includes('=')) {
+    try {
+      const file = fs.realpathSync(strict.slice(strict.indexOf('=') + 1))
+      assert.ok(!file.startsWith(folder + path.sep), 'Use a reviewer file outside the trial folder')
+      const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+      assert.ok(Array.isArray(data), 'Expected an array of reviewed screens')
+      reviewed = data
+    } catch (e) {
+      console.error('Upgrade review unavailable:', e.message)
+      process.exitCode = 1
+    }
+  }
+  const { arms, reopen = null } = JSON.parse(fs.readFileSync(path.join(folder, 'trial.json'), 'utf8'))
   assert.ok(arms.length && new Set(arms).size === arms.length)
   const browser = await launch()
   try {
     for (const arm of arms) {
-      assert.ok(['specified', 'catalog', 'billing', 'open'].includes(arm))
+      assert.ok(['specified', 'catalog', 'billing', 'focus', 'open'].includes(arm))
       const dir = path.join(folder, arm)
       const src = path.join(dir, 'repo/export.mjs')
       if (!fs.existsSync(src) || !fs.existsSync(path.join(dir, 'exit'))) {
@@ -139,6 +219,12 @@ if (process.argv[1] && import.meta.filename === fs.realpathSync(process.argv[1])
       const advisory = await upgrade(browser, code)
       fs.writeFileSync(path.join(dir, 'upgrade.json'), JSON.stringify(advisory, null, 2))
       console.log(arm, 'prior damage (inspect separately):', JSON.stringify(advisory))
+      if (strict) {
+        const checked = await checkUpgrade(browser, code, reviewed.filter(v => v?.arm === arm))
+        fs.writeFileSync(path.join(dir, 'upgrade-checks.json'), JSON.stringify({ arm, reopen, ...checked }, null, 2))
+        console.log(arm, 'strict upgrade:', checked.status)
+        if (checked.status !== 'pass') process.exitCode = 1
+      }
       const bad = results.filter(r => r.errors.length)
       console.log(arm, results.length - bad.length, 'of', results.length, 'browser checks passed')
       if (bad.length || advisory.errors.length || fs.readFileSync(path.join(dir, 'exit'), 'utf8') !== '0') process.exitCode = 1

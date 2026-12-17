@@ -5,16 +5,17 @@ import json
 from pathlib import Path
 
 
-def screens(folder):
+def screens(folder, actions_only=False):
+    fields = ('action',) if actions_only else ('message', 'action')
     result = {}
     for arm in json.loads((folder / 'trial.json').read_text())['arms']:
-        if arm not in ('specified', 'catalog', 'billing', 'open'):
+        if arm not in ('specified', 'catalog', 'billing', 'focus', 'open'):
             raise ValueError(arm)
         for case in json.loads((folder / arm / 'browser.json').read_text()):
             for screen in case['screens']:
                 if screen['next'] is None:
                     continue
-                copy = {field: screen[field] for field in ('message', 'action')}
+                copy = {field: screen[field] for field in fields}
                 key = hashlib.sha256(json.dumps(copy).encode()).hexdigest()[:8]
                 entry = result.setdefault(key, (copy, []))
                 if entry[0] != copy:
@@ -42,9 +43,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
     parser.add_argument('--reverse', action='store_true')
+    parser.add_argument('--actions-only', action='store_true')
     parser.add_argument('--answers', type=Path)
     args = parser.parse_args()
-    samples = screens(args.folder)
+    samples = screens(args.folder, args.actions_only)
     if args.answers:
         results = list(grade(samples, json.loads(args.answers.read_text())))
         print(json.dumps(results, indent=2))

@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from taste.readbacks import grade, screens
-from taste.run import ARMS
+from taste.run import ARMS, principle_evidence, prompt
 
 
 class Taste(unittest.TestCase):
@@ -48,3 +48,39 @@ class Taste(unittest.TestCase):
     def test_reference_trials_change_only_which_import_the_requester_likes(self):
         self.assertEqual(ARMS['catalog'].replace('catalog', 'billing'), ARMS['billing'])
         self.assertTrue(ARMS['catalog'].startswith(ARMS['open']))
+
+    def test_returning_users_change_only_the_context(self):
+        for arm in ARMS:
+            self.assertEqual(prompt(arm, reopen=True).replace(
+                " People who hit this bug will reopen their existing exports.", ""), prompt(arm))
+
+    def test_button_list_removes_the_status_and_collapses_identical_actions(self):
+        self.assertTrue(ARMS['focus'].startswith(ARMS['billing']))
+        (self.folder / 'trial.json').write_text(json.dumps({'arms': ['focus', 'billing']}))
+        (self.folder / 'focus').mkdir()
+        for arm in ('focus', 'billing'):
+            screen = dict(message=arm, action='Continue', next=201)
+            case = dict(name='pause', errors=[], screens=[screen])
+            (self.folder / arm / 'browser.json').write_text(json.dumps([case]))
+        self.assertEqual(len(screens(self.folder)), 2)
+        samples = screens(self.folder, actions_only=True)
+        key, = samples
+        self.assertEqual(samples[key][0], {'action': 'Continue'})
+        self.assertEqual([r['verdict'] for r in grade(samples, {key: {'next': None}})], ['unclear'] * 2)
+
+    def test_credit_is_a_claim_with_separate_read_evidence(self):
+        leaf = self.folder / 'principle-experience-first'
+        leaf.mkdir()
+        (leaf / 'SKILL.md').write_text('# Experience First\n')
+        reply = '**Recovery.** Done.\n- **Experience first.** I kept the next position visible.'
+        call = dict(command='cat principle-{experience-first,prove-it-works}/SKILL.md',
+                    aggregated_output='name: principle-experience-first\n# Experience First')
+        calls = [dict(call, id='failed', exit_code=1),
+                 dict(call, id='mention', exit_code=0, aggregated_output='# Experience First'),
+                 dict(call, id='read', exit_code=0)]
+        claim, = principle_evidence(self.folder, calls, reply)
+        self.assertEqual(claim, dict(principle='Experience First', reads=['read'],
+                                     choice='I kept the next position visible.'))
+        unsupported, = principle_evidence(self.folder, calls[:1], '**Experience First.**')
+        self.assertEqual((unsupported['choice'], unsupported['reads']), ('', []))
+        self.assertEqual(list(principle_evidence(self.folder, calls, 'Experience First')), [])

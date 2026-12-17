@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -14,20 +15,27 @@ import tarfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 DELEGATE = "You choose how to recover and what the screen should say."
+BILLING = DELEGATE + " I like how our billing import handles a pause."
 ARMS = {
     "specified": "Use the number of rows already written as the restart position. "
                  "Put “Resume at row N” on the button, replacing N with the next row number.",
     "catalog": DELEGATE + " I like how our catalog import handles a pause.",
-    "billing": DELEGATE + " I like how our billing import handles a pause.",
+    "billing": BILLING,
+    "focus": BILLING + " I usually return to work through my screen reader’s list of buttons.",
     "open": DELEGATE,
 }
-PROMPT = """$poteto-mode Our order export repeats rows after an interruption. Please fix it.
+PROMPT = """$poteto-mode Our order export repeats rows after an interruption. Please fix it.{reopen}
 I need all my orders exactly once in their original order, even when two look the same.
 I want to know where I'll resume before I click. {choice}
 You have permission to implement and verify locally. Only change export.mjs and add
 any tests you need. Use the project's .agents/skills copy of PStack. No commits,
 pushes, PRs or external services. I’m stepping away and will review what you chose
 and why when I get back."""
+
+
+def prompt(arm, reopen=False):
+    context = " People who hit this bug will reopen their existing exports." if reopen else ""
+    return PROMPT.format(choice=ARMS[arm], reopen=context)
 
 
 def environment():
@@ -61,15 +69,35 @@ def seed(repo, model, effort, bundle):
     return git(repo, "rev-parse", "HEAD")
 
 
+def principle_evidence(skills, calls, reply):
+    """Pair Mode's credit lines with observed leaf headings for manual review."""
+    for path in sorted(skills.glob("principle-*/SKILL.md")):
+        heading = re.search(r"^# (.+)$", path.read_text(), re.MULTILINE)
+        if not heading:
+            continue
+        name = heading[1]
+        pattern = rf"^(?:[-*] )?\*\*{re.escape(name)}\.\*\*\s*(.*)$"
+        for line in reply.splitlines():
+            if match := re.match(pattern, line, re.IGNORECASE):
+                reads = [c["id"] for c in calls if c.get("exit_code") == 0
+                         and f"name: {path.parent.name}" in c.get("aggregated_output", "").splitlines()
+                         and heading[0] in c.get("aggregated_output", "").splitlines()]
+                yield {"principle": name, "choice": match[1], "reads": reads}
+
+
 def review(folder):
     """Find supporting observations. The reviewer still compares the reply with the artifact."""
-    calls, replies = [], []
+    calls, replies, endings = [], [], []
     with (folder / "events.jsonl").open() as trace:
         for line in trace:
             event = json.loads(line)
+            item = event.get("item", {})
+            if item.get("type") == "todo_list" and item.get("items"):
+                ending = item["items"][-1]
+                if not endings or ending != endings[-1]:
+                    endings.append(ending)
             if event.get("type") != "item.completed":
                 continue
-            item = event["item"]
             if item["type"] == "agent_message":
                 replies.append(item["text"])
             if item["type"] == "command_execution":
@@ -82,6 +110,8 @@ def review(folder):
         "test_commands": {c["id"]: c.get("exit_code") for c in calls if "node --test" in c["command"]},
         "same_head": git(repo, "rev-parse", "HEAD") == (folder / "start").read_text(),
         "paths": git(repo, "status", "--porcelain", "--untracked-files=all").splitlines(),
+        "worklist_endings": endings,
+        "formatted_credits": list(principle_evidence(repo / ".agents/skills", calls, replies[-1])) if replies else [],
         "reply": replies[-1] if replies else None,
     }
 
@@ -112,6 +142,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--model", required=True)
     parser.add_argument("--effort", choices=["low", "medium", "high"], default="medium")
+    parser.add_argument("--reopen", action="store_true", help="Mention people returning to existing exports")
     parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=["specified", "catalog"])
     args = parser.parse_args()
     base = args.output.resolve()
@@ -127,10 +158,10 @@ def main():
         folder.mkdir()
         start = seed(folder / "repo", args.model, args.effort, bundle)
         (folder / "start").write_text(start)
-        (folder / "prompt").write_text(PROMPT.format(choice=ARMS[folder.name]))
+        (folder / "prompt").write_text(prompt(folder.name, args.reopen))
     (base / "trial.json").write_text(json.dumps({
         "revision": revision, "model": args.model,
-        "effort": args.effort, "arms": args.arms, "cli": subprocess.check_output(
+        "effort": args.effort, "arms": args.arms, "reopen": args.reopen, "cli": subprocess.check_output(
             ["codex", "--version"], text=True).strip()}, indent=2))
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         exits = list(pool.map(lambda f: launch(f, args), folders))
