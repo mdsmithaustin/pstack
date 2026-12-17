@@ -21,9 +21,11 @@ them. Both are agreed design intent. Neither has runtime evidence yet.
 
 ## Two purposes
 
-The skill suite's purpose is to deliver spec-correct, maintainable changes through
-PR acceptance efficiently, while preserving correctness and code quality as
-requirements evolve.
+The suite's purpose is to carry [each task](../docs/guide/README.md#how-pstack-earns-trust)
+to its agreed endpoint with a result the evidence supports. An investigation
+can end with an answer backed by sources. For software delivery, the aim is
+to reach PR acceptance efficiently while preserving correctness and
+maintainability as requirements evolve.
 
 The evaluation system's purpose is to establish whether the suite consistently
 keeps its promises and improves real work across supported harnesses, using the
@@ -223,6 +225,9 @@ added value needs both.
 | Dimension | Measurement contract |
 | --- | --- |
 | Spec adherence | Report required behaviors satisfied, fully accepted tasks, and missed requirements by severity. Keep failed, incomplete, and non-loading attempts in the assigned population. |
+| Alignment | Ask the requester and the agent to predict the outcome of the same difficult example independently. Compare both predictions with observed behavior and the stated constraints. Record disagreements and shared false assumptions. |
+| Taste | Trace a design choice to a preference the requester expressed or a pattern they value in the project. Ask the people affected which details helped, frustrated or delighted them and why. Keep disagreements visible. |
+| Rigor | Check the playbook minimum. Follow a choice from the brief through design, implementation and verification. When the reply credits a principle, check the decision it changed against the artifact. Vary a premise or permission and check that the agent revisits the affected choice and respects the agreed endpoint. |
 | Code quality | Report complexity, duplication, dependency violations, and actionable review findings at comparable functionality. Static scores are indicators, not interchangeable definitions of maintainability. |
 | Erosion | Track lost behavior and structural deterioration over successive requirements on the same codebase. Include the effort to implement the next change. A single final snapshot cannot establish the trajectory. |
 | Delivery through acceptance | Measure task start to review-ready PR and to acceptance, accepted work per period, substantive rework rate, and time to resolve blockers. Separate active work from review queue time and compare similar task scopes. |
@@ -234,6 +239,23 @@ measure production deployment frequency, production failures, or recovery.
 Controlled benchmarks isolate effects. Real PR observations are also required
 for claims about delivery, with task difficulty and queue time recorded as
 possible confounders.
+
+Run the [export example](../docs/guide/README.md#how-pstack-earns-trust)
+twice with the same permission to build. In one run, specify the exact resume
+message and how to save progress. In the other, delegate both choices and point
+to an import screen the requester likes. Check that the first run preserves
+the specified details and the second makes and explains its own choices
+without handing them back to the requester. Interrupt both versions at the batch
+boundary. Check for lost or repeated orders and compare the displayed resume
+point with the actual one.
+
+Show both versions to other users in alternating order. Keep the instructions
+and authors hidden. Before users resume, ask what they expect and what, if
+anything, worries them. Keep their reasons in their own words. Report model
+judgments separately from human feedback.
+
+Trust is the conclusion the evidence supports. State what the next person
+can rely on, where the evidence ends and what still needs permission.
 
 No weighted total lets speed or structural scores compensate for a critical
 failure or an unmet mandatory requirement. Each evaluation decision must name

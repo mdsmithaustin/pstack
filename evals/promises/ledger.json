@@ -1,5 +1,19 @@
 {
  "promises": {
+  "alignment-acceptance-does-not-authorize-implementation": {
+   "check": "static",
+   "claim": "Accepting a brief alone does not authorize implementation.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/playbooks/alignment.md",
+     "quote": "Agreement alone does not authorize implementation."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/poteto-mode/playbooks/alignment.md"
+   ]
+  },
   "alignment-returns-decisions-to-caller": {
    "check": "static",
    "claim": "Alignment returns the agreed outcomes, examples and open questions to the calling playbook.",
@@ -1318,6 +1332,20 @@
    "owners": [
     "skills/poteto-mode/scripts/watch-pr/README.md",
     "skills/poteto-mode/scripts/watch-pr/failed-check-evidence.ts"
+   ]
+  },
+  "feature-explains-departures-from-existing-patterns": {
+   "check": "static",
+   "claim": "Feature requires the agent to identify and explain departures from existing patterns.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/playbooks/feature.md",
+     "quote": "For each departure, give the pattern it overrules, where that pattern lives, and why the change overrules it, or write None."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/poteto-mode/playbooks/feature.md"
    ]
   },
   "feature-map-example-shipped": {
@@ -4585,6 +4613,14 @@
    ],
    "text": "[Laziness Protocol](../../skills/principle-laziness-protocol/SKILL.md) prefers deletion and the smallest change that solves the problem."
   },
+  "11c332de3bef": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Two real orders can produce identical rows."
+  },
   "11c815c8e6fc": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -4818,6 +4854,14 @@
    ],
    "text": "Verification is the slowest step in most agent work, because it's the step that usually waits on a human."
   },
+  "1742722e4f33": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Removing duplicate lines after a retry would lose one of them."
+  },
   "17780af46380": {
    "class": "promise",
    "file": "08-principles.md",
@@ -4877,6 +4921,14 @@
    ],
    "text": "One situational skill is for Grok Bot users."
   },
+  "186eb132a657": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The agent is responsible for checking the combined result against your original intent."
+  },
   "1881247b1e31": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -4905,6 +4957,15 @@
     "upstream"
    ],
    "text": "Then it rewrites your description with the new words."
+  },
+  "188e78e3947f": {
+   "class": "promise",
+   "file": "README.md",
+   "promise": "alignment-acceptance-does-not-authorize-implementation",
+   "sources": [
+    "port"
+   ],
+   "text": "Approving a brief alone doesn’t authorize a build."
   },
   "189f1e5a75fc": {
    "class": "context",
@@ -5229,6 +5290,14 @@
     "port"
    ],
    "text": "```text\n/poteto-mode prototype a few options for the settings layout. put them behind a switcher and send me screenshots of each.\n```"
+  },
+  "2021d80b7cb8": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You might insist on the exact words “Resume at row 401” or ask for the same quiet reassurance you like in your import screen."
   },
   "20d57d9d3455": {
    "also": [
@@ -5795,6 +5864,14 @@
    ],
    "text": "The architecture principles decide where state, validation, and compatibility live:"
   },
+  "2fdfe6fbdd9b": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Taste** is craft, attention to detail and care for how the work makes someone feel."
+  },
   "300549fae0f3": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -6221,6 +6298,14 @@
     "port"
    ],
    "text": "Save `/poteto-mode` for work that needs rigor. A small, obvious edit doesn't."
+  },
+  "387d5ed1d719": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You can ask for more detail or give it room to decide."
   },
   "38a51749f1cb": {
    "class": "promise",
@@ -6738,6 +6823,15 @@
     "port"
    ],
    "text": "**Pitfall:** don't edit a skill mid-task because it's misbehaving."
+  },
+  "4547bf6113c2": {
+   "class": "promise",
+   "file": "README.md",
+   "promise": "endpoint-follows-user-then-repository",
+   "sources": [
+    "port"
+   ],
+   "text": "The smallest loop is one task, from your intent to an [agreed endpoint](../../skills/poteto-mode/references/endpoint.md)."
   },
   "455d2e0bf6a7": {
    "class": "context",
@@ -8120,6 +8214,14 @@
    ],
    "text": "[`/swarm`](../../skills/swarm/SKILL.md) fans N workers across independent slices, coverage matrices, gauntlet lanes, exploration partitions, or declared race arms."
   },
+  "6bbe8c032bfa": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A **brief** captures the outcome you want, what matters to you and what you leave open."
+  },
   "6bcd34fc5a60": {
    "also": [
     "skipped-step-stays-in-worklist",
@@ -8162,6 +8264,14 @@
     "port"
    ],
    "text": "It runs `/how` and `/why`, for a small change maybe just one of them, and weaves the findings into a plain explanation that builds up diagram by diagram."
+  },
+  "6ccdb15b521a": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A clear name for the last safely written row helps the next maintainer, too."
   },
   "6cf4a7b3621e": {
    "class": "promise",
@@ -8657,6 +8767,19 @@
    ],
    "text": "```text\n/create-verification-skill\n```"
   },
+  "7a15aa599eb6": {
+   "also": [
+    "endpoint-follows-user-then-repository",
+    "poteto-mode-reads-principles-and-names-applied"
+   ],
+   "class": "promise",
+   "file": "README.md",
+   "promise": "poteto-mode-routes-to-playbook",
+   "sources": [
+    "port"
+   ],
+   "text": "```mermaid\nflowchart TD\n    accTitle: How PStack earns trust\n    accDescr: Mode keeps the work aligned with human intent. You decide what to settle and what to delegate. Principles carry your taste into those decisions. A playbook sets the minimum rigor. Skills and agents help Mode check the work against your intent at the agreed endpoint.\n    P[\"Principles<br/>Your taste in practice\"] --- M\n    H([\"Your intent<br/>Limits and open choices\"]) <--> M(\"/poteto-mode<br/>Keep the work aligned\")\n    B[\"Playbook<br/>Minimum rigor\"] --- M\n    M <--> S[\"Skills and agents<br/>Design, build and verify\"]\n    M --> E{\"Does the work reflect<br/>your intent and taste?\"}\n    E -->|Not yet| M\n    E -->|Evidence confirms it| A([\"Agreed endpoint<br/>What you can trust\"])\n    classDef mode fill:#193655,color:#ffffff,stroke:#6386ac,stroke-width:2px\n    classDef human fill:#d7f4e9,color:#123e37,stroke:#358879\n    classDef guide fill:#fff0d6,color:#553407,stroke:#bd863f\n    class M mode\n    class H,A human\n    class P,B guide\n```"
+  },
   "7a37d93997e9": {
    "class": "context",
    "file": "04-design.md",
@@ -8844,6 +8967,14 @@
     "port"
    ],
    "text": "In an unattended run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
+  },
+  "7e6391f0ff47": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The agent can recommend working through a risky choice together."
   },
   "7f02f8b1458a": {
    "class": "context",
@@ -9599,6 +9730,14 @@
    ],
    "text": "For a noisy report, such as a long thread or a vague bug, make the restatement the first step:"
   },
+  "931b61804b1d": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Rigor** protects alignment through each handoff to the agreed endpoint."
+  },
   "93416294b1ac": {
    "class": "promise",
    "file": "05-build-and-clean.md",
@@ -9701,6 +9840,14 @@
     "port"
    ],
    "text": "The agent has the tools and signals you'd use yourself: the verification skill, the profiler, the logs."
+  },
+  "9774b6e70047": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Trust** rests on evidence."
   },
   "984d7c606a57": {
    "class": "context",
@@ -9847,6 +9994,14 @@
    ],
    "text": "When a skill keeps missing and you know what it should do, change and test it in one task:"
   },
+  "9c6b4f686b4f": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A [playbook](./02-poteto-mode.md) sets the minimum safeguards and leaves room to improve the result within your constraints."
+  },
   "9d93f253961f": {
    "also": [
     "slash-skills-invocable"
@@ -9922,6 +10077,14 @@
    ],
    "text": "Read [`poteto-mode`](../../skills/poteto-mode/SKILL.md) itself for the full routing rules."
   },
+  "9f7860f28075": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You choose how much to settle up front."
+  },
   "9fb670f54622": {
    "class": "promise",
    "file": "09-make-it-yours.md",
@@ -9979,6 +10142,14 @@
     "upstream"
    ],
    "text": "The model rule applies to new sessions."
+  },
+  "a128eeede4e1": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The agent should interrupt the export at that point, check where it actually resumes and compare the file with the original orders."
   },
   "a13ebff18c90": {
    "class": "context",
@@ -10227,6 +10398,14 @@
     "port"
    ],
    "text": "```text\n/poteto-mode im stepping away. keep going until the migration check reports zero old callers. log your decisions.\n```"
+  },
+  "a8700051ad5e": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You can authorize the build and delegate those decisions in the same request."
   },
   "a87b5c4ec948": {
    "class": "substituted",
@@ -11182,6 +11361,14 @@
    ],
    "text": "You can request either mode directly:"
   },
+  "bf2f29ba0969": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "[Principles](./08-principles.md) guide those choices, down to what to leave out."
+  },
   "bfa58ea174b4": {
    "also": [
     "worklist-in-native-task-tool"
@@ -11444,6 +11631,14 @@
     "upstream"
    ],
    "text": "A principle citation with no decision behind it means the agent named the rule without applying it."
+  },
+  "c53b11bba133": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For the export above, the brief might say “Let me resume without duplicating an order.” The technical spec might define when a batch counts as written and how to recover after a crash."
   },
   "c54f818d0cc4": {
    "class": "promise",
@@ -11725,6 +11920,15 @@
    ],
    "text": "Ask only after the design settles."
   },
+  "cc84eb3fccfc": {
+   "class": "promise",
+   "file": "README.md",
+   "promise": "feature-explains-departures-from-existing-patterns",
+   "sources": [
+    "port"
+   ],
+   "text": "For new features, the [Feature playbook](../../skills/poteto-mode/playbooks/feature.md) also asks the agent to name any pattern it departed from, show where it lives and explain why."
+  },
   "cc9cab27520c": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -11734,6 +11938,22 @@
     "port"
    ],
    "text": "```text\nkeep going until done\n```"
+  },
+  "cd20fc321c61": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Loops can run in parallel or inside a larger task."
+  },
+  "cd2632b82a56": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Here’s how that might read if you left the design to the agent."
   },
   "cd2f78a39f68": {
    "class": "context",
@@ -11799,6 +12019,14 @@
     "port"
    ],
    "text": "When you're ready to land, say so:"
+  },
+  "cec797e18c05": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "After I interrupted the export at row 400, it resumed at 401 and kept both identical rows."
   },
   "cedd235d3270": {
    "also": [
@@ -11919,6 +12147,14 @@
     "port"
    ],
    "text": "Ask for a few, and pick from evidence you can see:"
+  },
+  "d1ac60366586": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Alignment** means you and the agent predict the same result in a hard case."
   },
   "d1b46ae55235": {
    "class": "promise",
@@ -12391,6 +12627,14 @@
     "port"
    ],
    "text": "\"new task\" tells `/poteto-mode` to re-match rather than continue the prior playbook."
+  },
+  "df28dea5a220": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A **technical spec** describes how the solution should work."
   },
   "df586522413a": {
    "class": "promise",
@@ -13483,6 +13727,14 @@
    ],
    "text": "The agent gives 8 to 12 expert terms, ranked by how much each would change what you build."
   },
+  "f7a562eeff1a": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "> **Experience First.** I followed your import screen and put the next row on the button so you can resume without a second prompt. > > **Prove It Works.** I compared each exported order with the original because a row count could hide a missing order and a duplicate."
+  },
   "f806bdcf6a35": {
    "also": [
     "setup-configures-swarm-workers-role"
@@ -13512,6 +13764,14 @@
     "port"
    ],
    "text": "Every stage can stop the line. Triage can decide the report is expected behavior, repro can fail to reproduce it, and the fixer can judge the change too risky. Each of those outcomes is useful, because it keeps bad work from reaching the next stage, where it costs more to undo."
+  },
+  "f8f41776511a": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Even when you delegate the design, the agent has to justify the word “Resume.” What if the export crashes after writing row 400 but before saving its progress?"
   },
   "f96e822dbdcd": {
    "class": "context",
@@ -13580,6 +13840,15 @@
     "port"
    ],
    "text": "```text\n/interrogate the whole branch, but skeptically. no nitpicks unless it's an actual bug or regression.\n```"
+  },
+  "fb670893cf3f": {
+   "class": "promise",
+   "file": "README.md",
+   "promise": "poteto-mode-reads-principles-and-names-applied",
+   "sources": [
+    "port"
+   ],
+   "text": "When a principle changes a decision, [Mode’s reply rule](../../skills/poteto-mode/SKILL.md#writing-the-reply) calls for the principle and the choice it changed."
   },
   "fb8f8df9b70a": {
    "class": "promise",

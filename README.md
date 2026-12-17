@@ -1,13 +1,12 @@
 # pstack
 
-> this is a CLI-agnostic port of [cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack) by [poteto](https://x.com/poteto), reworked to install with [`npx skills`](https://skills.sh) and run in **Claude Code**, **Codex**, **Hermes**, and **Grok Build**. the workflows are poteto's; [PORTING.md](./PORTING.md) records the port changes.
+Tell PStack exactly how a feature should feel, or give it a goal and room to cook. Either way, you should recognize your taste in the result.
 
-This repository is an independent community port. It is not affiliated with, maintained by, or endorsed by Poteto. It aims to stay in sync with her upstream work while adapting it to these CLIs.
+You choose how much to settle up front and where the work should stop. [`/poteto-mode` coordinates the loop](./docs/guide/README.md#how-pstack-earns-trust). Rigor protects your intent through design, implementation and verification. Trust comes from seeing which choices your taste shaped and how the agent checked the result.
 
-For this port's agreed goals, evidence standards, and remaining measurement gaps,
-see the [suite outcomes and evaluation contract](./evals/framework.md).
+This independent community port adapts [Poteto's Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) for [six harnesses](#what-this-port-adds) and installs with [`npx skills`](https://skills.sh). We aim to stay in sync with upstream. Poteto is unaffiliated with this port and does not maintain or endorse it. See [what changed](./PORTING.md) and [how we evaluate the work](./evals/framework.md).
 
-This README mixes Poteto's upstream first-person text with this port's edits and additions. This port reworded the lines that named Cursor and added lines of its own, some in the same lowercase style, including in the intro, "just use `/poteto-mode`", "examples", and "make it yours". [PORTING.md](./PORTING.md) records the changes.
+This README mixes Poteto’s original writing with our edits. We wrote some of the first-person lines below, including parts of the introduction.
 
 i'm [poteto](https://x.com/poteto). i'm not a president or ceo, but i've worked with millions of lines of code at Meta, Netflix, and Cursor. i'm also on the react core team where i help build and maintain react compiler.
 
