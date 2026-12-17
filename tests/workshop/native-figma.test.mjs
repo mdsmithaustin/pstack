@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { checkSpec, checkFigJam } from '../../skills/workshop/scripts/workshop/figma-content.mjs'
 import { destination, exchange, surgical } from '../../skills/workshop/scripts/workshop/native-figma.mjs'
 import { canvasCode } from '../../skills/workshop/scripts/workshop/figma-canvas.mjs'
 
@@ -13,7 +14,7 @@ function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-'))
   t.after(() => fs.rmSync(dir, { force: true, recursive: true }))
   const state = {
-    base: input.design,
+    base: structuredClone(input.design),
     notes: structuredClone(input.notes),
     brief: input.brief,
     n: 1,
@@ -223,4 +224,55 @@ test('team or local changes during a Spec write require a fresh read', async (t)
     if (side === 'local') assert.notEqual(current.link.remote.body, state.brief)
     if (side === 'read-only') assert.equal(current.link.remote.body, 'Old rule')
   }
+})
+
+test('Spec titles and prose reject local paths without echoing the private text', () => {
+  for (const path of ['localhost:3000', '127.0.0.1', 'FILE:///tmp/draft', '/Users/<user>/plan', '/home/<user>/plan']) {
+    for (const field of ['title', 'brief']) {
+      const spec = { title: 'Plan', brief: 'Approved', [field]: 'Draft at ' + path }
+      assert.throws(() => checkSpec(spec), (err) => /private paths/.test(err.message) && !err.message.includes(path))
+    }
+  }
+  for (const brief of ['![photo](remote)', '<img src="remote">', '[comment:1]', '[/comment:1]'])
+    assert.throws(() => checkSpec({ brief }), /comment markers/)
+  checkSpec({ brief: 'Read the [shared plan](https://example.org/plan).' })
+})
+
+test('FigJam checks the outgoing title, introduction and every sticky, ignoring prior remote cards', () => {
+  const body = { title: 'Q1 · Plan', intro: 'Choose a date.', items: [{ text: 'Monday' }] }
+  const local = 'See file:///tmp/draft'
+  assert.throws(() => checkFigJam({ ...body, title: local }), /FigJam title/)
+  assert.throws(() => checkFigJam({ ...body, intro: local }), /FigJam introduction/)
+  assert.throws(() => checkFigJam({ ...body, items: [...body.items, { text: local }] }), /FigJam sticky 2/)
+  checkFigJam({ title: body.title, items: body.items, before: [{ text: local }] })
+})
+
+test('native exchange checks local text at preview and again at write', async (t) => {
+  for (const [kind, field] of [
+    ['spec', 'title'], ['spec', 'brief'], ['jam', 'prompt'], ['jam', 'situation'], ['jam', 'why'], ['jam', 'text'],
+  ]) {
+    const { state, run, save, calls } = fixture(t)
+    const { preview } = await run('preview', {}, kind)
+    const question = state.base.questions.find((q) => q.id === 'Q1')
+    const owner = [state.base, state, question, state.notes[0]].find((item) => Object.hasOwn(item, field))
+    owner[field] = 'file:///tmp/draft'
+    save()
+    await assert.rejects(run('write', { token: preview.id }, kind), /private paths/, field)
+    await assert.rejects(run('preview', {}, kind), /private paths/, field)
+    assert.deepEqual(calls, [])
+  }
+})
+
+test('FigJam checks new notes on append and leaves excluded notes local', async (t) => {
+  const { state, run, save, calls } = fixture(t)
+  const local = { ...state.notes[0], id: 'local', text: 'file:///tmp/draft', disposition: 'Addressed' }
+  state.notes.push(local)
+  save()
+  const { preview } = await run('preview', {}, 'jam')
+  assert.equal(preview.body.items.length, 2)
+  const { link } = await run('write', { token: preview.id }, 'jam')
+  local.disposition = 'Idea'
+  save()
+  await assert.rejects(run('preview', { token: link.token }, 'jam'), /FigJam sticky 1/)
+  assert.deepEqual(calls, ['create', 'read'])
 })

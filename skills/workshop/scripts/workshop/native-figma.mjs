@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
+import { checkSpec, checkFigJam } from './figma-content.mjs'
 import { connectFigma } from './figma-client.mjs'
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -119,8 +120,7 @@ function outgoing(state, kind, q, link) {
   const title = kind === 'jam' ? q.id + ' · ' + q.prompt : state.base.title
   if (kind === 'spec') {
     const brief = state.brief.trimEnd()
-    if (/(?:localhost|127\.0\.0\.1|file:\/\/|\/Users\/|\/home\/|!\[|<img|\[\/?comment:)/i.test(brief))
-      throw Error('Remove private paths, comment markers and embedded images from the shared prose first.')
+    checkSpec({ title: link ? undefined : title, brief })
     return link
       ? { before: link.remote.markdown, change: surgical(link.remote.markdown, brief) }
       : { title, content: '# ' + title.replace(/[\r\n]+/g, ' ') + '\n\n' + brief }
@@ -137,7 +137,7 @@ function outgoing(state, kind, q, link) {
     .map(({ id, text, disposition }) => ({ id, text, disposition }))
   if (!items.length && link) throw Error('No new local notes for this question.')
   if (items.length + (link?.remote.cards.length || 0) > 120) throw Error('Limit the section to 120 stickies.')
-  return {
+  const body = {
     title,
     items,
     ...(link
@@ -147,6 +147,8 @@ function outgoing(state, kind, q, link) {
           invitation: 'Add one sticky with a risk or a rule to test. The team will review it in Workshop.',
         }),
   }
+  checkFigJam(body)
+  return body
 }
 function read(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'))

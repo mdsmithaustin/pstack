@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkSpec, checkFigJam } from '../../skills/workshop/scripts/workshop/figma-content.mjs'
 import { pack, compare, propose } from '../../skills/poteto-mode/scripts/figma/review.mjs'
 import { inspect, render } from '../../skills/poteto-mode/scripts/figma/design.mjs'
 import { transfer } from '../../skills/poteto-mode/scripts/figma/transfer.mjs'
@@ -169,53 +168,4 @@ test('loopback rejects foreign origins and corrupt data', async (t) => {
   assert.equal((await post('https://example.org', native)).status, 403)
   assert.equal((await post(origin, 'invalid')).status, 400)
   assert.deepEqual(await (await post(origin, native)).json(), selection)
-})
-
-test('Spec titles and prose reject local paths without echoing the private text', () => {
-  for (const path of ['localhost:3000', '127.0.0.1', 'FILE:///tmp/draft', '/Users/<user>/plan', '/home/<user>/plan']) {
-    for (const field of ['title', 'brief']) {
-      const spec = { title: 'Plan', brief: 'Approved', [field]: 'Draft at ' + path }
-      assert.throws(() => checkSpec(spec), (err) => /private paths/.test(err.message) && !err.message.includes(path))
-    }
-  }
-  for (const brief of ['![photo](remote)', '<img src="remote">', '[comment:1]', '[/comment:1]'])
-    assert.throws(() => checkSpec({ brief }), /comment markers/)
-  checkSpec({ brief: 'Read the [shared plan](https://example.org/plan).' })
-})
-
-test('FigJam checks the outgoing title, introduction and every sticky, ignoring prior remote cards', () => {
-  const body = { title: 'Q1 · Plan', intro: 'Choose a date.', items: [{ text: 'Monday' }] }
-  const local = 'See file:///tmp/draft'
-  assert.throws(() => checkFigJam({ ...body, title: local }), /FigJam title/)
-  assert.throws(() => checkFigJam({ ...body, intro: local }), /FigJam introduction/)
-  assert.throws(() => checkFigJam({ ...body, items: [...body.items, { text: local }] }), /FigJam sticky 2/)
-  checkFigJam({ title: body.title, items: body.items, before: [{ text: local }] })
-})
-
-const exchangeModule = new URL('../../skills/workshop/scripts/workshop/native-figma.mjs', import.meta.url)
-test('native exchange checks local text at preview and again at write', {
-  skip: !existsSync(exchangeModule) && 'Native Figma exchange is absent from this checkout',
-}, async (t) => {
-  const { exchange } = await import(exchangeModule)
-  const dir = mkdtempSync(join(tmpdir(), 'figma-exchange-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const url = 'https://www.figma.com/board/abcdefghijklmnopqrstuvwxyz'
-  const offline = async () => assert.fail('Unexpected Figma connection')
-  for (const [kind, field] of [
-    ['spec', 'title'], ['spec', 'brief'], ['jam', 'prompt'], ['jam', 'situation'], ['jam', 'why'], ['jam', 'text'],
-  ]) {
-    const question = { id: 'Q1', prompt: 'Plan', situation: 'Pick a day', why: 'Book a room' }
-    const note = { id: '1', question: question.id, text: 'Monday', disposition: 'Idea' }
-    const state = { base: { title: 'Plan', questions: [question] }, brief: 'Ready', notes: [note], key: 'a', n: 1 }
-    const save = () => writeFileSync(join(dir, 'state.json'), JSON.stringify(state))
-    const run = (action, token) =>
-      exchange(dir, { action, kind, question: question.id, key: state.key, url, token }, offline)
-    save()
-    const { preview } = await run('preview')
-    const owner = [state.base, state, question, note].find((item) => Object.hasOwn(item, field))
-    owner[field] = 'file:///tmp/draft'
-    save()
-    await assert.rejects(run('write', preview.id), /private paths/, field)
-    await assert.rejects(run('preview'), /private paths/, field)
-  }
 })
