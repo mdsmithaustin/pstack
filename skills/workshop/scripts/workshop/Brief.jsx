@@ -537,9 +537,10 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
     open('')
     split(true)
   }
+  const returnSteps = panel === 'handoff' ? pendingReturn() : []
   const titles = {
     notes: 'Sticky notes',
-    handoff: 'Final brief',
+    handoff: data.returnReady && !returnSteps.length ? 'Brief in review' : 'Final brief',
     review: proposal ? 'Review proposal' : 'Review changes',
     agent: 'Ask the agent',
     figma: 'Figma exchange',
@@ -1025,7 +1026,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
           <ReturnReview
             data={data}
             blocked={blocked}
-            steps={pendingReturn()}
+            steps={returnSteps}
             reviewPassage={reviewPassage}
             write={write}
             trace={() => open('trace')}

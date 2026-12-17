@@ -13,10 +13,11 @@ const question = 'Who calls the buyer?'
 const objection = 'Do not release the press without a callback.'
 const answer = 'Hold if logged before claim'
 
-async function rehearsal(t, passage) {
+async function rehearsal(t, { passage, reviewers } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'finish-'))
   const dir = root + '/session'
   const input = JSON.parse(fs.readFileSync(import.meta.dirname + '/../press.json'))
+  if (reviewers) input.reviewers = reviewers
   if (passage)
     input.wording = [
       {
@@ -84,6 +85,7 @@ async function rehearsal(t, passage) {
     assert.equal((await session('next', 8)).proposal, true)
   }
   return {
+    ackFile: root + '/ack.json',
     read,
     session,
     state,
@@ -272,7 +274,7 @@ for (const decision of ['Keep', 'Reject'])
 
 test('a saved rule that contradicts an answer points back to its exact passage', async (t) => {
   const passage = 'Printing now wastes 800 posters.'
-  const { frame, action, click, dlg, snap, propose, page, download } = await rehearsal(t, passage)
+  const { frame, action, click, dlg, snap, propose, page, download } = await rehearsal(t, { passage })
   await propose()
   await action('Keep in draft').click()
   await frame.getByText(/Reconcile before handoff/).waitFor()
@@ -295,4 +297,89 @@ test('a saved rule that contradicts an answer points back to its exact passage',
   assert.ok(corrected.value.includes(correction))
   assert.ok(!corrected.value.includes(passage))
   assert.ok(!corrected.value.includes('Working choice · ' + answer))
+})
+
+test('a late objection reopens review through the original caller without changing the returned brief', async (t) => {
+  const { session, read, state, frame, action, click, dlg, page, propose, ackFile } = await rehearsal(t, {
+    reviewers: ['Support', 'Press', 'Buyer', 'Shipping', 'Dispatch'],
+  })
+  const concern = 'I disagree. Keep my slot until I approve the correction. A later run misses the festival.'
+  const status = dlg.getByRole('status')
+  const quote = status.locator('q')
+  await propose()
+  await action('Keep in draft').click()
+  await frame.locator('.brief-actions').getByText('Draft v2').waitFor()
+  await click('← Back to writing')
+  await click('Final brief ↗')
+  await action('Return to Poteto mode').click()
+  await dlg.getByText(/Ready for Poteto mode/).waitFor()
+  const packet = read('poteto.md')
+  const final = read('brief.md')
+  const { key, digest } = await session('watch', 1)
+  const ack = async (role, by, readback, concerns) => {
+    const evidence = role === 'reviewer' ? undefined : (await session('watch', 1)).evidence
+    fs.writeFileSync(ackFile, JSON.stringify({ role, by, key, digest, evidence, readback, concerns }))
+    const { acknowledgments } = await session('ack', ackFile)
+    await dlg.getByText('Readbacks · ' + acknowledgments.length, { exact: true }).waitFor()
+  }
+  await ack('reviewer', 'Support', 'Call the buyer if a hold costs them the slot.')
+  await ack('reviewer', 'Press', 'A hold reserves no slot. Require a fresh claim after approval.')
+  await ack('alignment', 'Alignment', 'Keep the hold rule. Slot availability is not modeled.')
+  await ack('caller', 'Feature', 'I received the no-reservation rule and its examples.')
+
+  assert.match(await status.innerText(), /Feature received this brief through Alignment/)
+  assert.equal(await quote.count(), 0)
+  await ack('reviewer', 'Buyer', 'I would expect the hold to preserve our original time.', concern)
+  await page.setViewportSize({ width: 320, height: 720 })
+  await page.reload()
+  await click('Final brief ↗')
+  await dlg.getByRole('heading', { name: 'Brief in review' }).waitFor()
+  assert.match(await status.innerText(), /another review by Alignment, then Feature/)
+  assert.match(await status.innerText(), /Buyer · Concern outside the brief/)
+  assert.doesNotMatch(await status.innerText(), /Ready for Poteto mode|Feature received/)
+  assert.equal(await quote.textContent(), concern)
+  assert.ok(
+    await quote.evaluate(
+      (el) => el.getBoundingClientRect().bottom <= el.closest('dialog').getBoundingClientRect().bottom,
+    ),
+  )
+  await ack('alignment', 'Alignment', 'The owner still needs to decide on capacity.')
+  assert.match(await status.innerText(), /Alignment reviewed the new feedback. Feature reviews next/)
+  await ack('caller', 'Feature', 'I received the objection. The owner still needs to decide.')
+  assert.match(await status.innerText(), /Feature received the new feedback through Alignment/)
+  assert.match(await status.innerText(), /Owner approval and permission to implement are still required/)
+  assert.equal(await quote.textContent(), concern)
+  await dlg.getByText('Readbacks · 7').click()
+  assert.equal(await dlg.getByText(/Superseded/).count(), 2)
+  await dlg.getByText('I received the objection. The owner still needs to decide.').waitFor()
+  await ack('reviewer', 'Shipping', 'I received the revised proof.')
+  assert.equal(await quote.textContent(), concern)
+  assert.match(await status.innerText(), /another review by Alignment/)
+  const extra = 'Can we deliver on time? <img src=x>' + 'x'.repeat(260)
+  await ack('reviewer', 'Dispatch', 'Delivery depends on the print run.', extra)
+  assert.match(await status.innerText(), /Dispatch · Latest of 2 concerns/)
+  assert.ok((await quote.textContent()).endsWith('…'))
+  const ledger = dlg.locator('details[open]')
+  await ledger.getByText(extra, { exact: true }).waitFor()
+  await ledger.getByText(concern, { exact: true }).waitFor()
+  assert.equal(await dlg.locator('img').count(), 0)
+  assert.ok(await dlg.evaluate((el) => el.scrollWidth <= el.clientWidth))
+  assert.equal(read('poteto.md'), packet)
+  assert.equal(read('brief.md'), final)
+  assert.equal(state().context.acceptedRevision, undefined)
+  await session('writeBrief', {
+    action: 'save',
+    key,
+    brief: state().brief + '\n\nConfirm the delivery date.',
+    notes: state().notes,
+  })
+  await action('Return to Poteto mode').waitFor()
+  assert.equal(await dlg.getByText(/Readbacks ·/).count(), 0)
+  await action('Return to Poteto mode').click()
+  await dlg.getByText(/Ready for Poteto mode/).waitFor()
+  assert.doesNotMatch(await dlg.innerText(), /Keep my slot|Feature received|Superseded/)
+  const next = await session('watch', 1)
+  assert.deepEqual(next.acknowledgments, [])
+  assert.equal(next.caller.playbook, 'Feature')
+  assert.notEqual(next.key, key)
 })

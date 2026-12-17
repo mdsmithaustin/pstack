@@ -22,6 +22,73 @@ function outsideBrief(rounds, questions) {
   return Array.from(topics.values())
 }
 
+function ReturnStatus({ data, caller }) {
+  const rows = data.acknowledgments || []
+  const current = rows.filter((row) => !row.superseded)
+  const received = current.some((row) => row.role === 'caller')
+  const aligned = current.some((row) => row.role === 'alignment')
+  const late = rows.some((row) => row.superseded)
+  const concerns = current.filter((row) => row.concerns)
+  const feedback = concerns.at(-1) || (late && current.findLast((row) => row.role === 'reviewer'))
+  const subject = late ? 'the new feedback' : 'this brief'
+  let status = 'Ready for Poteto mode. Alignment can pick up draft v' + data.n + ' from poteto.md.'
+  if (received) status = caller.playbook + ' received ' + subject + ' through Alignment.'
+  else if (aligned)
+    status = 'Alignment reviewed ' + subject + '.' + (caller ? ' ' + caller.playbook + ' reviews next.' : '')
+  else if (late)
+    status =
+      'New feedback needs another review by Alignment' + (caller ? ', then ' + caller.playbook : '') + '.'
+  else if (feedback) status = 'Alignment reviews the feedback next.'
+  const quote = feedback && (feedback.concerns || feedback.readback)
+  return (
+    <>
+      <div className={feedback ? 'proposal-example return-next' : ''}>
+        <div role="status">
+          <strong>{status}</strong>
+          {feedback && (
+            <p>
+              <bdi>{feedback.by}</bdi> ·{' '}
+              {concerns.length > 1
+                ? 'Latest of ' + concerns.length + ' concerns'
+                : feedback.concerns
+                  ? 'Concern'
+                  : 'Feedback'}{' '}
+              outside the brief
+              <br />
+              <q>
+                <bdi>{quote.length > 180 ? quote.slice(0, 180) + '…' : quote}</bdi>
+              </q>
+            </p>
+          )}
+          <p>Owner approval and permission to implement are still required.</p>
+        </div>
+      </div>
+      {rows.length > 0 && (
+        <details>
+          <summary>Readbacks · {rows.length}</summary>
+          <p>Reported by the session operator. Readbacks confirm receipt only.</p>
+          {rows.map((row, i) => (
+            <div key={i}>
+              <strong>
+                <bdi>{row.by}</bdi>
+                {row.superseded ? ' · Superseded' : ''}
+              </strong>
+              {row.concerns && (
+                <p>
+                  Concern · <bdi>{row.concerns}</bdi>
+                </p>
+              )}
+              <p>
+                <bdi>{row.readback}</bdi>
+              </p>
+            </div>
+          ))}
+        </details>
+      )}
+    </>
+  )
+}
+
 export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace, revisit }) {
   const qs = ready(data.base)
   const kept = qs.filter((q) => q.picked)
@@ -56,6 +123,7 @@ export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace
         Workshop <span>→</span> Alignment <span>→</span> Poteto mode{caller && ' · ' + caller.playbook}
       </div>
       {caller && <p>{caller.item}</p>}
+      {data.returnReady && !pending && <ReturnStatus data={data} caller={caller} />}
       {pending && (
         <div className="proposal-example return-next">
           <p role="status">
@@ -103,7 +171,11 @@ export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace
             ))}
           {open.length > 0 && (
             <div className="return-open">
-              <strong>Open questions and objections · {open.length}</strong>
+              <strong>
+                {data.returnReady && !pending
+                  ? 'Unresolved in the saved brief'
+                  : 'Open questions and objections · ' + open.length}
+              </strong>
               <ul>
                 {open.slice(0, 3).map((x, i) => (
                   <li key={i}>{x}</li>
@@ -130,36 +202,10 @@ export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace
           ))}
         </details>
       )}
-      {!pending && !conflicts && (
+      {!pending && !conflicts && !data.returnReady && (
         <p>Alignment checks this revision with the owner. Implementation still needs separate permission.</p>
       )}
-      {data.returnReady && !pending ? (
-        <>
-          <p role="status">
-            {data.acknowledgments?.some((a) => !a.superseded && a.role === 'caller')
-              ? 'Received by ' + caller.playbook + ' through Alignment. Review only.'
-              : data.acknowledgments?.some((a) => !a.superseded && a.role === 'alignment')
-                ? 'Alignment reviewed this draft. Waiting for the calling playbook.'
-                : 'Ready for Poteto mode. Alignment can pick up draft v' + data.n + ' from poteto.md.'}
-          </p>
-          {data.acknowledgments?.length > 0 && (
-            <details>
-              <summary>Readbacks · {data.acknowledgments.length}</summary>
-              <p>Reported by the session operator. Approval is still required.</p>
-              {data.acknowledgments.map((a, index) => (
-                <details key={index}>
-                  <summary>
-                    {a.by}
-                    {a.superseded ? ' · Recheck after late feedback' : a.concerns ? ' · Concerns raised' : ''}
-                  </summary>
-                  {a.concerns && <p>Open · {a.concerns}</p>}
-                  <p>{a.readback}</p>
-                </details>
-              ))}
-            </details>
-          )}
-        </>
-      ) : (
+      {(!data.returnReady || pending) && (
         <button
           className={pending || conflicts ? '' : 'primary'}
           disabled={blocked || pending || conflicts}
