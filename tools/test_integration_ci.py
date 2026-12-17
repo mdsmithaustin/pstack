@@ -83,10 +83,34 @@ class IntegrationCI(unittest.TestCase):
             self.assertEqual(list(SCAN["changed_skills"]("0" * 40)), [Path("skills/poteto-mode")])
 
     def test_analyzer_failure_is_not_a_clean_scan(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
-                patch.object(Path, "read_text", return_value='{"analyzers_failed": ["static"]}'):
-            with self.assertRaisesRegex(ValueError, "Incomplete"):
-                SCAN["scan"](ROOT / "skills/poteto-mode")
+        def failed_analyzer(args, **kwargs):
+            report = args[args.index("--output") + 1]
+            report.write_text('{"analyzers_used":["static_analyzer"],"analyzers_failed":["yara"],"findings":[]}')
+            return subprocess.CompletedProcess(args, 0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "SKILL.md").write_text("# Example")
+            with patch.object(subprocess, "run", side_effect=failed_analyzer), \
+                    self.assertRaisesRegex(ValueError, "Incomplete"):
+                SCAN["scan"](folder)
+
+    def test_scan_rejects_linked_skills_and_nested_links_before_running(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "run") as run:
+            folder = Path(tmp) / "example"
+            folder.mkdir()
+            source = folder / "SKILL.md"
+            source.write_text("# Example")
+            linked = Path(tmp) / "alias"
+            linked.symlink_to(folder, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "Inspect linked files"):
+                SCAN["scan"](linked)
+            scripts = folder / "scripts"
+            scripts.mkdir()
+            (scripts / "alias").symlink_to(source)
+            with self.assertRaisesRegex(ValueError, "Inspect linked files"):
+                SCAN["scan"](folder)
+            run.assert_not_called()
 
     def test_scan_compares_occurrences_without_counting_line_movement(self):
         finding = dict(rule_id="example", severity="HIGH", title="review", file_path="tool.py", line_number=1)
