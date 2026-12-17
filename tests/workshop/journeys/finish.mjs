@@ -85,6 +85,7 @@ async function rehearsal(t, { passage, reviewers } = {}) {
     assert.equal((await session('next', 8)).proposal, true)
   }
   return {
+    browser,
     ackFile: root + '/ack.json',
     read,
     session,
@@ -382,4 +383,89 @@ test('a late objection reopens review through the original caller without changi
   assert.deepEqual(next.acknowledgments, [])
   assert.equal(next.caller.playbook, 'Feature')
   assert.notEqual(next.key, key)
+})
+
+test('a second browser sees the submitted answer while a local replacement stays out of the brief', async (t) => {
+  const { browser, page, frame, click, action, read, submitAnswers, session } = await rehearsal(t)
+  const localText = 'Call the buyer privately before changing the booking.'
+  const posts = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posts.push({ url: r.url(), body: r.postData() })
+  })
+  const checkPeer = async (label) => {
+    const peer = await browser.newPage({ viewport: { width: 320, height: 720 } })
+    try {
+      peer.setDefaultTimeout(7000)
+      await peer.goto(page.url())
+      const ui = peer.frameLocator('#artifact')
+      await ui.getByRole('button', { name: 'Guided interview', exact: true }).click()
+      const option = ui.getByRole('button', { name: answer, exact: true })
+      await option.waitFor()
+      assert.equal(await option.getAttribute('aria-pressed'), String(Boolean(label)))
+      if (label)
+        await ui.locator('.answer').filter({ has: option }).getByText(label, { exact: true }).waitFor()
+      assert.ok(!(await ui.locator('body').innerText()).includes(localText))
+    } finally {
+      await peer.close()
+    }
+  }
+  const marker = frame.locator('.answer:has(.pick[aria-pressed=true]) small').last()
+  await click('Guided interview')
+  await click(answer)
+  assert.equal(await marker.innerText(), 'Local answer')
+  await checkPeer()
+  await submitAnswers()
+  await action('Keep in draft').waitFor()
+  await action('Close').click()
+  await click('Guided interview')
+  await frame.getByText('Answers sent for review', { exact: true }).waitFor()
+  assert.equal(await marker.innerText(), 'Shared proposal')
+  const proposal = read('state.json')
+  await page.setViewportSize({ width: 320, height: 720 })
+  await click('Other')
+  const field = frame.getByLabel('Your own answer', { exact: true })
+  await field.fill(localText)
+  assert.equal(await marker.innerText(), 'Local answer')
+  assert.equal(await frame.locator('.answer-label').innerText(), 'Sent for review · ' + answer)
+  await checkPeer('Shared proposal')
+  assert.equal(await field.inputValue(), localText)
+  assert.equal(read('state.json'), proposal)
+  const chat = page.locator('#chatInput')
+  await page.getByText('Conversation', { exact: true }).first().click()
+  const question = 'How do we know which proof is approved?'
+  await chat.fill(question)
+  const receipt = page.waitForResponse((r) => r.url().endsWith('/prompts') && r.request().method() === 'POST')
+  await chat.press('Enter')
+  assert.ok((await receipt).ok())
+  const pending = await session('next', 8)
+  assert.ok(!JSON.stringify(pending).includes(localText))
+  await session('reply', { key: pending.key, reply: 'Check the approval record.', changes: [] })
+  await page.getByText('Conversation', { exact: true }).first().click()
+  await frame
+    .getByText(/Update 2 · Review feedback/)
+    .first()
+    .waitFor()
+  assert.equal(await field.inputValue(), localText)
+  await click('Reset local answers')
+  assert.equal(await marker.innerText(), 'Shared proposal')
+  await click('Edit brief')
+  await click('Review proposal')
+  await action('Keep in draft').click()
+  await frame.locator('.brief-actions').getByText('Draft v2').waitFor()
+  await click('Guided interview')
+  assert.equal(await marker.innerText(), 'Shared draft')
+  assert.doesNotMatch(await frame.locator('footer').innerText(), /this tab/)
+  await checkPeer('Shared draft')
+  await click('Edit brief')
+  await click('Final brief ↗')
+  await action('Return to Poteto mode').click()
+  await frame.getByText(/Ready for Poteto mode/).waitFor()
+  assert.equal((await session('watch', 1)).caller.playbook, 'Feature')
+  assert.ok(read('brief.md').includes('Working choice · ' + answer))
+  assert.ok(read('poteto.md').endsWith(read('brief.md')))
+  assert.ok(!read('poteto.md').includes(localText))
+  const prompts = posts.filter((p) => p.url.endsWith('/prompts'))
+  assert.equal(prompts.length, 2)
+  assert.ok(prompts[1].body.includes(question))
+  assert.ok(!JSON.stringify(posts).includes(localText))
 })

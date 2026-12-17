@@ -770,7 +770,9 @@ export function Canvas({ resume, context, data, download, labels, status, update
         <span>
           Alignment Workshop · {data.label} · Update {data.rounds.length}
         </span>
-        <span>Local choices stay in this tab. Sending feedback includes the current scenario.</span>
+        <span>
+          {local && 'Unsent edits stay in this tab. '}Sending feedback includes the current scenario.
+        </span>
       </footer>
     </>
   )

@@ -128,6 +128,13 @@ export function Interview({ context, streaming }) {
     ? qs.filter((item) => ids.includes(item.id))
     : qs.filter((item) => !context.earlierGroups.some((group) => group.includes(item.id)))
   const original = saved.questions.find((item) => item.id === q.id)
+  const shared = streaming ? 'Preview' : context.hasProposal ? 'Shared proposal' : 'Shared draft'
+  const editing = !original?.picked || original.answer !== q.answer || (q.answer === -1 && original.other !== q.other)
+  const answerStatus = editing ? 'Local answer' : shared
+  const prior = !streaming && context.hasProposal && context.followUp?.kind === 'manual'
+    ? 'Sent for review'
+    : shared
+  const statusId = 'answer-status-' + q.id
   const models = React.useMemo(() => variants(m, q), [m, q])
   const exp = m.experiments.find((e) => e.id === q.compare)
   const source = caseFor(m, q, m.cases[example])
@@ -188,12 +195,14 @@ export function Interview({ context, streaming }) {
               check: 'Queued for verification · ' + followUp.subject,
               retry: 'Review interrupted',
               changed: 'A saved outcome changed',
-              manual: 'Answers saved',
+              manual: 'Answers sent for review',
               poll: 'Waiting for reviewer input',
               review: 'Ready for review',
             }[followUp.kind]}
           </strong>
-          <div>{followUp.kind === 'lead' ? 'Answers saved for review.' : followUp.summary}</div>
+          {followUp.kind !== 'manual' && (
+            <div>{followUp.kind === 'lead' ? 'Answers saved for review.' : followUp.summary}</div>
+          )}
           {followUp.examples?.map(title => {
             const c = m.cases.find(c => c.title === title && c.probe)
             return c && <div key={title}>
@@ -469,7 +478,7 @@ export function Interview({ context, streaming }) {
               className="pick"
               aria-label={option}
               onClick={() => {select(q.id,i); saveExample(false)}}
-              aria-describedby={'why-' + i}
+              aria-describedby={'why-' + i + (chosen ? ' ' + statusId : '')}
               aria-pressed={!!chosen}
               disabled={disabled}
             >
@@ -499,8 +508,8 @@ export function Interview({ context, streaming }) {
                 {exp?.scenario && inputs.sample === exp.vars[0].value && <small>{rows[i].event}</small>}
               </span>
             )}
-            <small>
-              {chosen ? 'Your answer' : proposed ? 'Suggested' : 'Alternative'}
+            <small id={chosen ? statusId : undefined}>
+              {chosen ? answerStatus : proposed ? 'Suggested' : 'Alternative'}
               {tie >= 0 ? ' · Same result' : ''}
             </small>
           </div>
@@ -526,6 +535,7 @@ export function Interview({ context, streaming }) {
               disabled={streaming}
               autoFocus
               aria-label="Your own answer"
+              aria-describedby={statusId}
               placeholder="What should happen instead? Include any questions you still have."
               value={custom}
               rows={3}
@@ -536,7 +546,9 @@ export function Interview({ context, streaming }) {
                 select(q.id, -1, value)
               }}
             />
-            <small>Your words guide the next question. The listed options remain unselected.</small>
+            <small id={statusId}>
+              {q.picked ? answerStatus : 'Your words guide the next question. The listed options remain unselected.'}
+            </small>
           </>
         )}
       </div>
@@ -691,9 +703,11 @@ export function Interview({ context, streaming }) {
         </p>
       )}
       <div className="answer-label">
-        {textMode
-          ? 'Choose below or type “' + q.id + ': A” or “' + q.id + ': Other — …” in Conversation.'
-          : 'Choose your answer'}
+        {editing && original?.picked
+          ? prior + ' · ' + (original.answer === -1 ? 'Other' : choice(original))
+          : textMode
+            ? 'Choose below or type “' + q.id + ': A” or “' + q.id + ': Other — …” in Conversation.'
+            : 'Choose your answer'}
       </div>
       {cards}
       <div className="pager">
@@ -707,7 +721,11 @@ export function Interview({ context, streaming }) {
                 : 'Choose an answer to continue.'
             : next
               ? 'Next · ' + next.prompt
-              : 'Ready to review this round.'}
+              : local
+                ? 'Review changes before sending.'
+                : context.hasProposal
+                  ? 'Awaiting review.'
+                  : 'Kept in draft.'}
         </span>
         {local && <button className="link" onClick={reset}>Reset local answers</button>}
         <Poll key={q.id} context={{...context, example: m.cases.indexOf(source)}} q={q} inputs={inputs} advance={advance} streaming={streaming} />
