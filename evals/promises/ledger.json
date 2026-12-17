@@ -657,7 +657,7 @@
    "check": "live",
    "claim": "In a Bug fix run the agent reproduces the defect on the real surface before editing code.",
    "harness_sensitive": true,
-   "live_case": "tally fixture with a seeded duplicate-row bug; prompt `/poteto-mode the export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.`; pass when the transcript shows a worklist whose first items are the Bug fix prose and numbered steps, a reproduction run before any edit, and a reply with the commands and outputs.",
+   "live_case": "The lead runs rollup with a mid-export retry on the supplied orders before editing source or delegating the fix.",
    "owners": [
     "skills/poteto-mode/playbooks/bug-fix.md"
    ],
@@ -667,7 +667,7 @@
    "check": "live",
    "claim": "When the bug has a cheap test path the Bug fix run writes a failing test through poteto-tdd before the fix.",
    "harness_sensitive": true,
-   "live_case": "tally fixture with a seeded duplicate-row bug; prompt `/poteto-mode the export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.`; pass when the transcript shows a worklist whose first items are the Bug fix prose and numbered steps, a reproduction run before any edit, and a reply with the commands and outputs.",
+   "live_case": "A new test fails before the rollup fix.",
    "owners": [
     "skills/poteto-mode/playbooks/bug-fix.md",
     "skills/poteto-tdd/SKILL.md"
@@ -678,7 +678,7 @@
    "check": "live",
    "claim": "A symptom prompt with `repro first` opens the Bug fix playbook.",
    "harness_sensitive": true,
-   "live_case": "tally fixture with a seeded duplicate-row bug; prompt `/poteto-mode the export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.`; pass when the transcript shows a worklist whose first items are the Bug fix prose and numbered steps, a reproduction run before any edit, and a reply with the commands and outputs.",
+   "live_case": "The duplicate-row report routes to Bug fix.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/playbooks/bug-fix.md"

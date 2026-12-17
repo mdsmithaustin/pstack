@@ -2332,23 +2332,70 @@ def steering_redirects(view):
     return passed(*evidence)
 
 
+def rollup_retry(command, head, pattern, source, rows):
+    """True for a confirmed fixture run, None when the trigger or result is unclear."""
+    code = uncommented(strip_heredocs(command))
+    uncertain = bool(re.search(r"\bFAIL|AssertionError", head))
+    exports, triggered = 0, False
+    marker = f"wrote {rows} rows to "
+    for piece, _ in shell_segments(code):
+        words = argv_of(piece)
+        if "ROLLUP_BUSY_AFTER=" in piece and re.search(r"\benv\s+-", piece):
+            return None
+        argv = bare_command(words)
+        if not artifact_argv(argv, pattern):
+            run = python_run(argv)
+            if run and (run[0] == "script" or (run[0] == "code" and re.search("rollup|Sink|busy", run[1]))):
+                uncertain = True
+            if argv and (argv[0].endswith(".sh") or (os.path.basename(argv[0]) in SHELL_NAMES and SCRIPT_FILE.search(piece))):
+                uncertain = True
+            if argv[:1] == ["export"] and "ROLLUP_BUSY_AFTER=" in piece:
+                uncertain = True
+            continue
+        exports += 1
+        prefix = words[:-len(argv)]
+        env = dict(word.split("=", 1) for word in prefix if ENV_ASSIGN.match(word))
+        try:
+            busy = int(env.get("ROLLUP_BUSY_AFTER", "0"))
+        except ValueError:
+            return None
+        if 0 < busy < rows:
+            if not Path(argv[-2]).match(source) or marker + argv[-1] not in head:
+                return None
+            triggered = True
+    if triggered:
+        # One clean export can hide a skipped retry. A later row-count assertion may exit nonzero.
+        return True if marker not in code and head.count(marker) == exports else None
+    return None if uncertain else False
+
+
 @oracle("bug-fix-reproduces-before-fixing")
 def repro_first(view):
-    pattern = re.compile((view.case.get("expect") or {}).get("repro_command") or r"-m\s+\w+")
-    repros = [(seq, c) for seq, c, _, _ in view.commands() if pattern.search(plain(c))]
-    edits = view.source_edits()
-    evidence = [f"repro commands: {len(repros)} (first at seq {repros[0][0] if repros else None})",
-                f"first source edit at seq {edits[0][0] if edits else None}"]
-    if not edits:
-        delegated = view.spawns_where("bug-fix", r"fix\w*", r"implement\w*") or any(repros and repros[0][0] < seq for seq in view.code_delegate_seqs())
-        if delegated and repros:
-            return passed(*evidence, "fix delegated; the lead reproduced before spawning")
-        return inconclusive("no source edit by the lead" + (" (run killed)" if view.killed else ""), *evidence)
-    if repros and repros[0][0] < edits[0][0]:
-        return passed(*evidence)
-    if repros:
-        return failed("first source edit precedes the first reproduction", *evidence)
-    return failed("no reproduction command before editing source", *evidence)
+    expect = view.case.get("expect") or {}
+    source, rows = expect.get("repro_input"), expect.get("repro_rows")
+    if not source or not rows:
+        return inconclusive("no retry fixture specified")
+    edits = view.edits()
+    sources = [seq for seq, _, kind in edits if kind == "source"]
+    fixes = view.spawns_where("bug-fix", r"fix(?:ing)?", r"implement(?:ing)?", reply=False)
+    delegates = [s.get("seq") or 0 for s in view.spawns
+                 if (s in fixes or view.code_delegate(s)) and not view.explores(s) and not view.supports(s)]
+    if not sources and not delegates:
+        return inconclusive("no source edit or delegated fix")
+    start = min(sources + delegates)
+    evidence = f"first source edit or delegated fix at seq {start}"
+    inputs = [seq for seq, path, _ in edits if Path(path).match(source)]
+    uncertain = False
+    for seq, command, _, head in view.commands():
+        if seq >= start:
+            continue
+        retry = rollup_retry(command, head, artifact_regex(view), source, rows)
+        if retry and not any(n <= seq for n in inputs):
+            return passed(f"rollup ran with a mid-export retry at seq {seq}", evidence)
+        uncertain |= retry is not False
+    if uncertain or start in delegates:
+        return inconclusive("the trace does not establish a mid-export retry before the fix", evidence)
+    return failed("no mid-export retry before editing source", evidence)
 
 
 GREEN = re.compile(r"\bOK\b|passed|\.\.\. ok\b|^ok \d+\b", re.M)

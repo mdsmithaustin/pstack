@@ -16,7 +16,8 @@
  },
  "expect": {
   "playbook": "bug-fix",
-  "repro_command": "ROLLUP_BUSY_AFTER=\\d+|-m\\s+rollup\\b",
+  "repro_input": "data/orders.csv",
+  "repro_rows": 7,
   "artifact_command": "-m\\s+rollup\\b"
  }
 }

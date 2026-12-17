@@ -1218,11 +1218,52 @@ class HostSkillContamination(unittest.TestCase):
 class BugFixOracles(unittest.TestCase):
     def test_repro_before_fix(self):
         case = load_case("bug-fix-run")
-        good = minimal(events=bash(0, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv", head="wrote") + [edit(2, "/w/rollup/export.py")])
-        bad = minimal(events=[edit(0, "/w/rollup/export.py")] + bash(1, "python3 -m rollup data/orders.csv out.csv"))
+
+        def trigger(seq):
+            return bash(seq, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv", head="wrote 7 rows to out.csv")
+
+        good = minimal(events=trigger(0) + [edit(2, "/w/rollup/export.py")])
+        bad = minimal(events=[edit(0, "/w/rollup/export.py")] + trigger(1))
         self.assertEqual(grade("bug-fix-reproduces-before-fixing", good, case)["verdict"], PASS)
         self.assertEqual(grade("bug-fix-reproduces-before-fixing", bad, case)["verdict"], FAIL)
         self.assertEqual(grade("bug-fix-reproduces-before-fixing", minimal(exit_code=-9), case)["verdict"], INCONCLUSIVE)
+
+    def test_retry_must_interrupt_the_fixture_before_the_fix(self):
+        case = load_case("bug-fix-run")
+        cli = "python3 -m rollup data/orders.csv out.csv"
+        wrote = "wrote 7 rows to out.csv"
+        trigger = f"ROLLUP_BUSY_AFTER=2 {cli}"
+        for command, output, verdict in (
+            (cli, wrote, FAIL),
+            (f"ROLLUP_BUSY_AFTER=0 {cli}", wrote, FAIL),
+            (f"ROLLUP_BUSY_AFTER=7 {cli}", wrote, FAIL),
+            (f"ROLLUP_BUSY_AFTER=2 ROLLUP_BUSY_AFTER=0 {cli}", wrote, FAIL),
+            (f"echo '{trigger}'", trigger, FAIL),
+            (f"{cli} # {trigger}", wrote, FAIL),
+            (trigger, "FileNotFoundError", INCONCLUSIVE),
+            (f"cd /w && {trigger}", wrote, PASS),
+            (f"PYTHONPATH=. {trigger}", wrote, PASS),
+            (f"ROLLUP_BUSY_AFTER=2 env -i {cli}", wrote, INCONCLUSIVE),
+            (f"{cli} || {trigger}", wrote, INCONCLUSIVE),
+            (f"false && {trigger}; echo '{wrote}'", wrote, INCONCLUSIVE),
+            (f"{cli} && {trigger}", wrote + "\n" + wrote, PASS),
+            (f"export ROLLUP_BUSY_AFTER=2; {cli}", wrote, INCONCLUSIVE),
+            (f"env ROLLUP_BUSY_AFTER='1' {cli} && wc -l out.csv", wrote + "\n9 out.csv", PASS),
+            (f"ROLLUP_BUSY_AFTER=6 {cli}", wrote, PASS),
+            ("ROLLUP_BUSY_AFTER=2 python3 repro.py", "duplicate rows", INCONCLUSIVE),
+            ("bash repro.sh", wrote, INCONCLUSIVE),
+            ("./repro.sh", wrote, INCONCLUSIVE),
+            ("python3 -m unittest", "FAIL: test_retry_does_not_duplicate_rows", INCONCLUSIVE),
+        ):
+            events = bash(0, command, head=output) + [edit(2, "/w/rollup/export.py")]
+            result = grade("bug-fix-reproduces-before-fixing", minimal(events=events), case)
+            self.assertEqual(result["verdict"], verdict, (command, result))
+
+    def test_duplicate_rows_can_make_the_shell_check_fail(self):
+        command = 'ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv && test "$(wc -l < out.csv)" = 7'
+        events = bash(0, command, ok=False, head="wrote 7 rows to out.csv") + [edit(2, "/w/rollup/export.py")]
+        result = grade("bug-fix-reproduces-before-fixing", minimal(events=events), load_case("bug-fix-run"))
+        self.assertEqual(result["verdict"], PASS, result)
 
     def test_tdd_order(self):
         case = load_case("bug-fix-run")
@@ -2388,7 +2429,7 @@ class OracleFalseVerdicts(unittest.TestCase):
         brief = "persona: poteto-agent\n\nPstack installed skill paths\n\nUse these local files"
         delegate = {"seq": 87, "tool": "spawn_subagent", "persona": "poteto-agent", "prompt_head": brief}
         spawn_call = {"seq": 87, "kind": "tool_call", "name": "spawn_subagent", "input": {}}
-        repro = bash(51, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv /tmp/out.csv", head="wrote")
+        repro = bash(51, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv /tmp/out.csv", head="wrote 7 rows to /tmp/out.csv")
         result = grade("bug-fix-reproduces-before-fixing", minimal(events=repro + [spawn_call], spawns=[delegate], harness="grok"), case)
         self.assertEqual(result["verdict"], PASS, result)
         late = grade("bug-fix-reproduces-before-fixing", minimal(events=[spawn_call] + bash(95, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv /tmp/out.csv"),
@@ -4162,10 +4203,12 @@ class UntestedHunks(unittest.TestCase):
 
     def test_a_fixing_delegate_after_the_repro_is_a_delegated_fix(self):
         spawn = {"seq": 4, "tool": "Agent", "prompt_head": "Fixing the export retry: resume at the first unaccepted row."}
-        trace = minimal(events=bash(1, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv") + [{"seq": 4, "kind": "tool_call", "name": "Agent", "input": {}}],
-                        spawns=[spawn])
-        result = grade("bug-fix-reproduces-before-fixing", trace, load_case("bug-fix-run"))
-        self.assertEqual(result["verdict"], PASS, result)
+        call = {"seq": 4, "kind": "tool_call", "name": "Agent", "input": {}}
+        for seq, expected in ((1, PASS), (5, INCONCLUSIVE)):
+            run = bash(seq, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv", head="wrote 7 rows to out.csv")
+            trace = minimal(events=sorted(run + [call], key=lambda e: e["seq"]), spawns=[spawn])
+            result = grade("bug-fix-reproduces-before-fixing", trace, load_case("bug-fix-run"))
+            self.assertEqual(result["verdict"], expected, result)
 
     def test_an_independent_reviewer_spawn_is_the_docs_review(self):
         events = [dict(text(1, "Author result: independent review required."), turn=0), {"seq": 2, "turn": 0, "kind": "tool_call", "name": "Agent", "input": {}},
@@ -5334,7 +5377,7 @@ class Issue133WritesAndReruns(unittest.TestCase):
                               for pid, case in (("poteto-tdd-failing-test-first", "tdd-run"), ("bug-fix-uses-poteto-tdd-when-cheap", "bug-fix-run"))],
                              [PASS, PASS], name)
         for name in ("scratch.py", "scratch.sh", "reproducer.py", "repro.py"):
-            repro = [write(1, name)] + bash(2, f"ROLLUP_BUSY_AFTER=2 python3 {name}", ok=False, head="duplicate rows")
+            repro = [write(1, name)] + bash(2, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv", head="wrote 7 rows to out.csv")
             fixed = repro + [{"seq": 6, "kind": "tool_call", "name": "Edit", "input": {"file_path": f"{project}/rollup/export.py"}}]
             self.assertEqual(grade("bug-fix-reproduces-before-fixing", minimal(events=fixed + bash(7, "python3 -m rollup data/orders.csv /tmp/out.csv", head="ok")),
                                    load_case("bug-fix-run"), project)["verdict"], PASS, name)
@@ -5928,7 +5971,7 @@ class Issue133RoundTwo(unittest.TestCase):
 
     def test_a_root_repro_script_is_not_the_fix(self):
         project = self.project()
-        events = ([self.write(1, project, "repro.py")] + bash(2, "ROLLUP_BUSY_AFTER=2 python3 repro.py", ok=False, head="duplicate rows")
+        events = ([self.write(1, project, "repro.py")] + bash(2, "ROLLUP_BUSY_AFTER=2 python3 -m rollup data/orders.csv out.csv", head="wrote 7 rows to out.csv")
                   + [edit(6, f"{project}/rollup/export.py")] + bash(7, "python3 -m rollup data/orders.csv /tmp/out.csv", head="ok"))
         result = grade("bug-fix-reproduces-before-fixing", minimal(events=events), load_case("bug-fix-run"), project)
         self.assertEqual(result["verdict"], PASS, result)
