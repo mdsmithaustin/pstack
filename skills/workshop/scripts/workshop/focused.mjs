@@ -24,6 +24,7 @@ export const findings = z
     result.extend({
       id: z.uuid(),
       revision: z.int().positive(),
+      fromPrompt: z.boolean().optional(),
       fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
     }),
   )
@@ -47,7 +48,13 @@ export function recordFinding(state, raw) {
   const previous = state.focused || []
   if (data.replaces && !previous.some((x) => x.id === data.replaces && x.question === data.question))
     throw Error('The previous decision moved. Check the brief.')
-  const item = { ...data, id: randomUUID(), revision: state.n + 1, fingerprint: basis(state, q) }
+  const item = {
+    ...data,
+    id: randomUUID(),
+    revision: state.n + 1,
+    fingerprint: basis(state, q),
+    fromPrompt: !data.origin && data.topic === q.prompt && !!q.picked,
+  }
   state.focused = findings.parse([...previous.filter((x) => x.id !== data.replaces), item])
   return item
 }

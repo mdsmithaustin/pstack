@@ -1,6 +1,6 @@
 {
   "name": "alignment-workshop-tests",
   "private": true,
-  "scripts": {"test:journeys":"node journeys/check.mjs && node --test journeys/receipts.mjs && node journeys/matrix.mjs", "test": "node verify.mjs && node brief.mjs && node browser.mjs && node interview.mjs && node grilling.mjs && node ideas.mjs && node poll.mjs && node snapshots.mjs && node live-figma.mjs && node --test figma.test.mjs native-figma.test.mjs"},
+  "scripts": {"test:journeys":"node journeys/check.mjs && node --test journeys/receipts.mjs journeys/collaboration.mjs && node journeys/matrix.mjs", "test": "node verify.mjs && node brief.mjs && node browser.mjs && node interview.mjs && node grilling.mjs && node ideas.mjs && node poll.mjs && node snapshots.mjs && node live-figma.mjs && node --test figma.test.mjs native-figma.test.mjs"},
   "devDependencies": {"playwright": "1.66.0"}
 }

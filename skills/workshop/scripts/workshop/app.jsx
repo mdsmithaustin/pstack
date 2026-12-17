@@ -252,8 +252,9 @@ function Changes() {
   return (
     <details className="changes">
       <summary>
-        Compare with draft v{d.n} · {delta.changed.length} changed{' '}
-        {delta.changed.length === 1 ? 'example' : 'examples'}
+        Compare with draft v{d.n}
+        {delta.changed.length > 0 &&
+          ' · ' + delta.changed.length + (delta.changed.length === 1 ? ' changed example' : ' changed examples')}
       </summary>
       {['title', 'summary', 'start', 'delivery', 'architecture', 'guarantee', 'focus']
         .filter((k) => json(m[k]) !== json(d.base[k]))

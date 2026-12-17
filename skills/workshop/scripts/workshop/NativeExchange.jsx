@@ -1,4 +1,5 @@
 import { defaultMarkdownParser as parser } from 'prosemirror-markdown'
+import { sections, locate, spliceSection } from './sections.mjs'
 import { downloadText } from './Exchange.jsx'
 import { choice } from './model.mjs'
 import React, { useState, useEffect, useRef } from 'react'
@@ -28,7 +29,7 @@ export function changedParagraphs(base, other) {
 }
 // Render the Markdown as text and inline emphasis only. External content never
 // creates a link, image request or executable element in the reader.
-function Passage({ source, side, selected, select }) {
+function Passage({ source, side, selected, select, readOnly }) {
   const doc = React.useMemo(() => parser.parse(source), [source])
   const segmenter = React.useMemo(
     () =>
@@ -84,6 +85,13 @@ function Passage({ source, side, selected, select }) {
             )
             marks.push(<React.Fragment key={i}>{marked}</React.Fragment>)
           })
+          if (readOnly)
+            return (
+              <React.Fragment key={id}>
+                {marks}
+                {segment.slice(phrase.length)}
+              </React.Fragment>
+            )
           return (
             <React.Fragment key={id}>
               <button
@@ -108,6 +116,7 @@ function Passage({ source, side, selected, select }) {
 
 function SpecReturn({
   link,
+  retry,
   brief,
   locked,
   stage,
@@ -122,7 +131,16 @@ function SpecReturn({
   const same = reading?.token === link.token && reading?.before === brief && reading?.id === question.id
   const { part = null, merge = null, mode = 'changes' } = same ? reading : {}
   const mark = (patch) =>
-    bookmark({ token: link.token, before: brief, id: question.id, part, merge, mode, ...patch })
+    bookmark({
+      url: link.url,
+      token: link.token,
+      before: brief,
+      id: question.id,
+      part,
+      merge,
+      mode,
+      ...patch,
+    })
   const local = brief.trimEnd(),
     remote = link.remote.body,
     shared = link.base?.body
@@ -186,17 +204,19 @@ function SpecReturn({
             ))}
           </div>
         )}
+        {retry && <p role="status">Compare your unsaved draft with the latest Spec before saving.</p>}
         {conflict && <p role="alert">Both versions changed. Compare with the last shared wording.</p>}
         {unchanged && <p>Working brief and Spec match. Decisions stay in Workshop.</p>}
         <div className="passages" onKeyDown={focusReader}>
           {!unchanged && (
             <section>
-              <small>{mode === 'base' ? 'Last shared wording' : 'In the brief'}</small>
+              <small>{mode === 'base' ? 'Last shared wording' : retry ? 'Your draft' : 'In the brief'}</small>
               <Passage
                 source={left || 'No prior wording'}
                 side="local"
                 selected={part}
-                select={(part) => merge == null && mark({ part })}
+                readOnly={!!retry || merge != null}
+                select={(part) => mark({ part })}
               />
             </section>
           )}
@@ -222,7 +242,8 @@ function SpecReturn({
                 source={right || 'Passage removed'}
                 side="remote"
                 selected={part}
-                select={(part) => merge == null && mark({ part })}
+                readOnly={!!retry || merge != null}
+                select={(part) => mark({ part })}
               />
             )}
           </section>
@@ -251,12 +272,14 @@ function SpecReturn({
               <b>{part.side === 'local' ? 'Brief' : 'Figma'}</b> “{part.text}”
             </>
           ) : merge != null ? (
-            'Edit the complete text before review.'
+            'Review the edited wording.'
+          ) : retry ? (
+            'Choose the wording to review.'
           ) : (
             'Select a sentence to discuss it.'
           )}
         </span>
-        <div className="spec-actions">
+        <div className={retry && merge == null ? 'spec-actions retry' : 'spec-actions'}>
           {merge != null ? (
             <button onClick={() => mark({ merge: null })}>Cancel edit</button>
           ) : (
@@ -268,6 +291,7 @@ function SpecReturn({
               )}
               <button
                 className="quiet"
+                hidden={!!retry}
                 disabled={locked || topic.length > 3000}
                 onClick={() => ask(part ? topic : after ? topic : 'Removed in Figma: ' + before)}
               >
@@ -281,16 +305,17 @@ function SpecReturn({
                   Edit wording
                 </button>
               )}
-              <button className={part ? 'primary' : ''} disabled={locked} onClick={discuss}>
+              <button className={part ? 'primary' : ''} hidden={!!retry} disabled={locked} onClick={discuss}>
                 {part ? 'Grill sentence' : unchanged ? 'Grill wording' : 'Grill this change'}
               </button>
             </>
           )}
-          {!part && !unchanged && (
+          {retry && merge == null && <button onClick={() => stage(brief, link.token)}>Keep mine</button>}
+          {(!part || retry) && !unchanged && (
             <button
-              className="primary"
+              className={retry && merge == null ? '' : 'primary'}
               disabled={
-                locked ||
+                (locked && !retry) ||
                 !body.trim() ||
                 body.length > 12000 ||
                 body === brief ||
@@ -298,7 +323,7 @@ function SpecReturn({
               }
               onClick={() => stage(body, link.token)}
             >
-              {merge != null ? 'Review my edit →' : 'Review in brief →'}
+              {merge != null ? 'Review my edit →' : retry ? 'Use Figma' : 'Review in brief →'}
             </button>
           )}
         </div>
@@ -479,7 +504,7 @@ export function NativeExchange(props) {
           data.base.summary && <p className="exchange-goal">{data.base.summary}</p>
         )}
         {local && <p>Review and send your answers in Grill before bringing changes into the brief.</p>}
-        {dirty && <p>Save the draft before asking the agent or sharing changes.</p>}
+        {dirty && !props.staged && <p>Save the draft before asking the agent or sharing changes.</p>}
       </section>
       <Target key={kind + props.question.id} kind={kind} select={select} {...props} />
     </div>
@@ -501,6 +526,9 @@ function Target({
   selected,
   selectCard,
   undo,
+  scope,
+  setScope,
+  staged,
   reading,
   bookmark,
 }) {
@@ -538,6 +566,7 @@ function Target({
         url: url.trim(),
         question: question.id,
         key: data.key,
+        section: sectionId,
         token: action === 'write' ? preview?.id : link?.token,
       },
       id,
@@ -585,6 +614,7 @@ function Target({
         chooseCopy(false)
         confirmUnlink(false)
         setURL('')
+        setScope(null)
         say('Disconnected. The file is unchanged.')
       }
     }
@@ -629,8 +659,43 @@ function Target({
   const name = spec ? 'Spec' : 'section'
   const standalone =
     spec && /^https:\/\/(?:www\.)?figma\.com\/(?:specs?|figspec)\//i.test(link?.url || url.trim())
+  const parts = React.useMemo(() => (standalone && link ? sections(brief) : []), [standalone, !!link, brief])
+  const priorImport =
+    standalone && link && data.rounds.findLast((r) => r.via === link.url && r.revision > (link.version || 0))
+  const sectionId =
+    staged && staged.viaUrl === comparison?.url
+      ? staged.section || ''
+      : standalone && link
+        ? scope?.url === link.url
+          ? scope.id
+          : (priorImport?.sectionId ?? link.section ?? '')
+        : ''
+  const range = sectionId ? parts.find((part) => !part.disabled && part.id === sectionId) : locate(brief, '')
+  const localText = range?.text || ''
+  function stageReturn(text, token) {
+    try {
+      const next = spliceSection(brief, range, text)
+      if (next.length > 12000)
+        throw Error('This would exceed the brief limit. Shorten the returned text first.')
+      bookmark(null)
+      stage(next, token, sectionId, comparison.url)
+    } catch (error) {
+      fail(error.message)
+    }
+  }
+  const retry =
+    staged &&
+    comparison &&
+    staged.viaUrl === comparison.url &&
+    staged.via !== comparison.token &&
+    (staged.section || '') === sectionId &&
+    !busy &&
+    !link.uncertain &&
+    !comparison.stale
+  const editing = reading?.merge != null && reading.url === comparison?.url
+  const outdated = editing && (reading.token !== comparison.token || reading.before !== localText)
   const available = spec
-    ? remote?.body !== brief.trimEnd() && (!copy || copy.stale || copy.sent !== brief)
+    ? !!range && remote?.body !== localText.trimEnd() && (!copy || copy.stale || copy.sent !== brief)
     : notes.some(
         (n) =>
           n.question === question.id &&
@@ -701,6 +766,8 @@ function Target({
               Check for changes
             </button>
             <button
+              hidden={!!staged}
+              disabled={editing || !!staged}
               aria-pressed={manage}
               onClick={() => {
                 show(null)
@@ -758,6 +825,37 @@ function Target({
             : 'The original changed. Reconcile it before sharing a fresh copy.'}
         </p>
       )}
+      {standalone && link && (parts.length > 0 || sectionId) && !preview && (
+        <label className="spec-scope">
+          Compare with
+          <select
+            value={sectionId}
+            disabled={!!busy || (editing && !outdated) || !!staged}
+            onChange={(e) => {
+              setScope({ url: link.url, id: e.target.value })
+              bookmark(null)
+              fail('')
+              say('')
+            }}
+          >
+            <option value="">Whole brief</option>
+            {!range && (
+              <option disabled value={sectionId}>
+                Choose a section again
+              </option>
+            )}
+            {parts.map((part, i) => (
+              <option key={i} value={part.id} disabled={part.disabled}>
+                {part.label}
+                {part.disabled ? ' (empty or repeated)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!range && (
+        <p role="alert">The section is missing or ambiguous. Choose a unique heading to continue.</p>
+      )}
       {link?.uncertain && !error && <p role="alert">Check Figma to verify the last write.</p>}
       {away && (
         <p>Return to this tab to check for changes, or check manually if Figma opened in another window.</p>
@@ -775,18 +873,33 @@ function Target({
         !manage &&
         !preview &&
         remote &&
-        comparison.remote.body !== brief.trimEnd() &&
+        comparison.remote.body !== localText.trimEnd() &&
         picks.length > 0 && <p>Saving a change reopens {picks.join(', ')} for review.</p>}
-      {remote && !manage && !preview && (
+      {outdated && !manage && !preview && (
+        <div role="alert">
+          The document changed while you were editing. Your unfinished text is still here.
+          <button onClick={() => downloadText('my-wording.md', reading.merge)}>Download my wording</button>
+          {range && (
+            <button onClick={() => bookmark({ ...reading, token: comparison.token, before: localText })}>
+              Resume editing
+            </button>
+          )}
+          <button onClick={() => bookmark(null)}>Discard my wording</button>
+        </div>
+      )}
+      {remote && range && !manage && !preview && !outdated && (
         <div className="native-review">
           {spec ? (
             <SpecReturn
+              retry={retry}
               agent={data.briefEdit}
-              key={comparison.token}
+              key={comparison.token + sectionId}
               link={comparison}
               locked={locked || link.uncertain || !!busy}
               bookmark={(value) => bookmark({ ...value, copy: comparingCopy })}
-              {...{ brief, stage, ask, grill, findings, reading, question }}
+              brief={localText}
+              stage={stageReturn}
+              {...{ ask, grill, findings, reading, question }}
             />
           ) : (
             <JamReturn
@@ -852,7 +965,7 @@ function Target({
                   <div className="word-change">
                     <small>Removed from Figma</small>
                     <del>{change.oldText}</del>
-                    <small>Added from the brief</small>
+                    <small>Added from {range?.label}</small>
                     <ins>{change.newText}</ins>
                   </div>
                 </>
@@ -922,7 +1035,7 @@ function Target({
               {new Date(link.checked).toLocaleTimeString()}
             </span>
           )}
-          {!available && <p>There are no new changes to share.</p>}
+          {range && !available && <p>There are no new changes to share.</p>}
           {remote && available && (
             <button
               disabled={!!busy || locked || link.uncertain || (spec && data.conflicts.length > 0)}

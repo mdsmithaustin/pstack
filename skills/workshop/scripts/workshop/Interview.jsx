@@ -8,6 +8,8 @@ import { defaults } from './experiment.mjs'
 import { caseFor } from './scenario.mjs'
 import { Mark } from './Experiment.jsx'
 
+export const OpenProposal = React.createContext(null)
+
 function Reference({ source, context, id }) {
   const { figma, queue, round } = context
   const [submitted, setSubmitted] = React.useState()
@@ -211,6 +213,7 @@ export function Interview({ context, streaming }) {
   const [review, showReview] = React.useState(false)
   const [suggest, write] = React.useState({})
   const [sent, submitted] = React.useState(null)
+  const openProposal = React.useContext(OpenProposal)
   const [include, saveExample] = React.useState(false)
   const position = qs.indexOf(q)
   const previous = qs[position - 1]
@@ -248,6 +251,9 @@ export function Interview({ context, streaming }) {
       : undefined
   const custom = q.other ?? suggest[q.id] ?? ''
   React.useEffect(() => {
+    if (openProposal && review && sent?.review === context.round - 1 && !local &&
+        context.hasProposal && !streaming && followUp?.kind === 'manual' &&
+        qs.every(item => item.picked && !item.other)) openProposal()
     submitted(null)
   }, [context.round])
   React.useEffect(() => {
@@ -332,13 +338,17 @@ export function Interview({ context, streaming }) {
               {sent?.answers ? 'Sending…' : extra === 1 ? 'Propose new check' : 'Propose new checks'}
             </button>
           )}
+          {openProposal && !local && context.hasProposal && !streaming &&
+            ['manual', 'review', 'lead'].includes(followUp?.kind) && (
+            <button className="primary" onClick={openProposal}>Review in brief →</button>
+          )}
           {local && (
             <button
               className="primary"
               disabled={streaming || sent?.answers}
               onClick={(e) => {
                 queue(e, 'answers', include ? pin : undefined, true, reason)
-                submitted({ answers: true })
+                submitted({ answers: true, review: context.round })
               }}
             >
               {sent?.answers ? 'Sending…' : 'Send answers'}

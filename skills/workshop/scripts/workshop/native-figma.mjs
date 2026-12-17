@@ -142,10 +142,10 @@ async function execute(target, input, connect, guard) {
     c.close()
   }
 }
-function outgoing(state, kind, q, link) {
+function outgoing(state, kind, q, link, selected) {
   const title = kind === 'jam' ? q.id + ' · ' + q.prompt : state.base.title
   if (kind === 'spec') {
-    const brief = state.brief.trimEnd()
+    const brief = selected.trimEnd()
     const direct = link && destination(link.url, kind).standalone
     const label = (link && !direct ? 'Review v' + state.n + ' · ' : '') + title.replace(/[\r\n]+/g, ' ')
     checkSpec({ title: label, brief })
@@ -203,6 +203,7 @@ export async function exchange(dir, request, connect = connectFigma) {
     link &&
     kind === 'spec' &&
     !link.uncertain &&
+    !link.section &&
     link.remote.body === state.brief.trimEnd() &&
     link.sent !== state.brief
   ) {
@@ -234,6 +235,15 @@ export async function exchange(dir, request, connect = connectFigma) {
     const target = destination(link?.url || url, kind)
     const { node, root, standalone } = target
     const common = { kind, node, standalone }
+    const section = request.section || ''
+    let selected = state.brief
+    if (section && ['preview', 'write'].includes(action)) {
+      if (!link || !standalone || kind !== 'spec') throw Error('Link a standalone Spec first.')
+      const { locate } = await import('./sections.mjs')
+      const range = locate(state.brief, section)
+      if (!range) throw Error('The selected section changed. Choose a unique heading again.')
+      selected = range.text
+    }
     if (action === 'preview') {
       if (link?.uncertain) throw Error(pendingError)
       if (
@@ -271,7 +281,7 @@ export async function exchange(dir, request, connect = connectFigma) {
           return { link: next, drift: true }
         }
       }
-      const body = outgoing(state, kind, q, link)
+      const body = outgoing(state, kind, q, link, selected)
       const preview = {
         proposal: !!link && kind === 'spec' && !standalone,
         direct: !!link && kind === 'spec' && standalone,
@@ -281,7 +291,11 @@ export async function exchange(dir, request, connect = connectFigma) {
         body,
         create: !link,
       }
-      plans.set(file, { preview, stamp: digest([link, key, question, body]), until: Date.now() + 300000 })
+      plans.set(file, {
+        preview,
+        stamp: digest([link, key, question, section, body]),
+        until: Date.now() + 300000,
+      })
       return { link, preview }
     }
     const write = action === 'write'
@@ -298,7 +312,7 @@ export async function exchange(dir, request, connect = connectFigma) {
         plan.preview.id !== token ||
         plan.preview.url !== (link?.url || root) ||
         link?.uncertain ||
-        plan.stamp !== digest([link, key, question, outgoing(state, kind, q, link)])
+        plan.stamp !== digest([link, key, question, section, outgoing(state, kind, q, link, selected)])
       )
         throw Error('Preview expired. Review the exact changes again.')
       body = plan.preview.body
@@ -384,7 +398,7 @@ export async function exchange(dir, request, connect = connectFigma) {
       if (write) {
         if (
           kind === 'spec' &&
-          (remote.body !== state.brief.trimEnd() ||
+          (remote.body !== selected.trimEnd() ||
             (standalone && link.remote.body && remote.header.trimEnd() !== link.remote.header.trimEnd()))
         ) {
           store(file, { ...next, uncertain: true })
@@ -411,11 +425,12 @@ export async function exchange(dir, request, connect = connectFigma) {
             ],
           }
         } else {
-          next.sent = state.brief
+          next.sent = selected
+          next.section = section
           next.base = remote
         }
         next.version = state.n
-      } else if (kind === 'spec' ? remote.body === state.brief.trimEnd() : !link?.base) {
+      } else if (kind === 'spec' ? !link?.section && remote.body === state.brief.trimEnd() : !link?.base) {
         next.base = remote
         if (kind === 'spec') next.sent = state.brief
       }

@@ -1,3 +1,4 @@
+import { OpenProposal } from './Interview.jsx'
 import React, { useState, useContext, useEffect, useMemo, useRef } from 'react'
 import { createLibrary, defineComponent, Renderer } from '@openuidev/react-lang'
 import { z } from 'zod/v4'
@@ -783,7 +784,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           {status} <button onClick={() => note('')}>Dismiss</button>
         </div>
       )}
-      {canvas}
+      <OpenProposal.Provider value={() => openBrief('review')}>{canvas}</OpenProposal.Provider>
     </Work.Provider>
   )
 }

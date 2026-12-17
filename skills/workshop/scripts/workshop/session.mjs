@@ -782,13 +782,29 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         arg.action,
       )
     } else if (arg.action === 'save') {
-      let via
+      const alternatives = arg.alternatives
+      if (
+        alternatives !== undefined &&
+        (!Array.isArray(alternatives) ||
+          alternatives.length !== 2 ||
+          alternatives.some((text) => text !== null && (typeof text !== 'string' || text.length > 12000)))
+      )
+        throw Error('Invalid comparison history.')
+      let via, sourceSection
       if (arg.via) {
         const link = parse(dir + '/native-spec.json')
         const source = link.proposal?.token === arg.via ? link.proposal : link
         if (source.token !== arg.via || !source.remote || link.uncertain || source.stale)
           throw Error('Spec was checked again. Compare the latest version before saving.')
         via = source.url
+        if (arg.section) {
+          const { locate, spliceSection } = await import('./sections.mjs')
+          const part = locate(state.brief, arg.section)
+          const staged = locate(arg.brief, arg.section)
+          if (!part || !staged || spliceSection(state.brief, part, staged.text) !== arg.brief)
+            throw Error('Only the reviewed section can change. Compare your edits again.')
+          sourceSection = part.label
+        }
       }
       const previous = state.brief
       const picks = state.base.questions.filter((q) => q.picked).map((q) => [q.id, choice(q)])
@@ -802,9 +818,15 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         id,
         label: 'Brief ' + id,
         timestamp: new Date().toISOString(),
-        summary:
-          previous === state.brief ? 'Updated sticky notes.' : 'Updated brief. Recheck previous answers.',
+        summary: alternatives
+          ? 'Reviewed competing edits.'
+          : previous === state.brief
+            ? 'Updated sticky notes.'
+            : 'Updated brief. Recheck previous answers.',
         via,
+        sourceSection,
+        ...(via && { sectionId: arg.section || '', revision: state.n }),
+        alternatives,
         previousPicks: previous === state.brief ? [] : picks,
       })
       state.key = randomUUID()

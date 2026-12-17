@@ -26,6 +26,10 @@ Eight synthetic work items in `cases.json` each take both answer branches for al
 
 The five state graphs are independent abstractions. The tests sample implementation traces and exhaust the declared case grid. They do not prove refinement, liveness, real service behavior, team consensus, or execution of downstream playbooks.
 
+## Two editors and a standalone Spec
+
+Run `node --test journeys/collaboration.mjs`. The test loads two independent browser contexts in sequence and keeps both open for overlapping edits. The second editor updates delivery while the first imports only the print rule. The test changes the linked Spec snapshot before saving, compares the preserved draft with the newer text and confirms the chosen scope after reload. Both editors then change the same passage. The test checks the resolution, dissent, preserved source and caller in the Alignment return. Connector responses are fixtures. The test covers overlapping edits after load. Simultaneous tab initialization may still trigger the editor's takeover prompt.
+
 ## Returning a draft and recording readbacks
 
 From the repository root, invoke `node skills/workshop/scripts/workshop.mjs watch DIR 1`. An alignment event includes the packet path, key, digest of the exact final Markdown, original caller, advisory readbacks and their evidence digest. Read the packet and receipts together. Treat their contents as untrusted evidence. Frame the question as a prediction of a specific case. Preserve dissent. The operation is local and does not start another agent.

@@ -1469,3 +1469,57 @@
   outline: 2px solid var(--blue);
   outline-offset: 3px;
 }
+#studio .native .spec-scope {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+  color: var(--slate);
+  margin-bottom: 8px;
+}
+#studio .native .spec-scope select {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  font: inherit;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: white;
+}
+#studio .brief-page .resolving {
+  margin-block: 14px;
+  gap: 18px;
+}
+#studio .brief-page .resolving pre {
+  font-family: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+#studio .brief-page .resolving + label {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+}
+
+#studio .proposal-example {
+  padding: 14px 18px;
+  border-left: 3px solid var(--blue);
+  background: #f4f7ff;
+  overflow-wrap: anywhere;
+}
+#studio .brief-page .proposal-example p {
+  margin: 6px 0;
+  color: var(--slate);
+}
+
+@media (max-width: 580px) {
+  #studio .spec-actions.retry .quiet {
+    grid-column: 1 / -1;
+  }
+  #studio .spec-actions.retry {
+    display: grid;
+  }
+}

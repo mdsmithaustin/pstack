@@ -2,11 +2,13 @@ import { StartingPoint } from './StartingPoint.jsx'
 import { ReturnReview } from './ReturnReview.jsx'
 import { FocusedGrill } from './FocusedGrill.jsx'
 import React, { useState, useEffect, useRef } from 'react'
-import { ready, choice, json, probeSummary } from './model.mjs'
+import { ready, choice, json, probeSummary, replay } from './model.mjs'
 import { Writer } from './Writer.jsx'
 import { NativeExchange, changedParagraphs, words } from './NativeExchange.jsx'
 import { Exchange, downloadText } from './Exchange.jsx'
 import { Notebook } from './Ideas.jsx'
+import { compareDraft, reconcileNotes } from './reconcile.mjs'
+import { locate } from './sections.mjs'
 
 function useDraft(data) {
   const [local, set] = useState(null),
@@ -22,12 +24,17 @@ function useDraft(data) {
     baseNotes: data.notes,
   }
   const draft =
-    local && (local.brief !== saved.brief || json(local.notes) !== json(saved.notes)) ? local : saved
+    local && (local.alternatives || local.brief !== saved.brief || json(local.notes) !== json(saved.notes))
+      ? local
+      : saved
   const dirty = draft !== saved
   const conflict = dirty && draft.key !== data.key
   function update(changes) {
+    if (changes.via) fail('')
     const next = { ...draft, ...changes }
-    set(next.brief === data.brief && json(next.notes) === json(data.notes) ? null : next)
+    set(
+      !next.alternatives && next.brief === data.brief && json(next.notes) === json(data.notes) ? null : next,
+    )
   }
   useEffect(() => {
     function receive(e) {
@@ -72,6 +79,8 @@ function useDraft(data) {
           brief: draft.brief,
           notes: draft.notes,
           via: draft.via,
+          section: draft.section,
+          alternatives: draft.alternatives,
           finding,
           key: action === 'save' ? draft.key : data.key,
           action,
@@ -81,23 +90,40 @@ function useDraft(data) {
       '*',
     )
   }
-  function rebase() {
-    const notes = draft.notes.filter((n) => !draft.baseNotes.some((old) => n.id === old.id))
-    set({
-      ...saved,
-      brief: draft.brief === draft.baseBrief ? saved.brief : draft.brief,
-      notes:
-        json(draft.baseNotes) === json(saved.notes)
-          ? draft.notes
-          : [...saved.notes, ...notes.filter((n) => !saved.notes.some((x) => x.id === n.id))],
-    })
-    fail('')
+  const comparison = React.useMemo(
+    () => (conflict ? compareDraft(draft, saved.brief) : null),
+    [conflict, draft.baseBrief, draft.brief, draft.section, saved.brief],
+  )
+  const board = React.useMemo(
+    () => (conflict ? reconcileNotes(draft, saved.notes) : null),
+    [conflict, draft.notes, draft.baseNotes, saved.notes],
+  )
+  function rebase(text) {
+    try {
+      const brief = comparison.apply(text)
+      const alternatives =
+        comparison.merged == null ? [comparison.mine, comparison.theirs] : draft.alternatives
+      set({
+        ...saved,
+        brief,
+        via: draft.via,
+        viaUrl: draft.viaUrl,
+        section: draft.section,
+        notes: board.notes,
+        alternatives,
+      })
+      fail('')
+    } catch (err) {
+      fail(err.message)
+    }
   }
   return {
     draft,
     dirty,
     busy,
     conflict,
+    comparison,
+    board,
     error,
     update,
     write,
@@ -226,8 +252,48 @@ function Board({ notes, question, change, add, ask, locate, other, canAsk, grill
   )
 }
 
+function ProposedAnswers({ data }) {
+  const proposed = ready(data.draft).filter((q) => q.picked)
+  const changed = proposed.filter((q) => {
+    const prior = data.base.questions.find((p) => p.id === q.id)
+    return !prior?.picked || choice(prior) !== choice(q)
+  })
+  if (!changed.length) return null
+  const ids = new Set(changed.map((q) => q.id))
+  let prediction
+  if (ready(data.draft).every((q) => q.picked && !q.other)) {
+    for (const example of data.draft.cases) {
+      if (example.probe) continue
+      const rows = replay(data.draft, example.steps)
+      const row = rows.find((step) => step.when.split('&').some((term) => ids.has(term.split('=')[0])))
+      if (!row) continue
+      prediction = (
+        <div className="proposal-example">
+          <small>Simulated example</small>
+          <p>{example.title}</p>
+          <strong>{row.event || row.to}</strong>
+        </div>
+      )
+      break
+    }
+  }
+  return (
+    <>
+      {changed.map((q) => (
+        <p key={q.id}>
+          {q.id} · {q.prompt}
+          <br />
+          <strong>{choice(q)}</strong>
+        </p>
+      ))}
+      {prediction}
+    </>
+  )
+}
+
 export function Brief({ data, context: ctx, renderView, go, visible, initial, children }) {
-  const { draft, dirty, busy, conflict, error, update, write, rebase, reset } = useDraft(data)
+  const { draft, dirty, busy, conflict, comparison, board, error, update, write, rebase, reset } =
+    useDraft(data)
   const { m, decision, focusQuestion, select, local } = ctx
   const questions = ready(m)
   const q = questions.find((item) => item.id === decision) || questions[0]
@@ -246,6 +312,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
   const replaceBrief =
     changed &&
     draft.via &&
+    !draft.section &&
     data.brief.trim() &&
     changedParagraphs(data.brief.trimEnd(), brief.trimEnd())[0] === data.brief.trimEnd()
   const canAsk = !blocked && !dirty && !local
@@ -254,6 +321,9 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
   const [kind, selectSource] = useState('spec')
   const [selectedCard, selectCard] = useState(null)
   const [reading, bookmark] = useState(null)
+  const [scope, setScope] = useState(null)
+  const reviewed = draft.section && locate(brief, draft.section)
+  const previous = draft.section && locate(data.brief, draft.section)
   const grillKey = useRef()
   const [fromExchange, returnToExchange] = useState(false)
   const stageOf = (item) => {
@@ -409,14 +479,26 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
     return (
       <>
         {notice && <p role="status">{notice}</p>}
-        {error && <p role="alert">{error}</p>}
-        {conflict && (
-          <div role="alert">
-            The workshop changed. Your text stays here. Compare both versions in Review changes.
-          </div>
+        {error && (
+          <p role="alert">
+            {error}
+            {panel === 'review' && draft.via && !conflict && error.includes('Spec was checked again') && (
+              <button
+                onClick={() => {
+                  selectSource('spec')
+                  open('figma')
+                }}
+              >
+                Compare latest Spec
+              </button>
+            )}
+          </p>
+        )}
+        {conflict && panel !== 'review' && (
+          <div role="alert">The workshop changed. Compare your edits in Review changes.</div>
         )}
         {tooLong && <div role="alert">Shorten by {brief.length - 12000} characters before saving.</div>}
-        {changed && (
+        {changed && !conflict && (proposal || local || data.base.questions.some((q) => q.picked)) && (
           <div className="warn">
             {proposal || local
               ? 'Settle or discard the proposed answers before saving wording.'
@@ -446,7 +528,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
           {dirty && save()}
         </div>
       </div>
-      {warnings()}
+      {!panel && warnings()}
       {data.conflicts.map((w, i) => (
         <div key={i} role="alert">
           <b>{w.question} · Reconcile before handoff.</b> This passage assumed “{w.basis}”. Edit it or revisit
@@ -488,7 +570,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
           <StartingPoint point={data.context?.startingPoints?.[q.id]} />
           <Writer
             value={brief}
-            change={(brief) => update({ brief })}
+            change={(brief) => update({ brief, section: undefined })}
             locked={blocked}
             api={editor}
             quote={quote}
@@ -628,12 +710,12 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
               Back to Figma
             </button>
           )}
-          {dirty && save()}
+          {dirty && !conflict && !(panel === 'figma' && draft.via) && save()}
           <button onClick={() => open(panel === 'focus' ? prior : '')} aria-label="Close">
             ✕
           </button>
         </div>
-        {warnings()}
+        {!(panel === 'figma' && draft.via) && warnings()}
         {panel === 'notes' && (
           <>
             {passage && <blockquote>{passage}</blockquote>}
@@ -731,6 +813,9 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
               select={selectSource}
               objections={() => open('notes')}
               status={answerStatus}
+              staged={!conflict && !proposal && !local && !blocked && draft.via ? draft : null}
+              scope={scope}
+              setScope={setScope}
               reading={reading}
               bookmark={bookmark}
               selected={selectedCard}
@@ -742,8 +827,8 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
               compare={compareFromExchange}
               review={() => open('review')}
               locked={dirty || !!proposal || local || blocked}
-              stage={(brief, via) => {
-                update({ brief, via })
+              stage={(brief, via, section, viaUrl) => {
+                update({ brief, via, section, viaUrl })
                 open('review')
               }}
               add={(r) => add({ ...r, source: 'FigJam', group: 'FigJam' })}
@@ -788,35 +873,119 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
           <>
             {dirty && (
               <>
-                {replaceBrief && (
+                {draft.alternatives && !conflict && (
+                  <p>
+                    Both alternatives will stay in local history. Only the reviewed wording goes into the
+                    brief.
+                  </p>
+                )}
+                {replaceBrief && !conflict && (
                   <p role="status">
                     This replaces the entire brief from Figma. {words(data.brief)} words become {words(brief)}
                     . Check both versions before saving.
                   </p>
                 )}
-                {conflict && (
+                {reviewed && previous && (
+                  <p>Only “{reviewed.label}” changes. The rest of the brief stays as saved.</p>
+                )}
+                {conflict && comparison.missing ? (
                   <>
-                    <small>When you started</small>
-                    <pre>{draft.baseBrief}</pre>
-                    <p>
-                      If the board changed too, only your new stickies carry over. Download a copy to retain
-                      local group and status edits.
+                    <p role="alert">
+                      The heading changed or became ambiguous. Your text is still here. Compare the full brief
+                      before combining.
                     </p>
-                    <button disabled={busy || !!proposal} onClick={rebase}>
-                      Stage my text on the latest version
+                    <button onClick={() => update({ section: undefined, resolution: undefined })}>
+                      Compare full brief
                     </button>
                   </>
+                ) : (
+                  conflict && (
+                    <>
+                      <p>
+                        {comparison.merged == null
+                          ? 'You both edited this passage. Choose a version or write your own.'
+                          : 'A teammate saved other changes. Combine both sets of edits for review.'}
+                      </p>
+                      {board.disputed > 0 && (
+                        <p role="alert">
+                          Conflicting sticky notes stay on the board for review. Both versions of an edited
+                          note are kept.
+                        </p>
+                      )}
+                      {comparison.merged == null && (
+                        <>
+                          <small>When you started</small>
+                          <pre>{comparison.base || 'New passage'}</pre>
+                        </>
+                      )}
+                    </>
+                  )
                 )}
-                <div className="two">
+                <div className="two resolving">
                   <div>
-                    <small>Saved version</small>
-                    <pre>{data.brief}</pre>
+                    <small>{conflict ? 'Latest saved' : 'Saved version'}</small>
+                    <pre>
+                      {comparison?.theirs === null
+                        ? 'Passage removed'
+                        : (comparison?.theirs ?? (reviewed && previous ? previous.text : data.brief)) ||
+                          'Blank line'}
+                    </pre>
+                    {comparison?.merged === null && (
+                      <button
+                        onClick={() => update({ resolution: comparison.theirs, resolutionKey: data.key })}
+                      >
+                        Use latest
+                      </button>
+                    )}
                   </div>
                   <div>
                     <small>Your version</small>
-                    <pre>{brief}</pre>
+                    <pre>
+                      {comparison?.mine === null
+                        ? 'Passage removed'
+                        : (comparison?.mine ?? (reviewed && previous ? reviewed.text : brief)) ||
+                          'Blank line'}
+                    </pre>
+                    {comparison?.merged === null && (
+                      <button
+                        onClick={() => update({ resolution: comparison.mine, resolutionKey: data.key })}
+                      >
+                        Use mine
+                      </button>
+                    )}
                   </div>
                 </div>
+                {conflict && !comparison.missing && (
+                  <>
+                    {comparison.merged == null && (
+                      <label>
+                        Resolved wording
+                        <textarea
+                          rows={3}
+                          value={draft.resolution ?? ''}
+                          onChange={(e) => update({ resolution: e.target.value, resolutionKey: data.key })}
+                        />
+                      </label>
+                    )}
+                    {draft.resolution && draft.resolutionKey !== data.key && (
+                      <p role="alert">
+                        Another edit arrived. Check the latest version and revise your resolution.
+                      </p>
+                    )}
+                    <button
+                      className="primary"
+                      disabled={
+                        busy ||
+                        !!proposal ||
+                        (comparison.merged == null &&
+                          (draft.resolutionKey !== data.key || draft.resolution === undefined))
+                      }
+                      onClick={() => rebase(comparison.merged ?? draft.resolution)}
+                    >
+                      {comparison.merged == null ? 'Review resolved wording' : 'Combine separate edits'}
+                    </button>
+                  </>
+                )}
                 <div className="options">
                   <button disabled={busy} onClick={() => downloadText('local-draft.json', json(draft))}>
                     Download local edits
@@ -846,13 +1015,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
                     </button>
                   </div>
                 )}
-                {data.draft.questions
-                  .filter((a) => a.picked)
-                  .map((a) => (
-                    <p key={a.id}>
-                      {a.id} · {choice(a)}
-                    </p>
-                  ))}
+                <ProposedAnswers data={data} />
                 {children}
                 <div className="options">
                   <button
@@ -872,7 +1035,7 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
             {!proposal && !dirty && (
               <p>No pending proposal. Ask the agent to suggest a change or start a comparison.</p>
             )}
-            <button onClick={() => open('trace')}>Decision history</button>
+            {!conflict && <button onClick={() => open('trace')}>Decision history</button>}
           </>
         )}
         {panel === 'trace' && (
@@ -932,6 +1095,19 @@ export function Brief({ data, context: ctx, renderView, go, visible, initial, ch
                     </a>
                   )}
                   {r.reason && <p>{r.reason}</p>}
+                  {r.alternatives && (
+                    <details>
+                      <summary>Compared wording</summary>
+                      <small>Proposed</small>
+                      <pre>
+                        {r.alternatives[0] === null ? 'Passage removed' : r.alternatives[0] || 'Blank line'}
+                      </pre>
+                      <small>Previously saved</small>
+                      <pre>
+                        {r.alternatives[1] === null ? 'Passage removed' : r.alternatives[1] || 'Blank line'}
+                      </pre>
+                    </details>
+                  )}
                   {r.previousPicks?.map(([id, value]) => (
                     <p key={id}>
                       Recheck {id} · {value}

@@ -134,9 +134,20 @@ export function finalBrief(state) {
       ),
   )
   const latestSource = rounds.findLast((r) => r.via)
-  if (latestSource) lines.push('Spec reviewed in ' + latestSource.label + ' · <' + latestSource.via + '>')
+  if (latestSource)
+    lines.push(
+      'Spec reviewed in ' +
+        latestSource.label +
+        (latestSource.sourceSection ? ' · ' + latestSource.sourceSection : '') +
+        ' · <' +
+        latestSource.via +
+        '>',
+    )
   if (context?.caller)
-    lines.push(bullet('Origin · ' + context.caller.item), bullet('Calling playbook · ' + context.caller.playbook))
+    lines.push(
+      bullet('Origin · ' + context.caller.item),
+      bullet('Calling playbook · ' + context.caller.playbook),
+    )
   for (const [id, p] of Object.entries(context?.startingPoints || {})) {
     section(
       id + ' · Starting point',
@@ -213,8 +224,7 @@ export function finalBrief(state) {
           x.question +
             ' · ' +
             (x.stale ? 'Recheck previous discussion · ' : '') +
-            x.topic +
-            ' — ' +
+            (x.fromPrompt && !x.stale ? '' : x.topic + ' — ') +
             x.decision +
             (x.origin ? ' · <' + x.origin + '>' : ''),
         ),
