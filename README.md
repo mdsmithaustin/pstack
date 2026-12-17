@@ -160,7 +160,6 @@ after compaction or truncation, the agent follows the mode's [recovery procedure
 | [`/swarm`](./skills/swarm/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want different models to try to break it, keeping only findings a run proves. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
-| [`/make-bot-ui`](./skills/make-bot-ui/SKILL.md) | you want a page or dashboard whose buttons wake a Grok Bot over a webhook, including the sender-key handoff and Tailscale. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | check your harness settings, register agents, check code search or prepare Workshop for offline use. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | check each harness’s tools and the model assigned to each role. |
 | [`/workshop`](./skills/workshop/SKILL.md) | compare options for an idea or spec and record decisions in a brief. |

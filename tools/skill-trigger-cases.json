@@ -20,7 +20,6 @@
     {"skill":"interrogate","example_request":"Review this adversarially.","description_contains":["adversarial review"],"implicit_allowed":false},
     {"skill":"maintain-formal-verification-skill","example_request":"Is the model still true to the code?","description_contains":["drift in the verification"],"implicit_allowed":false},
     {"skill":"maintain-verification-skill","example_request":"Audit the verification skill.","description_contains":["verification skill"],"implicit_allowed":false},
-    {"skill":"make-bot-ui","example_request":"Build a custom bot UI.","description_contains":["building a custom UI"],"implicit_allowed":false},
     {"skill":"no-comments","example_request":"Review these comments.","description_contains":["Spawn Comment"],"implicit_allowed":false},
     {"skill":"poteto-help","example_request":"Which pstack skill should I use to review this branch?","description_contains":["Type /poteto-help"],"implicit_allowed":false},
     {"skill":"poteto-mode","example_request":"Work in poteto mode.","description_contains":["poteto's agent"],"implicit_allowed":false},

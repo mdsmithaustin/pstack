@@ -2013,28 +2013,6 @@
     "skills/maintain-verification-skill/SKILL.md"
    ]
   },
-  "make-bot-ui-keeps-sender-key-on-server": {
-   "check": "static",
-   "claim": "/make-bot-ui builds a page whose server POSTs to a webhook routine, keeps the sender key on that server and out of the browser, and covers exposing the page on Tailscale.",
-   "evidence": [
-    {
-     "file": "skills/make-bot-ui/SKILL.md",
-     "quote": "A server on this computer POSTs JSON to a webhook routine."
-    },
-    {
-     "file": "skills/make-bot-ui/SKILL.md",
-     "quote": "Keep the sender key on the server."
-    },
-    {
-     "file": "skills/make-bot-ui/SKILL.md",
-     "quote": "when exposing that UI on Tailscale."
-    }
-   ],
-   "harness_sensitive": false,
-   "owners": [
-    "skills/make-bot-ui/SKILL.md"
-   ]
-  },
   "merge-gate-lists-every-failed-gate": {
    "check": "script",
    "claim": "When merge-gate refuses, its report lists every gate that failed, not only the first.",
@@ -4890,11 +4868,11 @@
    "text": "\"don't ask me before committing\" pre-answers the permission the agent would otherwise block on."
   },
   "186d964fdc44": {
-   "class": "context",
+   "class": "cursor-only",
    "file": "09-make-it-yours.md",
+   "reason": "The port retired the bot UI skill.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "One situational skill is for Grok Bot users."
   },
@@ -5488,12 +5466,11 @@
    "text": "That run replaces the old defaults it recognizes, tells you which, and keeps your other choices."
   },
   "252545d9278d": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "09-make-it-yours.md",
-   "promise": "make-bot-ui-keeps-sender-key-on-server",
+   "reason": "The port retired the bot UI skill.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "A server on your machine holds the webhook's sender key, so the key never reaches the browser or the chat."
   },
@@ -7935,11 +7912,11 @@
    "text": "Babysit reports a conflict instead of resolving it, and pushes nothing to that PR until its owner rebases."
   },
   "670984349ecf": {
-   "class": "context",
+   "class": "cursor-only",
    "file": "09-make-it-yours.md",
+   "reason": "The port retired the bot UI skill.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "For example, you could swipe through a review queue and have each swipe ask the bot to act on that item."
   },
@@ -10004,12 +9981,11 @@
    "text": "When no other model can run, the coordinator skips the judge."
   },
   "a0d423d76423": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "09-make-it-yours.md",
-   "promise": "make-bot-ui-keeps-sender-key-on-server",
+   "reason": "The port retired the bot UI skill.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[`/make-bot-ui`](../../skills/make-bot-ui/SKILL.md) builds a small page whose buttons wake a bot over a webhook routine."
   },
@@ -10982,12 +10958,11 @@
    "text": "\"im going to bed\" is a session override. The agent stops asking and keeps going."
   },
   "b886ea55b0e1": {
-   "class": "promise",
+   "class": "cursor-only",
    "file": "09-make-it-yours.md",
-   "promise": "make-bot-ui-keeps-sender-key-on-server",
+   "reason": "The port retired the bot UI skill.",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The skill also covers exposing the page on Tailscale."
   },
