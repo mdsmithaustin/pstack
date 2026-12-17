@@ -109,7 +109,7 @@ try {
   assert.equal(fs.readdirSync(dir + '/site/references').length, 2)
   assert.equal(fs.readdirSync(dir + '/references').length, 4)
   run('export', dir, bundle)
-  assert.deepEqual(fs.readdirSync(bundle).sort(), ['design.json', 'handoff.md', 'references'])
+  assert.deepEqual(fs.readdirSync(bundle).sort(), ['brief.md', 'design.json', 'handoff.md', 'references'])
   assert.equal(fs.readdirSync(bundle + '/references').length, 3)
   const dataFile = bundle + '/references/' + q1.reference.snapshot.evidence + '.json'
   assert.deepEqual(read(dataFile), a.evidence)

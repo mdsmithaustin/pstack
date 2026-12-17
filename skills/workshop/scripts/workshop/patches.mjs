@@ -99,7 +99,7 @@ const delivery = obj({
 export const customAnswer = z.string().trim().min(1).max(800)
 const schema = obj({
   returnsLab: z.boolean().optional(),
-  focus: name.default('Replay'),
+  focus: name.default('Brief'),
   delivery: delivery.nullable().default(null),
   architecture: list(sequence)
     .refine((xs) => [0, 2].includes(xs.length))
@@ -153,7 +153,7 @@ export function check(m) {
     throw Error(issue.path.join('/') + ': ' + issue.message.slice(0, 150))
   }
   m = result.data
-  const available = [...m.views, ...m.experiments.map((x) => x.id), 'flow', 'modules']
+  const available = ['Brief', ...m.views, ...m.experiments.map((x) => x.id), 'flow', 'modules']
   if (m.delivery || m.architecture.length) available.push('arch')
   if (!available.includes(m.focus)) throw Error('Unknown opening view ' + m.focus)
   for (const a of m.architecture)

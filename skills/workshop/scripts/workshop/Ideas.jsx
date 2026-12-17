@@ -53,7 +53,7 @@ function Perspective() {
   const who = actors.includes(person) ? person : actors[0]
   return (
     <>
-      <h3>Who feels the difference?</h3>
+      <h2>Who feels the difference?</h2>
       <p>
         Follow a person or service across alternatives. Highlighted steps show actions or mentions in the
         trace. A mention alone cannot confirm that someone was notified.
@@ -131,7 +131,7 @@ function Invert() {
   const delta = useMemo(() => compareFork(m, space.models[index]), [m, space, index])
   return (
     <>
-      <h3>What breaks if we change one rule?</h3>
+      <h2>What breaks if we change one rule?</h2>
       <p>
         {q.picked ? 'Current answer' : 'Starting suggestion'} · {choice(q)}
       </p>
@@ -211,7 +211,7 @@ function Remix() {
   const long = text.length > 800
   return (
     <>
-      <h3>{q.options.length === 2 ? 'Build a third option' : 'Build another option'}</h3>
+      <h2>{q.options.length === 2 ? 'Build a third option' : 'Build another option'}</h2>
       <p>Choose a result for each situation. Look for a simpler rule that gives the same results.</p>
       <div className="mix-map" aria-label="Situations and proposed results">
         {[...rows.map((r, i) => [r.title, r.outputs[picks[i]]]), ...(novel ? [[extra, outcome]] : [])].map(
@@ -263,7 +263,12 @@ function Remix() {
                         aria-pressed={out === row.outputs[picks[i]]}
                         onClick={() => set({ ...selections, [i]: index })}
                       >
-                        <b>{row.outputs.flatMap((v, k) => (v === out ? [letter(k)] : [])).join('/')}</b>
+                        <b
+                          aria-hidden="true"
+                          data-letter={row.outputs
+                            .flatMap((v, k) => (v === out ? [letter(k)] : []))
+                            .join('/')}
+                        />
                         {out}
                       </button>
                     )
@@ -380,7 +385,7 @@ function Predict() {
   }
   return (
     <>
-      <h3>Predict before you peek</h3>
+      <h2>Predict before you peek</h2>
       <p>Hand this screen to a teammate. Ask what they expect before revealing the simulation.</p>
       <Option
         q={q}
@@ -497,7 +502,7 @@ function Field() {
     [threshold, limit] = useState(2)
   return (
     <>
-      <h3>What would change your mind?</h3>
+      <h2>What would change your mind?</h2>
       <p>
         Test the riskiest assumption with real observations. Set the rule for revisiting this decision first.
       </p>
@@ -612,7 +617,7 @@ export function Notebook({ m }) {
   if (!m.notebook?.length) return null
   return (
     <div className="notebook">
-      <h3>Experiment notebook</h3>
+      <h2>Experiment notebook</h2>
       {m.notebook.map((n, i) => (
         <article key={i}>
           <small>

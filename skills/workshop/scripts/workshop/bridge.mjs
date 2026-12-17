@@ -17,6 +17,14 @@ export function editor(dir) {
     'dist/server.mjs',
   ])
     fs.copyFileSync(source + '/' + file, out + '/' + file)
+  fs.appendFileSync(
+    out + '/dist/chrome.css',
+    `
+:root{--sage-900:#162844;--sage-700:#29437a;--sage-300:#a6c3ff;--brass-500:#94b7ff;--brass-400:#bfd4ff;--cream-100:#f4f7fc;--font-serif:var(--font-sans);--ink-900:#101923;--ink-800:#14202e;--ink-700:#192737}
+.receipt .receipt-step.is-done{color:var(--accent)}
+.bar .brand .brand-mark{font:650 16px var(--font-sans);letter-spacing:-.02em}
+`,
+  )
   for (const folder of ['whiteboard', 'design']) {
     const target = out + '/dist/' + folder
     if (!fs.existsSync(target)) fs.cpSync(source + '/dist/' + folder, target, { recursive: true })
@@ -35,6 +43,33 @@ export function editor(dir) {
       replace(src.slice(i, j), '')
     }
     if (file === 'cli.mjs') {
+      const prompts = '  app.post("/api/:key/prompts", async (req, res, next) => {'
+      replace(
+        prompts,
+        `  app.post(["/api/:key/brief","/api/:key/figma"], async (req,res) => {
+        if(!isSameOriginRequest(req, allowedHostnames, allowAnyHostname))return res.sendStatus(403);
+        try {
+          const session=await store.findByKey(req.params.key);
+          if(!session || session.status==="ended")return res.sendStatus(409);
+          const dir=await canonicalFile(path10.dirname(attachmentStateRoot));
+          if(session.file!==path10.join(dir,"site","index.html"))return res.sendStatus(403);
+          if(req.path.endsWith("/figma")){
+            if(!req.headers.origin || !req.is("application/json") || allowAnyHostname)return res.sendStatus(403);
+            const {exchange}=await import("../../native-figma.mjs");
+            res.set("Cache-Control","no-store");
+            return res.json(await exchange(dir,req.body));
+          }
+          const {run}=await import("../../session.mjs");
+          // Wake the local long poll so the edit need not wait five seconds for its lock.
+          events.emit("feedback",req.params.key);
+          const result=await run("writeBrief",dir,req.body);
+          res.json(result);
+        } catch(error) {
+          res.status(409).json({error:error.message.slice(0,250)});
+        }
+      });
+` + prompts,
+      )
       remove('  app.get("/api/:key/export",', '  app.post("/api/end",')
       remove('        export: exportCommand,', '        libraries: librariesCommand')
       remove('<button class="menu-item" id="exportArtifact"', '<div class="menu-rule">')
@@ -84,6 +119,33 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      const message = '  const messageSequence = ++artifactMessageSequence;'
+      replace(
+        message,
+        `  if(msg.type==="workshop-figma" && !ended && !terminalSubmission) {
+        const reply=(result)=>postToFrame({type:"workshop-figma-receipt",id:msg.id,result});
+        if(msg.request.action==="write" && !window.confirm("Publish the reviewed changes to Figma? Other people with file access can see them.")){
+          reply({error:"Publishing cancelled. No changes were sent."});
+          return;
+        }
+        fetch("/api/"+encodeURIComponent(key)+"/figma",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(msg.request)})
+          .then(async response=>reply(await response.json()))
+          .catch(()=>reply({error:"Missing Figma receipt. Check the file before retrying."}));
+        return;
+      }
+      if(msg.type==="workshop-write" && !ended && !terminalSubmission) {
+        const reply=(error)=>postToFrame({type:"workshop-saved",id:msg.id,error});
+        fetch("/api/"+encodeURIComponent(key)+"/brief",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(msg.request)})
+          .then(async response=>{
+            const result=await response.json();
+            if(!response.ok){reply(result.error||"Save refused.");await refreshWorkshop();return}
+            await refreshWorkshop();
+            reply("");
+          }).catch(()=>reply("Check the session and reload before retrying."));
+        return;
+      }
+` + message,
+      )
       replace('warningsWrap.hidden = count === 0 || ended;', 'warningsWrap.hidden = true;')
       remove('const exportArtifactButton =', 'const endButton =')
       remove('function exportFileName()', 'function cancelArtifactLoadRecovery()')
@@ -123,6 +185,7 @@ export function editor(dir) {
         '  persistQueuedPrompts();\n  if (sendNow) requestSnapshot("submit", [prompt]);\n  render();\n  return true;',
       )
 
+      replace('Done: "✅"', 'Done: "✓"')
       replace('>Working...</span>', '>Updating the design… You can add another message.</span>')
     }
     replace(before, after)

@@ -17,7 +17,7 @@ export function Mark({ shape, experiment, update, state }) {
       return <rect x={x} y={y} width={Math.max(0, w)} height={Math.max(0, h)} rx="5" fill={colors[c]} />
     case 'text':
       return (
-        <text x={x} y={y} fill={h === 'grey' ? '#526960' : colors[h]}>
+        <text x={x} y={y} fill={h === 'grey' ? '#50637b' : colors[h]}>
           {String(w)}
         </text>
       )
@@ -61,7 +61,7 @@ export function Mark({ shape, experiment, update, state }) {
           onPointerMove={drag}
         >
           <circle cx={x} cy={y} r={18} fill="transparent" />
-          <circle cx={x} cy={y} r={10} fill={colors.green} stroke="white" strokeWidth="2" />
+          <circle cx={x} cy={y} r={10} fill={colors.cobalt} stroke="white" strokeWidth="2" />
           <path d={'M ' + (x - 2) + ' ' + (y - 4) + 'v8 m4 -8v8'} stroke="white" strokeWidth="1.5" />
         </g>
       )

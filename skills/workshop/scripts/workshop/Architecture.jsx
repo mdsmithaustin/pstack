@@ -19,16 +19,16 @@ function Chart({ result, step, pick }) {
       >
         {nodes.map((n, i) => (
           <g key={n}>
-            <line x1={center(n)} x2={center(n)} y1="39" y2={h} stroke="#b7c7c1" strokeDasharray="3 4" />
+            <line x1={center(n)} x2={center(n)} y1="39" y2={h} stroke="#b2c0da" strokeDasharray="3 4" />
             <rect
               x={i * lane + 4}
               y="3"
               width={lane - 8}
               height="36"
               rx="8"
-              fill={i === 0 ? '#164d43' : '#e6eee9'}
+              fill={i === 0 ? '#193887' : '#edf2ff'}
             />
-            <text x={center(n)} y="26" fill={i === 0 ? 'white' : '#163e37'} fontSize="13" fontWeight="650">
+            <text x={center(n)} y="26" fill={i === 0 ? 'white' : '#162238'} fontSize="13" fontWeight="650">
               {n}
             </text>
           </g>
@@ -41,12 +41,12 @@ function Chart({ result, step, pick }) {
             mid = (a + b) / 2
           const ink =
             r.status === 'skipped'
-              ? '#7a8787'
+              ? '#6e7c93'
               : r.status !== 'ok'
                 ? '#ac3828'
                 : r.async
-                  ? '#365aa2'
-                  : '#12604f'
+                  ? '#653fc4'
+                  : '#214ee0'
           return (
             <g
               className="message"
@@ -68,7 +68,7 @@ function Chart({ result, step, pick }) {
                 y={y - 38}
                 height="90"
                 rx="8"
-                fill={i === step ? '#efebd9' : 'transparent'}
+                fill={i === step ? '#edf2ff' : 'transparent'}
                 opacity=".85"
               />
               <text x={mid} y={y - 11} fill={ink} fontSize="13" fontWeight="600">

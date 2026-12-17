@@ -10,8 +10,8 @@ function drawSource(model, rows) {
     '\n' +
     nodes
       .map((n, i) => {
-        const fill = n === end ? '#135d4f' : path.has(n) ? '#ddf2e6' : '#ffffff'
-        const stroke = path.has(n) ? '#155e51' : '#a9bbb5'
+        const fill = n === end ? '#214ee0' : path.has(n) ? '#edf2ff' : '#ffffff'
+        const stroke = path.has(n) ? '#193887' : '#a4b5ce'
         return (
           'style s' +
           i +
@@ -20,7 +20,7 @@ function drawSource(model, rows) {
           ',stroke:' +
           stroke +
           ',stroke-width:1.5px,color:' +
-          (n === end ? '#ffffff' : '#1b3434')
+          (n === end ? '#ffffff' : '#162238')
         )
       })
       .join('\n')
@@ -91,7 +91,7 @@ export function LiveMap({ context, board, source, streaming }) {
               <li key={i}>{name}</li>
             ))}
           </ol>
-          <p className="hint">Green marks the states visited. The final state is filled in dark green.</p>
+          <p className="hint">Visited states have blue outlines. The last state is filled in cobalt.</p>
           <div className="options">
             {active(m).qs.map((q) => (
               <a key={q.id} href={'#' + q.id}>

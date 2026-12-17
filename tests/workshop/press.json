@@ -1,0 +1,164 @@
+{
+  "brief": "The buyer approved **poster A** for a festival, then spotted the wrong date. They sent a corrected **poster B**, but haven’t approved it for printing.\n\n## Print A or wait for B?\n\nSupport wants to save the run. The printer needs one approved file and a clear rule for when the booking is final.\n\n## The ten seconds that matter\n\nAt 14:02:05 the buyer sends B. Support records it at 14:02:10. The printer tries to book the press at 14:02:20. We call that booking attempt a claim.\n\n## What could go wrong?\n\nPrinting now wastes 800 posters. Waiting risks losing the slot. What should support tell the buyer if approval never arrives? Add one risk or exception to the FigJam board so the team can test it in Workshop.",
+  "notes": [
+    {
+      "question": "Q1",
+      "source": "Workshop",
+      "group": "The press slot",
+      "text": "If the buyer never approves B, how long should the job stay on hold?",
+      "disposition": "Objection",
+      "id": "adea6f23-f496-4112-80a9-368418d52739"
+    },
+    {
+      "question": "Q1",
+      "source": "Workshop",
+      "group": "The press slot",
+      "text": "Require a new claim after the buyer approves the new proof.",
+      "disposition": "Idea",
+      "id": "32027326-56a8-421c-b956-28ec3edc1352"
+    }
+  ],
+  "design": {
+    "focus": "Brief",
+    "title": "800 posters. One wrong date.",
+    "summary": "Decide when a correction can stop an approved print run.",
+    "start": "A approved",
+    "questions": [
+      {
+        "id": "Q1",
+        "prompt": "Print poster A or wait for B?",
+        "options": ["Lock at approval", "Hold if logged before claim"],
+        "answer": 1,
+        "when": "",
+        "compare": "PrintRun",
+        "why": "Print now and all 800 posters have the wrong date. Wait for approval and the buyer may lose their place in the queue.",
+        "situation": "The buyer approved 800 festival posters, then spotted the wrong date. Support recorded the corrected file ten seconds before the printer tried to book the press. The buyer hasn’t approved the new file yet."
+      }
+    ],
+    "edges": [
+      {
+        "from": "A approved",
+        "actor": "Support",
+        "action": "Log B before claim",
+        "to": "A approved",
+        "event": "Decline B",
+        "when": "Q1=0"
+      },
+      {
+        "from": "A approved",
+        "actor": "Support",
+        "action": "Log B before claim",
+        "to": "Hold",
+        "event": "Ask buyer to approve B",
+        "when": "Q1=1"
+      },
+      {
+        "from": "A approved",
+        "actor": "Press",
+        "action": "Claim",
+        "to": "Printing A",
+        "event": "Print 800 of A",
+        "when": ""
+      },
+      {
+        "from": "Printing A",
+        "actor": "Support",
+        "action": "Log B after claim",
+        "to": "Printing A",
+        "event": "Decline B",
+        "when": ""
+      },
+      {
+        "from": "Hold",
+        "actor": "Buyer",
+        "action": "Approve B",
+        "to": "B approved",
+        "event": "Request fresh claim",
+        "when": ""
+      },
+      {
+        "from": "B approved",
+        "actor": "Press",
+        "action": "Claim",
+        "to": "Printing B",
+        "event": "Print 800 of B",
+        "when": ""
+      }
+    ],
+    "cases": [
+      {
+        "title": "Correction logged first",
+        "steps": [
+          { "actor": "Support", "action": "Log B before claim" },
+          { "actor": "Press", "action": "Claim" }
+        ]
+      },
+      {
+        "title": "Claim first",
+        "steps": [
+          { "actor": "Press", "action": "Claim" },
+          { "actor": "Support", "action": "Log B after claim" }
+        ]
+      },
+      {
+        "title": "Buyer approves the new file",
+        "steps": [
+          { "actor": "Support", "action": "Log B before claim" },
+          { "actor": "Press", "action": "Claim" },
+          { "actor": "Buyer", "action": "Approve B", "when": "Q1=1" },
+          { "actor": "Press", "action": "Claim", "when": "Q1=1" }
+        ]
+      }
+    ],
+    "experiments": [
+      {
+        "id": "PrintRun",
+        "title": "Press queue",
+        "hint": "The printer claims at 14:02:20. Try a tie, then swap the order in the job log.",
+        "vars": [{"name": "second", "value": 10}, {"name": "correctionFirst", "value": 0}],
+        "formulas": [
+          { "name": "hold", "expression": "Q1 == 1 && (second < 20 || (second == 20 && correctionFirst == 1))" },
+          { "name": "time", "expression": "'14:02:' + (second < 10 ? '0' : '') + second" }
+        ],
+        "sliders": [
+          {
+            "variable": "second",
+            "label": "Support logs B",
+            "min": 5,
+            "max": 45,
+            "step": 1,
+            "readout": "time"
+          }
+        ],
+        "buttons": [{"label": "Try a tie at 14:02:20", "enabled": "second != 20", "changes": [{"name": "second", "expression": "20"}, {"name": "correctionFirst", "expression": "0"}]}, {"label": "Swap log order", "enabled": "second == 20", "changes": [{"name": "correctionFirst", "expression": "1 - correctionFirst"}]}],
+        "draw": [
+          "rect(0,0,640,190,'white')",
+          "rect(25,20,154,150,hold?'ice':'mist')",
+          "text(43,58,'TIDE / LIVE','ink')",
+          "text(43,101,hold?'HOLD':'JUL 18','ink')",
+          "text(43,148,hold?'0 copies':'800 × A','ink')",
+          "line(224,92,594,92,'grey',4)",
+          "line(363,52,363,135,'ink',3)",
+          "text(299,34,'Claim :20','ink')",
+          "circle(224+(second-5)*9.25,92,13,hold?'cobalt':'slate')",
+          "text(224,164,'Logged ' + time,'ink')"
+        ],
+        "output": "(second == 20 ? (correctionFirst == 1 ? 'Correction 41 → claim 42. ' : 'Claim 41 → correction 42. ') : '') + (hold ? 'Hold · print nothing until approval and a new claim' : 'Decline B · print 800 of A')"
+      }
+    ],
+    "views": ["Interview", "Replay", "Map", "Work"],
+    "tasks": [{ "text": "Verify the job log and claim order.", "when": "Q1=1" }],
+    "unknowns": ["Who can request a correction?"]
+  },
+  "context": {
+    "facts": [
+      "The job log assigns a unique sequence number to each event. Lower numbers happen first.",
+      "The printer claims at 14:02:20 in this exercise. If both events show that second, try each sequence order. The clock alone cannot tell which came first."
+    ],
+    "constraints": [
+      "Never print a file the buyer has not approved.",
+      "Record the file ID and job-log sequence for every correction. Refunds and reprints are outside this decision.",
+      "A claim attempted during a hold is denied and reserves no slot. Approval never revives a denied claim."
+    ]
+  }
+}

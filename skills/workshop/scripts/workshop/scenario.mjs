@@ -102,11 +102,11 @@ export function runScenario(exp) {
       : 'Choose a listed outcome to compare this scenario.'
     const drawing = []
     const width = 560 / samples.length
-    const palette = ['green', 'orange', 'blue', 'ink']
+    const palette = ['cobalt', 'orange', 'blue', 'ink']
     for (const [i, r] of samples.entries()) {
       const x = 40 + i * width
       const color = active ? palette[r.outcomes[selected]] : 'grey'
-      drawing.push({ kind: 'rect', a: [x, 80, width - 5, 38, i === sample ? color : 'mint'] })
+      drawing.push({ kind: 'rect', a: [x, 80, width - 5, 38, i === sample ? color : 'ice'] })
       drawing.push({ kind: 'line', a: [x, 115, x + width - 5, 115, color, 6] })
     }
     drawing.push(

@@ -25,15 +25,20 @@ const binary = {
 }
 const unary = { '!': (a) => !a, '-': (a) => -a, '+': (a) => +a }
 export const colors = {
-  ink: '#162f32',
-  green: '#146552',
-  mint: '#d4efe0',
+  ink: '#162238',
+  cobalt: '#214ee0',
+  ice: '#dce7ff',
+  // Existing saved expressions use these names for the primary mark and its wash.
+  green: '#214ee0',
+  mint: '#dce7ff',
+  slate: '#50637b',
+  mist: '#e9edf5',
   orange: '#cf5c19',
   sand: '#fbe7ca',
-  grey: '#95ada7',
+  grey: '#8495b0',
   white: '#fff',
   red: '#ab3d32',
-  blue: '#356aa4',
+  blue: '#426aa4',
 }
 const shapes = { rect: 5, circle: 4, line: 6, text: 4, handle: 8 }
 function requireValue(test, message) {

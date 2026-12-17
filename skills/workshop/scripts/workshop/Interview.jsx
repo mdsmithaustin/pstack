@@ -1,8 +1,9 @@
 import React from 'react'
+import { StartingPoint } from './StartingPoint.jsx'
 import { FrameChange } from './FrameChange.jsx'
 import { Poll } from './Poll.jsx'
 import { ready, choice, active, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
-import { variants, firstDifference, experimentComparison, distinct, sweep, result } from './compare.mjs'
+import { variants, additionalChecks, firstDifference, experimentComparison, distinct, sweep, result } from './compare.mjs'
 import { defaults } from './experiment.mjs'
 import { caseFor } from './scenario.mjs'
 import { Mark } from './Experiment.jsx'
@@ -221,7 +222,7 @@ export function Interview({ context, streaming }) {
     if (id) focusQuestion(id)
     requestAnimationFrame(() => {
       window.scrollTo(0, 0)
-      document.querySelector('.interview h3')?.focus({ preventScroll: true })
+      document.querySelector('.interview h2')?.focus({ preventScroll: true })
     })
   }
   const boundary = scans
@@ -255,11 +256,20 @@ export function Interview({ context, streaming }) {
   React.useEffect(() => {
     if (!complete) showReview(false)
   }, [complete])
-  if (review && complete)
+  if (review && complete) {
+    let extra = 0
+    let unavailable
+    if (pin && exp && !local && !context.hasProposal && !context.grill && !streaming) {
+      try {
+        extra = additionalChecks(m, pin).length
+      } catch (error) {
+        unavailable = error.message
+      }
+    }
     return (
       <div className="interview guided">
         <small>{local ? 'Your draft' : 'Workshop draft'}</small>
-        <h3 tabIndex={-1}>Review your answers</h3>
+        <h2 tabIndex={-1}>Review your answers</h2>
         {qs.map((item, i) => (
           <div className="recap" key={item.id}>
             <span>{i + 1}</span>
@@ -298,14 +308,30 @@ export function Interview({ context, streaming }) {
             />
           </label>
         ) : (
-          !reviewStatus && (
+          !reviewStatus && !extra && (
             <p>
               These answers are in the workshop. Use Review proposal to keep or discard a proposed revision.
             </p>
           )
         )}
+        {unavailable && <p role="status">{unavailable}</p>}
+        {extra > 0 && (
+          <p>{boundary ? 'Check ' + boundary.label + '.' : 'Check this example.'} Your answer stays the same.</p>
+        )}
         <div className="pager">
           <button onClick={() => advance(q.id)}>← Back</button>
+          {extra > 0 && (
+            <button
+              className="primary"
+              disabled={!!sent?.answers}
+              onClick={(e) => {
+                queue(e, 'answers', pin, true)
+                submitted({ answers: true })
+              }}
+            >
+              {sent?.answers ? 'Sending…' : extra === 1 ? 'Propose new check' : 'Propose new checks'}
+            </button>
+          )}
           {local && (
             <button
               className="primary"
@@ -321,6 +347,7 @@ export function Interview({ context, streaming }) {
         </div>
       </div>
     )
+  }
   const format = (
     <div className="format" role="group" aria-label="Interview format">
       <button aria-pressed={!textMode} onClick={() => setTextMode(false)}>
@@ -343,7 +370,7 @@ export function Interview({ context, streaming }) {
             {answered} of {members.length} answered
           </small>
         </div>
-        <h3 tabIndex={-1}>This round</h3>
+        <h2 tabIndex={-1}>This round</h2>
         <p className="setting">
           Choose here or reply in Conversation, one answer per line. Use {members[0].id}: A or {members[0].id}
           : Other — your answer.
@@ -440,7 +467,7 @@ export function Interview({ context, streaming }) {
               {textMode && <b>{String.fromCharCode(65 + i)}.</b>}
               {option}
             </button>
-            {q.situation && rows[i] && !textMode && !exp?.scenario && (
+            {q.situation && rows[i] && !textMode && !exp && (
               <div className="branch-outcome" id={'why-' + i}>
                 <span>
                   {rows[i].actor} · {rows[i].action}
@@ -456,7 +483,7 @@ export function Interview({ context, streaming }) {
                 ))}
               </svg>
             )}
-            {(exp?.scenario || !q.situation || textMode || !rows[i]) && (
+            {(exp || !q.situation || textMode || !rows[i]) && (
               <span id={'why-' + i} className="effect">
                 {outcomes[i]}
                 {exp?.scenario && inputs.sample === exp.vars[0].value && <small>{rows[i].event}</small>}
@@ -522,9 +549,10 @@ export function Interview({ context, streaming }) {
             Return to {t.card.id} poll
           </button>
         ))}
-      <h3 tabIndex={-1} id={q.id}>
+      <h2 tabIndex={-1} id={q.id}>
         {q.prompt}
-      </h3>
+      </h2>
+      <StartingPoint point={context.startingPoints?.[q.id]} />
       {q.situation && <p className="setting">{q.situation}</p>}
       {q.reference && <Reference key={JSON.stringify([q.id, q.reference])} source={q.reference} context={context} id={q.id} />}
       {exp && !exp.sliders.length && !exp.buttons.length && <p className="setting">{exp.hint}</p>}
@@ -671,6 +699,7 @@ export function Interview({ context, streaming }) {
               ? 'Next · ' + next.prompt
               : 'Ready to review this round.'}
         </span>
+        {local && <button className="link" onClick={reset}>Reset local answers</button>}
         <Poll key={q.id} context={{...context, example: m.cases.indexOf(source)}} q={q} inputs={inputs} advance={advance} streaming={streaming} />
         <button className="primary" disabled={streaming || !q.picked} onClick={() => advance(next?.id)}>
           {!q.picked ? 'Continue' : next ? 'Next question →' : 'Review answers →'}
@@ -691,7 +720,6 @@ export function Interview({ context, streaming }) {
               <li key={i}>{e.text || edgeText(e)}</li>
             ))}
         </ul>
-        {local && <button onClick={reset}>Reset local answers</button>}
       </details>
       {m.cases
         .filter((c) => c.probe?.question === q.id)

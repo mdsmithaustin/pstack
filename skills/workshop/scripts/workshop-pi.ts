@@ -24,7 +24,7 @@ export default function workshop(pi: ExtensionAPI) {
           child = undefined
           if (error) return ctx.ui.notify('Workshop watch failed. Check the session status.', 'error')
           const event = output.trim()
-          if (!['Workshop · check', 'Workshop · review'].includes(event)) return
+          if (!['Workshop · check', 'Workshop · review', 'Workshop · alignment'].includes(event)) return
           pi.sendMessage(
             {
               customType: 'workshop',

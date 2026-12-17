@@ -498,6 +498,8 @@ function App() {
         saved,
         set,
         revision: d.key,
+        startingPoints: d.context?.startingPoints,
+        hasProposal: !!d.draft,
         round: d.rounds.length,
         figma: d.figma,
         reviewers: d.reviewers,

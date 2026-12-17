@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { deliveryTrace, deliveryBrief, seedDelivery } from './delivery.mjs'
 
-const ink = '#193434',
-  call = '#2461b1',
-  response = '#047565',
+const ink = '#162238',
+  call = '#214ee0',
+  response = '#6243bd',
   error = '#ac4324',
   paper = '#ffffff'
 const action = (run, label) => ({
@@ -138,7 +138,7 @@ function Diagram({ d, trace, fold, toggle, inspect, selected, clock }) {
             bad ? error : ink,
             true,
             w * 0.7,
-            bad ? '#ffeada' : '#d9efe8',
+            bad ? '#ffeada' : '#ebe7ff',
           )}
         </g>,
       )
@@ -202,7 +202,7 @@ function Diagram({ d, trace, fold, toggle, inspect, selected, clock }) {
         {frames}
         {d.actors.map((name, i) => (
           <g key={i}>
-            <path d={'M' + x(i) + ' 32 V' + h} stroke="#98b0bc" strokeDasharray="3 4" />
+            <path d={'M' + x(i) + ' 32 V' + h} stroke="#95a5bf" strokeDasharray="3 4" />
             <rect
               x={i * lane + 2}
               y="3"

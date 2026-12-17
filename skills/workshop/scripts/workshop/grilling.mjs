@@ -11,6 +11,20 @@ const name = text.max(100)
 const notes = z.array(text.max(600)).max(20).default([])
 export const grounding = z.strictObject({
   goal: text.max(1000).optional(),
+  caller: z.strictObject({ item: name, playbook: name }).optional(),
+  startingPoints: z
+    .record(
+      z.string().regex(/^Q[1-9]\d*$/),
+      z
+        .strictObject({
+          current: text.max(600).optional(),
+          evidence: text.max(600).optional(),
+          preserve: text.max(600).optional(),
+          hypothesis: text.max(600).optional(),
+        })
+        .refine((p) => !!(p.current || p.hypothesis)),
+    )
+    .optional(),
   facts: notes,
   constraints: notes,
   decisions: notes,

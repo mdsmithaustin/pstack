@@ -14,6 +14,7 @@ import {
   Evidence,
   Predict,
 } from './Labs.jsx'
+import { Brief } from './Brief.jsx'
 import { Ideas } from './Ideas.jsx'
 import { Architecture } from './Architecture.jsx'
 import { Sketch, Actors } from './Flow.jsx'
@@ -33,7 +34,7 @@ const names = {
   predict: 'Test agreement',
   sketch: 'Design a flow',
   modules: 'Explore scenarios',
-  ideas:'Idea lab',
+  ideas: 'Idea lab',
 }
 const tools = {
   arch: Architecture,
@@ -116,11 +117,22 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   const [config, configure] = useState(false),
     [menu, show] = useState(false)
   const [draft, edit] = useState(init.screen)
+  const [writing, write] = useState(m.focus === 'Brief')
+  const [initial, start] = useState('')
+  function openBrief(panel = '') {
+    configure(false)
+    show(false)
+    inspect(false)
+    start(panel)
+    write(true)
+    window.scrollTo(0, 0)
+  }
   const [review, inspect] = useState(false)
   const home = route(s.spec, s.question)
   useEffect(() => {
     function followLink() {
       if (/^#Q[0-9]+$/.test(location.hash)) {
+        write(false)
         ctx.focusQuestion(location.hash.slice(1))
         change({ view: 'Interview' })
         requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView())
@@ -139,7 +151,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           ...labels,
           flow: names.flow,
           modules: names.modules,
-          ideas:names.ideas,
+          ideas: names.ideas,
           ...(m.architecture.length || m.delivery ? { arch: names.arch } : {}),
         }
   const view =
@@ -151,6 +163,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           ? focus
           : 'Interview'
   const go = (view) => {
+    write(false)
     change({ view })
     show(false)
     configure(false)
@@ -186,11 +199,11 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   }
   const props = { ...ctx, ...logic, baseline, renderView, p, x, setX, apply, s, change, go }
   const info = {
-    title: all[view],
+    title: writing ? 'Working brief' : all[view],
     revision: data.key,
     ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
-    focus: demo ? choices[s.answer ?? 0] : view,
-    ...(view === 'Interview' || view === 'ideas'
+    focus: writing ? 'Brief' : demo ? choices[s.answer ?? 0] : view,
+    ...(writing || view === 'Interview' || view === 'ideas'
       ? {
           question: ctx.decision,
           inputs: widgets[m.questions.find((q) => q.id === ctx.decision)?.compare],
@@ -229,10 +242,15 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     )
   }, [json(info)])
   const available = useMemo(() => ready(m), [m])
-  const owners = (e) => available.filter(q => q.compare === e.id)
-  const scenarios = m.experiments.filter(e => owners(e).length || !m.questions.some(q=>q.compare===e.id))
+  const owners = (e) => available.filter((q) => q.compare === e.id)
+  const scenarios = m.experiments.filter(
+    (e) => owners(e).length || !m.questions.some((q) => q.compare === e.id),
+  )
   const experiment = scenarios.find((e) => e.id === view)
-  const revisit = (id) => { ctx.focusQuestion(id); go('Interview') }
+  const revisit = (id) => {
+    ctx.focusQuestion(id)
+    go('Interview')
+  }
   const changed = ['arch', 'delivery', ...Object.keys(labels)].filter((k) =>
     data.changed.includes(k.toLowerCase()),
   )
@@ -240,7 +258,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   useEffect(() => {
     if (data.streaming || prev.current === data.rounds.length) return
     prev.current = data.rounds.length
-    if (view === 'Interview') return
+    if (writing || view === 'Interview') return
     const fresh = m.experiments.find(
       (e) => changed.includes(e.id) && !data.base.experiments.some((b) => b.id === e.id),
     )
@@ -257,7 +275,13 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     try {
       if (f.size > 64000) throw Error()
       const module = JSON.parse(await f.text())
-      if (module.scenario || m.experiments.some(e=>e.scenario && e.id===module.id) || !/^[A-Z][A-Za-z0-9]{1,35}$/.test(module.id) || !Array.isArray(module.vars)) throw Error()
+      if (
+        module.scenario ||
+        m.experiments.some((e) => e.scenario && e.id === module.id) ||
+        !/^[A-Z][A-Za-z0-9]{1,35}$/.test(module.id) ||
+        !Array.isArray(module.vars)
+      )
+        throw Error()
       const { check } = await import('./patches.mjs')
       check({ ...m, experiments: [...m.experiments.filter((x) => x.id !== module.id), module] })
       change({ imported: module })
@@ -279,25 +303,39 @@ export function Canvas({ context, data, download, labels, status, update, dismis
     )
     note('Local choices queued. Use Send to Agent in Conversation.')
   }
-  return (
-    <Work.Provider value={props}>
+  const Title = !demo && ['Interview', 'ideas'].includes(view) ? 'h1' : 'strong'
+  const canvas = !writing && (
+    <>
       <header id="top">
-        <strong>
-          <b className="mark">↗</b> {demo ? 'Design lab' : ['Interview','ideas'].includes(view) ? m.title : 'Working spec'}
-        </strong>
+        <Title>
+          <b className="mark">↗</b>{' '}
+          {demo ? 'Design lab' : ['Interview', 'ideas'].includes(view) ? m.title : 'Working spec'}
+        </Title>
         <div className="options">
-          <button
-            onClick={() => {
-              edit({ spec: s.spec, question: s.question })
-              configure(!config)
-              show(false)
-            }}
-            aria-expanded={config}
-          >
-            Edit brief
-          </button>
-          {view!=='ideas'&&<button className="lab-launch" onClick={()=>go('ideas')}>Idea lab</button>}
-          {scenarios.length>0 && view==='Interview' && <button type="button" onClick={()=>go('modules')}>Explore scenarios</button>}
+          <button onClick={() => openBrief()}>Edit brief</button>
+          <button onClick={() => openBrief('notes')}>Sticky notes</button>
+          {demo && (
+            <button
+              onClick={() => {
+                edit({ spec: s.spec, question: s.question })
+                configure(!config)
+                show(false)
+              }}
+              aria-expanded={config}
+            >
+              Choose canvas
+            </button>
+          )}
+          {view !== 'ideas' && (
+            <button className="lab-launch" onClick={() => go('ideas')}>
+              Idea lab
+            </button>
+          )}
+          {scenarios.length > 0 && view === 'Interview' && (
+            <button type="button" onClick={() => go('modules')}>
+              Explore scenarios
+            </button>
+          )}
           <button
             onClick={() => {
               show(!menu)
@@ -397,7 +435,10 @@ export function Canvas({ context, data, download, labels, status, update, dismis
           </details>
           {(demo
             ? [
-                ['Returns', ['screen', 'why', 'solve', 'compare', 'teach', 'probe', 'evidence', 'predict']],
+                [
+                  'Returns',
+                  ['screen', 'why', 'solve', 'compare', 'teach', 'probe', 'evidence', 'predict'],
+                ],
                 [
                   'System',
                   [
@@ -415,7 +456,15 @@ export function Canvas({ context, data, download, labels, status, update, dismis
                 ],
                 ['Scenarios', ['modules', ...scenarios.map((e) => e.id)]],
               ]
-            : [['Design', Object.keys(all).filter(id=>!m.experiments.some(e=>e.id===id) && (id!=='modules'||scenarios.length))]]
+            : [
+                [
+                  'Design',
+                  Object.keys(all).filter(
+                    (id) =>
+                      !m.experiments.some((e) => e.id === id) && (id !== 'modules' || scenarios.length),
+                  ),
+                ],
+              ]
           ).map(([title, ids]) => (
             <div key={title}>
               <h3>{title}</h3>
@@ -428,6 +477,14 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         <div className="tray">
           <small>{data.label} · design exercise only</small>
           <h2>{m.title}</h2>
+          <button onClick={() => openBrief('handoff')}>Final brief ↗</button>
+          {data.briefEdit && (
+            <div className="word-change">
+              <del>{data.briefEdit.before}</del>
+              <ins>{data.briefEdit.after}</ins>
+              <p>{data.briefEdit.reason}</p>
+            </div>
+          )}
           {view !== 'Interview' && <p>{m.summary}</p>}
           <div className="options">
             {demo ? (
@@ -451,7 +508,8 @@ export function Canvas({ context, data, download, labels, status, update, dismis
                 save(
                   {
                     ...info,
-                    delivery: s.delivery?.base === JSON.stringify(m.delivery) ? s.delivery.value : m.delivery,
+                    delivery:
+                      s.delivery?.base === JSON.stringify(m.delivery) ? s.delivery.value : m.delivery,
                     sequences: m.architecture.map((v, i) =>
                       s.variants?.[i]?.base === JSON.stringify(v) ? s.variants[i].value : v,
                     ),
@@ -570,7 +628,9 @@ export function Canvas({ context, data, download, labels, status, update, dismis
             <p>{data.brief}</p>
           </details>
           <div className="options">
-            {[...new Set([m.focus, 'Interview', 'Replay', 'Map', 'Work'])].filter((k) => all[k]).map(jump)}
+            {[...new Set([m.focus, 'Interview', 'Replay', 'Map', 'Work'])]
+              .filter((k) => all[k])
+              .map(jump)}
           </div>
         </div>
       )}
@@ -610,75 +670,94 @@ export function Canvas({ context, data, download, labels, status, update, dismis
               />
             </section>
           ) : view === 'ideas' ? (
-            <Ideas context={ctx} back={()=>go('Interview')} streaming={data.streaming}/>
+            <Ideas context={ctx} back={() => go('Interview')} streaming={data.streaming} />
           ) : view === 'modules' ? (
             <section className="panel">
-              <button className="link" onClick={()=>go('Interview')}>← Back to decisions</button>
+              <button className="link" onClick={() => go('Interview')}>
+                ← Back to decisions
+              </button>
               <h2>Explore scenarios</h2>
               <p>Try a different input and compare results. Your answers stay as you left them.</p>
               <div className="scenario-list">
-              {scenarios.map(e => (
-                <article key={e.id}>
-                  <h3>{e.title}</h3>
-                  <p>{e.hint}</p>
-                  {owners(e).map(q => <div key={q.id}>
-                    <strong>{q.id} · {q.prompt}</strong>
-                    <p>{q.picked ? 'Your answer · ' + choice(q) : 'Suggested · ' + choice(q)}</p>
-                    <button type="button" className="link" onClick={()=>revisit(q.id)}>Compare answers · {q.id}</button>
-                  </div>)}
-                  <button type="button" className="primary" onClick={()=>go(e.id)}>Try {e.title} →</button>
-                </article>
-              ))}
+                {scenarios.map((e) => (
+                  <article key={e.id}>
+                    <h3>{e.title}</h3>
+                    <p>{e.hint}</p>
+                    {owners(e).map((q) => (
+                      <div key={q.id}>
+                        <strong>
+                          {q.id} · {q.prompt}
+                        </strong>
+                        <p>{q.picked ? 'Your answer · ' + choice(q) : 'Suggested · ' + choice(q)}</p>
+                        <button type="button" className="link" onClick={() => revisit(q.id)}>
+                          Compare answers · {q.id}
+                        </button>
+                      </div>
+                    ))}
+                    <button type="button" className="primary" onClick={() => go(e.id)}>
+                      Try {e.title} →
+                    </button>
+                  </article>
+                ))}
               </div>
-              <details className="more"><summary>Advanced · Reuse scenario definitions</summary>
-              <p>Download or import a reusable definition. Scenarios generated for a specific decision stay with that question.</p>
-              <label>
-                Reuse a definition <input type="file" accept=".json" onChange={reuse} />
-              </label>
-              {s.imported && (
-                <div className="entry">
-                  <strong>
-                    {m.experiments.some((e) => e.id === s.imported.id) ? 'Replace' : 'Add'} ·{' '}
-                    {s.imported.title}
-                  </strong>
-                  <button
-                    onClick={(e) => {
-                      window.lavish.queuePrompt('Workshop / Reuse experiment', {
-                        element: e.currentTarget,
-                        queueKey: 'module',
-                        data: { key: data.key, command: 'module', module: s.imported },
-                      })
-                      note('Definition queued for review in Conversation.')
-                      change({ imported: null })
-                    }}
-                  >
-                    Queue for review
-                  </button>
-                </div>
-              )}
-              {scenarios.filter(e=>!e.scenario).map((e) => (
-                <div className="entry" key={e.id}>
-                  <div>
-                    <strong>{e.title}</strong>
-                    <p>
-                      {data.last[e.id.toLowerCase()] || 'Starting design'} · {e.vars.length} inputs ·{' '}
-                      {e.formulas.length} formulas
-                    </p>
+              <details className="more">
+                <summary>Advanced · Reuse scenario definitions</summary>
+                <p>
+                  Download or import a reusable definition. Scenarios generated for a specific decision
+                  stay with that question.
+                </p>
+                <label>
+                  Reuse a definition <input type="file" accept=".json" onChange={reuse} />
+                </label>
+                {s.imported && (
+                  <div className="entry">
+                    <strong>
+                      {m.experiments.some((e) => e.id === s.imported.id) ? 'Replace' : 'Add'} ·{' '}
+                      {s.imported.title}
+                    </strong>
+                    <button
+                      onClick={(e) => {
+                        window.lavish.queuePrompt('Workshop / Reuse experiment', {
+                          element: e.currentTarget,
+                          queueKey: 'module',
+                          data: { key: data.key, command: 'module', module: s.imported },
+                        })
+                        note('Definition queued for review in Conversation.')
+                        change({ imported: null })
+                      }}
+                    >
+                      Queue for review
+                    </button>
                   </div>
-                  <div className="options">
-                    <button onClick={() => go(e.id)}>Open</button>
-                    <button onClick={() => save(e, e.id)}>Definition ↓</button>
-                  </div>
-                </div>
-              ))}
+                )}
+                {scenarios
+                  .filter((e) => !e.scenario)
+                  .map((e) => (
+                    <div className="entry" key={e.id}>
+                      <div>
+                        <strong>{e.title}</strong>
+                        <p>
+                          {data.last[e.id.toLowerCase()] || 'Starting design'} · {e.vars.length} inputs ·{' '}
+                          {e.formulas.length} formulas
+                        </p>
+                      </div>
+                      <div className="options">
+                        <button onClick={() => go(e.id)}>Open</button>
+                        <button onClick={() => save(e, e.id)}>Definition ↓</button>
+                      </div>
+                    </div>
+                  ))}
               </details>
             </section>
           ) : (
             renderView(view)
           )}
-          {experiment && owners(experiment).map(q => (
-            <button key={q.id} className="link" onClick={()=>revisit(q.id)}>Compare answers · {q.id}</button>
-          ))}
+          {experiment &&
+            owners(experiment).map((q) => (
+              <button key={q.id} className="link" onClick={() => revisit(q.id)}>
+                Compare answers · {q.id}
+              </button>
+            ))}
           {experiment && (
             <button className="link" onClick={() => go('modules')}>
               ← Explore scenarios
@@ -692,6 +771,19 @@ export function Canvas({ context, data, download, labels, status, update, dismis
         </span>
         <span>Local choices stay in this tab. Sending feedback includes the current scenario.</span>
       </footer>
+    </>
+  )
+  return (
+    <Work.Provider value={props}>
+      <Brief data={data} context={ctx} renderView={renderView} go={go} visible={writing} initial={initial}>
+        {children}
+      </Brief>
+      {writing && status && (
+        <div role="status">
+          {status} <button onClick={() => note('')}>Dismiss</button>
+        </div>
+      )}
+      {canvas}
     </Work.Provider>
   )
 }

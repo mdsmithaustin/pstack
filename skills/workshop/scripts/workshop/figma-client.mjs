@@ -1,3 +1,4 @@
+import { canvasCode } from './figma-canvas.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 
@@ -9,10 +10,14 @@ const allowed = new Set([
 
 // Codex owns OAuth and the MCP transport. Never start a model turn or accept server requests.
 export async function connectFigma() {
+  // Lavish uses a session-local HOME. Only the Codex transport uses the signed-in host profile.
+  const env = process.env.WORKSHOP_CONNECTOR_HOME
+    ? { PATH: process.env.PATH, HOME: process.env.WORKSHOP_CONNECTOR_HOME }
+    : process.env
   let servers
   try {
     servers = JSON.parse(execFileSync('codex', ['mcp', 'list', '--json'], {
-      encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'],
+      env, encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'ignore'],
     }))
   } catch {
     throw Error('Cannot inspect Codex MCP connections. Check the host CLI or use local captures.')
@@ -20,7 +25,7 @@ export async function connectFigma() {
   const matches = servers.filter(s => s.enabled && s.transport?.url === endpoint)
   if (matches.length !== 1) throw Error('Expected one enabled official Figma MCP connection in Codex')
   const server = matches[0].name
-  const child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = spawn('codex', ['app-server'], { env, stdio: ['pipe', 'pipe', 'ignore'] })
   const pending = new Map()
   let sequence = 0
   const close = () => child.kill()
@@ -70,6 +75,25 @@ export async function connectFigma() {
     return {
       close,
       tools,
+      async workshop(fileKey, sessionId, input, board) {
+        if (!tools.use_figma || !tools.create_session || (board && !tools.get_figjam))
+          throw Error('Enable the remote Figma MCP with native file access.')
+        const call = (tool, args) =>
+          request('mcpServer/tool/call', { threadId, server, tool, arguments: { fileKey, sessionId, ...args } })
+        if (board && input.node && input.kind === 'jam') {
+          const tree = await call('get_figjam', { nodeId: input.node, includeImagesOfNodes: false })
+          if (tree.isError) throw Error('Cannot inspect this FigJam section. Check the link and access.')
+        }
+        const skills = ['figma-use']
+        if (board) skills.push('figma-use-figjam')
+        if (input.kind === 'spec') skills.push('figma-spec')
+        if (input.action !== 'read') skills.push('figma-generate-design')
+        return call('use_figma', {
+          code: canvasCode(input),
+          description: 'Workshop · ' + input.action + (input.kind === 'spec' ? ' working brief' : ' question stickies'),
+          skillNames: skills.map(name => 'resource:' + name).join(','),
+        })
+      },
       callTool({ name, arguments: args }) {
         if (!allowed.has(name) || !tools[name]) throw Error('Unsupported Figma read')
         return request('mcpServer/tool/call', { threadId, server, tool: name, arguments: args })

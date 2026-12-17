@@ -147,7 +147,7 @@ export function changedCheck(m, c) {
   }
 }
 
-export function pinExample(m, { question, inputs, example, boundary }) {
+export function additionalChecks(m, { question, inputs, example, boundary }) {
   const q = active(m).qs.find((q) => q.id === question)
   if (!q?.picked || q.other) throw Error('Choose a result for an active question first.')
   const steps = q.compare ? caseFor(m, q, m.cases[example])?.steps : firstDifference(variants(m, q), q)
@@ -164,7 +164,7 @@ export function pinExample(m, { question, inputs, example, boundary }) {
     if (!pair) throw Error('The boundary moved. Review the new outcomes.')
     samples = pair.map((value) => ({ ...inputs, [slider.variable]: value }))
   }
-  const previous = m.cases.length
+  const added = []
   for (const sample of samples) {
     const outputs = outputsFor(m, q, steps, sample)
     if (!boundary && !distinct(outputs, q.answer))
@@ -185,13 +185,19 @@ export function pinExample(m, { question, inputs, example, boundary }) {
           ? boundary.variable + ' = ' + sample[boundary.variable]
           : steps.at(-1).action.slice(0, 65)) +
         ' · ' +
-        (m.cases.length + 1),
+        (m.cases.length + added.length + 1),
       steps,
       probe,
     }
     if (currentResult(m, c) === null) throw Error('Cannot replay this example.')
     if (m.cases.some((x) => json(x.probe) === json(probe) && json(x.steps) === json(steps))) continue
-    m.cases.push(c)
+    added.push(c)
   }
-  if (m.cases.length === previous) throw Error('Example already saved.')
+  return added
+}
+
+export function pinExample(m, pin) {
+  const added = additionalChecks(m, pin)
+  if (!added.length) throw Error('Example already saved.')
+  m.cases.push(...added)
 }

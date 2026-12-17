@@ -2,8 +2,17 @@
   box-sizing: border-box;
 }
 html {
-  background: #f6f5ef;
-  color: #192f31;
+  --ink: #162238;
+  --slate: #50637b;
+  --blue: #214ee0;
+  --soft: #edf2ff;
+  --wash: #dce7ff;
+  --edge: #dce3ee;
+  --line: #8596b1;
+  --surface: #f6f8fc;
+  accent-color: var(--blue);
+  background: white;
+  color: var(--ink);
   font:
     15px/1.46 -apple-system,
     BlinkMacSystemFont,
@@ -23,7 +32,7 @@ button,
 select {
   font: inherit;
   color: inherit;
-  border: 1px solid #b8c8c4;
+  border: 1px solid var(--edge);
   border-radius: 9px;
   background: #fff;
   cursor: pointer;
@@ -34,25 +43,25 @@ select {
 }
 button:hover,
 select:hover {
-  border-color: #086254;
-  background: #eff6f2;
+  border-color: var(--blue);
+  background: var(--surface);
 }
 button:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 a:focus-visible {
-  outline: 3px solid #d8783d;
+  outline: 3px solid var(--blue);
   outline-offset: 3px;
 }
 button[aria-pressed='true'],
 .primary {
-  background: #115c4d;
-  border-color: #115c4d;
+  background: var(--blue);
+  border-color: var(--blue);
   color: white;
 }
 .primary:hover,
 button[aria-pressed='true']:hover {
-  background: #104a41;
+  background: #183bb1;
 }
 header,
 .line,
@@ -68,7 +77,7 @@ h2 {
 }
 header {
   justify-content: space-between;
-  border-bottom: 1px solid #c7d3cc;
+  border-bottom: 1px solid var(--edge);
   padding: 19px 0;
   font-size: 19px;
   letter-spacing: -0.65px;
@@ -78,13 +87,13 @@ header button {
 }
 em {
   font-style: normal;
-  color: #c56128;
+  color: var(--blue);
   margin: 0 4px;
 }
 .mark {
   display: inline-grid;
   place-content: center;
-  background: #175648;
+  background: var(--blue);
   color: #fff;
   width: 28px;
   height: 28px;
@@ -96,8 +105,7 @@ em {
 }
 h1 {
   font:
-    normal clamp(35px, 5.4vw, 65px) / 1.04 Georgia,
-    serif;
+    650 clamp(35px, 5.4vw, 65px) / 1.04 system-ui, sans-serif;
   letter-spacing: -0.05em;
   margin: 10px 0 12px;
 }
@@ -107,7 +115,7 @@ p {
 }
 .hero p {
   font-size: 17px;
-  color: #415758;
+  color: var(--slate);
 }
 small,
 h2 span,
@@ -119,7 +127,7 @@ i {
     monospace;
   letter-spacing: 0.055em;
   text-transform: uppercase;
-  color: #37665a;
+  color: var(--slate);
 }
 h2 {
   margin: 0 0 20px;
@@ -127,7 +135,7 @@ h2 {
   letter-spacing: -0.7px;
 }
 h2 span {
-  border: 1px solid #c8dad1;
+  border: 1px solid var(--edge);
   border-radius: 6px;
   padding: 2px 6px;
   margin-right: 3px;
@@ -144,13 +152,13 @@ nav {
   gap: 10px 23px;
   margin: 0 0 20px;
   padding: 12px 0;
-  border-block: 1px solid #c7d3cc;
+  border-block: 1px solid var(--edge);
   font-size: 14px;
 }
 a,
 summary {
   font-weight: 550;
-  color: #155b50;
+  color: var(--blue);
   cursor: pointer;
   text-underline-offset: 4px;
 }
@@ -170,7 +178,7 @@ nav a:hover {
 aside,
 .changes {
   background: #fff;
-  border: 1px solid #d2dbd5;
+  border: 1px solid var(--edge);
   border-radius: 19px;
   padding: clamp(16px, 2.2vw, 30px);
   min-width: 0;
@@ -184,7 +192,7 @@ aside,
 [role='status'] {
   padding: 17px 21px;
   margin-bottom: 18px;
-  background: #e4f1ea;
+  background: var(--soft);
 }
 aside .bar {
   margin: 10px 0;
@@ -194,8 +202,8 @@ aside details {
 }
 .changes,
 [role='status'] {
-  background: #fff0dc;
-  color: #613e20;
+  background: var(--soft);
+  color: var(--ink);
 }
 details {
   font-size: 14px;
@@ -212,7 +220,7 @@ ul {
 }
 .question + .question {
   margin-top: 22px;
-  border-top: 1px solid #dbe3dd;
+  border-top: 1px solid var(--soft);
   padding-top: 20px;
 }
 .question details {
@@ -225,26 +233,26 @@ ul {
   font-size: 14px;
 }
 .line {
-  color: #556960;
+  color: var(--slate);
   font-size: 14px;
 }
 .line select {
   flex: 1;
   min-width: 155px;
-  color: #133c35;
+  color: var(--ink);
 }
 .path {
   padding: 16px;
   margin: 14px 0;
   border-radius: 12px;
-  background: #e4f1ea;
-  color: #14584b;
+  background: var(--soft);
+  color: var(--blue);
   font-size: 16px;
   font-weight: 600;
   gap: 6px 10px;
 }
 .path b {
-  color: #5a8b7d;
+  color: var(--line);
   font-weight: 400;
 }
 .steps {
@@ -258,7 +266,7 @@ ul {
   grid-template-columns: 25px 1fr 1fr auto;
   gap: 10px;
   align-items: center;
-  border-bottom: 1px solid #e2e8e3;
+  border-bottom: 1px solid var(--soft);
   padding: 11px 0;
   margin: 0;
   font-size: 14px;
@@ -272,10 +280,10 @@ ul {
   counter-increment: step;
   content: counter(step);
   text-align: center;
-  background: #edf3ef;
+  background: var(--soft);
   border-radius: 50%;
   line-height: 25px;
-  color: #235d50;
+  color: var(--blue);
   font-weight: 600;
 }
 .no div:nth-child(2),
@@ -293,14 +301,14 @@ ul {
 }
 .hint,
 footer {
-  color: #506562;
+  color: var(--slate);
   font-size: 13px;
   margin-top: 17px;
 }
 .Interview .bar {
   margin-top: 18px;
   padding-top: 16px;
-  border-top: 1px solid #c8dbce;
+  border-top: 1px solid var(--edge);
 }
 .bar strong {
   width: 100%;
@@ -317,10 +325,10 @@ table {
 td,
 th {
   padding: 12px 11px;
-  border-bottom: 1px solid #e1e8e3;
+  border-bottom: 1px solid var(--soft);
 }
 thead th {
-  background: #ebf2ee;
+  background: var(--soft);
 }
 .Work h3:not(:first-child),
 .changes h3 {
@@ -401,7 +409,7 @@ details:not([open]) > :not(summary) {
 }
 .hero .hint {
   font-size: 14px;
-  color: #456258;
+  color: var(--slate);
 }
 .hero {
   padding-top: 23px;
@@ -433,7 +441,7 @@ details:not([open]) > :not(summary) {
   border-color: #e9ccae;
 }
 .experiment p {
-  color: #405853;
+  color: var(--slate);
   max-width: 90ch;
 }
 .bench {
@@ -456,8 +464,8 @@ details:not([open]) > :not(summary) {
 }
 .plot output {
   display: block;
-  color: #174738;
-  background: #e4f1ea;
+  color: var(--ink);
+  background: var(--soft);
   padding: 13px 17px;
   border-radius: 11px;
   font-weight: 550;
@@ -472,13 +480,13 @@ details:not([open]) > :not(summary) {
   cursor: grabbing;
 }
 .knob:focus-visible circle:last-of-type {
-  stroke: #ce762e;
+  stroke: var(--blue);
   stroke-width: 3px;
 }
 .controls {
   display: grid;
   gap: 13px;
-  border-left: 1px solid #e0e6e1;
+  border-left: 1px solid var(--soft);
   padding-left: 22px;
 }
 .controls label {
@@ -487,14 +495,14 @@ details:not([open]) > :not(summary) {
 }
 .controls b {
   float: right;
-  color: #145e4d;
+  color: var(--blue);
   font-variant-numeric: tabular-nums;
 }
 .controls input {
   display: block;
   margin: 8px 0 0;
   width: 100%;
-  accent-color: #145e4d;
+  accent-color: var(--blue);
 }
 .controls button {
   font-size: 13px;
@@ -510,7 +518,7 @@ button:disabled {
   right: 14px;
   max-width: calc(100% - 28px);
   z-index: 10;
-  background: #173c34;
+  background: var(--ink);
   color: white;
   padding: 12px 16px;
   box-shadow: 0 4px 18px #0002;
@@ -573,11 +581,11 @@ button:disabled {
   align-items: start;
 }
 .graph {
-  border: 1px solid #d9e4dd;
+  border: 1px solid var(--soft);
   border-radius: 13px;
   background:
-    radial-gradient(#d7dfda 0.8px, transparent 0.9px) 0 0/15px 15px,
-    #f8faf8;
+    radial-gradient(var(--edge) 0.8px, transparent 0.9px) 0 0/15px 15px,
+    var(--surface);
   text-align: center;
   min-height: 200px;
   overflow: auto;
@@ -610,7 +618,7 @@ button:disabled {
   padding: 0;
 }
 .route li {
-  background: #e2f2e9;
+  background: var(--wash);
   padding: 9px 13px;
   border-radius: 8px;
   font-weight: 550;
@@ -625,11 +633,11 @@ button:disabled {
   bottom: 100%;
   left: 20px;
   height: 12px;
-  border-left: 2px solid #629385;
+  border-left: 2px solid var(--line);
 }
 .route li:last-child {
   color: white;
-  background: #135d4f;
+  background: var(--blue);
 }
 .route .options {
   font-size: 13px;
@@ -638,14 +646,14 @@ button:disabled {
 .warning {
   padding: 12px;
   border-radius: 10px;
-  background: #f3f6f3;
+  background: var(--surface);
 }
 .warning {
   background: #fff0d9;
 }
 .progress {
   margin: 0;
-  background: #174e44;
+  background: var(--blue);
   padding: 12px 15px;
   color: white;
 }
@@ -681,8 +689,8 @@ button:disabled {
 .shortcuts code {
   display: inline-block;
   max-width: 100%;
-  background: #e5eee9;
-  color: #154d42;
+  background: var(--soft);
+  color: var(--blue);
   padding: 5px 9px;
   margin: 0 5px 4px 0;
   font-size: 13px;

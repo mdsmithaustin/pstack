@@ -1,0 +1,128 @@
+import React from 'react'
+import { choice, ready } from './model.mjs'
+import { downloadText } from './Exchange.jsx'
+
+function outsideBrief(rounds, questions) {
+  const topics = new Map()
+  for (const { question, grillPrompt, finding } of rounds) {
+    if (finding) topics.delete(JSON.stringify([finding.question, finding.topic]))
+    if (!grillPrompt || !questions.some((q) => q.id === question)) continue
+    const [header, scope] = grillPrompt.split('\n', 2)
+    if (header !== 'Focused grill · ' + question || !scope?.startsWith('Scope · ')) continue
+    let topic
+    try {
+      topic = JSON.parse(scope.slice('Scope · '.length))
+    } catch {
+      continue
+    }
+    if (typeof topic !== 'string' || !topic.trim() || topic.length > 800) continue
+    const key = JSON.stringify([question, topic])
+    topics.set(key, { key, question, topic })
+  }
+  return Array.from(topics.values())
+}
+
+export function ReturnReview({ data, blocked, pending, write, trace, revisit }) {
+  const qs = ready(data.base)
+  const kept = qs.filter((q) => q.picked)
+  const open = [
+    ...qs.filter((q) => !q.picked).map((q) => q.prompt),
+    ...data.focused.filter((f) => f.open || f.stale).map((f) => (f.stale ? 'Recheck · ' : '') + f.decision),
+    ...data.notes
+      .filter((n) => ['Objection', 'Question'].includes(n.disposition))
+      .map((n) => n.disposition + ' · ' + n.text),
+    ...data.context.openQuestions,
+    ...data.base.unknowns,
+  ]
+  const discussions = outsideBrief(data.rounds, qs)
+  const caller = data.context.caller
+  const conflicts = data.conflicts.length > 0
+  return (
+    <div className="return-review">
+      <small>Draft v{data.n} · Review only</small>
+      <h3>{data.base.title}</h3>
+      <div className="return-path">
+        Workshop <span>→</span> Alignment <span>→</span> Poteto mode{caller && ' · ' + caller.playbook}
+      </div>
+      {caller && <p>{caller.item}</p>}
+      {!conflicts && (
+        <>
+          {kept.map((q) => (
+            <p key={q.id}>
+              <b>
+                {q.id} · {q.prompt}
+              </b>
+              <br />
+              {choice(q)}
+            </p>
+          ))}
+          {data.focused
+            .filter((f) => !f.stale && !f.open)
+            .map((f) => (
+              <p key={f.id}>
+                <b>{f.question} · Follow-up</b>
+                <br />
+                {f.decision}
+              </p>
+            ))}
+          {open.length > 0 && (
+            <div className="return-open">
+              <strong>Open in this brief · {open.length}</strong>
+              <ul>
+                {open.slice(0, 3).map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+              {open.length > 3 && <p>See all {open.length} in the Markdown below.</p>}
+            </div>
+          )}
+        </>
+      )}
+      {discussions.length > 0 && (
+        <details>
+          <summary>Discussed in Grill · {discussions.length} outside this brief</summary>
+          <p>Only recorded outcomes travel with the brief. Revisit a discussion to decide what to include.</p>
+          {discussions.map(({ key, question, topic }) => (
+            <div key={key}>
+              <p>
+                <b>{question}</b> · {topic}
+              </p>
+              <button disabled={blocked || pending || conflicts} onClick={() => revisit(question, topic)}>
+                Revisit in Grill
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      <p>
+        {pending
+          ? 'Save or resolve local edits and proposals before returning. Only the saved draft appears here.'
+          : 'Alignment checks this revision with the owner. Implementation still needs separate permission.'}
+      </p>
+      {data.returnReady && !pending ? (
+        <p role="status">Ready for Poteto mode. Alignment can pick up draft v{data.n} from poteto.md.</p>
+      ) : (
+        <button
+          className="primary"
+          disabled={blocked || pending || conflicts}
+          onClick={() => write('poteto')}
+        >
+          Return to Poteto mode
+        </button>
+      )}
+      <div className="options">
+        <button onClick={trace}>Inspect evidence</button>
+        <button
+          disabled={conflicts}
+          onClick={() => downloadText('brief-v' + data.n + '.md', data.finalBrief)}
+        >
+          Download Markdown
+        </button>
+      </div>
+      <details>
+        <summary>Exact Markdown · v{data.n}</summary>
+        <pre>{data.finalBrief}</pre>
+      </details>
+    </div>
+  )
+}

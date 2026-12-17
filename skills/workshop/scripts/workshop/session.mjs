@@ -1,3 +1,20 @@
+import {
+  briefDigest,
+  findings as focusedFindings,
+  recordFinding,
+  scopedDecisions,
+  potetoReturn,
+} from './focused.mjs'
+import {
+  nextBrief,
+  finalBrief,
+  briefEdit,
+  replacement,
+  invalidate,
+  notebook,
+  links as wordingLinks,
+  mismatches,
+} from './brief.mjs'
 import fs from 'node:fs'
 import { Readable } from 'node:stream'
 import path from 'node:path'
@@ -46,6 +63,7 @@ const answer = z.strictObject({
   key: z.string(),
   changes: z.array(z.tuple([z.string(), z.unknown()])).default([]),
   reply: z.string().trim().min(1).max(1000),
+  briefEdit: briefEdit.optional(),
   outcomes: z
     .array(
       z.strictObject({
@@ -92,8 +110,7 @@ function control(m, p) {
         if (p.picked?.includes(q.id)) q.picked = true
         else delete q.picked
       })
-      if (m.questions.some((q) => q.other && !q.picked))
-        throw Error('Choose a result or enter your own answer.')
+      if (ready(m).some((q) => q.other && !q.picked)) throw Error('Choose a result or enter your own answer.')
       if (p.pin) {
         const checked = check(m)
         pinExample(checked, p.pin)
@@ -143,7 +160,9 @@ export async function run(cmd, dir, arg, links, plan) {
           .max(3600)
           .parse(arg || (cmd === 'signal' ? 3600 : 90))
     for (;;) {
-      const { checkRequest, ended, pending, followUp } = parse(stateFile)
+      const { checkRequest, ended, pending, followUp, key, returnKey, draft } = parse(stateFile)
+      if (!pending && !draft && returnKey && returnKey === key && fs.existsSync(dir + '/poteto.md'))
+        return { event: 'alignment', path: dir + '/poteto.md', key }
       if (ended) return { event: 'ended' }
       if (!pending && checkRequest && checkRequest.route !== 'auto') return { event: 'check', checkRequest }
       if (!pending && followUp?.kind === 'review') return { event: followUp.kind }
@@ -155,7 +174,8 @@ export async function run(cmd, dir, arg, links, plan) {
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
-    Date.now() + (['listen', 'resolve', 'reply', 'continuation', 'investigated'].includes(cmd) ? 8000 : 0)
+    Date.now() +
+    (['writeBrief', 'listen', 'resolve', 'reply', 'continuation', 'investigated'].includes(cmd) ? 8000 : 0)
   for (;;) {
     try {
       fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
@@ -213,9 +233,12 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
-    const { brief, design, context, captures, reviewers: seats } = parse(arg)
+    const { brief, design, context, captures, reviewers: seats, notes, wording, focused } = parse(arg)
     state = {
       brief: z.string().trim().min(1).max(12000).parse(brief),
+      wording: wordingLinks.parse(wording ?? []),
+      focused: focusedFindings.parse(focused ?? []),
+      notes: notebook.parse(notes ?? []),
       context: grounding.parse(context || {}),
       reviewers: reviewers.parse(seats),
       investigation: plan,
@@ -249,6 +272,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     const env = {
       PATH: process.env.PATH,
       HOME: dir + '/home',
+      WORKSHOP_CONNECTOR_HOME: process.env.HOME,
       LAVISH_AXI_HOST: '127.0.0.1',
       LAVISH_AXI_LINK_HOST: '127.0.0.1',
       LAVISH_AXI_STATE_DIR: dir + '/runtime',
@@ -274,6 +298,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     figma: state.figma && { checked: state.checked, message: state.figmaMessage, error: state.figmaError },
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
+    finalBrief: dir + '/brief.md',
+    potetoReturn:
+      state.returnKey === state.key && !state.draft && !state.pending ? dir + '/poteto.md' : undefined,
     pending: state.pending?.feedback,
     followUp: state.followUp,
     checkRequest: state.checkRequest,
@@ -294,6 +321,16 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
+    const markdownBrief = finalBrief(state)
+    if (
+      !preview &&
+      state.returnKey &&
+      (state.returnKey !== key || state.returnDigest !== briefDigest(markdownBrief))
+    ) {
+      delete state.returnKey
+      delete state.returnDigest
+      fs.rmSync(dir + '/poteto.md', { force: true })
+    }
     const data = {
       figma: (state.figma || state.nextFigma) && {
         images: comparisonImages(dir, base, draft),
@@ -317,6 +354,13 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       polls: state.polls,
       key,
       brief,
+      originalBrief: state.originalBrief,
+      notes: state.notes || [],
+      briefEdit: state.briefEdit,
+      finalBrief: markdownBrief,
+      returnReady: state.returnKey === state.key && !draft && !state.pending,
+      focused: scopedDecisions(state),
+      conflicts: mismatches(state),
       base,
       draft,
       n,
@@ -333,6 +377,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
     publishSnapshots(dir, site, base, draft)
+    if (!preview) {
+      save(dir + '/brief.md', data.finalBrief)
+      if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
+    }
     persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
@@ -343,7 +391,15 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       if (draft)
         save(
           dir + '/proposal.md',
-          markdown(draft, label, brief, log, state.context, state.followUp, state.polls),
+          markdown(
+            draft,
+            label,
+            state.briefEdit ? replacement(brief, state.briefEdit, draft) : brief,
+            log,
+            state.context,
+            state.followUp,
+            state.polls,
+          ),
         )
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
@@ -354,6 +410,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         read(root + '/style.css') +
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +
+        read(root + '/brief.css') +
         '</style><script type="application/json" data-lavish-revisions>' +
         inline(rounds.slice(-6)) +
         '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
@@ -380,13 +437,22 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   }
   if (cmd === 'export') {
     if (state.pending || state.draft) throw Error('Resolve pending feedback or proposals before export')
+    if (mismatches(state).length) throw Error('Resolve the conflicting brief wording before export.')
     if (!arg) throw Error('Supply a new export directory')
     fs.mkdirSync(arg, { mode: 0o700 })
     try {
       const { brief, base: design, context } = state
       copySnapshots(dir, arg, design)
-      save(arg + '/design.json', JSON.stringify({ brief, design, context }, null, 2))
+      save(
+        arg + '/design.json',
+        JSON.stringify(
+          { brief, design, context, notes: state.notes, wording: state.wording, focused: state.focused },
+          null,
+          2,
+        ),
+      )
       save(arg + '/handoff.md', markdown(design, 'Draft v' + state.n, brief, [], context))
+      save(arg + '/brief.md', finalBrief(state))
       return { bundle: path.resolve(arg) }
     } catch (error) {
       fs.rmSync(arg, { recursive: true })
@@ -492,7 +558,28 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       question = JSON.parse(state.pending?.feedback[0]?.focus || '{}')?.question
     } catch {}
     if (!/^Q[1-9]\d*$/.test(question)) question = undefined
+    const grillPrompt = state.pending?.feedback.find((x) => x.prompt.startsWith('Focused grill · '))?.prompt
+    const scope = /^Focused grill · (Q[1-9]\d*)\n/.exec(grillPrompt || '')?.[1]
+    if (scope) question = scope
     const old = current()
+    if (decision) {
+      for (const round of state.rounds.slice().reverse()) {
+        if (round.decision) break
+        if (round.picks) round.kept = decision === 'keep'
+      }
+      if (decision === 'keep' && state.briefEdit) {
+        state.originalBrief ??= state.brief
+        const { question, after } = state.briefEdit
+        state.brief = replacement(state.brief, state.briefEdit, state.draft)
+        state.wording = (state.wording || []).filter((w) => state.brief.includes(w.passage))
+        if (after.trim())
+          state.wording.push({ question, passage: after, revision: state.n + 1, ...state.editBasis })
+        delete state.followUp
+        for (const poll of state.polls || []) poll.stale = true
+      }
+      delete state.briefEdit
+      delete state.editBasis
+    }
     if (decision === 'keep') {
       state.base = state.draft
       state.n++
@@ -505,7 +592,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         state.figmaMessage = decision === 'keep' ? 'Update kept' : 'Update discarded'
     }
     if (decision) state.draft = null
-    else if (json(old) !== json(model)) state.draft = model
+    else if (state.briefEdit || json(old) !== json(model)) state.draft = model
     const id = 'r' + (state.rounds.length + 1)
     state.changed = changed(old, current())
     for (const name of state.changed) state.last[name] = id
@@ -517,11 +604,14 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       label: 'Update ' + (state.rounds.length + 1),
       timestamp: new Date().toISOString(),
       summary: reply,
+      grillPrompt,
+      decision,
+      briefEdit: state.briefEdit,
       textPicks: submission?.textPicks,
       ...(submission?.reason && { reason: submission.reason, picks: submission.picks }),
       question,
     })
-    const changedModel = decision || json(old) !== json(current())
+    const changedModel = decision || state.briefEdit || json(old) !== json(current())
     if (submission?.idea) {
       state.key = randomUUID()
       delete state.carryAnswers
@@ -572,6 +662,72 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     fs.rmSync(dir + '/request.json', { force: true })
     await receipt()
     return { ...status(), reply }
+  }
+  if (cmd === 'writeBrief') {
+    if (state.ended || state.pending || state.checkRequest || state.followUp?.kind === 'pending')
+      throw Error('Wait for the current review to finish before saving.')
+    if (arg?.key !== state.key) throw Error('The draft changed. Compare your edits with the latest version.')
+    if (arg.action === 'poteto') {
+      if (state.draft || mismatches(state).length)
+        throw Error('Resolve the current proposal and wording conflicts before returning.')
+      state.returnKey = state.key
+      state.returnDigest = briefDigest(finalBrief(state))
+      publish()
+    } else if (arg.action === 'focus') {
+      if (state.draft) throw Error('Review the proposal before recording the result.')
+      const finding = recordFinding(state, arg.finding)
+      state.n++
+      state.key = randomUUID()
+      state.rounds.push({
+        id: 'r' + (state.rounds.length + 1),
+        question: finding.question,
+        label: 'Focused grill',
+        finding,
+        timestamp: new Date().toISOString(),
+        summary: (finding.open ? 'Open question · ' : 'Decision · ') + finding.decision,
+      })
+      state.changed = []
+      delete state.carryAnswers
+      publish()
+    } else if (arg.action === 'keep' || arg.action === 'discard') {
+      if (!state.draft) throw Error('No proposal to review.')
+      await finish(
+        current(),
+        arg.action === 'keep' ? 'Kept in draft.' : 'Discarded proposal.',
+        [],
+        arg.action,
+      )
+    } else if (arg.action === 'save') {
+      let via
+      if (arg.via) {
+        const link = parse(dir + '/native-spec.json')
+        if (link.token !== arg.via || !link.remote || link.uncertain)
+          throw Error('Spec was checked again. Compare the latest version before saving.')
+        via = link.url
+      }
+      const previous = state.brief
+      const picks = state.base.questions.filter((q) => q.picked).map((q) => [q.id, choice(q)])
+      nextBrief(state, arg)
+      const id = 'r' + (state.rounds.length + 1)
+      save(
+        dir + '/' + id + '.json',
+        JSON.stringify({ previous, brief: state.brief, notes: state.notes, picks }, null, 2),
+      )
+      state.rounds.push({
+        id,
+        label: 'Brief ' + id,
+        timestamp: new Date().toISOString(),
+        summary:
+          previous === state.brief ? 'Updated sticky notes.' : 'Updated brief. Recheck previous answers.',
+        via,
+        previousPicks: previous === state.brief ? [] : picks,
+      })
+      state.key = randomUUID()
+      delete state.carryAnswers
+      state.changed = []
+      publish()
+    } else throw Error('Unknown brief action.')
+    return { sequence: state.sequence }
   }
   async function sync() {
     if (state.pending || state.draft || state.ended)
@@ -889,22 +1045,46 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   const pending = state.pending
   if (cmd === 'revise' ? !!pending : !pending)
     throw Error('Use reply for pending feedback and revise for a new proposal')
+  if (
+    pending?.feedback.some((x) => x.prompt.startsWith('Focused grill · ')) &&
+    (response.changes.length || response.briefEdit)
+  )
+    throw Error('Focused grill is discussion only. Reply with a question or advice and no edits.')
   let model = pending?.model || current()
   if (response.changes.length) model = apply(model, response.changes)
+  if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
   if (cmd === 'preview') {
     publish(model, response.changes.length)
     return status()
+  }
+  if (response.briefEdit) {
+    if (state.briefEdit) throw Error('Review the current wording proposal before requesting another.')
+    replacement(state.brief, response.briefEdit, model)
+    if (
+      response.briefEdit.basis &&
+      !model.questions
+        .find((q) => q.id === response.briefEdit.question)
+        .options.includes(response.briefEdit.basis)
+    )
+      throw Error('Use an exact option label for the proposed wording.')
+    model = structuredClone(model)
+    invalidate(model)
   }
   const outcomes =
     response.outcomes ||
     pending?.feedback.map(({ uid }) => ({
       uid,
       reason: response.reply,
-      verdict: response.changes.length ? 'Proposed' : 'Explained',
+      verdict: response.changes.length || response.briefEdit ? 'Proposed' : 'Explained',
     })) ||
     []
   const ids = pending?.feedback.map((r) => r.uid) || []
   if (outcomes.length !== ids.length || ids.some((uid) => !outcomes.some((o) => o.uid === uid)))
     throw Error('Reply once per feedback UID')
+  if (response.briefEdit) {
+    state.briefEdit = response.briefEdit
+    const q = model.questions.find((q) => q.id === response.briefEdit.question)
+    state.editBasis = { basis: response.briefEdit.basis || choice(q), prompt: q.prompt }
+  }
   return finish(model, response.reply, [...(pending?.outcomes || []), ...outcomes])
 }
