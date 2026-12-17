@@ -29,4 +29,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           LITELLM_LOCAL_MODEL_COST_MAP: "True"
           DO_NOT_TRACK: "1"
-        run: python -I tools/skill-scan/scan.py "$BASE_SHA"
+        run: |
+          python -I -m unittest discover -s tools/skill-scan -p verify_rule.py
+          python -I tools/skill-scan/scan.py "$BASE_SHA"

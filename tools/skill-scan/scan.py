@@ -11,6 +11,8 @@ import sys
 import tarfile
 import tempfile
 
+RULES = Path(__file__).resolve().with_name("rules")
+
 
 def changed_skills(base, head="HEAD"):
     if not re.fullmatch("[0-9a-f]{40}", base) or not re.fullmatch("HEAD|[0-9a-f]{40}", head):
@@ -25,10 +27,13 @@ def scan(folder):
         raise ValueError(f"Inspect linked files in {folder!r} before scanning")
     with tempfile.TemporaryDirectory() as tmp:
         report = Path(tmp) / "scan.json"
-        result = subprocess.run(["skill-scanner", "scan", folder.resolve(), "--format", "json", "--output", report],
-                                cwd=tmp, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run(
+            ["skill-scanner", "scan", folder.resolve(), "--trusted-rule-pack", RULES,
+             "--format", "json", "--output", report],
+            cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+        )
         if result.returncode:
-            raise RuntimeError(f"Security scanner failed on {folder.name}: {result.stdout[-500:]!r}")
+            raise RuntimeError(f"Security scanner failed on {folder.name} (exit {result.returncode})")
         result = json.loads(report.read_text())
     if result.get("analyzers_failed") or "static_analyzer" not in result["analyzers_used"]:
         raise ValueError(f"Incomplete security scan for {folder}")
