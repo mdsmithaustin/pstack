@@ -129,11 +129,11 @@ def roster():
 
 
 def tally():
-    data = 'Teal lime TEAL\nred teal lime "Straße" red! gold\n'
+    data = 'Teal lime TEAL\nresume\u0301 teal lime "Straße" resume\u0301! gold resum\u00e9\n'
     yield "zero", "", (data, ["-m", "tally", "input", "--top", "0"], {}, "stdout")
     for label, extra, text, counts in [
-        ("default", [], '    3  teal\n    2  lime\n    1  red\n    1  "straße"\n    1  red!\n',
-         {"teal": 3, "lime": 2, "red": 1, '"straße"': 1, "red!": 1}),
+        ("default", [], '    3  teal\n    2  lime\n    1  resume\u0301\n    1  "straße"\n    1  resume\u0301!\n',
+         {"teal": 3, "lime": 2, "resume\u0301": 1, '"straße"': 1, "resume\u0301!": 1}),
         ("limit", ["--top", "2"], "    3  teal\n    2  lime\n", {"teal": 3, "lime": 2})]:
         args = ["-m", "tally", "input", *extra]
         yield label, text, (data, args, {}, "stdout")
