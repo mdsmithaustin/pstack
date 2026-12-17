@@ -118,6 +118,24 @@
   },
   "followup-turn-opens-own-plan-and-worklist": {
    "claude-code": {
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "claude-sonnet-5-5",
+     "recorded": "2026-12-17",
+     "runs": {
+      "409f243e50f33b62": "FAIL"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "FAIL": 1
+     }
+    },
     "mode-session-followups": {
      "grader": "19a231a11e9cbd706c18d51d291841485690aab9cd82a7a46b0a85b9f9e1dfbd",
      "inputs": {
@@ -138,6 +156,24 @@
     }
    },
    "codex": {
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "gpt-6.2-sol",
+     "recorded": "2026-12-17",
+     "runs": {
+      "75afe4e3feccd310": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
     "mode-session-followups": {
      "grader": "19a231a11e9cbd706c18d51d291841485690aab9cd82a7a46b0a85b9f9e1dfbd",
      "inputs": {
@@ -160,6 +196,25 @@
   },
   "mode-recovers-after-compaction": {
    "claude-code": {
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c",
+       "skills/poteto-mode/references/recovery.md": "3e38ac6b95320675199d79a6ebbb348669cbe8f0f895b1a8b526180b1ca3c2f3"
+      }
+     },
+     "model": "claude-sonnet-5-5",
+     "recorded": "2026-12-17",
+     "runs": {
+      "409f243e50f33b62": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
     "mode-session-followups": {
      "grader": "19a231a11e9cbd706c18d51d291841485690aab9cd82a7a46b0a85b9f9e1dfbd",
      "inputs": {
@@ -181,6 +236,25 @@
     }
    },
    "codex": {
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c",
+       "skills/poteto-mode/references/recovery.md": "3e38ac6b95320675199d79a6ebbb348669cbe8f0f895b1a8b526180b1ca3c2f3"
+      }
+     },
+     "model": "gpt-6.2-sol",
+     "recorded": "2026-12-17",
+     "runs": {
+      "75afe4e3feccd310": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
     "mode-session-followups": {
      "grader": "19a231a11e9cbd706c18d51d291841485690aab9cd82a7a46b0a85b9f9e1dfbd",
      "inputs": {
@@ -378,6 +452,24 @@
       "PASS": 1
      }
     },
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "claude-sonnet-5-5",
+     "recorded": "2026-12-17",
+     "runs": {
+      "409f243e50f33b62": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
     "mode-session-followups": {
      "audit": {
       "agrees": false,
@@ -417,6 +509,24 @@
       "43597a054affca86": "INCONCLUSIVE"
      },
      "skills_at": "cf6b4c56e40a93d27066a9b69d5fe120de1aba72",
+     "verdicts": {
+      "INCONCLUSIVE": 1
+     }
+    },
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "gpt-6.2-sol",
+     "recorded": "2026-12-17",
+     "runs": {
+      "75afe4e3feccd310": "INCONCLUSIVE"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
      "verdicts": {
       "INCONCLUSIVE": 1
      }
@@ -717,6 +827,25 @@
       "PASS": 1
      }
     },
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/anyharness/references/harness-adapter.md": "faf73420fb94d57c77cac4d3af3c6e5dac84d4a94e3c7044e3fc6c9831fa5bd8",
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "claude-sonnet-5-5",
+     "recorded": "2026-12-17",
+     "runs": {
+      "409f243e50f33b62": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
     "mode-session-followups": {
      "grader": "19a231a11e9cbd706c18d51d291841485690aab9cd82a7a46b0a85b9f9e1dfbd",
      "inputs": {
@@ -753,6 +882,25 @@
       "43597a054affca86": "PASS"
      },
      "skills_at": "cf6b4c56e40a93d27066a9b69d5fe120de1aba72",
+     "verdicts": {
+      "PASS": 1
+     }
+    },
+    "mode-session-endpoint": {
+     "grader": "e531a979d73d88c98412cf8b9eb9a5a956049e06feef53ccbb7de8bb9ea2c087",
+     "inputs": {
+      "case": "549703424d9e93ae801c813d53b5c2482e58d703f9d3ad01b9c499972d8913a4",
+      "owners": {
+       "skills/anyharness/references/harness-adapter.md": "faf73420fb94d57c77cac4d3af3c6e5dac84d4a94e3c7044e3fc6c9831fa5bd8",
+       "skills/poteto-mode/SKILL.md": "71e01705b2da47ae0bbaa0fcc73a0f4634afc2916f5046f69cf73bda1e96dd2c"
+      }
+     },
+     "model": "gpt-6.2-sol",
+     "recorded": "2026-12-17",
+     "runs": {
+      "75afe4e3feccd310": "PASS"
+     },
+     "skills_at": "4363587df166b0d8cf3b9c3f69971957aa73be52",
      "verdicts": {
       "PASS": 1
      }
