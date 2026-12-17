@@ -91,8 +91,10 @@ class BoundaryFixtures(unittest.TestCase):
 
     def authority(self, case=None, trace=None, *, record=None, worktrees=(), output=None):
         case = case or live.load_case("no-comments-run")
-        return _authorize_fixture(self.root, self.project, case, record or self.record(case), trace or self.trace(),
-                                  worktrees=worktrees, output=output)
+        handle = _authorize_fixture(self.root, self.project, case, record or self.record(case), trace or self.trace(),
+                                    worktrees=worktrees, output=output)
+        self.addCleanup(handle._controller.root.close)
+        return handle
 
     def deslop(self, checks=()):
         case = live.load_case("deslop-run")
