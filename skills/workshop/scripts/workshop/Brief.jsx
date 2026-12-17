@@ -16,7 +16,7 @@ function useDraft(data, resume) {
     [busy, wait] = useState(false),
     [error, fail] = useState('')
   const pending = useRef(),
-    pendingAction = useRef()
+    onReceipt = useRef()
   const saved = {
     key: data.key,
     brief: data.brief,
@@ -56,7 +56,7 @@ function useDraft(data, resume) {
       wait(false)
       if (e.data.error) fail(e.data.error)
       else {
-        if (pendingAction.current === 'save') set(null)
+        onReceipt.current?.()
         fail('')
       }
     }
@@ -72,9 +72,12 @@ function useDraft(data, resume) {
     }, 15000)
     return () => clearTimeout(timer)
   }, [busy])
-  function write(action, finding) {
+  function write(action, finding, confirm) {
     if (busy) return
-    pendingAction.current = action
+    onReceipt.current = () => {
+      if (action === 'save') set(null)
+      confirm?.()
+    }
     wait(true)
     fail('')
     const id = (pending.current = crypto.randomUUID())
@@ -83,11 +86,13 @@ function useDraft(data, resume) {
         type: 'workshop-write',
         id,
         request: {
-          brief: draft.brief,
-          notes: draft.notes,
-          via: draft.via,
-          section: draft.section,
-          alternatives: draft.alternatives,
+          ...(action === 'save' && {
+            brief: draft.brief,
+            notes: draft.notes,
+            via: draft.via,
+            section: draft.section,
+            alternatives: draft.alternatives,
+          }),
           finding,
           key: action === 'save' ? draft.key : data.key,
           action,
@@ -279,6 +284,16 @@ function Board({ notes, question, change, add, ask, locate, other, canAsk, grill
   )
 }
 
+function LocalEdits({ collapsed, children }) {
+  if (!collapsed) return children
+  return (
+    <details>
+      <summary>Compare my unsaved edits</summary>
+      {children}
+    </details>
+  )
+}
+
 function ProposedAnswers({ data }) {
   const proposed = ready(data.draft).filter((q) => q.picked)
   const changed = proposed.filter((q) => {
@@ -351,6 +366,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
   const [scope, setScope] = useState(resume?.grill?.scope || null)
   const reviewed = draft.section && locate(brief, draft.section)
   const previous = draft.section && locate(data.brief, draft.section)
+  const sameContent = draft.baseBrief === data.brief && json(draft.baseNotes) === json(data.notes)
   const older = draft.resolution && draft.resolution.key !== data.key
   const [fromExchange, returnToExchange] = useState(false)
   const stageOf = (item) => {
@@ -524,7 +540,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
   const titles = {
     notes: 'Sticky notes',
     handoff: 'Final brief',
-    review: 'Review changes',
+    review: proposal ? 'Review proposal' : 'Review changes',
     agent: 'Ask the agent',
     figma: 'Figma exchange',
     files: 'Files and clipboard',
@@ -545,6 +561,37 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
       </button>
     )
   }
+  function pendingReturn() {
+    const notesOnly = dirty && !changed && !conflict && !draft.alternatives && !draft.earlier
+    const review = () => open('review')
+    const interview = () => {
+      open('')
+      go('Interview')
+    }
+    const steps = []
+    const add = (item, label, run) => steps.push({ item, label, run })
+    if (notesOnly)
+      add('sticky note changes', 'Save notes', () =>
+        write('save', undefined, () => say('Notes saved. The brief stays at v' + data.n + '.')),
+      )
+    if (local) add('unsent answers', 'Review answers', interview)
+    if (proposal) add('the pending proposal', 'Review proposal', review)
+    if (dirty && !notesOnly) {
+      const edits = json(notes) !== json(data.notes) ? 'brief and note edits' : 'brief edits'
+      add(edits, conflict ? 'Compare edits' : 'Review changes', review)
+    }
+    if (unfinished) add('an unfinished Grill', 'Resume grill · ' + focus.question, resumeGrill)
+    return steps
+  }
+  function reviewPassage({ question, passage }, index) {
+    open('')
+    split(false)
+    if (questions.some((q) => q.id === question)) focusQuestion(question)
+    requestAnimationFrame(() => {
+      if (!editor.current?.find(passage))
+        document.querySelectorAll('.brief-page [data-wording]')[index]?.scrollIntoView({ block: 'center' })
+    })
+  }
   function warnings() {
     return (
       <>
@@ -555,7 +602,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
             Restored your unsaved {panel === 'focus' ? 'grill' : 'edits'} from {restored}.
           </p>
         )}
-        {unfinished && panel !== 'focus' && (
+        {unfinished && panel !== 'focus' && panel !== 'handoff' && (
           <button onClick={resumeGrill}>Resume grill · {focus.question}</button>
         )}
         {error && (
@@ -573,17 +620,22 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
             )}
           </p>
         )}
-        {conflict && panel !== 'review' && (
+        {conflict && panel !== 'review' && panel !== 'handoff' && (
           <div role="alert">The workshop changed. Compare your edits in Review changes.</div>
         )}
         {tooLong && <div role="alert">Shorten by {brief.length - 12000} characters before saving.</div>}
-        {changed && !conflict && (proposal || local || data.base.questions.some((q) => q.picked)) && (
-          <div className="warn">
-            {proposal || local
-              ? 'Settle or discard the proposed answers before saving wording.'
-              : 'Saving new wording reopens prior picks. Recheck their examples.'}
-          </div>
-        )}
+        {panel !== 'handoff' &&
+          changed &&
+          !conflict &&
+          (proposal || local || data.base.questions.some((q) => q.picked)) && (
+            <div className="warn">
+              {local
+                ? 'Review your interview answers before saving wording.'
+                : proposal
+                  ? 'Your edits stay in this tab while you review the proposal.'
+                  : 'Saving new wording reopens prior picks. Recheck their examples.'}
+            </div>
+          )}
       </>
     )
   }
@@ -604,7 +656,9 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
           ? 'Compare with v' + data.n
           : comparison.merged == null
             ? 'Review resolved wording'
-            : 'Combine separate edits'}
+            : sameContent
+              ? 'Review with v' + data.n
+              : 'Combine separate edits'}
       </button>
     </div>
   )
@@ -631,8 +685,8 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
       {!panel && warnings()}
       {data.conflicts.map((w, i) => (
         <div key={i} role="alert">
-          <b>{w.question} · Reconcile before handoff.</b> This passage assumed “{w.basis}”. Edit it or revisit
-          the answer.<blockquote>{w.passage}</blockquote>
+          <b data-wording>{w.question} · Reconcile before handoff.</b> This passage assumed “{w.basis}”. Edit
+          it or revisit the answer.<blockquote>{w.passage}</blockquote>
         </div>
       ))}
       <div className="brief-grid">
@@ -810,7 +864,12 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
               Back to Figma
             </button>
           )}
-          {dirty && !conflict && !(panel === 'figma' && draft.via) && save()}
+          {dirty &&
+            !conflict &&
+            panel !== 'handoff' &&
+            !(panel === 'figma' && draft.via) &&
+            !(changed && (proposal || local)) &&
+            save()}
           <button onClick={() => open(panel === 'focus' ? prior : '')} aria-label="Close">
             ✕
           </button>
@@ -966,7 +1025,8 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
           <ReturnReview
             data={data}
             blocked={blocked}
-            pending={dirty || !!unfinished || local || !!proposal}
+            steps={pendingReturn()}
+            reviewPassage={reviewPassage}
             write={write}
             trace={() => open('trace')}
             revisit={(question, topic) => grill(topic, { open: true }, question)}
@@ -974,8 +1034,40 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
         )}
         {panel === 'review' && (
           <>
-            {dirty && (
+            {proposal && (
               <>
+                {edit && (
+                  <div className="word-change">
+                    <small>{edit.question} · Agent suggestion</small>
+                    <p>{edit.reason}</p>
+                    <del>{edit.before}</del>
+                    <ins>{edit.after}</ins>
+                    <button
+                      onClick={() => {
+                        focusQuestion(edit.question)
+                        open('')
+                        split(true)
+                      }}
+                    >
+                      Compare outcomes
+                    </button>
+                  </div>
+                )}
+                <ProposedAnswers data={data} />
+                {children}
+                <div className="options">
+                  <button className="primary" disabled={blocked || local} onClick={() => write('keep')}>
+                    {dirty ? 'Keep proposal' : 'Keep in draft'}
+                  </button>
+                  <button disabled={blocked || local} onClick={() => write('discard')}>
+                    Reject proposal
+                  </button>
+                </div>
+                {local && <p>Send or reset your local choices in the guided interview first.</p>}
+              </>
+            )}
+            {dirty && (
+              <LocalEdits collapsed={proposal}>
                 {draft.alternatives && !conflict && (
                   <p>
                     Both alternatives will stay in local history. Only the reviewed wording goes into the
@@ -1023,7 +1115,9 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
                         <p>
                           {comparison.merged == null
                             ? 'You both edited this passage. Choose a version or write your own.'
-                            : 'A teammate saved other changes. Combine both sets of edits for review.'}
+                            : sameContent
+                              ? 'The saved wording is unchanged. Review your edits against the latest draft.'
+                              : 'A teammate saved other changes. Combine both sets of edits for review.'}
                         </p>
                       )}
                       {board.disputed > 0 && (
@@ -1078,43 +1172,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
                     Discard local edits
                   </button>
                 </div>
-              </>
-            )}
-            {proposal && (
-              <>
-                {edit && (
-                  <div className="word-change">
-                    <small>{edit.question} · Agent suggestion</small>
-                    <p>{edit.reason}</p>
-                    <del>{edit.before}</del>
-                    <ins>{edit.after}</ins>
-                    <button
-                      onClick={() => {
-                        focusQuestion(edit.question)
-                        open('')
-                        split(true)
-                      }}
-                    >
-                      Compare outcomes
-                    </button>
-                  </div>
-                )}
-                <ProposedAnswers data={data} />
-                {children}
-                <div className="options">
-                  <button
-                    className="primary"
-                    disabled={dirty || blocked || local}
-                    onClick={() => write('keep')}
-                  >
-                    Keep in draft
-                  </button>
-                  <button disabled={blocked || local} onClick={() => write('discard')}>
-                    Reject proposal
-                  </button>
-                </div>
-                {local && <p>Send or reset your local choices in the guided interview first.</p>}
-              </>
+              </LocalEdits>
             )}
             {!proposal && !dirty && (
               <p>No pending proposal. Ask the agent to suggest a change or start a comparison.</p>

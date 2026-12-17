@@ -22,7 +22,7 @@ function outsideBrief(rounds, questions) {
   return Array.from(topics.values())
 }
 
-export function ReturnReview({ data, blocked, pending, write, trace, revisit }) {
+export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace, revisit }) {
   const qs = ready(data.base)
   const kept = qs.filter((q) => q.picked)
   const open = [
@@ -37,14 +37,50 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
   const discussions = outsideBrief(data.rounds, qs)
   const caller = data.context.caller
   const conflicts = data.conflicts.length > 0
+  const pending = steps.length > 0
+  const next = steps[0]
+  const last = data.rounds.at(-1)?.timestamp
+  const time = last && new Date(last).toLocaleTimeString('en-GB')
+  const version = 'v' + data.n + (time ? ' · ' + time : '')
+  const filename = 'brief-v' + data.n + (time ? '-' + time.replaceAll(':', '') : '') + '.md'
+  const download = (
+    <button disabled={blocked || conflicts} onClick={() => downloadText(filename, data.finalBrief)}>
+      {pending ? 'Download saved v' + data.n + ' only' : 'Download Markdown'}
+    </button>
+  )
   return (
     <div className="return-review">
-      <small>Draft v{data.n} · Review only</small>
+      <small>Saved {version} · Review only</small>
       <h3>{data.base.title}</h3>
       <div className="return-path">
         Workshop <span>→</span> Alignment <span>→</span> Poteto mode{caller && ' · ' + caller.playbook}
       </div>
       {caller && <p>{caller.item}</p>}
+      {pending && (
+        <div className="proposal-example return-next">
+          <p role="status">
+            The saved brief excludes {new Intl.ListFormat('en').format(steps.map((step) => step.item))}.
+          </p>
+          <button className="primary" disabled={blocked} onClick={next.run}>
+            {next.label}
+          </button>
+        </div>
+      )}
+      {!pending &&
+        data.conflicts.map((issue, i) => {
+          const current = kept.find((q) => q.id === issue.question)
+          return (
+            <div key={i} className="proposal-example return-next">
+              <p>
+                The wording for {issue.question} assumes “{issue.basis}”.{' '}
+                {current ? 'The answer is now “' + choice(current) + '”.' : 'The question changed.'}
+              </p>
+              <button disabled={blocked} className="primary" onClick={() => reviewPassage(issue, i)}>
+                Review passage · {issue.question}
+              </button>
+            </div>
+          )
+        })}
       {!conflicts && (
         <>
           {kept.map((q) => (
@@ -67,7 +103,7 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
             ))}
           {open.length > 0 && (
             <div className="return-open">
-              <strong>Open in this brief · {open.length}</strong>
+              <strong>Open questions and objections · {open.length}</strong>
               <ul>
                 {open.slice(0, 3).map((x, i) => (
                   <li key={i}>{x}</li>
@@ -94,11 +130,9 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
           ))}
         </details>
       )}
-      <p>
-        {pending
-          ? 'Save or resolve local edits and proposals before returning. Only the saved draft appears here.'
-          : 'Alignment checks this revision with the owner. Implementation still needs separate permission.'}
-      </p>
+      {!pending && !conflicts && (
+        <p>Alignment checks this revision with the owner. Implementation still needs separate permission.</p>
+      )}
       {data.returnReady && !pending ? (
         <>
           <p role="status">
@@ -127,7 +161,7 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
         </>
       ) : (
         <button
-          className="primary"
+          className={pending || conflicts ? '' : 'primary'}
           disabled={blocked || pending || conflicts}
           onClick={() => write('poteto')}
         >
@@ -136,15 +170,13 @@ export function ReturnReview({ data, blocked, pending, write, trace, revisit }) 
       )}
       <div className="options">
         <button onClick={trace}>Inspect evidence</button>
-        <button
-          disabled={conflicts}
-          onClick={() => downloadText('brief-v' + data.n + '.md', data.finalBrief)}
-        >
-          Download Markdown
-        </button>
+        {!pending && download}
       </div>
       <details>
-        <summary>Exact Markdown · v{data.n}</summary>
+        <summary>
+          {pending ? 'Saved Markdown' : 'Exact Markdown'} · {version}
+        </summary>
+        {pending && download}
         <pre>{data.finalBrief}</pre>
       </details>
     </div>
