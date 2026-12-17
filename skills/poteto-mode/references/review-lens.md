@@ -12,7 +12,7 @@ Each question names the evidence to gather and when to leave the code alone. A q
 
 ## Shared code and its callers (principle-model-the-domain)
 
-- **Does the diff change shared code for one caller?** List every caller of each changed function, type, or constant with grep, or, when `.gitnexus/` exists and `gitnexus` is on `PATH`, refresh it with `gitnexus analyze --index-only` and run `gitnexus impact <symbol>`. For each caller outside the PR's intent, decide whether its output changes. Flag a behavior change that reaches a caller serving a different business function with no test and no mention in the PR. The fix direction is to fork the piece and change only the requester's path. Leave it when every caller wants the new behavior, or the PR says so and a test covers it.
+- **Does the diff change shared code for one caller?** When a shared function, type or constant changes, use [code search](../../how/references/code-search.md) to trace its callers. For each caller outside the PR's intent, compare behavior at the reviewed base and head. Distinguish a demonstrated change from a path you couldn't verify. Flag a behavior change that reaches a caller serving a different business function with no test and no mention in the PR. The fix direction is to fork the piece and change only the requester's path. Leave it when every caller wants the new behavior, or the PR says so and a test covers it.
 - **Does the diff merge look-alike code?** Find who changes each copy. Read `git log` on each, the owners file, and the README. Flag the merge when different business functions change the copies. Leave it when the copies change for the same reasons.
 
 ## Boundaries and dependency direction (principle-boundary-discipline)
