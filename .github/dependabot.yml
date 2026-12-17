@@ -42,3 +42,6 @@ updates:
     directory: /tools/skill-scan
     schedule:
       interval: weekly
+    groups:
+      skill-scanner:
+        patterns: ["*"]

@@ -141,6 +141,8 @@ Dependabot checks GitHub Actions, the Bun projects, the scanner and the two Work
 
 [Scan changed skills](../.github/workflows/skill-security.yml) compares local Cisco Skill Scanner results for each changed skill in the PR base and the proposed tree. Inspect new warnings in the PR and the complete findings in the job summary. Findings are advisory. A scanner error fails the scan job. The installer uses a local source with telemetry off, so its public repository audit cannot assess this diff.
 
+The scanner runs only in CI. To change its version, edit `tools/skill-scan/requirements.in`. From that directory, run the command in the header of `requirements.txt` and review the resulting pins and hashes. Add `--upgrade-package NAME` to refresh one transitive dependency. Commit the input and lock together. CI accepts only wheels matching the lock and checks the scanner version against the input.
+
 ## Trial an upstream update
 
 Use **Build optional integrations** under Actions on a trusted revision. A blank field keeps its current pin. Supply a full no-mistakes commit and the independently checked SHA-256 of its archive at `https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/<commit>`. Supply exact three-part npm release versions for Lavish or OpenUI. Run candidate code only in isolation without signing or publishing credentials.
