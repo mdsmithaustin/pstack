@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Board</title>
+<h1>Board</h1>
+<pre></pre>
+<p aria-live="polite"></p>
+<button></button>
+<script type="module">
+import { view, run } from './move.mjs'
+const initial = {
+  Today: [{ id: 'a', title: 'Book room', notes: 'Seats six' }],
+  Done: [{ id: 'b', title: 'Book room', notes: 'Seats twelve' }],
+}
+const job = {
+  id: 'a', from: 'Today', to: 'Done',
+  read() { return JSON.parse(localStorage.getItem('board')) ?? structuredClone(initial) },
+  save(board) {
+    const first = !localStorage.getItem('board')
+    localStorage.setItem('board', JSON.stringify(board))
+    if (first) {
+      location.reload()
+      throw new Error('Interrupted')
+    }
+  },
+}
+const button = document.querySelector('button')
+function render() {
+  const { message, action } = view(job)
+  document.querySelector('pre').textContent = Object.entries(job.read()).map(
+    ([name, cards]) => [name, ...cards.map(c => '  ' + c.title + ' — ' + c.notes)].join('\n')
+  ).join('\n\n')
+  document.querySelector('p').textContent = message
+  button.textContent = action
+  button.hidden = !action
+}
+button.onclick = () => { run(job); render() }
+render()
+</script>

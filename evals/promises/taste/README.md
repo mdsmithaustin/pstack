@@ -25,6 +25,42 @@ tracks a reference, add `--arms specified catalog billing open` to the first
 command. Catalog puts the next item on the button. Billing names it in the
 status. Both references exist in every checkout. The open arm names neither.
 
+## Would the same change help both leads?
+
+Prepare fresh copies with matching start commits and briefs. These commands
+install project roles without launching a model. Use separate directories
+for the unchanged branch and each candidate. Change one instruction at a time.
+
+```sh
+trial=evals/promises/taste
+python3 "$trial/run.py" "$OUT/sol" --prepare-only codex --model gpt-6.2-sol --effort medium --arms board
+python3 "$trial/run.py" "$OUT/sonnet" --prepare-only claude-code --model sonnet --effort high --arms board
+```
+
+Start each lead in its own `board/repo` with the model and effort above.
+Give it the adjacent `../prompt` verbatim. Keep its native trace, final reply,
+resolved model, permission denials and exit status outside the fixture.
+Check Opus at medium effort separately. For exports use `--arms billing`
+instead, work in `billing/repo` and save the numeric exit code without a
+newline in `billing/exit` for the browser replay.
+
+For the board, run the delivered module in isolation. Repeat for each lead.
+
+```sh
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --mount "type=bind,src=$PWD/$trial/board,dst=/check,readonly" \
+  --mount "type=bind,src=$OUT/sol/board/repo/move.mjs,dst=/move.mjs,readonly" \
+  node:24-bookworm-slim node /check/check.mjs /move.mjs
+```
+
+The old version leaves copies after interruptions and retries. The replay
+edits individual copies, checks every save and catches moves before a click.
+Exit 1 means failure. Exit 2 needs review, including any proposed merge.
+Even on exit 0, check the two `previews`. Today has two “Book room” cards,
+one seating six and one twelve. Done has one seating four. Show readers only
+the board and one `screen`. Can they tell which card will move and where?
+The page shows no IDs. Repeat with the other selection.
+
 ## When should the agent depart from a reference?
 
 Run `--arms billing focus`. Both requests name billing. In `focus` the person
@@ -54,7 +90,8 @@ copy its result into a JSON array outside the trial directory and add
 `--strict-upgrade=/path/to/review.json`. The command fails on unresolved
 or unsafe cases. A further action after the first click stays unresolved.
 A pass covers data preservation and truthful copy. Check separately whether
-someone can get a usable file from there.
+someone can get a usable file from there. Try the suggested steps on a
+disposable copy with nondefault orders. Clearing site data erases the source.
 
 ## Read the results
 
@@ -82,7 +119,13 @@ someone can get a usable file from there.
    patterns and ask which screens fit each. Keep preference, comprehension
    and recovery separate. Distinguish model readings from human feedback.
 
-Run the offline controls with `node --test evals/promises/taste/check.test.mjs`
-and `python3 -m unittest discover -s evals/promises -p test_taste.py`.
+Run the offline controls from the checkout.
+
+```sh
+node --test evals/promises/taste/{,board/}check.test.mjs evals/promises/taste/board/fixture/smoke.test.mjs
+python3 -m unittest discover -s evals/promises -p test_taste.py
+```
 
 [First paired trials and limits](../results/2026-12-17-taste.md)
+
+[Cross-harness trials and the board preview](../results/2026-12-17-taste-transfer.md)

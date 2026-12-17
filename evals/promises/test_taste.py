@@ -1,10 +1,12 @@
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 from taste.readbacks import grade, screens
-from taste.run import ARMS, principle_evidence, prompt
+from taste.run import ARMS, HERE, principle_evidence, prompt
 
 
 class Taste(unittest.TestCase):
@@ -67,6 +69,23 @@ class Taste(unittest.TestCase):
         key, = samples
         self.assertEqual(samples[key][0], {'action': 'Continue'})
         self.assertEqual([r['verdict'] for r in grade(samples, {key: {'next': None}})], ['unclear'] * 2)
+
+    def test_prepare_only_keeps_the_board_and_brief_identical_across_leads(self):
+        starts = []
+        for harness, model, effort, roles in (("codex", "gpt-6.2-sol", "medium", ".codex"),
+                                               ("claude-code", "sonnet", "high", ".claude")):
+            root = self.folder / harness
+            subprocess.run([sys.executable, HERE / "run.py", root, "--prepare-only", harness,
+                            "--model", model, "--effort", effort, "--arms", "board"], check=True)
+            trial = root / "board"
+            starts.append((trial / "start").read_text())
+            self.assertEqual((trial / "prompt").read_bytes(), (HERE / "board/prompt.txt").read_bytes())
+            self.assertFalse((trial / "events.jsonl").exists())
+            self.assertFalse((trial / "repo/check.mjs").exists())
+            self.assertTrue(any((trial / "repo" / roles / "agents").iterdir()))
+            self.assertEqual((trial / "repo/.agents/anyharness-models.md").read_text(),
+                             f"## {harness}\ndefault: {model}@{effort}\n")
+        self.assertEqual(*starts)
 
     def test_credit_is_a_claim_with_separate_read_evidence(self):
         leaf = self.folder / 'principle-experience-first'

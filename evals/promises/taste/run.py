@@ -1,4 +1,4 @@
-"""Opt-in Codex trials. Keep native traces in a private directory outside the checkout."""
+"""Prepare matched trials or run them on Codex. Keep native traces in a private directory outside the checkout."""
 import argparse
 import concurrent.futures
 import io
@@ -49,22 +49,22 @@ def git(cwd, *args):
     return subprocess.check_output(["git", *args], cwd=cwd, env=env, text=True).strip()
 
 
-def seed(repo, model, effort, bundle):
-    shutil.copytree(HERE / "fixture", repo)
+def seed(repo, model, effort, bundle, harness="codex", board=False):
+    shutil.copytree((HERE / "board" if board else HERE) / "fixture", repo)
     git(repo, "init", "-qb", "trial")
     git(repo, "config", "user.name", "Fixture")
     git(repo, "config", "user.email", "dev@example.com")
     git(repo, "add", ".")
-    git(repo, "commit", "-qm", "Orders")
+    git(repo, "commit", "-qm", "Board" if board else "Orders")
     with (repo / ".git/info/exclude").open("a") as f:
-        f.write("\n.agents/\n.codex/\n.audit/\n")
+        f.write("\n.agents/\n.codex/\n.claude/\n.audit/\n")
     home = repo / ".agents"
     with tarfile.open(fileobj=io.BytesIO(bundle)) as archive:
         archive.extractall(home, filter="data")
     (home / "anyharness-models.md").write_text(
-        f"## codex\ndefault: {model}@{effort}\n", encoding="utf-8")
+        f"## {harness}\ndefault: {model}@{effort}\n", encoding="utf-8")
     subprocess.run([sys.executable, home / "skills/poteto-mode/scripts/subagents.py",
-                    "install", "--harness", "codex", "--project", repo], check=True,
+                    "install", "--harness", harness, "--project", repo], check=True,
                    stdout=subprocess.DEVNULL)
     return git(repo, "rev-parse", "HEAD")
 
@@ -143,8 +143,14 @@ def main():
     parser.add_argument("--model", required=True)
     parser.add_argument("--effort", choices=["low", "medium", "high"], default="medium")
     parser.add_argument("--reopen", action="store_true", help="Mention people returning to existing exports")
-    parser.add_argument("--arms", nargs="+", choices=list(ARMS), default=["specified", "catalog"])
+    parser.add_argument("--prepare-only", choices=["codex", "claude-code"],
+                        help="Install the project roles and write prompts without starting a lead")
+    parser.add_argument("--arms", nargs="+", choices=[*ARMS, "board"], default=["specified", "catalog"])
     args = parser.parse_args()
+    board = "board" in args.arms
+    if board and (args.arms != ["board"] or args.reopen or not args.prepare_only):
+        parser.error("Use --arms board with --prepare-only in a separate trial without --reopen.")
+    harness = args.prepare_only or "codex"
     base = args.output.resolve()
     if base.is_relative_to(ROOT) or len(set(args.arms)) != len(args.arms):
         parser.error("Use distinct arms and a new private directory outside the checkout.")
@@ -156,13 +162,17 @@ def main():
     folders = [base / name for name in args.arms]
     for folder in folders:
         folder.mkdir()
-        start = seed(folder / "repo", args.model, args.effort, bundle)
+        start = seed(folder / "repo", args.model, args.effort, bundle, harness, board)
         (folder / "start").write_text(start)
-        (folder / "prompt").write_text(prompt(folder.name, args.reopen))
+        brief = (HERE / "board/prompt.txt").read_text() if board else prompt(folder.name, args.reopen)
+        (folder / "prompt").write_text(brief)
     (base / "trial.json").write_text(json.dumps({
         "revision": revision, "model": args.model,
-        "effort": args.effort, "arms": args.arms, "reopen": args.reopen, "cli": subprocess.check_output(
-            ["codex", "--version"], text=True).strip()}, indent=2))
+        "effort": args.effort, "arms": args.arms, "reopen": args.reopen, "harness": harness,
+        "cli": None if args.prepare_only else subprocess.check_output(["codex", "--version"], text=True).strip(),
+    }, indent=2))
+    if args.prepare_only:
+        return 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         exits = list(pool.map(lambda f: launch(f, args), folders))
     return int(any(exits))
