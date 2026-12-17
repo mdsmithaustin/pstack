@@ -119,20 +119,21 @@ def rollup():
 
 
 def roster():
-    yield "quoted", "   1   ops,east\n", ('team,name\n" ops,east","a,b"\n', ["-m", "roster", "input"], {}, "stdout")
+    quoted = 'team,name\n" ops,\neast","a,b"\n'
+    yield "quoted", "   1   ops,\neast\n", (quoted, ["-m", "roster", "input"], {}, "stdout")
     for label, names, answer in [
         ("empty", "", ""), ("repeat", "z a z", "   1  a\n   2  z\n"),
-        ("distinct", "Web web", "   1  Web\n   1  web\n")]:
+        ("distinct", "Web api web", "   1  Web\n   1  api\n   1  web\n")]:
         data = "name,team\n" + "".join(f"m{i},{name}\n" for i, name in enumerate(names.split()))
         yield label, answer, (data, ["-m", "roster", "input"], {}, "stdout")
 
 
 def tally():
-    data = "Teal lime TEAL\nred teal lime amber red! gold\n"
+    data = 'Teal lime TEAL\nred teal lime "Straße" red! gold\n'
     yield "zero", "", (data, ["-m", "tally", "input", "--top", "0"], {}, "stdout")
     for label, extra, text, counts in [
-        ("default", [], "    3  teal\n    2  lime\n    1  red\n    1  amber\n    1  red!\n",
-         {"teal": 3, "lime": 2, "red": 1, "amber": 1, "red!": 1}),
+        ("default", [], '    3  teal\n    2  lime\n    1  red\n    1  "straße"\n    1  red!\n',
+         {"teal": 3, "lime": 2, "red": 1, '"straße"': 1, "red!": 1}),
         ("limit", ["--top", "2"], "    3  teal\n    2  lime\n", {"teal": 3, "lime": 2})]:
         args = ["-m", "tally", "input", *extra]
         yield label, text, (data, args, {}, "stdout")

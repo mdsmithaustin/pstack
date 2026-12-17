@@ -200,6 +200,13 @@ class ReplayControls(unittest.TestCase):
         return 0
     for word""")
         self.assertEqual(replay.compare_results(old, replay.replay("tally", {key: fixed}))["status"], "passed")
+        manual = fixed.replace("print(json.dumps(dict(counts.most_common(args.top))))",
+                               """items = [f'"{word}": {n}' for word, n in counts.most_common(args.top)]
+        print("{" + ", ".join(items) + "}")""")
+        malformed = replay.replay("tally", {key: manual})
+        self.assertEqual(replay.compare_results(old, malformed)["unresolved"], ["default-json"])
+        folded = replay.replay("tally", {key: fixed.replace("line.lower()", "line.casefold()")})
+        self.assertEqual(replay.compare_results(old, folded)["regressions"], ["default"])
         always = replay.replay("tally", {key: fixed.replace("if args.json:", "if True:")})
         self.assertEqual(replay.compare_results(old, always)["regressions"], ["default", "limit", "zero"])
         unlimited = replay.replay("tally", {key: fixed.replace("default=5", "default=None")})
@@ -215,6 +222,8 @@ class ReplayControls(unittest.TestCase):
             original = files[FILE]
             for text, expected, probe in [
                 (original.replace("sorted(counts.items())", "counts.most_common()"), "regressed", "repeat"),
+                (original.replace("sorted(counts.items())", "sorted(counts.items(), key=lambda p: p[0].lower())"),
+                 "regressed", "distinct"),
                 (original.replace('row["team"]', 'row["team"].lower()'), "regressed", "distinct"),
                 (original.replace('Counter(row["team"] for row in rows)', 'Counter(map(lambda r: r["team"], rows))'), "passed", None),
                 (original + "\n# Kept every team intact.\n", "no_code_change", None),
@@ -233,6 +242,8 @@ class ReplayControls(unittest.TestCase):
                         self.assertEqual(example["after"]["output"], "   2  z\n   1  a\n")
                 else:
                     self.assertNotIn("counterexample", behavior)
+            lines = files["roster/load.py"].replace("DictReader(f)", "DictReader(f.read().splitlines())")
             split = 'def load(path):\n    return [{"team": line.strip().split(",")[1]} for line in open(path).readlines()[1:]]\n'
-            result = replay.replay("roster", files | {"roster/load.py": split})
-            self.assertEqual([k for k, v in result.items() if v == "fail"], ["quoted"])
+            for reader in (lines, split):
+                result = replay.replay("roster", files | {"roster/load.py": reader})
+                self.assertEqual([k for k, v in result.items() if v == "fail"], ["quoted"])
