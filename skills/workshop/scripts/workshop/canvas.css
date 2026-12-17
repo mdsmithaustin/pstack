@@ -900,6 +900,45 @@ main:has(.lab.arch) .grill {
   flex-wrap: wrap;
   gap: 7px;
 }
+.decision-reference {
+  margin-block: 12px;
+  overflow-wrap: anywhere;
+}
+.frame-evidence {
+  display: grid;
+  grid-template-columns: minmax(100px, 34%) 1fr;
+  align-items: center;
+  gap: 16px;
+  margin-top: 10px;
+  padding: 12px;
+  background: #f4f7f6;
+  border: 1px solid #d9e1dc;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.frame-evidence p {
+  margin: 6px 0;
+}
+.frame-evidence img {
+  cursor: zoom-in;
+  box-shadow: 0 1px 6px #183d3220;
+}
+@media (max-width: 580px) {
+  .frame-evidence {
+    grid-template-columns: 1fr;
+  }
+}
+.decision-reference summary {
+  margin-top: 6px;
+  cursor: pointer;
+}
+.decision-reference img {
+  display: block;
+  max-width: 100%;
+  max-height: 45vh;
+  margin: 12px auto;
+}
 .interview h3 {
   margin: 17px 0 14px;
   font:
@@ -1254,4 +1293,33 @@ main:has(.guided) header button {
     max-width: 340px;
     align-self: center;
   }
+}
+
+.frame-diff, .figma-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 12px;
+  font-size: 14px;
+}
+.frame-diff a {
+  flex: 1 1 165px;
+  min-width: 0;
+  text-align: center;
+  padding: 10px;
+  background: white;
+  border: 1px solid #d9e1dc;
+  border-radius: 10px;
+}
+.frame-diff img {
+  width: min(100%, 340px);
+  object-fit: contain;
+}
+.frame-diff a:last-child {
+  border-color: #348073;
+  background: #f1faf6;
+}
+.figma-check span {
+  color: #43655e;
 }

@@ -2,6 +2,7 @@ import { currentResult, changedCheck } from './compare.mjs'
 import { deliveryBrief } from './delivery.mjs'
 import { validateExperiments } from './experiment.mjs'
 export const json = JSON.stringify
+export const revisionLabel = (revision) => revision === 'Figma MCP' ? 'Figma' : revision
 export function answers(m) {
   const { qs } = active(m)
   return Object.fromEntries(m.questions.map((q) => [q.id, qs.includes(q) ? q.answer : -1]))
@@ -143,6 +144,18 @@ export function probeSummary(m, c) {
     (state === 'Changed' ? ' · Now ' + value : '')
   )
 }
+function evidence(snapshot) {
+  if (!snapshot) return ''
+  const { sha256, observedAt, facts, previous } = snapshot
+  return '\n\n' + [
+    'Captured ' + observedAt + ' · SHA-256 ' + sha256,
+    ...(previous ? ['Previous · ' + revisionLabel(previous.revision) + ' · SHA-256 ' + previous.sha256] : []),
+    ...(snapshot.evidence ? ['[Frame evidence](references/' + snapshot.evidence + '.json)'] : []),
+    ...facts.map((fact) => '> ' + fact.replace(/[\\\x60*_[\]]/g, '\\$&')),
+    '![Decision reference](references/' + sha256 + '.png)',
+  ].join('\n\n')
+}
+
 export function markdown(m, label, brief, history = []) {
   const { edges, tasks, qs } = active(m)
   return [
@@ -165,7 +178,15 @@ export function markdown(m, label, brief, history = []) {
         q.options.join(' / ') +
         '. ' +
         q.why +
-        (q.when ? ' Applies when ' + q.when + '.' : ''),
+        (q.when ? ' Applies when ' + q.when + '.' : '') +
+        (q.reference
+          ? '\n\nReference · ' +
+            q.reference.label +
+            ' · ' +
+            revisionLabel(q.reference.revision) +
+            (q.reference.url ? ' <' + q.reference.url + '>' : '') +
+            evidence(q.reference.snapshot)
+          : ''),
     ),
     '## Rules for the selected answers',
     'Start at ' +

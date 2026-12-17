@@ -1,4 +1,7 @@
 import fs from 'node:fs'
+import path from 'node:path'
+import { bindings, pull } from './figma.mjs'
+import { frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -89,7 +92,7 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg) {
+export async function run(cmd, dir, arg, links) {
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -117,7 +120,7 @@ export async function run(cmd, dir, arg) {
   }
   fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile)
+    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
     const stem = dir + '/exchange-' + request.key
@@ -145,7 +148,7 @@ export async function run(cmd, dir, arg) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile) {
+async function session(cmd, dir, arg, stateFile, links) {
   const site = dir + '/site',
     file = site + '/index.html'
   let state
@@ -154,7 +157,7 @@ async function session(cmd, dir, arg, stateFile) {
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
-    const { brief, design } = parse(arg)
+    const { brief, design, captures } = parse(arg)
     state = {
       brief: z.string().trim().min(1).max(12000).parse(brief),
       base: check(design),
@@ -167,6 +170,15 @@ async function session(cmd, dir, arg, stateFile) {
       last: {},
       sequence: 0,
     }
+    if (links) {
+      if (captures || state.base.questions.some(q => q.reference?.snapshot))
+        throw Error('Open the portable draft first, then use sync to review live links')
+      state.figma = bindings(state.base, links)
+      state.base = (await pull(state.base, state.figma, dir)).design
+      state.checked = new Date().toISOString()
+    }
+    if (!links) copySnapshots(path.dirname(arg), dir, state.base)
+    if (captures !== undefined) state.base = attach(state.base, captures, path.dirname(arg), dir).design
   }
   if (!fs.existsSync(stateFile)) {
     for (const q of state.base.questions) delete q.picked
@@ -199,6 +211,7 @@ async function session(cmd, dir, arg, stateFile) {
     url: state.url,
     version: state.n,
     proposal: !!state.draft,
+    figma: state.figma && { checked: state.checked, message: state.figmaMessage, error: state.figmaError },
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     pending: state.pending?.feedback,
@@ -211,6 +224,17 @@ async function session(cmd, dir, arg, stateFile) {
     const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     const data = {
+      figma: (state.figma || state.nextFigma) && {
+        images: comparisonImages(dir, base, draft),
+        changed: (draft?.questions || []).filter(q => q.reference?.snapshot &&
+          json(q.reference) !== json(base.questions.find(prev => prev.id === q.id)?.reference)).map(q => q.id),
+        checked: state.checked,
+        ids: Object.keys(state.nextFigma || state.figma),
+        message: state.figmaMessage || 'Linked frames loaded',
+        error: state.figmaError,
+        previous: draft ? Object.fromEntries(base.questions.map(q => [q.id, q.reference])) : {},
+        enabled: !draft && base.questions.some(q => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
+      },
       key,
       brief,
       base,
@@ -225,6 +249,7 @@ async function session(cmd, dir, arg, stateFile) {
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
+    publishSnapshots(dir, site, base, draft)
     persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
@@ -262,6 +287,21 @@ async function session(cmd, dir, arg, stateFile) {
     persist()
     return status()
   }
+  if (cmd === 'export') {
+    if (state.pending || state.draft) throw Error('Resolve pending feedback or proposals before export')
+    if (!arg) throw Error('Supply a new export directory')
+    fs.mkdirSync(arg, { mode: 0o700 })
+    try {
+      const { brief, base: design } = state
+      copySnapshots(dir, arg, design)
+      save(arg + '/design.json', JSON.stringify({ brief, design }, null, 2))
+      save(arg + '/handoff.md', markdown(design, 'Draft v' + state.n, brief))
+      return { bundle: path.resolve(arg) }
+    } catch (error) {
+      fs.rmSync(arg, { recursive: true })
+      throw error
+    }
+  }
   if (cmd === 'close') {
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
     editor(['stop', '--port', String(state.port)])
@@ -286,6 +326,12 @@ async function session(cmd, dir, arg, stateFile) {
     if (decision === 'keep') {
       state.base = state.draft
       state.n++
+    }
+    if (decision) {
+      if (decision === 'keep' && state.nextFigma) state.figma = state.nextFigma
+      delete state.nextFigma
+      if (state.figma && state.figmaMessage?.startsWith('Changed'))
+        state.figmaMessage = decision === 'keep' ? 'Update kept' : 'Update discarded'
     }
     if (decision) state.draft = null
     else if (json(old) !== json(model)) state.draft = model
@@ -324,6 +370,49 @@ async function session(cmd, dir, arg, stateFile) {
     fs.rmSync(dir + '/request.json', { force: true })
     receipt()
     return { ...status(), reply }
+  }
+  async function sync() {
+    if (state.pending || state.draft || state.ended) throw Error('Settle the current proposal before checking Figma.')
+    const sources = links ? bindings(state.base, links) : state.figma
+    if (!sources || !links && Object.entries(sources).some(([id, url]) =>
+      frame(state.base.questions.find(q => q.id === id)?.reference?.url) !== url))
+      throw Error('Confirm the current frame links with sync DIR --figma Q1=URL.')
+    const result = await pull(state.base, sources, dir)
+    state.checked = new Date().toISOString()
+    delete state.figmaError
+    if (links) {
+      if (result.changes.length) state.nextFigma = { ...state.figma, ...sources }
+      else state.figma = { ...state.figma, ...sources }
+    }
+    state.figmaMessage = result.changes.length ? 'Changed · ' + result.changes.join(', ') : 'No changes'
+    const reply = result.changes.length
+      ? 'Figma changed for ' + result.changes.join(', ') + '. Compare both versions before keeping this proposal.'
+      : 'Checked Figma. No changes to the linked frames.'
+    return { ...result, reply }
+  }
+  if (cmd === 'sync' || cmd === 'watch-figma') {
+    let result
+    try {
+      result = await sync()
+    } catch (error) {
+      if (cmd === 'sync') throw error
+      state.figmaError = 'Automatic checks paused. Check Figma access and retry.'
+      publish()
+      return status()
+    }
+    const { design, changes, reply } = result
+    if (changes.length) return { ...finish(design, reply), changes }
+    publish()
+    return { ...status(), changes, reply }
+  }
+  if (cmd === 'refresh') {
+    if (state.pending || state.draft || state.ended) throw Error('Refresh an open, settled draft')
+    const { key, captures } = parse(arg)
+    if (key !== state.key) throw Error('Stale revision')
+    const { design, changes } = attach(state.base, captures, path.dirname(arg), dir)
+    if (!changes.length) return { ...status(), changes }
+    const reply = 'Updated Figma evidence for ' + changes.join(', ') + '. Review these choices again.'
+    return { ...finish(design, reply), changes }
   }
   if (cmd === 'next') {
     if (state.pending || state.ended) return status()
@@ -367,7 +456,19 @@ async function session(cmd, dir, arg, stateFile) {
             !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
           )
             throw Error('Outdated revision. Review the latest design and send again.')
-          if (['keep', 'discard'].includes(p.command)) {
+          if (p.command === 'figma') {
+            if (feedback.length !== 1) throw Error('Check Figma separately from other feedback.')
+            let result
+            try {
+              result = await sync()
+            } catch {
+              state.figmaError = 'Could not verify Figma. The last capture is unchanged. Check access and retry.'
+              throw Error(state.figmaError)
+            }
+            model = result.design
+            reason = result.reply
+            verdict = result.changes.length ? 'Proposed' : 'Explained'
+          } else if (['keep', 'discard'].includes(p.command)) {
             if (feedback.length !== 1 || !state.draft)
               throw Error('Send keep or discard separately for a pending proposal.')
             decision = p.command

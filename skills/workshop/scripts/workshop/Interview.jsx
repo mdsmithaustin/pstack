@@ -1,8 +1,115 @@
 import React from 'react'
-import { active, replay, edgeText, probeSummary } from './model.mjs'
+import { FrameChange } from './FrameChange.jsx'
+import { active, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
 import { variants, firstDifference, experimentComparison, distinct, sweep, result } from './compare.mjs'
 import { defaults } from './experiment.mjs'
 import { Mark } from './Experiment.jsx'
+
+function Reference({ source, context, id }) {
+  const { figma, queue, round } = context
+  const [submitted, setSubmitted] = React.useState()
+  const before = figma?.previous[id]?.snapshot
+  const checking = submitted === round
+  const [preview, setPreview] = React.useState()
+  const [error, setError] = React.useState('')
+  React.useEffect(
+    () => () => {
+      if (preview) URL.revokeObjectURL(preview)
+    },
+    [preview],
+  )
+  const snapshot = source.snapshot
+  const image = snapshot && 'references/' + snapshot.sha256 + '.png'
+  function choose(event) {
+    const file = event.target.files[0]
+    if (!file) return
+    event.target.value = ''
+    const valid = file.type === 'image/png'
+    setError(valid ? '' : 'Choose a PNG export.')
+    setPreview(valid ? URL.createObjectURL(file) : undefined)
+  }
+  return (
+    <div className="decision-reference">
+      <strong>{source.label}</strong> · {revisionLabel(source.revision)}{' '}
+      {source.url && (
+        <a href={source.url} target="_blank" rel="noopener noreferrer">
+          {snapshot ? 'Open in Figma' : 'Open source'} ↗
+        </a>
+      )}
+      {figma?.ids.includes(id) && (
+        <div className="figma-check">
+          {figma.changed.filter(key => key !== id && active(context.m).qs.some(q => q.id === key)).map(key => (
+            <button key={key} type="button" onClick={() => context.focusQuestion(key)}>Review {key} change →</button>
+          ))}
+          {figma.enabled && (
+            <button type="button" disabled={checking} onClick={(e) => {
+              setSubmitted(round)
+              queue(e, 'figma', undefined, true)
+            }}>{checking ? 'Checking Figma…' : 'Check Figma'}</button>
+          )}
+          <span role="status">
+            {figma.error || (checking ? 'Reading linked frames…' :
+              'Checked ' + new Date(figma.checked).toLocaleTimeString() + ' · ' + figma.message)}
+          </span>
+        </div>
+      )}
+      {before && snapshot && before.sha256 !== snapshot.sha256 && (
+        <FrameChange before={before.sha256} after={snapshot.sha256} images={figma.images} url={source.url} />
+      )}
+      {figma?.changed.includes(id) && !context.local && (
+        <div className="figma-check">
+          <button type="button" onClick={(e) => queue(e, 'keep', undefined, true)}>Keep proposal as draft</button>
+          <button type="button" onClick={(e) => queue(e, 'discard', undefined, true)}>Discard proposal</button>
+        </div>
+      )}
+      {figma?.changed.includes(id) && before && before.sha256 === snapshot?.sha256 && (
+        <p>Frame data changed. The captured image is identical.</p>
+      )}
+      {snapshot ? (
+        <div className="frame-evidence">
+          <a href={image} target="_blank" rel="noopener noreferrer" aria-label={'View saved image of ' + source.label}>
+            <img src={image} alt={source.label} />
+          </a>
+          <div>
+            <small>Captured {snapshot.observedAt.slice(0, 10)} · SHA-256 {snapshot.sha256.slice(0, 12)}</small>
+            {snapshot.previous && (
+              <p>Previous · {revisionLabel(snapshot.previous.revision)} · {snapshot.previous.sha256.slice(0, 12)}</p>
+            )}
+            {snapshot.evidence && (
+              <p>Frame data · {snapshot.evidence.slice(0, 12)}
+                {snapshot.previous && snapshot.previous.evidence !== snapshot.evidence && ' · Updated'}
+              </p>
+            )}
+            {snapshot.facts.map((fact, i) => <p key={i}>{fact}</p>)}
+            <a href={image} target="_blank" rel="noopener noreferrer">View saved image ↗</a>
+          </div>
+        </div>
+      ) : (
+        <details>
+          <summary>Compare a local PNG</summary>
+          <p>Use the export from this revision. The image stays in this tab and is omitted from the handoff.</p>
+          <input aria-label="Reference PNG" type="file" accept="image/png" onChange={choose} />
+          {error && <p role="alert">{error}</p>}
+          {preview && (
+            <>
+              <button type="button" onClick={() => setPreview(undefined)}>
+                Remove preview
+              </button>
+              <img
+                src={preview}
+                alt={source.label}
+                onError={() => {
+                  setPreview(undefined)
+                  setError('Could not display this export.')
+                }}
+              />
+            </>
+          )}
+        </details>
+      )}
+    </div>
+  )
+}
 
 export function Interview({ context, streaming }) {
   const { m, saved, decision, focusQuestion, local, select, reset, queue, example, widgets, setWidgets } =
@@ -203,6 +310,7 @@ export function Interview({ context, streaming }) {
       <h3 tabIndex={-1} id={q.id}>
         {q.prompt}
       </h3>
+      {q.reference && <Reference key={JSON.stringify([q.id, q.reference])} source={q.reference} context={context} id={q.id} />}
       {exp && !exp.sliders.length && !exp.buttons.length && <p className="setting">{exp.hint}</p>}
       <p className="stakes">
         <b>Why it matters</b> {q.why}

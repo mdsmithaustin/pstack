@@ -1,0 +1,19 @@
+{
+  "brief": "Check the buyer promise when a warehouse retries a receipt.",
+  "design": {
+    "title": "Return receipt",
+    "summary": "One order, two deliveries of WH-1048.",
+    "start": "Pending",
+    "focus": "Map",
+    "questions": [{"id":"Q1","prompt":"What happens when the same receipt arrives twice?","options":["Issue a refund on every delivery","Issue once per return"],"answer":0,"why":"Reproduce the failure before testing the guard.","when":""}],
+    "edges": [
+      {"from":"Pending","actor":"Warehouse","action":"Confirm","to":"Refunded","event":"Issue $84","when":""},
+      {"from":"Refunded","actor":"Warehouse","action":"Retry","to":"Overpaid","event":"Issue another $84","when":"Q1=0"},
+      {"from":"Refunded","actor":"Warehouse","action":"Retry","to":"Refunded","event":"Existing refund found","when":"Q1=1"}
+    ],
+    "cases": [{"title":"Duplicate WH-1048","steps":[{"actor":"Warehouse","action":"Confirm"},{"actor":"Warehouse","action":"Retry"}]}],
+    "tasks": [{"text":"RET-03 · Issue at most $84 per return","when":"Q1=1"},{"text":"RET-02 · Show pending until confirmed","when":""}],
+    "unknowns":["Can a delivery retry arrive concurrently?"],
+    "views":["Interview","Replay","Map","Records","Work"]
+  }
+}

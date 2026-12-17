@@ -152,6 +152,28 @@ console.log(
 const { firstDifference, variants, variant, sweep, experimentComparison, pinExample, currentResult } =
   await import(root + '/compare.mjs')
 const { answers, replay, markdown, impact } = await import(root + '/model.mjs')
+const { reconcile } = await import(root + '/rebase.mjs')
+{
+  const reference = { label: 'Invitation button', revision: 'v1', url: 'https://example.org/preview' }
+  const source = check({ ...design, questions: [{ ...design.questions[0], reference, picked: true }] })
+  const handoff = markdown(source, 'Draft', 'Test')
+  assert.match(handoff, /Invitation button · v1 <https:\/\/example.org\/preview>/)
+  assert.equal(apply(source, [['/questions/0/why', 'Clarified']]).questions[0].picked, true)
+  const revised = apply(source, [['/questions/0/reference/revision', 'v2']])
+  assert.equal(revised.questions[0].picked, undefined)
+  const other = { ...source.questions[0], id: 'Q2', picked: true }
+  const pair = check({ ...source, questions: [...source.questions, other] })
+  const changed = apply(pair, [['/questions/0/reference/revision', 'v2']])
+  assert.equal(changed.questions[1].picked, true)
+  const unsent = variant(source, 'Q1', 1)
+  const restored = reconcile({ saved: source, m: unsent, example: 0, widgets: {} }, { draft: revised })
+  assert.equal(restored.model.questions[0].answer, 0)
+  assert.equal(restored.lost.length, 1)
+  for (const url of ['javascript:alert(1)', 'https://user:secret@example.org', 'file:///tmp/test']) {
+    assert.throws(() => apply(source, [['/questions/0/reference/url', url]]))
+  }
+  assert.equal(apply(source, [['/questions/0', design.questions[0]]]).questions[0].picked, undefined)
+}
 const edge = (from, action, to, when = '', event = '') => ({
   from,
   actor: 'Service',

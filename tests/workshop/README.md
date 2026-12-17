@@ -12,8 +12,8 @@ Open `tests/workshop/waitlist.json` with the launcher. Choose **Keep waitlist pr
 
 Without a comparison experiment the interview searches for the shortest sequence that changes state, permission or event. It cannot infer missing rules. A comparison with three or four options can yield a tie for a particular choice.
 
-## Follow-up with the Figma integration
+## Figma decisions
 
-Coordinate with the separate Figma workstream. Its future integration should consume a specifically reviewed revision, its decisions and examples, retain stable links back to the working spec, and bring proposed edits back through review. A browser snapshot, an unsent local exercise and a kept draft do not establish operator acceptance. Keep access optional for personal and enterprise use across harnesses. This release has no Figma writes, public share or generic HTML export.
+Use the [capture format](../../skills/workshop/references/workshop-design.md#reference-for-a-decision) and [refresh and transfer steps](../../skills/workshop/references/interactive-workshop.md#refresh-and-transfer-a-decision). For live MCP see [live frame links](../../skills/workshop/references/interactive-workshop.md#live-figma-frames). `node live-figma.mjs` uses simulated tool results to test intake, deduplication, changed evidence, incomplete reads and lost permissions. No Figma account or MCP connection is needed by the regression suite. `node snapshots.mjs` checks frame matching, data and image changes, stale keys, discard, offline transfer and tampering in disposable sessions. `node --test figma.test.mjs` covers the separate review path.
 
 For browser regression tests, run `npm ci`, `npx playwright install chromium` and `npm test` in this directory. Set `CHROME` to use an installed Chromium binary instead of downloading one. The tests use disposable loopback sessions and scripted replies. It requires no model login.

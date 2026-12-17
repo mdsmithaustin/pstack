@@ -9,7 +9,12 @@ export function reconcile({ saved, m, example, widgets }, next) {
     const target = model.questions.find((o) => o.id === q.id)
     const value = q.options[q.answer],
       index = target?.options.indexOf(value) ?? -1
-    if (index >= 0 && target.prompt === q.prompt && target.when === q.when) {
+    if (
+      index >= 0 &&
+      target.prompt === q.prompt &&
+      target.when === q.when &&
+      JSON.stringify(target.reference) === JSON.stringify(q.reference)
+    ) {
       target.answer = index
       target.picked = q.picked
     } else lost.push(q.id + ' · ' + value)

@@ -8,6 +8,29 @@ const obj = z.strictObject,
   num = z.number(),
   name = s.min(1).max(100)
 const formula = obj({ name, expression: s })
+export const sourceText = name.refine((v) => !!v.trim() && !/[\r\n<>]/.test(v))
+export const facts = list(s.trim().min(1).max(240).regex(/^[^\x00-\x1f<>]+$/)).max(12)
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
+const reference = obj({
+  snapshot: obj({
+    sha256,
+    evidence: sha256.optional(),
+    observedAt: z.iso.datetime({ offset: true }),
+    facts,
+    previous: obj({ revision: sourceText, sha256, evidence: sha256.optional() }).optional(),
+  }).optional(),
+  label: sourceText,
+  revision: sourceText,
+  url: z
+    .url({ protocol: /^https$/ })
+    .max(2000)
+    .refine((value) => {
+      if (!URL.canParse(value) || /[\s<>]/.test(value)) return false
+      const url = new URL(value)
+      return !url.username && !url.password
+    })
+    .optional(),
+})
 const pose = obj({ actor: name, action: name })
 const experiment = obj({
   id: name,
@@ -82,6 +105,7 @@ const schema = obj({
       options: list(name),
       answer: z.int(),
       picked: z.boolean().optional(),
+      reference: reference.optional(),
       compare: name.optional(),
       why: s,
       when: s,
@@ -211,8 +235,11 @@ export function apply(model, batch) {
 
   for (const q of checked.questions) {
     const old = model.questions.find((prev) => prev.id === q.id)
+    if (q.reference?.snapshot && json(old?.reference) !== json(q.reference))
+      throw Error('Use refresh to attach or change a snapshot')
     if (
       !old?.picked ||
+      json(old.reference) !== json(q.reference) ||
       old.prompt !== q.prompt ||
       old.options[old.answer] !== q.options[q.answer] ||
       old.when !== q.when

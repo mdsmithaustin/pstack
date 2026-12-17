@@ -8,6 +8,8 @@ When the operator is unavailable, leave unanswered questions open with your reco
 
 When a premise fails, return to the earliest affected choice. Preserve the evidence and unaffected decisions. Revise the affected examples, artifacts and tasks. Set aside a failed approach without discarding operator work.
 
+When a Figma source or reviewer enters the interview, use [Figma in Alignment](../references/figma-alignment.md). Bind each permitted comp to the questions it informs. When the operator gives a frame link, choose the relevant decision and pass the link directly to Workshop with `--figma`. Handle intake, check for changes on review and export the kept draft for the next harness. Compare returned edits with the shared and current revisions. Carry objections and affected examples to the task owner. Keep votes separate from acceptance.
+
 1. **Grounded.** Reopen the working spec for this request or start one alongside the original request. Link its sources. Keep accepted decisions whose premises still hold. Separate what happens today, what the sources require and what you infer. Show conflicts with an example. Keep proposed changes to a fixed spec separate.
 2. **Workshop opened.** Run [Prototype](prototype.md) to create or reopen an interactive HTML workshop grounded in the working spec. Choose the initial views from the problem, the open questions and the decisions they could change. Keep the workshop and working spec in sync throughout Alignment.
 3. **Choices settled.** Interview the operator through the workshop and conversation. Let each answer and observation determine what to explore next.

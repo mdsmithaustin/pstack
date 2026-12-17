@@ -12,7 +12,12 @@ const call = (cmd, ...args) =>
   JSON.parse(execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8' }))
 const next = async () =>
   JSON.parse((await promisify(execFile)(process.execPath, [launcher, 'next', run, '12'])).stdout)
-const info = call('open', import.meta.dirname + '/waitlist.json')
+const seed = JSON.parse(fs.readFileSync(import.meta.dirname + '/waitlist.json'))
+seed.design.questions[0].reference = { label: 'Offer screen', revision: 'v3', url: 'https://example.org/offer' }
+const input = run + '.json'
+fs.writeFileSync(input, JSON.stringify(seed))
+const info = call('open', input)
+fs.unlinkSync(input)
 const browser = await chromium.launch({ executablePath: process.env.CHROME })
 try {
   const p = await browser.newPage({ viewport: { width: 1420, height: 920 } })
@@ -25,6 +30,24 @@ try {
   const selected = () => choices.locator('button[aria-pressed=true]').count()
   await p.goto(info.url)
   await f.locator('#Q1').waitFor()
+  const ref = f.locator('.decision-reference')
+  assert.match(await ref.innerText(), /Offer screen · v3/)
+  assert.equal(await ref.getByRole('link').getAttribute('href'), 'https://example.org/offer')
+  await ref.locator('summary').click()
+  await ref.getByLabel('Reference PNG').setInputFiles({
+    name: 'offer.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR7kAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  })
+  await ref.locator('img').waitFor()
+  assert.equal(await ref.locator('img').evaluate((img) => img.naturalWidth), 1)
+  assert.doesNotMatch(fs.readFileSync(info.spec, 'utf8'), /offer\.png|blob:|data:image/)
+  await ref.getByRole('button', { name: 'Remove preview' }).click()
+  assert.equal(await ref.locator('img').count(), 0)
+  await ref.locator('summary').click()
   assert.equal(await selected(), 0)
   assert.equal(await f.locator('#Q2').count(), 0)
   assert.match(fs.readFileSync(info.spec, 'utf8'), /Proposed · Open to everyone/)

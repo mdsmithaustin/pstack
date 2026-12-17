@@ -47,7 +47,7 @@ try {
   if (cmd === 'prepare') console.log(prepare())
   else if (
     folder &&
-    ['open', 'reopen', 'pause', 'next', 'reply', 'preview', 'revise', 'close', 'status', 'exchange'].includes(
+    ['open', 'reopen', 'pause', 'next', 'reply', 'preview', 'revise', 'close', 'status', 'sync', 'refresh', 'export', 'exchange'].includes(
       cmd,
     )
   ) {
@@ -56,7 +56,10 @@ try {
     const { route, listener, launch, pause, checkHost } = await import(
       pathToFileURL(path.join(root, 'responder.mjs'))
     )
-    const { arg, target } = route(args)
+    const { arg, target, figma } = route(args)
+    if (figma && !(cmd === 'open' && arg) && cmd !== 'sync')
+      throw Error('Use --figma with a new workshop or sync')
+    if (cmd === 'sync' && arg) throw Error('Use sync DIR [--figma Q1=URL]')
     const dir = path.resolve(folder)
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
@@ -68,12 +71,13 @@ try {
         throw Error('Pause the current listener before switching routes')
     }
     if (opening && target && !live) checkHost(target)
-    const result = await run(cmd === 'pause' || live ? 'status' : cmd, dir, arg)
+    const result = await run(cmd === 'pause' || live ? 'status' : cmd, dir, arg, figma)
+    if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
     result.listener = live || (opening && target ? await launch(dir, target) : null)
     console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs prepare | open DIR [design.json] [--harness NAME --provider NAME --model ID --effort LEVEL] | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs prepare | open DIR [design.json] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)

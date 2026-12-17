@@ -401,7 +401,7 @@ function App() {
   function queue(e, command, pin, sendNow = false) {
     if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
     const message =
-      command === 'answers'
+      command === 'resume' ? 'Continue review' : command === 'figma' ? 'Check Figma' : command === 'answers'
         ? active(m)
             .qs.filter((q) => q.picked)
             .map((q) => q.id + ' · ' + q.options[q.answer])
@@ -427,7 +427,7 @@ function App() {
       },
     )
     note(
-      sendNow
+      command === 'figma' ? 'Checking linked frames in Figma…' : sendNow && command !== 'answers' ? 'Sending review…' : sendNow
         ? 'Sending your answers. Check Conversation for the receipt.'
         : 'Queued in Conversation. Click Send to Agent to submit.',
     )
@@ -448,6 +448,7 @@ function App() {
         set,
         revision: d.key,
         round: d.rounds.length,
+        figma: d.figma,
         decision,
         focusQuestion,
         rows,
