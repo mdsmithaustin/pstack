@@ -1498,7 +1498,18 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-#studio .brief-page .resolving + label {
+#studio .brief-page .grill-changes {
+  margin: 12px 0;
+  white-space: pre-wrap;
+}
+#studio .brief-page .grill-changes b {
+  color: var(--ink);
+  margin-right: 4px;
+}
+#studio .brief-page .resolution {
+  margin-bottom: 16px;
+}
+#studio .brief-page .resolved-text {
   display: grid;
   gap: 6px;
   margin: 16px 0;

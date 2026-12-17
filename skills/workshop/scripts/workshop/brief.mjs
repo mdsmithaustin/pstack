@@ -1,3 +1,5 @@
+import { notebook } from './fields.mjs'
+export { notebook, sticky } from './fields.mjs'
 import { scopedDecisions } from './focused.mjs'
 import { z } from 'zod/v4'
 import { choice, ready, replay, probeSummary, revisionLabel } from './model.mjs'
@@ -9,23 +11,6 @@ export const prose = z
   .max(12000)
   .refine((s) => !!s.trim(), 'Write a brief first.')
 const text = z.string().trim().min(1).max(800)
-export const sticky = z.strictObject({
-  id: z.uuid(),
-  question,
-  text,
-  group: z.string().trim().min(1).max(50),
-  quote: text.optional(),
-  source: z.enum(['Workshop', 'FigJam']),
-  origin: z
-    .string()
-    .regex(/^https:\/\/www\.figma\.com\/board\/[a-zA-Z0-9]{22,128}\?node-id=\d+-\d+$/)
-    .optional(),
-  disposition: z.enum(['Idea', 'Objection', 'Question', 'Addressed']),
-})
-export const notebook = z
-  .array(sticky)
-  .max(120)
-  .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, 'Duplicate note ID')
 export const briefEdit = z.strictObject({
   before: z.string().min(1).max(3000),
   after: z.string().max(3000),

@@ -119,10 +119,30 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      replace(
+        '  ended = true;',
+        '  ended = true;\n  try {sessionStorage.removeItem("workshop:unsaved:"+key)} catch {}',
+      )
       const message = '  const messageSequence = ++artifactMessageSequence;'
       replace(
         message,
-        `  if(msg.type==="workshop-figma" && !ended && !terminalSubmission) {
+        `  if(msg.type==="workshop-tab" && event.ports[0] && !ended) {
+        const port=event.ports[0], slot="workshop:unsaved:"+key;
+        port.onmessage=({data:{id,value}})=>{
+          if(ended || artifactLoadToken!==messageToken)return port.close();
+          try {
+            if(value===null)sessionStorage.removeItem(slot);
+            else sessionStorage.setItem(slot,JSON.stringify(value));
+            port.postMessage({id,ok:true});
+          } catch {
+            try {sessionStorage.removeItem(slot)} catch {}
+            port.postMessage({id,ok:false});
+          }
+        };
+        try {port.postMessage(sessionStorage.getItem(slot))} catch {port.postMessage(null)}
+        return;
+      }
+      if(msg.type==="workshop-figma" && !ended && !terminalSubmission) {
         const reply=(result)=>postToFrame({type:"workshop-figma-receipt",id:msg.id,result});
         if(msg.request.action==="write" && !window.confirm("Publish the reviewed changes to Figma? Other people with file access can see them.")){
           reply({error:"Publishing cancelled. No changes were sent."});

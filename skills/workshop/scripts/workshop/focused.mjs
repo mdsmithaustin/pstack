@@ -1,23 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { outcome as result } from './fields.mjs'
 import { z } from 'zod/v4'
 import { choice, ready } from './model.mjs'
 
-const sentence = z.string().trim().max(800)
-const result = z.strictObject({
-  question: z.string().regex(/^Q[1-9]\d*$/),
-  topic: sentence.min(1),
-  origin: z
-    .string()
-    .regex(
-      /^https:\/\/www\.figma\.com\/(?:board|design|specs?|figspec)\/[a-zA-Z0-9]{22,128}(?:\?node-id=\d+-\d+)?$/,
-    )
-    .optional(),
-  decision: sentence.min(1),
-  reason: sentence,
-  example: sentence,
-  open: z.boolean(),
-  replaces: z.uuid().optional(),
-})
 export const briefDigest = (value) => createHash('sha256').update(value).digest('hex')
 export const findings = z
   .array(

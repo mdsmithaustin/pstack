@@ -379,6 +379,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
           !draft &&
           base.questions.some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
       },
+      workspace: (state.workspace ??= randomUUID()),
       reviewers: state.reviewers,
       polls: state.polls,
       key,

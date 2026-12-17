@@ -1,5 +1,6 @@
 import { Interview as Decision } from './Interview.jsx'
 import { Notebook } from './Ideas.jsx'
+import { recover } from './recovery.mjs'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -322,7 +323,7 @@ function Changes() {
     </details>
   )
 }
-function App() {
+function App({ resume }) {
   const [m, set] = useState(saved),
     [notice, note] = useState('')
   const [questionId, focusQuestion] = useState(null)
@@ -532,6 +533,7 @@ function App() {
     >
       <main id="studio">
         <Canvas
+          resume={resume}
           context={C}
           data={d}
           download={download}
@@ -564,4 +566,6 @@ function App() {
     </C.Provider>
   )
 }
-createRoot(document.getElementById('app')).render(<App />)
+recover(d.workspace).then((resume) => {
+  createRoot(document.getElementById('app')).render(<App resume={resume} />)
+})

@@ -108,7 +108,7 @@ function save(value, file) {
 const init = Object.fromEntries(
   Object.entries(briefs).map(([k, [, spec, question]]) => [k, { spec, question }]),
 )
-export function Canvas({ context, data, download, labels, status, update, dismiss, renderView, children }) {
+export function Canvas({ resume, context, data, download, labels, status, update, dismiss, renderView, children }) {
   const ctx = useContext(context),
     { m, widgets, setWidgets, select, queue, local, note } = ctx
   const [s, setState] = useState(() =>
@@ -118,7 +118,7 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   const [config, configure] = useState(false),
     [menu, show] = useState(false)
   const [draft, edit] = useState(init.screen)
-  const [writing, write] = useState(m.focus === 'Brief')
+  const [writing, write] = useState(!!resume || m.focus === 'Brief')
   const [initial, start] = useState('')
   function openBrief(panel = '') {
     configure(false)
@@ -776,7 +776,15 @@ export function Canvas({ context, data, download, labels, status, update, dismis
   )
   return (
     <Work.Provider value={props}>
-      <Brief data={data} context={ctx} renderView={renderView} go={go} visible={writing} initial={initial}>
+      <Brief
+        resume={resume}
+        data={data}
+        context={ctx}
+        renderView={renderView}
+        go={go}
+        visible={writing}
+        initial={initial}
+      >
         {children}
       </Brief>
       {writing && status && (
