@@ -117,6 +117,17 @@ class Readiness(unittest.TestCase):
         self.assertEqual(self.call("readiness")["offer"], "prepare")
         self.assertFalse((self.home / "cache").exists())
 
+    def test_push_url_must_match_origin_even_at_the_line_ending(self):
+        origin = "https://example.invalid/project.git"
+        self.git("remote", "set-url", "origin", origin)
+        self.git("remote", "add", "upstream", "https://example.invalid/parent.git")
+        for suffix in ("\n", "\r"):
+            with self.subTest(suffix=suffix):
+                self.git("config", "remote.origin.pushurl", origin + suffix)
+                result = self.call("readiness")
+                self.assertIsNone(result.get("publication"))
+                self.assertNotEqual(result["offer"], "activate")
+
     def test_transition_never_displays_or_offers_ambiguous_origin(self):
         self.gate()
         self.git("remote", "add", "upstream", "https://example.invalid/parent.git")

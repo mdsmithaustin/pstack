@@ -167,8 +167,9 @@ def profiles(root, home, repo, args):
 def git(*args):
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",
                GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="")
-    return subprocess.run(["git", *args], text=True, capture_output=True, check=True,
-                          env=env, timeout=10).stdout.rstrip("\n")
+    # Remove only Git's record terminator. CR and LF can be part of a URL.
+    return subprocess.run(["git", *args], capture_output=True, check=True,
+                          env=env, timeout=10).stdout.removesuffix(b"\n").decode()
 
 
 def optional_git(*args):

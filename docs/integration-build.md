@@ -75,6 +75,12 @@ For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` wh
 
 Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
 
+For managed publication, `readiness` checks for one credential-free `origin` URL without a query or fragment. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
+
+If that check fails, `readiness` omits `publication` and offers neither activation nor transition. For `off` or `required`, setup can still offer to prepare a missing binary for the host. An existing managed registration reports `conflict`.
+
+Before preparing a gate, confirm that `publication.push` and `publication.pr` both name the intended `origin`. Other remotes, including `upstream`, can track other projects. With status `upstream`, these fields describe the proposed managed destinations. Check the existing gate's actual targets separately. If either destination is unclear or you push to a fork and open PRs against its parent, keep your existing workflow.
+
 For a model preview append `--harness codex --builder feature` for a Codex Feature task. Use the actual launching environment and builder role. Supply `--provider` for an ambiguous session and `--parent model@effort` for inheritance. Read `models.reviewer`, `models.builder` and `models.prose` for the planned model selections. Each role needs one Claude, Codex or Grok provider selection with explicit supported effort. A valid Anyharness choice can exceed these limits. Read `models.issue` even after exit zero. The preview leaves upstream settings unchanged. It cannot prove model access or independent sessions.
 
 ## Manage a private gate
@@ -98,15 +104,13 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-Before offering activation, `readiness` checks that `origin` has one credential-free URL without a query or fragment. The configured URL must match both the effective fetch and push URLs exactly. If this check fails, setup can still offer to prepare a missing binary for the host.
-
-To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`. Additional remotes, including `upstream`, can track other projects. The wrapper uses `origin` for both pushes and pull requests. Confirm the repository shown in `publication.push` and `publication.pr` during readiness and again in the activation or upgrade preview. A managed run plan also shows both destinations. If the intended PR targets a different repository, keep the existing publishing workflow. The wrapper does not support split fork and parent routing.
+To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`.
 
 ```sh
 python3 -IB "$wrapper" activate
 ```
 
-Read the preview. Check the checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
+In the activation or upgrade preview, compare both destinations with the ones you confirmed during [readiness](#check-no-mistakes-for-one-checkout). Check the default branch, checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
 
 ```sh
 python3 -IB "$wrapper" activate --accept '<digest>'
@@ -136,7 +140,7 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 - For ordinary work, `plan --endpoint local` keeps pstack review. For a contemplated push or PR, use `plan --endpoint push` or `plan --endpoint pr`. In a registered upstream checkout, a supplied reviewer or resolved model preview can trigger CLI help and branch inventory probes. These probes are separate from the setup audit.
 - Upstream planning takes either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
-- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the selections before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. Confirm branch custody and endpoint authorization. Use the returned binary, command-local environment and arguments for the authorized new run. Reattach without new profile arguments. Never use `--yes`. A plan does not authorize publication.
+- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. Confirm branch custody and endpoint authorization. Use the returned binary, command-local environment and arguments for the authorized new run. Reattach without new profile arguments. Never use `--yes`. A plan does not authorize publication.
 - In a disposable private trial with the matching `NM_HOME`, use `plan --endpoint trial` with the Anyharness inputs. Existing trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
 
 ## Required build before distribution

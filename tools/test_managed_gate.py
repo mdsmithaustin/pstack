@@ -1,4 +1,5 @@
 """Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -151,7 +152,7 @@ db.commit()
             info = self.call("readiness")
             self.assertEqual(info["publication"], target)
             self.assertEqual(self.git("--git-dir", info["gate"], "remote", "get-url", "--push", "origin"), origin)
-            with sqlite3.connect(self.owner() / "state.sqlite") as db:
+            with closing(sqlite3.connect(self.owner() / "state.sqlite")) as db:
                 self.assertEqual(db.execute("SELECT upstream_url FROM repos").fetchall(), [(origin,)])
             plan = self.call("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature",
                              "--parent", "test@high")
