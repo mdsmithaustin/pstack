@@ -34,4 +34,7 @@ python3 "<installed skills root>/poteto-mode/scripts/subagents.py" clauses --sou
 
 You answer for every subagent's work. Review the diff and write your own summary. Before you relay a claim from a subagent's report, check it against the file, command or source the report cites, and say which claims you relay without checking. Close a delegated unit with its artifact and your reviewed result, never with a "standing by" reply that waits on a nested agent. A second opinion is the same prompt against a different model. After you merge or abandon a delegate's work, follow **Remove a writer's worktree** in [isolation](isolation.md).
 
+**Earlier tests.** Tell builders [which tests they must preserve](spec-rows.md#build-from-rows). Before accepting a build, compare the integrated diff, including test selection, with the start commit. For every earlier check that changed, verify the reason in the worklist and share it with the reviewer.
+Run the same suite with the same settings on both revisions. Compare pass and skip counts and identify which tests disappeared, weakened or started skipping. Resolve unexplained changes. If the baseline cannot run, report preservation as unverified.
+
 **Fresh subagents by default.** Give a fix round, a follow-up, a new phase, a retry, or the next queue item to a fresh subagent with the original brief, every later directive, and the prior agent's report and branch. Resume an existing subagent only when the work needs state that lives in it and is costly to move: its checkout, its uncommitted changes, or a process it still runs.

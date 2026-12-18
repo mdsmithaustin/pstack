@@ -1,6 +1,6 @@
 # Spec rows
 
-A spec the user gives is approved when given, and so is every earlier task's spec. A test you or a delegate wrote is a reading of the spec, not an approval, until a person merges it. The rows file records one task's readings. Its tests carry them to the next task, so a sentence an earlier test quotes holds unless this task's spec replaces it.
+Use the user's requirements and accepted revisions. A draft cannot replace either. A test you or a delegate wrote is a reading of the spec, not an approval, until a person merges it. The rows file records one task's readings. Its tests carry them to the next task, so a sentence an earlier test quotes holds unless this task's spec replaces it.
 
 ## The file
 
@@ -28,14 +28,18 @@ When this task's path already holds a file, read its first line. When it holds t
 - Write a row for each spec sentence that fixes observable behavior.
 - Each edge the edge probe raised becomes a row when a quoted sentence, or an earlier test's, settles it, and a gap row otherwise. Never settle a gap from your own reading.
 - Expect a rejection, an error, or a reinterpretation of an input only when the quoted sentence states that restriction.
-- Tests come only from rows. Each test's comment or docstring carries its row id and its quoted sentence, verbatim, and the test expects its row's value. A test with no row is not written. A gap row gets no test.
-- When this task's spec replaces an earlier sentence, change the earlier test to carry the new row.
+- For each non-gap row, write a test that expects the row's value. Put the row id and verbatim quote in the test's comment or docstring.
+- You may also pin current behavior or reproduce a defect without a row. Cite the behavior at the start commit or the failing repro in the test. A gap's default alone never justifies a test.
 
 ## Build from rows
 
-The builder writes the tests from the rows file: the delegate whose brief names it, or the lead under a spawn-rule exception. The lead writes no test while writing the rows.
+The builder is the delegate whose brief names the rows file, or the lead under a spawn-rule exception. The lead writes no test while writing the rows.
 
-The builder implements each gap row's default, writes the tests per **Rules**, and extends or replaces an earlier test before adding a test file.
+The builder implements each gap row's default and adds tests per **Rules**. New cases may share an existing test file.
+
+Delegated builders must leave earlier tests, helpers, fixtures, snapshots and test selection unchanged. Report needed changes to the lead.
+Only the lead may change them, within the playbook’s limits. First record one reason line per change in the worklist.
+Name the affected test. Cite the replacement row, show how the test contradicts a requirement or asserts a reproduced defect, or explain how maintenance preserves the check.
 
 ## Second reading
 
