@@ -1270,7 +1270,7 @@
   },
   "eval-judge-neutral-labels-chain-from-transcripts": {
    "check": "static",
-   "claim": "When judgment is needed, one judge scores outputs under neutral labels, and reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.",
+   "claim": "If judgment is needed and Arena can use a model other than the lead's, one judge scores the outputs under neutral labels. Reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
@@ -4540,6 +4540,18 @@
    ],
    "text": "[`/architect`](../../skills/architect/SKILL.md) traces every system the change touches first."
   },
+  "090968a5ee92": {
+   "also": [
+    "arena-skips-judge-without-other-model"
+   ],
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "sources": [
+    "port"
+   ],
+   "text": "If judgment is needed and [Arena](./04-design.md#fan-out-attempts-with-arena) can use a model other than the lead's, one judge scores the outputs under neutral labels."
+  },
   "09687126aafa": {
    "class": "promise",
    "file": "08-principles.md",
@@ -4868,7 +4880,8 @@
    "class": "substituted",
    "file": "09-make-it-yours.md",
    "ported_as": [
-    "a76c376189ad"
+    "090968a5ee92",
+    "694da1fff243"
    ],
    "sources": [
     "upstream"
@@ -8392,6 +8405,15 @@
    ],
    "text": "The panel comes from your [`/setup-pstack`](../../skills/setup-pstack/SKILL.md) configuration, and you can adjust it per task."
   },
+  "694da1fff243": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "sources": [
+    "port"
+   ],
+   "text": "Reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full."
+  },
   "697d7c9b1a9a": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -10688,15 +10710,6 @@
     "upstream"
    ],
    "text": "```text\n/poteto-mode autopilot these five changes, but don't merge. i'll land them in the morning.\n```"
-  },
-  "a76c376189ad": {
-   "class": "promise",
-   "file": "09-make-it-yours.md",
-   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
-   "sources": [
-    "port"
-   ],
-   "text": "When judgment is needed, one judge scores outputs under neutral labels, and reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full."
   },
   "a7ab7a5e0010": {
    "class": "promise",

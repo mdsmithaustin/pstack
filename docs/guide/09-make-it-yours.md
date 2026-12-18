@@ -97,7 +97,9 @@ When a skill keeps missing and you know what it should do, change and test it in
 
 Asking for the eval up front keeps the edit honest. A fix written from one bad session tends to overfit that session, and over many edits the skill drifts. The eval catches the drift before it ships.
 
-The [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) is built around one failure mode, the observer effect. An agent that knows it's being evaluated behaves differently. So candidate agents get an organic-looking task in sanitized directories, never the words "eval" or "candidate", and never each other's existence. When judgment is needed, one judge scores outputs under neutral labels, and reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.
+The [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) is built around one failure mode, the observer effect. An agent that knows it's being evaluated behaves differently. So candidate agents get an organic-looking task in sanitized directories, never the words "eval" or "candidate", and never each other's existence.
+
+If judgment is needed and [Arena](./04-design.md#fan-out-attempts-with-arena) can use a model other than the lead's, one judge scores the outputs under neutral labels. Reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.
 
 Read every output yourself before accepting the verdict. If you disagree with the judge, suspect the rubric before you suspect your judgment.
 
