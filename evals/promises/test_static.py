@@ -219,8 +219,10 @@ class TestStaticPromises(unittest.TestCase):
         block = first_mermaid_block(GUIDE / "02-poteto-mode.md")
         routes = dict(re.findall(r"D -->\|([^|]+)\| [A-Z]+\[([^\]]+)\]", block))
         self.assertEqual(routes, ROUTER_ROUTES)
-        self.assertIn("B --> C[Read the Principles section]", block)
+        self.assertIn("B --> D{Match the task}", block)
+        self.assertIn("B -.-> C[Load principles when they apply]", block)
         skill = read(POTETO)
+        self.assertIn("then match the task to a playbook or figure-it-out", skill)
         self.assertIn("Load each principle's skill when its condition is, or becomes, true.", skill)
         selector = set(poteto_playbook_bullets())
         for target in ROUTER_ROUTES.values():

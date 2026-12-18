@@ -56,6 +56,20 @@
     "skills/anyharness/SKILL.md"
    ]
   },
+  "anyharness-reads-model-files": {
+   "check": "static",
+   "claim": "Setup looks for anyharness-models.md at user and project scope.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "Read `~/.agents/anyharness-models.md` and the project's `.agents/anyharness-models.md`, whichever exist."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/anyharness/SKILL.md"
+   ]
+  },
   "architect-checkpoint-opt-in": {
    "check": "live",
    "claim": "When the prompt asks to see the design before any code, /architect stops and shows the design before implementing.",
@@ -2323,7 +2337,7 @@
   },
   "opening-a-pr-gated-publish-init-uses-canonical-path": {
    "check": "static",
-   "claim": "Initialize no-mistakes from the path Git prints because a case-insensitive disk can preserve a different path spelling.",
+   "claim": "When the operator chooses upstream setup for a required checkout, initialize no-mistakes from the main checkout path Git prints.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2385,7 +2399,7 @@
   },
   "opening-a-pr-gated-unattended-passes-yes": {
    "check": "static",
-   "claim": "In an unattended run the agent omits `--yes` whenever Test or another operator-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
+   "claim": "In an unattended upstream run the agent omits `--yes` whenever Test or another operator-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2407,6 +2421,28 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/playbooks/opening-a-pr.md",
+    "skills/poteto-mode/references/gated-publish.md"
+   ]
+  },
+  "opening-a-pr-managed-plan": {
+   "check": "static",
+   "claim": "A managed gate uses its verified binary and environment with an approved plan and an attended run.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/references/gated-publish.md",
+     "quote": "For `managed`, use the verified `binary` in place of `no-mistakes` and its `environment` for that command only."
+    },
+    {
+     "file": "skills/poteto-mode/references/gated-publish.md",
+     "quote": "Only with approval, repeat it with `--accept <digest>`."
+    },
+    {
+     "file": "skills/poteto-mode/references/gated-publish.md",
+     "quote": "Keep managed runs attended. Never pass `--yes` or change the selection when reattaching."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
     "skills/poteto-mode/references/gated-publish.md"
    ]
   },
@@ -3144,7 +3180,7 @@
   },
   "router-diagram-routes-match-selector": {
    "check": "static",
-   "claim": "Every route label in the guide's routing diagram (code or history question, external evidence, defect, new behavior, structure only, someone else's PR, measured slowness, program-scale execution or no match) matches a selector entry in poteto-mode's Playbooks section, and the diagram's first step (read the Principles section) is a poteto-mode non-negotiable.",
+   "claim": "The guide matches the task to a playbook or figure-it-out and shows principle loading as conditional.",
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/SKILL.md"
@@ -3273,6 +3309,46 @@
     "skills/setup-pstack/SKILL.md",
     "skills/anyharness/examples/anyharness-models.md",
     "skills/poteto-mode/references/delegation.md"
+   ]
+  },
+  "setup-grok-effort-agents": {
+   "check": "static",
+   "claim": "Anyharness places effort agents when Grok is installed.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "When `grok` is installed, copy each file in `assets/grok-agents/` in this folder to `~/.grok/agents/`, creating that folder if needed."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/anyharness/SKILL.md"
+   ]
+  },
+  "setup-hermes-routes": {
+   "check": "static",
+   "claim": "The Hermes setup check identifies the container models file, requires the delegation plugin for model routes and backs up config before changes.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/references/hermes-setup.md",
+     "quote": "`~/.hermes/home/.agents/anyharness-models.md`"
+    },
+    {
+     "file": "skills/anyharness/references/hermes-setup.md",
+     "quote": "Hermes picks a subagent's model through named model routes from its `advanced-delegation` plugin."
+    },
+    {
+     "file": "skills/anyharness/references/hermes-setup.md",
+     "quote": "Before it writes to Hermes's config, it copies the config to `config.yaml.bak-<UTC timestamp>` beside it."
+    },
+    {
+     "file": "skills/anyharness/references/hermes-setup.md",
+     "quote": "Route changes apply to new Hermes sessions."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/anyharness/references/hermes-setup.md"
    ]
   },
   "setup-offers-verification-skill-once": {
@@ -4069,6 +4145,15 @@
    ],
    "text": "You get an answer, a prompt to send, and a link to the source."
   },
+  "011a7b147b7c": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-grok-effort-agents",
+   "sources": [
+    "port"
+   ],
+   "text": "On Grok, setup copies effort agents to `~/.grok/agents/`."
+  },
   "013d0b134d5b": {
    "class": "promise",
    "file": "01-setup.md",
@@ -4123,6 +4208,15 @@
    ],
    "text": "Let the playbook hold that bar rather than writing a `SKILL.md` freehand."
   },
+  "02f7080e0d0d": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-managed-plan",
+   "sources": [
+    "port"
+   ],
+   "text": "Stay present and omit `--yes`."
+  },
   "0301b1bd4442": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -4165,7 +4259,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "3750dc9ac10b"
+    "a2d23c16e381"
    ],
    "promise": "router-diagram-routes-match-selector",
    "sources": [
@@ -4456,6 +4550,14 @@
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
   },
+  "0d1c34ee898c": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "If you used `pstack-models.md`, review it in both `~/.agents/` and the project's `.agents/`."
+  },
   "0d8db8656f30": {
    "class": "context",
    "file": "README.md",
@@ -4694,15 +4796,6 @@
     "port"
    ],
    "text": "You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the first worklist item."
-  },
-  "134c056dc17e": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-publish-init-uses-canonical-path",
-   "sources": [
-    "port"
-   ],
-   "text": "Run `no-mistakes init` in your main checkout, from the exact path spelling that git reports, because on a case-insensitive disk no-mistakes matches the spelling `init` used."
   },
   "135849ff3db8": {
    "class": "promise",
@@ -5429,6 +5522,15 @@
     "port"
    ],
    "text": "Saying \"keep going\" never triggers a pause."
+  },
+  "2316bce53d3b": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-hermes-routes",
+   "sources": [
+    "port"
+   ],
+   "text": "Start a new Hermes session to use them."
   },
   "2319e45a8214": {
    "class": "context",
@@ -6298,15 +6400,6 @@
    ],
    "text": "See the [playbook triggers](../../skills/poteto-mode/SKILL.md#playbooks) for plan-only requests and PR queues."
   },
-  "3750dc9ac10b": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "router-diagram-routes-match-selector",
-   "sources": [
-    "port"
-   ],
-   "text": "```mermaid\nflowchart TD\n    A[Your prompt] --> B[poteto-mode]\n    B --> C[Read the Principles section]\n    C --> D{Match the task}\n    D -->|Code or history question| E[Investigation]\n    D -->|External or domain evidence| R[Research]\n    D -->|Defect| F[Bug fix]\n    D -->|New behavior| G[Feature]\n    D -->|Structure only| H[Refactoring]\n    D -->|Someone else's PR or diff| CR[Code review]\n    D -->|Measured slowness| I[Perf issue]\n    D -->|Program-scale execution or no match| J[figure-it-out]\n    E --> K[Verify and report]\n    R --> K\n    F --> K\n    G --> K\n    H --> K\n    CR --> K\n    I --> K\n    J --> K\n```"
-  },
   "3835af2d4290": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -6718,8 +6811,7 @@
    "file": "04-design.md",
    "promise": "arena-fans-out-and-grafts",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "```mermaid\nflowchart LR\n    A[One task] --> B[Configured panel]\n    B --> C[Candidate 1]\n    B --> D[Candidate 2]\n    B --> E[Candidate N]\n    C --> F[Cross-judge]\n    D --> F\n    E --> F\n    F --> G[Pick a base]\n    G --> H[Graft the best parts]\n    H --> I[Verify]\n```"
   },
@@ -6959,6 +7051,15 @@
     "port"
    ],
    "text": "It turns the explanation into an argument you can test instead of a tour."
+  },
+  "494e7ade0c7a": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-hermes-routes",
+   "sources": [
+    "port"
+   ],
+   "text": "[Hermes setup](../../skills/anyharness/references/hermes-setup.md) backs up `config.yaml` before changing routes."
   },
   "4952b8019be0": {
    "class": "promise",
@@ -7607,6 +7708,15 @@
     "port"
    ],
    "text": "This page handles the second."
+  },
+  "5d334e32b248": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-publish-init-uses-canonical-path",
+   "sources": [
+    "port"
+   ],
+   "text": "Only if you choose upstream setup for a checkout that requires registration, run `no-mistakes init` in the main checkout using the exact path Git reports."
   },
   "5d67c7b584a2": {
    "class": "context",
@@ -8547,6 +8657,15 @@
    ],
    "text": "```text\ncontinue\n```"
   },
+  "71eb1c95e1f6": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-managed-plan",
+   "sources": [
+    "port"
+   ],
+   "text": "For a [managed gate](../../skills/poteto-mode/references/gated-publish.md), the agent uses the binary and environment from the readiness check."
+  },
   "71fbd8181c7e": {
    "class": "cursor-only",
    "file": "01-setup.md",
@@ -8670,6 +8789,15 @@
     "port"
    ],
    "text": "Grok Build skips project skills in a folder it does not trust."
+  },
+  "74f1a9c9df66": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-hermes-routes",
+   "sources": [
+    "port"
+   ],
+   "text": "Provider-specific routes need `advanced-delegation`."
   },
   "750dec6eb607": {
    "class": "context",
@@ -8993,15 +9121,6 @@
    ],
    "text": "That's the price of the rigor."
   },
-  "7e4232cd580b": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-unattended-passes-yes",
-   "sources": [
-    "port"
-   ],
-   "text": "In an unattended run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
-  },
   "7e6391f0ff47": {
    "class": "context",
    "file": "README.md",
@@ -9009,6 +9128,15 @@
     "port"
    ],
    "text": "The agent can recommend working through a risky choice together."
+  },
+  "7e710d71ce76": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "skipped-step-stays-in-worklist",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Feature playbook](../../skills/poteto-mode/playbooks/feature.md) keeps a skipped design step on the list with its reason."
   },
   "7f02f8b1458a": {
    "class": "context",
@@ -9827,6 +9955,18 @@
    ],
    "text": "The agent needs a scripted way to drive your app."
   },
+  "95f4179c11ea": {
+   "also": [
+    "arena-skips-judge-without-other-model"
+   ],
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "arena-fans-out-and-grafts",
+   "sources": [
+    "port"
+   ],
+   "text": "```mermaid\nflowchart LR\n    A[One task] --> B[Configured panel]\n    B --> C[Candidate 1]\n    B --> D[Candidate 2]\n    B --> E[Candidate N]\n    C --> F{Different model available to judge?}\n    D --> F\n    E --> F\n    F -->|Yes| J[Cross-judge]\n    F -->|No| G[Pick a base]\n    J --> G\n    G --> H[Graft the best parts]\n    H --> I[Verify]\n```"
+  },
   "962664149230": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -9921,6 +10061,15 @@
     "port"
    ],
    "text": "[`/arena`](../../skills/arena/SKILL.md) runs the same design or code brief in parallel, with one worktree or directory per candidate."
+  },
+  "98cf8054a832": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-hermes-routes",
+   "sources": [
+    "port"
+   ],
+   "text": "For Hermes in Docker, edit `~/.hermes/home/.agents/anyharness-models.md` on the host."
   },
   "991be44a8207": {
    "class": "context",
@@ -10035,6 +10184,14 @@
     "port"
    ],
    "text": "A [playbook](./02-poteto-mode.md) sets the minimum safeguards and leaves room to improve the result within your constraints."
+  },
+  "9ceeaa08e9c1": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Specify an effort for each bare model name."
   },
   "9d93f253961f": {
    "also": [
@@ -10230,6 +10387,15 @@
     "port"
    ],
    "text": "To switch subjects while a playbook is still in progress, say so:"
+  },
+  "a2d23c16e381": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "router-diagram-routes-match-selector",
+   "sources": [
+    "port"
+   ],
+   "text": "```mermaid\nflowchart TD\n    A[Your prompt] --> B[poteto-mode]\n    B --> D{Match the task}\n    B -.-> C[Load principles when they apply]\n    D -->|Code or history question| E[Investigation]\n    D -->|External or domain evidence| R[Research]\n    D -->|Defect| F[Bug fix]\n    D -->|New behavior| G[Feature]\n    D -->|Structure only| H[Refactoring]\n    D -->|Someone else's PR or diff| CR[Code review]\n    D -->|Measured slowness| I[Perf issue]\n    D -->|Program-scale execution or no match| J[figure-it-out]\n    E --> K[Verify and report]\n    R --> K\n    F --> K\n    G --> K\n    H --> K\n    CR --> K\n    I --> K\n    J --> K\n```"
   },
   "a2ddaf682313": {
    "class": "promise",
@@ -10932,6 +11098,15 @@
    ],
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
   },
+  "b2e22d8500e8": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-unattended-passes-yes",
+   "sources": [
+    "port"
+   ],
+   "text": "In an unattended upstream run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
+  },
   "b389ccb388de": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -11518,15 +11693,6 @@
    ],
    "text": "Start your prompts to the coordinator with `/poteto-mode`, and the subagents it spawns follow the playbooks."
   },
-  "c357d0814dff": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "skipped-step-stays-in-worklist",
-   "sources": [
-    "port"
-   ],
-   "text": "The [Feature playbook](../../skills/poteto-mode/playbooks/feature.md) defines what each route keeps and how it records omitted work."
-  },
   "c374ce62b8ae": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -11858,6 +12024,15 @@
     "port"
    ],
    "text": "It does not use the base-selection and grafting ceremony."
+  },
+  "caafe780a58f": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-reads-model-files",
+   "sources": [
+    "port"
+   ],
+   "text": "For model choices, setup reads only `anyharness-models.md`."
   },
   "cb2022959f29": {
    "class": "promise",
@@ -12195,6 +12370,14 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
+  },
+  "d3965e99c74d": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Transfer the roles you still need to `anyharness-models.md` in the same directory using the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md)."
   },
   "d39894d677c5": {
    "class": "context",
@@ -13966,6 +14149,15 @@
     "port"
    ],
    "text": "A feature prompt states the behavior and what must not change:"
+  },
+  "fe9714c3c8b3": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-managed-plan",
+   "sources": [
+    "port"
+   ],
+   "text": "Approve the plan before starting a run."
   },
   "fe99bd246dda": {
    "class": "context",

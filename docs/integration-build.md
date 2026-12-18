@@ -57,7 +57,7 @@ For a direct check, run the following from a checkout with a project-local Codex
 python3 -IB .agents/skills/poteto-mode/scripts/no-mistakes.py readiness
 ```
 
-Read the JSON `status`, `reason`, `warnings` and `unchecked` fields. A nonzero exit means the check failed. Exit zero means inspection completed. An upstream registration with a missing CLI still blocks publication. The check reads local Git metadata and file information. It never invokes either no-mistakes executable, installs software, starts a service or contacts a remote. The result can contain local paths and model names. Keep it private.
+Read `status` and `reason`. Check `warnings` and `unchecked` when present. A nonzero exit means the check failed. Exit zero means inspection completed. An upstream registration with a missing CLI still blocks publication. The check reads local Git metadata and file information. It never invokes either no-mistakes executable, installs software, starts a service or contacts a remote. The result can contain local paths and model names. Keep it private.
 
 | Status | What to do |
 | --- | --- |

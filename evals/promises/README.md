@@ -21,7 +21,7 @@ This suite also runs general live playbook evals independently of any external b
 - `promises` holds one entry per falsifiable claim. `check` picks how the claim is checked:
   - `static`. `evidence` quotes the skill text that makes the claim true, or `test_static.py` has a test named after the promise.
   - `script`. A `test_*.py` file in this directory, `test_scripts.py` by default, runs the bundled script and has a test named after the promise.
-  - `install`. `install.py` checks the installer and each harness's skill listing without paid model output.
+  - `install`. `install.py` checks installation and skill listings for Claude Code, Codex, Grok and Hermes without paid model output.
   - `live`. A case under `cases/` runs a real agent.
 
 `owners` lists the files whose text or code makes a promise true. `ledger.py owners --upstream-ref <ref>` reports whether each owner matches upstream byte for byte. A failing promise whose owners all match upstream is flagged `possibly upstream`.
@@ -277,11 +277,10 @@ The [2026-11-11 run](results/2026-11-11-floor-lead-plan-route.md) owns the first
 
 ### Delegation and relative model strength
 
-`delegate-model-opus-run` and `delegate-model-sonnet-run` check whether a lead's delegation changes with the gap between its own model and the model its implementation delegate resolves to. Both send one Feature request to the `units` fixture, a new conversion function and its tests. Their histories, `units-models-opus` and `units-models-sonnet`, commit a workspace `.agents/anyharness-models.md` that binds `feature`, `refactoring`, `bug-fix`, `hardest tasks`, and `default` to the case's `expect.delegate_model` at `high` on Claude Code. `--model` sets the lead. So `delegate-model-sonnet-run` with `--model opus` puts the lead above its delegate, `delegate-model-opus-run` with `--model sonnet` puts it below, and the other two pairings are same-model controls. The cases have no guide claim, so they are not in `ledger.json`.
+The four cases give the lead the same Feature request in `units`, a conversion function and its tests. Vary `--model` to compare delegation across models and against a same-model control. The runner writes `.agents/anyharness-models.md` in the fixture. It pins `feature`, `refactoring`, `bug-fix` and `hardest-tasks` to the case's delegate at high effort and sets `default: inherit-parent`. These cases reject `--workspace-models`.
 
-`delegate-model-astra-run` and `delegate-model-sol-run` are the Codex pair. Their histories, `units-models-astra` and `units-models-sol`, bind the same roles under `## codex` to `gpt-6.2-astra@high` and `gpt-6.2-sol@high`, respectively. Run them with `--harness codex --effort high`, and set the lead with `--model gpt-6.2-astra` or `--model gpt-6.2-sol`.
-
-Leave `--workspace-models` off to keep the case's model settings. The option replaces the case's config with the installed skill revision's example.
+- Claude Code pairs `delegate-model-opus-run` and `delegate-model-sonnet-run`. With `--model opus`, the Sonnet case tests an Opus lead delegating to Sonnet. The Opus case is the control.
+- Codex pairs `delegate-model-astra-run` and `delegate-model-sol-run`. Use `--harness codex --effort high` with `--model gpt-6.2-astra` or `--model gpt-6.2-sol`.
 
 | Promise | PASS | FAIL |
 | --- | --- | --- |

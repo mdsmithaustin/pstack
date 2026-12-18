@@ -43,7 +43,7 @@ check the tools you need for your workflow:
 
 - **python3.** runs agent registration, delegate briefs and the code search check. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
 - **bun.** runs the GitHub PR watcher and the merge gate. if the watcher cannot run, see the [`gh` status fallback in Babysit](./skills/poteto-mode/playbooks/babysit.md#babysit). PR recap can [run bun through npx](./skills/pr-recap/references/sketch.md#setup) to draw sketches, and node can run the attachment helper.
-- **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later and npm, and fetches its pinned editor and renderer on first use unless `/setup-pstack` prepared them. a text interview needs neither. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
+- **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later. it uses npm on first launch unless `/setup-pstack` already prepared the pinned editor and renderer. a text interview needs neither. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
 - **gh.** the default CLI for opening, watching, and landing GitHub pull requests. the playbooks use the Origin CLI when it can resolve the repository.
 
 notes by CLI. confirm discovery in your installed version:
@@ -303,7 +303,9 @@ your CLI already has a plan mode which works great with pstack. but personally, 
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
 
-run [`/anyharness`](./skills/anyharness/SKILL.md) to check your settings. if you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. this uses the current session's model and effort for every role, so review panels, the trail reviewer and arena's cross-judge pool all run on that one model until you add role lines.
+upgrading from `pstack-models.md`? [transfer your custom roles](./docs/guide/01-setup.md#model-settings) before running a task.
+
+run [`/anyharness`](./skills/anyharness/SKILL.md) to check your settings. if you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. every role inherits the session's model and effort. until you assign different models, arena skips the cross-judge and the lead picks the base.
 
 to override a role in one project, edit `.agents/anyharness-models.md` there. for example, to use Sonnet for routine work in Claude Code:
 

@@ -21,13 +21,16 @@ READ_RULE = (
 
 
 class InstalledPersonaRegression(unittest.TestCase):
-    def test_copied_skills_deliver_both_complete_personas(self):
+    def test_copied_skills_deliver_complete_personas(self):
         with tempfile.TemporaryDirectory(prefix="pstack-copied-personas-") as temporary:
             installed = Path(temporary) / "installed skills"
             shutil.copytree(ROOT / "skills", installed)
+            adapter = (installed / "anyharness/references/harness-adapter.md").read_text()
             command = installed / "poteto-mode/scripts/subagents.py"
+            self.assertIn('python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief "<agent-name>"', adapter)
             for alias, source in (
                 ("poteto-agent", "poteto-agent.md"),
+                ("trail-reviewer", "trail-reviewer.md"),
                 ("Comment Sicko", "comment-sicko.md"),
             ):
                 with self.subTest(alias=alias):

@@ -9,8 +9,8 @@
 ```mermaid
 flowchart TD
     A[Your prompt] --> B[poteto-mode]
-    B --> C[Read the Principles section]
-    C --> D{Match the task}
+    B --> D{Match the task}
+    B -.-> C[Load principles when they apply]
     D -->|Code or history question| E[Investigation]
     D -->|External or domain evidence| R[Research]
     D -->|Defect| F[Bug fix]

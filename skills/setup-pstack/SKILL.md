@@ -11,7 +11,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 For a request limited to Workshop or no-mistakes, run only the requested steps below and report their results. Workshop is step 4. No-mistakes uses step 5. Otherwise run full setup.
 
 1. During full setup, run $anyharness.
-2. **Register pstack's agents.** For each of Claude Code and Codex that is installed, run the command below. Failure signal: a nonzero exit, or a role whose `native_file` is not `current`. A `conflict` is an agent file the user edited, so leave it and report it. Grok, fx, Hermes and pi take no agent files. There the lead opens each spawn with the agent's brief.
+2. **Register pstack's agents.** For each of Claude Code and Codex that is installed, run the command below. Failure signal: a nonzero exit, or a role whose `native_file` is not `current`. A `conflict` is an agent file the user edited, so leave it and report it. On Grok, fx, Hermes and pi, supply the persona in the brief.
 
    ```sh
    python3 "<installed skills root>/poteto-mode/scripts/subagents.py" install --harness <claude-code|codex> --user "$HOME"

@@ -26,9 +26,15 @@ Full setup registers agents at user scope. For project registration, the [regist
 
 Anyharness checks Claude Code's task tools and Codex's plan tool. When one is off, setup shows you the exact setting and writes it only if you say yes. For Codex, check the reported `multi_agent_v2` and `multi_agent` settings before approving a change.
 
+## Model settings
+
+For model choices, setup reads only `anyharness-models.md`. If you used `pstack-models.md`, review it in both `~/.agents/` and the project's `.agents/`. Transfer the roles you still need to `anyharness-models.md` in the same directory using the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md). Specify an effort for each bare model name.
+
 If the user file is missing, Anyharness creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. For an existing file, the [setup instructions](../../skills/anyharness/SKILL.md) tell the agent to report invalid lines and leave the file unchanged. A `## codex` section holds the picks that apply only on Codex, so one file serves every CLI you use.
 
 To override a role for one project, add it under the appropriate harness in `.agents/anyharness-models.md` in that project. Config changes apply the next time pstack resolves a role for a spawn. See the [role lookup rules](../../skills/anyharness/references/harness-adapter.md#2-find-the-roles-line) and [example settings](../../skills/anyharness/examples/anyharness-models.md). Use `routine` for short read-only checks and `swarm-workers` for workers that run commands and report results.
+
+On Grok, setup copies effort agents to `~/.grok/agents/`. For Hermes in Docker, edit `~/.hermes/home/.agents/anyharness-models.md` on the host. Provider-specific routes need `advanced-delegation`. [Hermes setup](../../skills/anyharness/references/hermes-setup.md) backs up `config.yaml` before changing routes. Start a new Hermes session to use them.
 
 ## Choose a verification skill
 
@@ -55,7 +61,7 @@ Pick something real but small, and describe it the way you'd describe it to a co
 /poteto-mode add a --json flag to this command. text output stays byte-identical. verify both.
 ```
 
-Watch the todo list, or the numbered list in chat that `/poteto-mode` requires when the task tools are off. The mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks) define its items for the matched playbook, Feature for this prompt. The [Feature playbook](../../skills/poteto-mode/playbooks/feature.md) defines what each route keeps and how it records omitted work. The [retained runs](../../PORTING.md#guide-promise-fixes) met the full fallback requirement in only 1 of 3 Claude Code runs and did not show reliable compliance on Hermes. Check the endpoint in the plan to see where this run will stop. Add "no PR" to the prompt to stop at local commits, as [Open the PR](./06-verify-and-ship.md#open-the-pr) explains.
+Watch the todo list, or the numbered list in chat that `/poteto-mode` requires when the task tools are off. The mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks) define its items for the matched playbook, Feature for this prompt. The [Feature playbook](../../skills/poteto-mode/playbooks/feature.md) keeps a skipped design step on the list with its reason. The [retained runs](../../PORTING.md#guide-promise-fixes) met the full fallback requirement in only 1 of 3 Claude Code runs and did not show reliable compliance on Hermes. Check the endpoint in the plan to see where this run will stop. Add "no PR" to the prompt to stop at local commits, as [Open the PR](./06-verify-and-ship.md#open-the-pr) explains.
 
 From here you can type normal follow-ups. `/poteto-mode` is sticky. It stays on for the conversation until you opt out by saying so. See the [README](../../README.md#usage) for continuation after compaction and what to do if the mode stops applying.
 

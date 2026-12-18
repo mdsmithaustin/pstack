@@ -30,10 +30,12 @@ flowchart LR
     B --> C[Candidate 1]
     B --> D[Candidate 2]
     B --> E[Candidate N]
-    C --> F[Cross-judge]
+    C --> F{Different model available to judge?}
     D --> F
     E --> F
-    F --> G[Pick a base]
+    F -->|Yes| J[Cross-judge]
+    F -->|No| G[Pick a base]
+    J --> G
     G --> H[Graft the best parts]
     H --> I[Verify]
 ```
