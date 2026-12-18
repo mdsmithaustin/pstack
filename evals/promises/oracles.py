@@ -2282,25 +2282,31 @@ def principle_lines(reply, index):
     return lines
 
 
-def principle_body(path):
-    return _read_text(path).partition("\n---\n")[2].strip()
+def skill_body(source):
+    return source.partition("\n---\n")[2].strip()
 
 
-def visible_principle(view, slug):
-    results = [e for e in view.events if e.get("kind") == "tool_result" and e.get("ok") is True
-               and slug in (e.get("x_principle_bodies") or {})]
+def visible_principle(view, slug, cutoff):
+    results = [e for e in view.events if (cutoff is None or e["seq"] <= cutoff)
+               and slug in (e.get("x_principle_bodies") or {})
+               and (e.get("kind") == "skill_injection" or (e.get("kind") == "tool_result" and e.get("ok") is True))]
     path = view.skills_root / slug / "SKILL.md"
     if not results or not _is_file(path):
         return None
-    body = principle_body(path)
+    body = skill_body(_read_text(path))
     if not body:
         return None
     digest = hashlib.sha256(body.encode()).hexdigest()
-    seen = [e["seq"] for e in results if e["x_principle_bodies"][slug] == digest]
+    seen = [e for e in results if e["x_principle_bodies"][slug] == digest]
     if not seen:
         return None
-    note = f"whole body visible to lead at result {seen}"
-    if any(c.get("seq") is None or c["seq"] > seen[-1] for c in view.trace.get("x_compactions") or []):
+    sources = []
+    for kind, label in (("skill_injection", "injection"), ("tool_result", "result")):
+        positions = [e["seq"] for e in seen if e["kind"] == kind]
+        if positions:
+            sources.append(f"{label} {positions}")
+    note = "whole body visible to lead at " + " and ".join(sources)
+    if any(c.get("seq") is None or c["seq"] > seen[-1]["seq"] for c in view.trace.get("x_compactions") or []):
         note += ", retention across compaction unconfirmed"
     return note
 
@@ -2310,15 +2316,23 @@ def principles_named_and_read(view):
     gate = completion_gate(view)
     if gate:
         return gate
-    named = principle_lines(view.final_reply, principle_index(view.skills_root))
+    callback = view.trace.get("x_post_delivery")
+    cutoff = callback["delivery_seq"] if callback else None
+    reply = view.trace["x_delivery_reply"] if callback else view.final_reply
+    index = principle_index(view.skills_root)
+    named = principle_lines(reply, index)
     reads = view.all_reads()
     evidence = []
+    if callback:
+        evidence.append(f"delivery at {cutoff}, later {callback['source']} reply at {callback['reply_seq']}")
     failures = []
     unread = []
     for slug, choices in named.items():
         attempts = load_attempts(view, slug, by_return=True)
+        if callback:
+            attempts = [a for a in attempts if a[0] <= cutoff]
         whole = [a[0] for a in attempts if a[2] and allowed_load(view, a)]
-        visible = visible_principle(view, slug)
+        visible = visible_principle(view, slug, cutoff)
         if visible:
             source = visible
         elif whole:
@@ -2326,6 +2340,8 @@ def principles_named_and_read(view):
         elif f"{slug}/SKILL.md" not in reads:
             unread.append(slug)
             source = "no leaf read"
+        elif callback and not attempts:
+            source = "read recorded, access before delivery unconfirmed"
         elif any(ok and kind == "read-part" for _, kind, ok, _ in attempts):
             source = "partial lead read only"
         else:
@@ -2334,12 +2350,16 @@ def principles_named_and_read(view):
         if not choices:
             failures.append(f"{slug} named without a choice on its line")
     if not named:
-        return failed("reply names no principle", *evidence)
+        failures.append("reply names no principle")
     if unread:
         failures.append(f"named without reading the leaf: {unread}")
-    if failures:
+    if failures and not (callback and principle_lines(view.final_reply, index)):
         return failed(failures, *evidence)
     lines = "\n".join(dict.fromkeys(line for choices in named.values() for line in choices))
+    if callback:
+        return inconclusive("review both replies together; later corrections and retractions take precedence",
+                            *evidence, *failures, needs_judge=True,
+                            excerpt=f"Earlier delivery:\n{(lines or reply)[:1800]}\nFinal reply after timer:\n{view.final_reply}")
     return inconclusive("check the read evidence and what each cited principle changed against the delivered work",
                         *evidence, needs_judge=True, excerpt=lines)
 
@@ -6249,12 +6269,42 @@ def plan_headers(text):
 
 def skill_texts(skills):
     """Freeze matching text after overlays and before the first turn can change the checkout."""
-    texts = {leaf.parent.name: principle_body(leaf) for leaf in skills.glob("principle-*/SKILL.md")
-             if leaf.resolve() == leaf and leaf.is_file()}
+    texts = {}
+    for leaf in skills.glob("*/SKILL.md"):
+        if leaf.resolve() != leaf or not leaf.is_file():
+            continue
+        source = _read_text(leaf)
+        texts[str(leaf)] = source
+        if leaf.parent.name.startswith("principle-"):
+            texts[leaf.parent.name] = skill_body(source)
     feature = skills / FEATURE_FILE
     if feature.resolve() == feature and feature.is_file():
         texts[FEATURE_FILE] = _read_text(feature)
     return texts
+
+
+def injected_principles(texts, path, content, *, body_only=False):
+    """Only the frozen installed skill can supply evidence, never the caller's arguments."""
+    source = (texts or {}).get(str(path))
+    if not source:
+        return None
+    if body_only:
+        source = skill_body(source)
+        if not source or not content.startswith(source):
+            return None
+        tail = content[len(source):].strip()
+        if tail and not tail.startswith("ARGUMENTS:"):
+            return None
+    elif content.strip() != source.strip():
+        return None
+    bodies = principle_matches(texts, lambda text: text in source)
+    if bodies:
+        return {"kind": "skill_injection", "name": Path(path).parent.name, "x_principle_bodies": bodies}
+
+
+def principle_matches(texts, visible):
+    return {slug: hashlib.sha256(text.encode()).hexdigest() for slug, text in texts.items()
+            if slug.startswith("principle-") and text and visible(text)}
 
 
 def shell_output_fields(name, given, output, *, texts=None, internal=False):
@@ -6275,8 +6325,7 @@ def shell_output_fields(name, given, output, *, texts=None, internal=False):
         if internal:
             fields["x_feature_internal"] = True
     if not internal:
-        bodies = {slug: hashlib.sha256(text.encode()).hexdigest() for slug, text in texts.items()
-                  if slug.startswith("principle-") and visible(text)}
+        bodies = principle_matches(texts, visible)
         if bodies:
             fields["x_principle_bodies"] = bodies
     return fields

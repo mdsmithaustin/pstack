@@ -10,7 +10,7 @@ from pathlib import Path
 
 import live
 import plan_receipts
-from oracles import CONFIRMED_PLAN, SHELL_TOOLS, expand_brace_lists, role_line_fields, shell_output_fields
+from oracles import CONFIRMED_PLAN, SHELL_TOOLS, expand_brace_lists, injected_principles, role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -525,8 +525,12 @@ def harvest_rollout(data, prompts=None, matcher=None, *, texts=None):
                 hit = SKILL_INJECTION.match(text)
                 if payload.get("role") == "developer" and listed is None and AVAILABLE_SKILLS in text:
                     listed = live.listed_skills(LISTING_END.split(text.split(AVAILABLE_SKILLS, 1)[1], 1)[0])
-                if payload.get("role") == "user" and hit:
-                    injected.append({"name": hit.group(1), "path": hit.group(2), "turn": turn if prompts is not None else None})
+                if payload.get("role") == "user" and hit and not any(text.strip() == p.strip() for p in prompts or []):
+                    skill, path = hit.groups()
+                    injected.append({"name": skill, "path": path, "turn": turn if prompts is not None else None})
+                    if prompts and Path(path).parent.name == skill and text.endswith("</skill>"):
+                        if injection := injected_principles(texts, path, text[hit.end():-len("</skill>")]):
+                            add(injection)
                 if payload.get("role") == "user" and upcoming and text.strip() == upcoming[0][1].strip():
                     turn = upcoming.pop(0)[0]
                     add({"kind": "user", "text": text})
