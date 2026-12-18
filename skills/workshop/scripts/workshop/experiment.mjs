@@ -184,7 +184,7 @@ export function compileExperiment(exp, questions) {
     const values = Object.assign(Object.create(null), initial, state, answers, {
       writes: rows.filter((e) => e.allowed).length,
       denied: rows.filter((e) => !e.allowed && !e.unresolved).length,
-      finalState: rows.at(-1).to,
+      finalState: rows.at(-1)?.to ?? '',
     })
     for (const [k, fn] of derived) values[k] = fn(values)
     return {

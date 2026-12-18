@@ -2,23 +2,27 @@
 
 Run the packaged workshop on the operator's host. It needs Node 22 or later and npm to prepare the pinned editor and renderer on first use. Keep the session in a private directory alongside the task artifacts. Only its `site` folder is for the browser. Use sanitized examples. Sent feedback includes the current view and local choices.
 
-Read `<installed skills root>/workshop/scripts/workshop/example.json` for the input shape. Write a design file for this request. Put the original problem in the brief. Use questions for choices and reasons, edges and cases for consequences. A condition like `Q1=0` means the first option of Q1. Set each `answer` to the option to simulate. The workshop marks it proposed until the operator picks a result. Leave `picked` and saved checks to the workshop. Preserve every case with a `probe` when revising the design. Select the first view with `focus`.
+Start with `{"brief":"…","design":{"title":"…"}}`. Keep the original request and current wording. Use the sticky board for ideas or objections and the brief editor for changes. An artifact or interview can be added later.
 
-Alongside `brief` and `design`, supply `context` when there is prior work. Give it a `goal` and lists of `facts`, `constraints`, `decisions` with reasons, and `openQuestions`. Name an `acceptedRevision` only when the operator already accepted it. Distinguish a test case from a fixed requirement. Include only information appropriate to share with the selected listener.
+For visual grilling, finish the Grilling round first. Copy it into `design` with `"focus":"Interview"` and `"questions":[{"id":"Q1","prompt":"…","options":["…","…"],"recommendation":"…","why":"…"}]`. Keep the original order and exact wording. Omit `options` for a single confirmation. Add `situation` for an example, `reference` for a source, or `compare` for an authored interaction. A scoped `Q1: yes` selects the recommendation.
+
+Only for replay, see `<installed skills root>/workshop/scripts/workshop/example.json`. Model consequences with edges and cases. A condition like `Q1=0` means the first option of Q1. An `answer` is a simulation default. Leave `picked` and saved checks to Workshop. Preserve cases with a `probe` when revising the design.
+
+Alongside `brief` and `design`, supply `context` when there is prior work. Give it a `goal` and lists of `facts`, `constraints`, `decisions` with reasons, and `openQuestions`. Include `delegated` choices, `endpoint` and `caller` when returning to another playbook. Name an `acceptedRevision` only when the operator already accepted it. Distinguish a test case from a fixed requirement. Include only information appropriate to share with the selected listener.
 
 Use `Interview` for Decisions, `Map` for transitions, `flow` for role play, `Permissions` for access, `Records` for messages or `arch` for a call comparison. For an interactive screen or contract, create an experiment and focus its ID. In Decisions the workshop finds a short path to a difference in state, permission or event. For a choice that depends on inputs such as time, set the question's `compare` to the ID of an experiment that uses the question. For experiments or sequences, read [the design format](workshop-design.md).
 
 For a sequence, pair each reply with its request. Show who waits, what can proceed independently and where control returns. Expand nested work when it affects the decision. Try a failure that distinguishes the alternatives. Label simulations and record what needs verification in the real system.
 
-In Decisions, show the situation and the tradeoff before the answer cards. Use a visual that explains the consequence, such as who has access or when an offer expires. The operator can select **Other** and enter an answer or an open question. It follows the same review path as the cards. **Next question** follows the active choices. **Review answers** lets the operator change them before **Send answers** updates the proposal. For a step-by-step replay, use **All tools** and **Replay saved scenario**.
+For an interactive interview use `--illustrate` with the live listener. It reads the settled question text and separately models what the person sees and can try under each answer. Check that the same request exposes the decision before its outcome. If the person cannot tell which option they would choose and why, revise the illustration alone. The operator can select **Other** and enter an answer or an open question. It follows the same review path as the cards. **Next question** follows the active choices. **Review answers** lets the operator change them before **Send answers** updates the proposal. For a step-by-step replay, use **All tools** and **Replay saved scenario**.
 
-Use **Visual** to step through a round with a progress count. Switch to **Text** to see the whole round and answer in any order. In Conversation, send one or more answers, one per line. Give the question ID and a letter such as `Q2: B`, or the ID and exact option. Use `Q2: Other — Allow a short undo window. How long?` for a custom answer. When returning to the lead’s chat, check the saved answers first. Carry decisions made in chat into the working spec and workshop before resuming.
+Use **Visual** to step through a round with a progress count. Switch to **Text** to see the whole round and answer in any order. In Conversation, send one or more answers, one per line. Give the question ID and a letter such as `Q2: B`, or the ID and exact option. Use `Q2: Other — Allow a short undo window. How long?` for a custom answer. When returning to the lead’s chat, check the saved answers first. Carry decisions made in chat into the brief and workshop before resuming.
 
 Use **Explore scenarios** to revisit an example, see which decision it illustrates and compare the alternatives. Changing inputs leaves the answer alone. Save a distinguishing result from Decisions after choosing an answer. Reusable definitions are under **Advanced**. Generated scenarios stay with their questions.
 
 ## Idea lab
 
-Start from the decision in question. Choose the smallest exercise that will expose a difference. In conversation, ask the same question with a concrete example. In a visual workshop, **Idea lab** builds the available exercises from the decision, active rules, traces and comparison inputs.
+Brainstorm freely with sticky notes before a decision exists. For a modeled decision, start from its example. Choose the smallest exercise that will expose a difference. In conversation, ask the same question with a concrete example. In a visual workshop, **Idea lab** builds the available exercises from the decision, active rules, traces and comparison inputs.
 
 - **Through their eyes** follows a person or service across paths. Distinguish acting, appearing in an outcome and actually receiving a message. Ask who is missing.
 - **Flip a choice** shows the first step that changes in each affected trace and the questions that open or close. Try to preserve the benefit while addressing the cost.
@@ -43,7 +47,7 @@ Resolve `alignment-workshop` with steps 1 and 2 of the harness adapter in the la
 Use the launching harness for the listener. For a different provider configured in fx, hermes or pi, stay in that harness. Otherwise use the selected provider's CLI (`claude-code` for Claude, `codex` or `grok`). Pass the resolved model and effort when known. Name any setting left to the CLI default. For `fx`, `hermes` and `pi`, also pass `--provider NAME` and always supply the model. Omit the provider flag for the other harnesses. If you cannot identify a required value or reach the selected CLI, say so before proceeding.
 
 ```sh
-node "<installed skills root>/workshop/scripts/workshop.mjs" open DIR design.json --harness NAME --model ID --effort LEVEL
+node "<installed skills root>/workshop/scripts/workshop.mjs" open DIR design.json --illustrate --harness NAME --model ID --effort LEVEL
 ```
 
 Share the returned URL and listener route immediately. Lead the interview yourself. The local listener stays available after your turn. For feedback that needs judgment it starts a fresh CLI call with the workshop context. After a completed round it applies the same grilling reference to the submitted choices and examples. It cannot resume this conversation or record agreement. If a sandbox blocks the CLI, run the same command on the host with permission or offer manual review.
@@ -92,7 +96,7 @@ node "$W" open "$DIR" design.json --figma "Q1=$SHOP_LINK" --figma "Q2=$DETAIL_LI
 
 Use Design links with a numeric node ID, such as `?node-id=1-1570`. A shared frame is fetched once per check. The host adapter uses the installed Codex CLI's authenticated official Figma remote, independently of the workshop responder. It starts an ephemeral app-server thread and calls MCP tools directly. It never starts a model turn. A different harness can run the same commands on a host with that connector. Elsewhere, use the portable handoff, the host's approved tools or local captures.
 
-For an existing workshop, pause the listener and settle outstanding feedback and proposals. Use `node "$W" sync "$DIR" --figma "Q2=$DETAIL_LINK"` to attach or replace the link for Q2. Review that proposal. The new binding becomes active on keep. Use `node "$W" sync "$DIR"` to check all previously linked decisions. Resume with the same harness route. In an active interview **Check Figma** sends a request through the workshop listener. In manual mode process the request with `next`.
+For an existing workshop, pause the listener and settle outstanding feedback and proposals. For a new source, use `revise DIR response.json` with the current key to append at `/sources/-` with a fresh S ID and no snapshot. Once kept, use `sync` with that ID or `refresh` with the new key for local captures. For an existing decision use `node "$W" sync "$DIR" --figma "Q2=$DETAIL_LINK"` to attach or replace its link. Review that proposal. The new binding becomes active on keep. Use `node "$W" sync "$DIR"` to check all previously linked decisions. Resume with the same harness route. In an active interview **Check Figma** sends a request through the workshop listener. In manual mode process the request with `next`.
 
 To monitor during a live walkthrough, append `--watch-figma 300` to a listener launch. The allowed interval is 60 to 3600 seconds. Each cycle starts a Figma session when supported and requests metadata, an inline screenshot and up to three additional reads per distinct frame. Allow for network latency and plan limits. The listener skips checks during more urgent feedback, proposals or follow-up review. On failure the last good capture stays available and automatic checks pause. Check access and retry manually. Use `pause`, then resume without the watch flag to end monitoring. Without the flag only explicit checks contact Figma after intake.
 
@@ -100,7 +104,7 @@ A change in rendered PNG bytes, layer metadata, component mappings, variable def
 
 ## Refresh and transfer a decision
 
-When live reads are unavailable prepare authorized [local captures](workshop-design.md#reference-for-a-decision). For local evidence introduced mid-interview, add the source reference first through the regular proposal workflow.
+When live reads are unavailable prepare authorized [local captures](workshop-design.md#reference-for-a-decision).
 
 1. Record the current listener route. Use `pause DIR` for manual control. Check `status DIR` and resolve pending feedback and proposals with the operator.
 2. For changed evidence, write `{"key":"current status key","captures":[...]}` in the private folder containing the new PNGs. Run `refresh DIR captures.json`. Include all current evidence for the affected frames. Omitting an earlier fact or evidence record removes it in the proposal. Local file refresh is manual.

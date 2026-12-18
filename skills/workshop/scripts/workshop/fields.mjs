@@ -1,13 +1,18 @@
 import { z } from 'zod/v4'
 
-const question = z.string().regex(/^Q[1-9]\d*$/)
+export const target = z.string().regex(/^(?:Brief|[QS][1-9]\d*)$/)
 const text = z.string().trim().min(1).max(800)
 export const sticky = z.strictObject({
   id: z.uuid(),
-  question,
+  question: target,
   text,
   group: z.string().trim().min(1).max(50),
   quote: text.optional(),
+  revision: z.int().positive().optional(),
+  shareWithFigJam: z.boolean().optional(),
+  artifact: z.string().max(100).optional(),
+  inputs: z.record(z.string(), z.number()).optional(),
+  sourceRevision: z.string().max(100).optional(),
   source: z.enum(['Workshop', 'FigJam']),
   origin: z
     .string()
@@ -22,7 +27,7 @@ export const notebook = z
 
 const sentence = z.string().trim().max(800)
 export const outcome = z.strictObject({
-  question,
+  question: target,
   topic: sentence.min(1),
   origin: z
     .string()

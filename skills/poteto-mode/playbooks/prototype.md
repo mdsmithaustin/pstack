@@ -1,10 +1,8 @@
 ### Prototype
 
-When Alignment runs this, run $workshop even when no decision is named. Return the interactive workshop to Alignment and update it throughout the interview. Nothing below this paragraph applies to Alignment.
-
 **You own the design decision, not the code.** The prototype is a throwaway instrument.
 
-When any other playbook's step runs this, return the alternatives, evidence, recommendation and throwaway artifact to that playbook. If there is no decision to test, return that finding. Leave the next task to the caller.
+When another playbook's step runs this, return the alternatives, evidence, recommendation and throwaway artifact to that playbook. If there is no decision to test, return that finding. Leave the next task to the caller.
 
 The one playbook where the Laziness Protocol's "smallest change" and the verification bar invert. Speed over polish, code quality does not matter, no planning. The rigor is in picking the right design cheaply. Propose variations the user didn't ask for, throw an approach away and try another.
 

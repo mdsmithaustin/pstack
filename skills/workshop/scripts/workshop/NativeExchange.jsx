@@ -492,9 +492,9 @@ export function NativeExchange(props) {
                 {open.length} team {open.length === 1 ? 'note' : 'notes'}
               </button>
             )}
-            <button className="quiet" onClick={compare}>
+            {q.options && <button className="quiet" onClick={compare}>
               {local ? 'Finish in Grill →' : 'Test outcomes →'}
-            </button>
+            </button>}
           </div>
         </div>
         <h3>{q.prompt}</h3>
@@ -675,7 +675,7 @@ function Target({
   function stageReturn(text, token) {
     try {
       const next = spliceSection(brief, range, text)
-      if (next.length > 12000)
+      if (next.length > 250000)
         throw Error('This would exceed the brief limit. Shorten the returned text first.')
       bookmark(null)
       stage(next, token, sectionId, comparison.url)
@@ -699,6 +699,7 @@ function Target({
     : notes.some(
         (n) =>
           n.question === question.id &&
+          n.shareWithFigJam !== false &&
           n.disposition !== 'Addressed' &&
           !link?.sent?.includes(n.id) &&
           !remote?.cards.some((c) => c.text === n.text) &&
@@ -1019,7 +1020,7 @@ function Target({
               ? 'Review the exact wording before updating the linked document.'
               : spec
                 ? 'The team can edit the copy. Your original stays intact.'
-                : 'Only new notes from this question will be added.'}
+                : 'Only new notes selected for FigJam will be added.'}
           </p>
           {copy && (
             <p>

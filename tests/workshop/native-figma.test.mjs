@@ -288,6 +288,16 @@ test('FigJam checks new notes on append and leaves excluded notes local', async 
   assert.deepEqual(calls, ['create', 'read'])
 })
 
+test('a brief can send selected ideas to FigJam before any question exists', async (t) => {
+  const { state, run, save, calls } = fixture(t)
+  state.base.questions = []
+  state.notes.forEach((n, i) => Object.assign(n, { question: 'Brief', shareWithFigJam: i === 1 }))
+  save()
+  const { preview } = await run('preview', { question: 'Brief' }, 'jam')
+  assert.deepEqual(preview.body.items.map((n) => n.text), [state.notes[1].text])
+  assert.deepEqual(calls, [])
+})
+
 const standalone = board.replace('/board/', '/spec/')
 
 function directEdit(nodes, change = (s) => s) {

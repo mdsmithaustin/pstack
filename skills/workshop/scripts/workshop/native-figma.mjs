@@ -1,3 +1,4 @@
+import { subject } from './subjects.mjs'
 import fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { checkSpec, checkFigJam } from './figma-content.mjs'
@@ -160,6 +161,7 @@ function outgoing(state, kind, q, link, selected) {
     .filter(
       (n) =>
         n.question === q.id &&
+        n.shareWithFigJam !== false &&
         n.disposition !== 'Addressed' &&
         !link?.sent?.includes(n.id) &&
         !(link && n.origin?.split('?')[0] === link.url.split('?')[0]) &&
@@ -191,12 +193,12 @@ function store(file, value) {
 }
 export async function exchange(dir, request, connect = connectFigma) {
   const { kind, question, action, url, token, key } = request
-  if (!['spec', 'jam'].includes(kind) || typeof question !== 'string' || !/^Q[1-9]\d*$/.test(question))
+  if (!['spec', 'jam'].includes(kind) || typeof question !== 'string' || !/^(?:Brief|[QS][1-9]\d*)$/.test(question))
     throw Error('Unknown exchange.')
   const scope = scopeOf(kind, question)
   const file = dir + '/native-' + scope + '.json'
   const state = read(dir + '/state.json')
-  const q = state.base.questions.find((x) => x.id === question)
+  const q = subject(state.base, question)
   if (!q || state.ended) throw Error('Choose a saved question in an active session.')
   const link = fs.existsSync(file) ? read(file) : null
   if (

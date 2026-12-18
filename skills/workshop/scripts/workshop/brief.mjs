@@ -1,22 +1,23 @@
-import { notebook } from './fields.mjs'
+import { notebook, target } from './fields.mjs'
 export { notebook, sticky } from './fields.mjs'
+import { locate } from './sections.mjs'
 import { scopedDecisions } from './focused.mjs'
 import { z } from 'zod/v4'
-import { choice, ready, replay, probeSummary, revisionLabel } from './model.mjs'
+import { choice, subject, ready, reopen, replay, probeSummary, revisionLabel } from './model.mjs'
 import { changedCheck, result } from './compare.mjs'
 
 const question = z.string().regex(/^Q[1-9]\d*$/)
 export const prose = z
   .string()
-  .max(12000)
+  .max(250000)
   .refine((s) => !!s.trim(), 'Write a brief first.')
 const text = z.string().trim().min(1).max(800)
 export const briefEdit = z.strictObject({
   before: z.string().min(1).max(3000),
   after: z.string().max(3000),
-  question,
+  question: target,
   reason: text,
-  basis: z.string().min(1).max(100).optional(),
+  basis: z.string().min(1).max(1000).optional(),
 })
 
 export const links = z.array(
@@ -44,7 +45,7 @@ export function replacement(brief, edit, model) {
     i < 0 ||
     brief.lastIndexOf(edit.before) !== i ||
     edit.before === edit.after ||
-    !model.questions.some((q) => q.id === edit.question)
+    !subject(model, edit.question)
   )
     throw Error('Choose one unique passage in the current brief and a current question.')
   return prose.parse(brief.slice(0, i) + edit.after + brief.slice(i + edit.before.length))
@@ -56,30 +57,51 @@ export function nextBrief(state, body) {
   if (
     notes.some(
       (n) =>
-        !state.base.questions.some((q) => q.id === n.question) &&
+        !subject(state.base, n.question) &&
         !state.notes?.some((old) => old.id === n.id && old.question === n.question),
     )
   )
-    throw Error('A note needs a question in this workshop.')
-  const changed = state.brief !== brief
+    throw Error('The note target is missing. Choose the brief or a current source or decision.')
+  const previous = state.brief
+  const changed = previous !== brief
   if (changed && state.draft) throw Error('Keep or discard the proposal before saving new wording.')
-  state.notes = notes
+  if (state.notes?.some((n) => !notes.some((next) => n.id === next.id)))
+    throw Error('Keep prior notes. Mark a resolved concern as addressed.')
+  state.notes = notes.map((note) => {
+    const previous = state.notes?.find((n) => n.id === note.id)
+    if (previous) {
+      for (const key of ['text', 'question', 'quote', 'origin', 'source', 'revision', 'artifact', 'sourceRevision'])
+        if (previous[key] !== note[key]) throw Error('Keep the original note and add a correction separately.')
+      if (JSON.stringify(previous.inputs) !== JSON.stringify(note.inputs)) throw Error('Keep the original inputs.')
+      return note
+    }
+    const ref = subject(state.base, note.question)?.reference
+    return { ...note, revision: state.n, ...(ref && { sourceRevision: ref.revision }) }
+  })
   if (!changed) return
   state.originalBrief ??= state.brief
   state.brief = brief
   state.wording = state.wording?.filter((w) => brief.includes(w.passage))
   state.n++
-  invalidate(state.base)
-  for (const poll of state.polls || []) poll.stale = true
+  invalidatePolls(state, invalidate(state.base, previous, brief))
   delete state.grill
   delete state.followUp
   delete state.carryAnswers
 }
 
-// An edit outside a pinned sentence can still change the rule. Keep prior
-// selections visible as suggestions until the operator checks them again.
-export function invalidate(model) {
-  for (const q of model.questions) delete q.picked
+// Only explicitly scoped decisions can survive changes elsewhere in a brief.
+export function invalidate(model, before, after) {
+  const changed = new Set()
+  for (const q of model.questions) {
+    const prior = q.section && locate(before, q.section)
+    const next = q.section && locate(after, q.section)
+    if (!prior || !next || prior.text !== next.text) changed.add(q.id)
+  }
+  return reopen(model, changed)
+}
+
+export function invalidatePolls(state, changed) {
+  for (const poll of state.polls || []) if (changed.has(poll.card.id)) poll.stale = true
 }
 
 export function finalBrief(state) {
@@ -144,6 +166,14 @@ export function finalBrief(state) {
       ].filter(Boolean),
     )
   }
+  if (context?.endpoint) lines.push('Stop at · ' + context.endpoint)
+  section('Delegated choices', (context?.delegated || []).map(bullet))
+  section('Design sources', (m.sources || []).map(({id, prompt, reference: ref, passage}) =>
+    bullet([id, prompt, ref.label, ref.revision, ref.url, passage, ...(ref.snapshot?.facts || [])].filter(Boolean).join(' · '))))
+  const anchor = (a) => [a.artifact, a.inputs && JSON.stringify(a.inputs), a.sourceRevision,
+    a.revision && 'v' + a.revision].filter(Boolean).join(' · ')
+  section('Notes for review', notes.filter((a) => a.disposition === 'Addressed' || a.disposition === 'Idea')
+    .map((a) => bullet([a.disposition, a.question, a.text, a.quote, anchor(a), a.origin].filter(Boolean).join(' · '))))
   if (context?.goal) lines.push('Goal · ' + context.goal)
   for (const [key, title] of [
     ['facts', 'Established facts'],
@@ -220,7 +250,7 @@ export function finalBrief(state) {
       .filter((a) => ['Objection', 'Question'].includes(a.disposition))
       .map((a) =>
         bullet(
-          a.disposition + ' · ' + a.question + ' · ' + a.text + (a.origin ? ' · <' + a.origin + '>' : ''),
+          [a.disposition, a.question, a.text, a.quote, anchor(a)].filter(Boolean).join(' · ') + (a.origin ? ' · <' + a.origin + '>' : ''),
         ),
       ),
     ...(!state.draft && followUp?.summary ? [bullet(followUp.summary)] : []),

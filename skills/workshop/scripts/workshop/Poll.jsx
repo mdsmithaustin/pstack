@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { active, choice, revisionLabel } from './model.mjs'
+import { active, choice, prerequisites, revisionLabel } from './model.mjs'
 
 const esc = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 function ballot(poll, seat) {
@@ -74,15 +74,7 @@ export function Poll({ context, q, inputs, advance, streaming }) {
     (item) =>
       !item.picked &&
       item !== q &&
-      (!item.when ||
-        item.when
-          .split('&')
-          .every((term) =>
-            qs.some((prior) => prior.id === term.split('=')[0] && prior !== q && prior.picked),
-          )) &&
-      (!item.resolves ||
-        (item.resolves.id !== q.id &&
-          qs.some((parent) => parent.id === item.resolves.id && parent.picked))) &&
+      prerequisites(item).every((id) => qs.some((prior) => prior.id === id && prior !== q && prior.picked)) &&
       !others.some((t) => t.card.id === item.id),
   )
   const send = (e, action, response) => {
@@ -90,7 +82,7 @@ export function Poll({ context, q, inputs, advance, streaming }) {
     const data = { command: 'poll', action, key: revision, question: q.id, poll: poll?.id, response }
     if (action === 'start')
       Object.assign(data, {
-        example: m.cases[example].title,
+        example: m.cases[example]?.title,
         inputs,
         earlier: earlier.map(({ id, answer, other }) => ({ id, answer, other })),
       })

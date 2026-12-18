@@ -25,6 +25,8 @@ export const grounding = z.strictObject({
         .refine((p) => !!(p.current || p.hypothesis)),
     )
     .optional(),
+  delegated: notes,
+  endpoint: name.optional(),
   facts: notes,
   constraints: notes,
   decisions: notes,
@@ -70,10 +72,19 @@ const question = z.strictObject({
   action: name,
   options: z.array(outcome).min(2).max(4),
 })
+const conversational = z.strictObject({
+  prompt: text.max(1000),
+  recommendation: text.max(1000),
+  why: text.max(1000),
+  situation: text.max(1000).optional(),
+  options: z.array(text.max(1000)).min(1).max(4).optional(),
+  resolves: name.optional(),
+  dependsOn: z.array(name).default([]),
+})
 const result = z.discriminatedUnion('kind', [
   review,
   verification,
-  z.strictObject({ kind: z.literal('ask'), repairs, questions: z.array(question).min(1) }),
+  z.strictObject({ kind: z.literal('ask'), repairs, questions: z.array(z.union([question, conversational])).min(1) }),
 ])
 const key = (edge) => json([edge.from, edge.actor, edge.action])
 
@@ -109,7 +120,7 @@ export function interviewInput(model) {
         scenario: q.situation,
         reference: q.reference,
       })),
-    states: [...reachable(model, edges).keys()],
+    states: model.start ? [...reachable(model, edges).keys()] : [],
     comparisons: qs
       .filter((q) => q.compare && !q.other)
       .map((q) => {
@@ -120,7 +131,7 @@ export function interviewInput(model) {
           situation: exp.hint,
           inputs,
           ...(exp.scenario && { sample: exp.scenario.samples[inputs.sample].label }),
-          selectedOutput: outputsFor(model, q, caseFor(model, q, model.cases[0]).steps, inputs)[q.answer],
+          selectedOutput: outputsFor(model, q, caseFor(model, q, model.cases[0])?.steps ?? [], inputs)[q.answer],
         }
       }),
     rules: edges,
@@ -137,7 +148,7 @@ export function interviewInput(model) {
 }
 
 export function beginReview(model) {
-  if (!active(model).qs.every((q) => q.picked)) return
+  if (!model.questions.length || !active(model).qs.every((q) => q.picked)) return
   const changed = model.cases.filter(
     (c) => c.probe && ['Changed', 'Alternatives changed'].includes(changedCheck(model, c)),
   )
@@ -272,9 +283,12 @@ export function continueInterview(model, raw) {
     }
     const prompt = normalized(r.prompt)
     if (!prompt || prompts.has(prompt)) fail('repeated question.')
-    if (!distinct(r.options.map((o) => o.label)) || !distinct(r.options.map((o) => o.to + ' ' + o.event)))
+    if ('recommendation' in r) {
+      if (!distinct(r.options ?? [r.recommendation]) || (r.options && !r.options.includes(r.recommendation)))
+        fail('include the exact recommendation once and use distinct alternatives.')
+    } else if (!distinct(r.options.map((o) => o.label)) || !distinct(r.options.map((o) => o.to + ' ' + o.event)))
       fail('indistinguishable options.')
-    const path = paths.get(r.from)
+    const path = r.recommendation ? [] : paths.get(r.from)
     if (!path) fail('starting state is unreachable before this round.')
     const source = r.resolves && picks.get(r.resolves)
     const blocked =
@@ -285,27 +299,36 @@ export function continueInterview(model, raw) {
       model.edges.some(
         (e) => key(e) === key(r) && e.when.split('&').some((term) => term.startsWith(source.id + '=')),
       )
-    if (commands.has(key(r)) && !blocked) fail('the action already occurs in a rule or example.')
-    if (r.resolves && !source?.other) fail('unknown custom answer.')
+    if (!r.recommendation && commands.has(key(r)) && !blocked) fail('the action already occurs in a rule or example.')
+    if (r.resolves && (!source?.picked || !source.other)) fail('unknown custom answer.')
     const depends = new Set(r.dependsOn)
     for (const edge of path)
       if (edge.when) for (const term of edge.when.split('&')) depends.add(term.split('=')[0])
-    const when = [...depends]
-      .map((id) => {
-        const parent = picks.get(id)
-        if (!parent || parent.other) fail('prerequisites must be earlier numbered choices.')
-        return id + '=' + parent.answer
-      })
-      .join('&')
+    const conditions = [], requiresOther = []
+    for (const id of depends) {
+      const parent = picks.get(id)
+      if (!parent?.picked) fail('prerequisites must be earlier answers.')
+      if (!parent.other) conditions.push(id + '=' + parent.answer)
+      else if (parent !== source) requiresOther.push({ id, other: parent.other })
+    }
+    const gates = {
+      when: conditions.join('&'),
+      ...(requiresOther.length && { requiresOther }),
+      ...(source && { resolves: { id: source.id, other: source.other } }),
+    }
     while (existing.has('Q' + n)) n++
     const id = 'Q' + n++
     ids.push(id)
     prompts.add(prompt)
+    if (r.recommendation) {
+      const { dependsOn, resolves, ...item } = r
+      next.questions.push({ ...item, id, ...gates })
+      continue
+    }
     commands.add(key(r))
     next.questions.push({
       id,
-      when,
-      ...(source && { resolves: { id: source.id, other: source.other } }),
+      ...gates,
       prompt: r.prompt,
       why: r.why,
       situation: r.situation,

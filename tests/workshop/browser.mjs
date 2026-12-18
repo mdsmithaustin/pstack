@@ -139,7 +139,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       const explained = respond('reply', item.key, [], 'Failure is unresolved.')
       assert.equal(explained.key, kept.key)
       await p.locator('#chatLog').getByText('Failure is unresolved.', { exact: false }).first().waitFor()
-      await p.getByText(/Your agent is not listening/).waitFor()
+      await p.getByText(/No active listener/).waitFor()
       const exchange = next('exchange')
       await send('Please rename Retry to Resend')
       const packet = run + '/request.json'
@@ -188,6 +188,17 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       assert.equal(call('open', ...flags).listener.pid, listener.pid)
       assert.throws(() => call('open', '--harness', 'codex', '--model', 'different'), /switching routes/)
       assert.equal(fs.existsSync(calls), false)
+      const warning = p.locator('#presenceBanner')
+      await warning.waitFor({ state: 'hidden' })
+      // Watch a complete poll renewal, including warnings shorter than a screenshot interval.
+      await warning.evaluate((banner) => {
+        window.warnings = 0
+        new MutationObserver(() => {
+          if (!banner.hidden) window.warnings++
+        }).observe(banner, { attributes: true, attributeFilter: ['hidden'] })
+      })
+      await p.waitForTimeout(5600)
+      assert.equal(await p.evaluate(() => window.warnings), 0)
       await send('Change the title to Delivery choices')
       await f.getByRole('heading', { name: 'Delivery choices', level: 1 }).waitFor()
       await p
@@ -212,7 +223,10 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       assert.equal(requests[1].prior.at(-1).messages[0], 'Change the title to Delivery choices')
       assert.equal(requests[1].design.title, 'Delivery choices')
       assert.equal(call('pause').listener, null)
+      await warning.waitFor({ state: 'visible' })
+      assert.equal(await p.evaluate(() => window.warnings), 1)
       assert.ok(call('open', ...flags).listener)
+      await warning.waitFor({ state: 'hidden' })
       console.log('Detached interview, failure receipt and resume passed.')
       console.log('Long brief, listener status, stable design key, rejected and corrected exchange passed.')
     }

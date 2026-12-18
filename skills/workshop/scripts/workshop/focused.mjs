@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { outcome as result } from './fields.mjs'
 import { z } from 'zod/v4'
-import { choice, ready } from './model.mjs'
+import { choice, ready, subject } from './model.mjs'
 
 export const briefDigest = (value) => createHash('sha256').update(value).digest('hex')
 export const findings = z
@@ -16,18 +16,19 @@ export const findings = z
   .max(120)
 
 function basis(state, q) {
+  if (!q.options) return briefDigest(JSON.stringify([state.brief, q]))
   return briefDigest(JSON.stringify([state.brief, q.prompt, q.options, q.when, q.picked ? choice(q) : null]))
 }
 export function scopedDecisions(state) {
   const qs = ready(state.base)
   return (state.focused || []).map((record) => {
-    const q = qs.find((q) => q.id === record.question)
+    const q = record.question.startsWith('Q') ? qs.find((q) => q.id === record.question) : subject(state.base, record.question)
     return { ...record, stale: !q || record.fingerprint !== basis(state, q) }
   })
 }
 export function recordFinding(state, raw) {
   const data = result.parse(raw)
-  const q = ready(state.base).find((q) => q.id === data.question)
+  const q = data.question.startsWith('Q') ? ready(state.base).find((q) => q.id === data.question) : subject(state.base, data.question)
   if (!q || (!data.open && (!data.reason || !data.example)))
     throw Error('Choose an active question and give a reason and a testable example.')
   const previous = state.focused || []

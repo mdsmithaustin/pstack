@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod/v4'
-import { active, json, replay, choice } from './model.mjs'
+import { active, json, replay, choice, prerequisites } from './model.mjs'
 import { variants, firstDifference, outputsFor } from './compare.mjs'
 import { defaults } from './experiment.mjs'
 
@@ -23,7 +23,8 @@ function snapshot(model, id, example, inputs) {
   if (!q) throw Error('This question is inactive.')
   const exp = q.compare && model.experiments.find((e) => e.id === q.compare)
   const c = exp && model.cases.find((c) => c.title === example)
-  const steps = exp ? c?.steps : firstDifference(variants(model, q), q)
+  const steps = (exp ? c?.steps : firstDifference(variants(model, q), q)) ??
+    (q.recommendation && (!exp || !model.cases.length) ? [] : undefined)
   if (!steps) throw Error('Select an example with distinct outcomes first.')
   if (exp) {
     const vars = defaults(exp)
@@ -35,9 +36,13 @@ function snapshot(model, id, example, inputs) {
       throw Error('Check the example inputs.')
   }
   const trace = variants(model, q).map((m) => replay(m, steps))
-  const prior = qs.filter(
-    (p) => q.when.split('&').some((t) => t.startsWith(p.id + '=')) || q.resolves?.id === p.id,
-  )
+  const required = new Set(prerequisites(q))
+  const prior = []
+  for (const p of qs.slice(0, qs.indexOf(q)).reverse()) {
+    if (!required.has(p.id)) continue
+    prior.push([p.id, p.prompt, p.situation, p.section, p.reference, p.when, p.resolves, ...(p.requiresOther || []), choice(p)])
+    for (const id of prerequisites(p)) required.add(id)
+  }
   const card = {
     id,
     prompt: q.prompt,
@@ -46,7 +51,7 @@ function snapshot(model, id, example, inputs) {
     example: c?.title,
     inputs: exp ? inputs : undefined,
     steps,
-    outcomes: outputsFor(model, q, steps, inputs),
+    outcomes: exp || steps.length ? outputsFor(model, q, steps, inputs) : [],
     reference: q.reference && {
       label: q.reference.label,
       revision: q.reference.revision,
@@ -60,8 +65,10 @@ function snapshot(model, id, example, inputs) {
       card,
       q.when,
       q.resolves,
+      ...(q.requiresOther || []),
       q.reference,
-      prior.map((p) => [p.id, choice(p)]),
+      q.section,
+      prior,
       rules,
       exp,
       trace,

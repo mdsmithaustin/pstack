@@ -2,7 +2,7 @@ import React from 'react'
 import { StartingPoint } from './StartingPoint.jsx'
 import { FrameChange } from './FrameChange.jsx'
 import { Poll } from './Poll.jsx'
-import { ready, choice, active, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
+import { ready, choice, active, json, replay, edgeText, probeSummary, revisionLabel } from './model.mjs'
 import { variants, additionalChecks, firstDifference, experimentComparison, distinct, sweep, result } from './compare.mjs'
 import { defaults } from './experiment.mjs'
 import { caseFor } from './scenario.mjs'
@@ -10,7 +10,7 @@ import { Mark } from './Experiment.jsx'
 
 export const OpenProposal = React.createContext(null)
 
-function Reference({ source, context, id }) {
+export function Reference({ source, context, id }) {
   const { figma, queue, round } = context
   const [submitted, setSubmitted] = React.useState()
   const before = figma?.previous[id]?.snapshot
@@ -116,6 +116,31 @@ function Reference({ source, context, id }) {
   )
 }
 
+function Screen({ screen, id, changed }) {
+  const moment = changed ? screen.changed : screen
+  const [action, tryAction] = React.useState(null)
+  return (
+    <div className="decision-screen" id={id}>
+      <strong>{moment.status}</strong>
+      <div aria-live="polite">{action ? (changed ? action.changedResult : action.result) : moment.message}</div>
+      {action ? (
+        <button type="button" onClick={() => tryAction(null)}>← Back to example</button>
+      ) : screen.actions.map((a, i) => (
+        <button key={i} type="button" onClick={() => tryAction(a)}>{a.label}</button>
+      ))}
+    </div>
+  )
+}
+
+function Advice({ question }) {
+  return (
+    <p className="stakes">
+      {question.recommendation && <strong>My recommendation · {question.recommendation}<br /></strong>}
+      {question.why}
+    </p>
+  )
+}
+
 export function Interview({ context, streaming }) {
   const { m, saved, decision, focusQuestion, local, select, reset, queue, example, widgets, setWidgets } =
     context
@@ -136,9 +161,12 @@ export function Interview({ context, streaming }) {
     : shared
   const statusId = 'answer-status-' + q.id
   const models = React.useMemo(() => variants(m, q), [m, q])
-  const exp = m.experiments.find((e) => e.id === q.compare)
+  const [variation, vary] = React.useState(null)
+  const scene = !context.textMode && context.illustrations?.[q.id]
+  const changedScene = scene?.whatIf && variation === scene.basis
+  const exp = !scene && m.experiments.find((e) => e.id === q.compare)
   const source = caseFor(m, q, m.cases[example])
-  const steps = React.useMemo(() => exp ? source.steps : firstDifference(models, q), [models, exp, source, q])
+  const steps = React.useMemo(() => exp ? (source?.steps ?? []) : firstDifference(models, q), [models, exp, source, q])
   const rows = React.useMemo(() => steps ? models.map((model) => replay(model, steps).at(-1)) : [], [models, steps])
   const run = React.useMemo(() => exp && experimentComparison(models, exp, steps), [models, exp, steps])
   const inputs = exp ? { ...defaults(exp), ...widgets[exp.id] } : null
@@ -166,7 +194,8 @@ export function Interview({ context, streaming }) {
       views = null
     }
   }
-  const same = views?.every((v) => v.output === views[0].output)
+  const sample = exp?.scenario?.samples[inputs.sample]
+  const alternate = sample && inputs.sample !== exp.vars[0].value
 
   const outcomes = q.options.map((_, i) => (exp ? views?.[i].output : rows[i] && result(rows[i])))
   const unique = q.answer !== -1 && distinct(outcomes, q.answer)
@@ -250,7 +279,7 @@ export function Interview({ context, streaming }) {
     .sort((a, b) => a.distance - b.distance)[0]
   const complete = qs.every((item) => item.picked)
   const pin =
-    q.answer !== -1 && steps && (boundary || unique) && (!exp || views)
+    q.answer !== -1 && source && steps && (boundary || unique) && (!exp || views)
       ? {
           question: q.id,
           example,
@@ -400,7 +429,6 @@ export function Interview({ context, streaming }) {
               {item.id} · {item.prompt}
             </h4>
             {item.situation && <p>{item.situation}</p>}
-            <p className="stakes">{item.why}</p>
             <div className="outcomes" role="group" aria-label={item.id + ' choices'}>
               {item.options.map((option, i) => (
                 <button
@@ -424,6 +452,7 @@ export function Interview({ context, streaming }) {
                 Other
               </button>
             </div>
+            <Advice question={item} />
             {item.answer === -1 && (
               <textarea
                 aria-label={item.id + ' your own answer'}
@@ -460,14 +489,31 @@ export function Interview({ context, streaming }) {
       </div>
     )
   }
+  const effects = sample && !alternate ? outcomes.map((o, i) => rows[i]?.event || o) : outcomes
+  const same = views?.length > 1 && effects.every((value) => value === effects[0])
+  const drawings = !textMode && !exp?.scenario && views?.[0].drawing.length ? views.map((v) => v.drawing) : []
+  const sharedDrawing = drawings.length > 1 && drawings.every((d) => json(d) === json(drawings[0]))
+  function preview(drawing, label) {
+    return (
+      <svg viewBox="0 0 640 190" role="group" aria-label={label}>
+        {drawing.map((shape, j) => (
+          <Mark key={j} shape={shape} experiment={exp} state={inputs} update={update} />
+        ))}
+      </svg>
+    )
+  }
   const cards = (
-    <div className="outcomes" role="group" aria-label="Choose your answer">
+    <div className="outcomes" data-choices={q.options.length} role="group" aria-label="Choose your answer">
+      {same && (
+        <div id={'shared-' + q.id} aria-live="polite" className="tie">
+          All options give the same result here · {effects[0]}
+        </div>
+      )}
       {q.options.map((option, i) => {
         const chosen = q.picked && i === q.answer
         const disabled = streaming || (!!exp && !views)
-        const view = views?.[i]
-        const tie = outcomes.findIndex((value, j) => i !== j && value != null && value === outcomes[i])
-        const proposed = original && !original.picked && original.options[original.answer] === option
+        const tied = !scene && !same && effects.some((value, j) => i !== j && value != null && value === effects[i])
+        const proposed = !q.recommendation && original && !original.picked && original.options[original.answer] === option
         return (
           <div
             key={i}
@@ -478,7 +524,7 @@ export function Interview({ context, streaming }) {
               className="pick"
               aria-label={option}
               onClick={() => {select(q.id,i); saveExample(false)}}
-              aria-describedby={'why-' + i + (chosen ? ' ' + statusId : '')}
+              aria-describedby={(scene ? 'illustration-' + q.id + '-' + i : same ? 'shared-' + q.id : 'why-' + i) + (chosen ? ' ' + statusId : '')}
               aria-pressed={!!chosen}
               disabled={disabled}
             >
@@ -486,32 +532,25 @@ export function Interview({ context, streaming }) {
               {textMode && <b>{String.fromCharCode(65 + i)}.</b>}
               {option}
             </button>
-            {q.situation && rows[i] && !textMode && !exp && (
-              <div className="branch-outcome" id={'why-' + i}>
-                <span>
-                  {rows[i].actor} · {rows[i].action}
-                </span>
-                {rows[i].to !== rows[i].from && <span>{rows[i].to}</span>}
-                <strong>{rows[i].event || rows[i].to}</strong>
-              </div>
-            )}
-            {!textMode && view?.drawing.length > 0 && (
-              <svg viewBox="0 0 640 190" role="group" aria-label={option + ' preview'}>
-                {view.drawing.map((shape, j) => (
-                  <Mark key={j} shape={shape} experiment={exp} state={inputs} update={update} />
-                ))}
-              </svg>
-            )}
-            {(exp || !q.situation || textMode || !rows[i]) && (
+            {!sharedDrawing && drawings[i] && preview(drawings[i], option + ' preview')}
+            {scene ? (
+              <Screen
+                key={json([scene.basis, scene.screens[i], changedScene])}
+                screen={scene.screens[i]}
+                changed={changedScene}
+                id={'illustration-' + q.id + '-' + i}
+              />
+            ) : !same && (
               <span id={'why-' + i} className="effect">
-                {outcomes[i]}
-                {exp?.scenario && inputs.sample === exp.vars[0].value && <small>{rows[i].event}</small>}
+                {effects[i]}
               </span>
             )}
-            <small id={chosen ? statusId : undefined}>
-              {chosen ? answerStatus : proposed ? 'Suggested' : 'Alternative'}
-              {tie >= 0 ? ' · Same result' : ''}
-            </small>
+            {(chosen || proposed || tied) && (
+              <small id={chosen ? statusId : undefined}>
+                {[chosen ? answerStatus : proposed ? 'Suggested' : '', tied ? 'Same result' : '']
+                  .filter(Boolean).join(' · ')}
+              </small>
+            )}
           </div>
         )
       })}
@@ -559,7 +598,7 @@ export function Interview({ context, streaming }) {
       {reviewStatus}
       <div className="trail">
         {format}
-        <small>{q.id} · Simulation</small>
+        <small>Decisions · {q.id}</small>
         <span aria-live="polite">
           Question {members.indexOf(q) + 1} of {members.length}
         </span>
@@ -575,32 +614,16 @@ export function Interview({ context, streaming }) {
         {q.prompt}
       </h2>
       <StartingPoint point={context.startingPoints?.[q.id]} />
-      {q.situation && <p className="setting">{q.situation}</p>}
+      {alternate ? (
+        <p className="setting">{exp.scenario.input} · {sample.label}</p>
+      ) : q.situation && <p className="setting">{q.situation}</p>}
       {q.reference && <Reference key={JSON.stringify([q.id, q.reference])} source={q.reference} context={context} id={q.id} />}
       {exp && !exp.sliders.length && !exp.buttons.length && <p className="setting">{exp.hint}</p>}
-      <p className="stakes">
-        <b>Why it matters</b> {q.why}
-      </p>
       {exp ? (
-        (exp.sliders.length > 0 || exp.buttons.length > 0) && (
+        !exp.scenario && (exp.sliders.length > 0 || exp.buttons.length > 0) && (
           <div className="shared-inputs">
             <p>{exp.hint}</p>
             {scans.map(({ slider: s, ticks, partial }) => {
-              if (exp.scenario)
-                return (
-                  <div key={s.variable} className="options samples" role="group" aria-label={s.label}>
-                    {ticks.map((t) => (
-                      <button
-                        key={t.value}
-                        type="button"
-                        aria-pressed={t.value === inputs.sample}
-                        onClick={() => update({ sample: t.value })}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
-                )
               const nearest = ticks
                 .filter((t) => t.split !== null && t.split !== unique)
                 .sort(
@@ -669,7 +692,7 @@ export function Interview({ context, streaming }) {
                   {label}
                 </button>
               ))}
-              {(!views || presses.length > 0) && (
+              {(!views || presses.length > 0 || exp.buttons.length > 0) && (
                 <button onClick={() => update(defaults(exp))}>
                   {views ? 'Reset inputs' : 'Cannot calculate this input · Reset'}
                 </button>
@@ -691,25 +714,47 @@ export function Interview({ context, streaming }) {
             ))}
           </div>
         )
-      ) : (
+      ) : !q.recommendation && (
         <p className="hint">
           No reachable difference in the modeled states, permissions or events. What example should separate
           these options?
         </p>
       )}
-      {same && (
-        <p aria-live="polite" className="tie">
-          All options give the same result here · {views[0].output}
-        </p>
+      {scene && (
+        <div className="experience-request" id={'illustration-' + q.id}>
+          <strong>Interactive example</strong>
+          <span>{scene.request}</span>
+          {scene.given && <span className="given">{scene.given}</span>}
+          {scene.whatIf && (
+            <button type="button" aria-pressed={!!changedScene} onClick={() => vary(changedScene ? null : scene.basis)}>
+              {changedScene ? '← Original example' : scene.whatIf}
+            </button>
+          )}
+          {changedScene && <strong>{scene.whatIf}</strong>}
+        </div>
       )}
+      {sharedDrawing && <div className="shared-preview">{preview(drawings[0], exp.title)}</div>}
       <div className="answer-label">
         {editing && original?.picked
           ? prior + ' · ' + (original.answer === -1 ? 'Other' : choice(original))
           : textMode
             ? 'Choose below or type “' + q.id + ': A” or “' + q.id + ': Other — …” in Conversation.'
-            : 'Choose your answer'}
+            : scene ? 'Try each response below. Select a heading to answer.' : 'Choose your answer'}
       </div>
       {cards}
+      <Advice question={q} />
+      {exp?.scenario && (
+        <details key={q.id + '-samples'} className="more">
+          <summary>Try another example · {exp.scenario.input}</summary>
+          <div className="options samples" role="group" aria-label={exp.scenario.input}>
+            {exp.scenario.samples.map((row, i) => (
+              <button key={i} type="button" aria-pressed={i === inputs.sample} onClick={() => update({ sample: i })}>
+                {row.label}
+              </button>
+            ))}
+          </div>
+        </details>
+      )}
       <div className="pager">
         {previous && <button onClick={() => advance(previous.id)}>← Back</button>}
         <span aria-live="polite">
@@ -733,7 +778,7 @@ export function Interview({ context, streaming }) {
           {!q.picked ? 'Continue' : next ? 'Next question →' : 'Review answers →'}
         </button>
       </div>
-      <details key={q.id + '-info'} className="more">
+      {source && <details key={q.id + '-info'} className="more">
         <summary>See the rules behind this example</summary>
         {exp && <p>Input example · {source.title}</p>}
         {formula && (
@@ -748,7 +793,7 @@ export function Interview({ context, streaming }) {
               <li key={i}>{e.text || edgeText(e)}</li>
             ))}
         </ul>
-      </details>
+      </details>}
       {m.cases
         .filter((c) => c.probe?.question === q.id)
         .map((c, i) => (

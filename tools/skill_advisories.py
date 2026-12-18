@@ -36,7 +36,7 @@ RULES = {
     "P1": "Does the mode coordinate one task at a time, route corrections and queue unrelated work? Allow parallel units. Explicit agreement work goes to Alignment alone even for unattended or program-scale work.",
     "P2": "Do principles protect decisions across playbooks without taking over scheduling or mandating mechanics?",
     "P3": "Do ordered steps define observable outcomes and a closing reply, preserving judgment? Exempt nested Opening a PR.",
-    "P4": "Does the worklist capture endpoint, budget, step status and combined reply, including principles that changed decisions? Keep one working spec and workshop per Alignment. Approval of a revision grants no build authority.",
+    "P4": "Does the worklist capture endpoint, budget, step status and combined reply, including principles that changed decisions? Keep one brief per Alignment, with a workshop when useful. Approval of a revision grants no build authority.",
     "P5": "Does the callee define its contribution and the caller track it where due? Preserve full handoffs and stack exceptions. Called Research adds evidence and limits to the existing item. Architect returns a comparison with recommendation and assumptions. Prototype returns a workshop to Alignment, experiment evidence otherwise.",
     "P6": "Can supporting skills start and stop independently when intended? Preserve queue-only and revisit routing during execution. Figure it out owns the task through Alignment on material uncertainty.",
     "P7": "Does the lead own scope, authority, fresh handoffs and checked results? Preserve justified live-state resumption.",

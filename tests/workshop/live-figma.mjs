@@ -66,13 +66,18 @@ try {
   assert.deepEqual(changed.changes, ['Q1', 'Q2'])
   assert.ok(changed.design.questions.every(q => !q.picked))
   assert.equal(changed.design.questions[0].reference.snapshot.previous.evidence, ref.snapshot.evidence)
+  const brief = { title: 'Design intake', questions: [], sources: [{ id: 'S1', prompt: 'Offer state' }] }
+  const source = await pull(brief, bindings(brief, ['S1=' + url]), dir, connect)
+  assert.deepEqual(source.changes, ['S1'])
+  assert.equal(source.design.sources[0].reference.snapshot.evidence, changed.design.questions[0].reference.snapshot.evidence)
+  assert.equal(source.design.questions.length, 0)
   reads.get_interaction_context = text('Scope 1:5 "Offer"\nInteractions (0/3):')
   await assert.rejects(pull(first.design, sources, dir, connect), /Incomplete/)
   delete reads.get_interaction_context
   await assert.rejects(pull(first.design, sources, dir, connect), /previously available/)
   reads.get_screenshot = { isError: true }
   await assert.rejects(pull(first.design, sources, dir, connect), /access/)
-  assert.equal(closed, 6)
+  assert.equal(closed, 7)
   assert.deepEqual(fs.readdirSync(dir), ['references'])
   console.log('Figma links, deduplication, evidence changes, missing capabilities and failed reads passed.')
 } finally {

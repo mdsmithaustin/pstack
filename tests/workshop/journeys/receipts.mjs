@@ -94,3 +94,57 @@ test('two reviewers, Alignment and caller acknowledge one exact return without g
   await assert.rejects(ack('caller', 'Feature'), /Stale/)
   assert.deepEqual((await session('watch', 1)).acknowledgments, [])
 })
+
+test('a question-free return preserves the original request, open work and delegated scope', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-open-return-'))
+  const dir = root + '/session'
+  const file = root + '/input.json'
+  const session = (cmd, arg) => run(cmd, dir, arg)
+  const brief = 'Find connections between things I read.'
+  const context = {
+    caller: { item: 'Reading tool', playbook: 'Figure It Out' },
+    goal: brief,
+    decisions: ['Keep notes local.'],
+    delegated: ['Choose the card layout.'],
+    openQuestions: ['Which connections should resurface?'],
+    endpoint: 'Review the brief only.',
+    acceptedRevision: 'R0',
+  }
+  fs.writeFileSync(file, JSON.stringify({ brief, context }))
+  const first = await session('open', file)
+  t.after(async () => {
+    try {
+      await session('close')
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  })
+  const revised = brief + '\n\nExample only: compare two oak leaves.'
+  await session('writeBrief', { action: 'save', key: first.key, brief: revised, notes: [] })
+  const { key } = await session('status')
+  await assert.rejects(session('writeBrief', { action: 'poteto', key: first.key }), /draft changed/)
+  await session('writeBrief', { action: 'poteto', key })
+  const event = await session('watch', 1)
+  assert.equal(event.event, 'alignment')
+  assert.deepEqual(event.caller, context.caller)
+  const state = JSON.parse(fs.readFileSync(dir + '/state.json'))
+  assert.equal(state.originalBrief, brief)
+  assert.deepEqual(state.base.questions, [])
+  const packet = fs.readFileSync(event.path, 'utf8')
+  assert.ok(packet.includes(revised))
+  assert.ok(packet.includes('Goal · ' + brief))
+  assert.ok(packet.includes('Stop at · ' + context.endpoint))
+  for (const [label, entries] of [
+    ['Prior decisions', context.decisions],
+    ['Delegated choices', context.delegated],
+    ['Open questions', context.openQuestions],
+  ]) {
+    const section = packet.split('## ' + label + '\n')[1]?.split('\n## ')[0]
+    assert.ok(section?.includes(entries[0]), label)
+    for (const other of [context.decisions, context.delegated, context.openQuestions])
+      if (other !== entries) assert.ok(!section.includes(other[0]), label)
+  }
+  assert.match(packet, /Previously accepted · R0 \(earlier revision only\)/)
+  assert.match(packet, /Revision acceptance and implementation authorization are both outstanding/)
+  assert.doesNotMatch(packet, /## Answers kept for review/)
+})

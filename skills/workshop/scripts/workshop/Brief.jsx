@@ -2,7 +2,8 @@ import { StartingPoint } from './StartingPoint.jsx'
 import { ReturnReview } from './ReturnReview.jsx'
 import { FocusedGrill } from './FocusedGrill.jsx'
 import React, { useState, useEffect, useRef } from 'react'
-import { ready, choice, json, probeSummary, replay } from './model.mjs'
+import { Reference } from './Interview.jsx'
+import { subject, ready, choice, json, probeSummary, replay } from './model.mjs'
 import { Writer } from './Writer.jsx'
 import { NativeExchange, changedParagraphs, words } from './NativeExchange.jsx'
 import { Exchange, downloadText } from './Exchange.jsx'
@@ -229,14 +230,20 @@ function Board({ notes, question, change, add, ask, locate, other, canAsk, grill
                 .map((n) => (
                   <article className={'paper ' + n.disposition} key={n.id}>
                     <small>
-                      {n.question} · {n.source}
+                      {n.question} · {n.source} {n.revision && '· v' + n.revision} {n.artifact}
                     </small>
                     {n.quote && (
                       <button className="passage" onClick={() => locate(n.quote)}>
                         “{n.quote}” ↗
                       </button>
                     )}
+                    {n.inputs && <small>{Object.entries(n.inputs).map(([k, v]) => k + ' = ' + v).join(' · ')}</small>}
                     <p>{n.text}</p>
+                    <label>
+                      <input type="checkbox" checked={n.shareWithFigJam !== false}
+                        onChange={(e) => edit(n.id, { shareWithFigJam: e.target.checked })} />
+                      Include in FigJam preview
+                    </label>
                     {n.origin && (
                       <a href={n.origin} target="_blank" rel="noreferrer">
                         Source sticky ↗
@@ -268,7 +275,7 @@ function Board({ notes, question, change, add, ask, locate, other, canAsk, grill
                       <button disabled={!canAsk} onClick={() => grill(n)}>
                         Grill this
                       </button>
-                      <button onClick={() => other(n)}>Draft as Other</button>
+                      {n.question.startsWith('Q') && <button onClick={() => other(n)}>Draft as Other</button>}
                     </div>
                   </article>
                 ))}
@@ -333,12 +340,15 @@ function ProposedAnswers({ data }) {
   )
 }
 
-export function Brief({ resume, data, context: ctx, renderView, go, visible, initial, children }) {
+export function Brief({ artifact, resume, data, context: ctx, renderView, go, visible, initial, children }) {
   const { draft, dirty, busy, conflict, comparison, board, error, update, write, rebase, resolve, reset } =
     useDraft(data, resume)
   const { m, decision, focusQuestion, select, local } = ctx
   const questions = ready(m)
-  const q = questions.find((item) => item.id === decision) || questions[0]
+  const standalone = subject(m, 'Brief')
+  const targets = [standalone, ...(m.sources || []), ...questions]
+  const q = targets.find((item) => item.id === ctx.questionId) ||
+    questions.find((item) => item.id === decision) || m.sources?.[0] || standalone
   const currentFindings = (data.focused || []).filter((f) => f.question === q.id)
   const [panel, open] = useState(resume?.grill ? 'focus' : resume?.draft ? 'review' : ''),
     [desk, split] = useState(false),
@@ -350,7 +360,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
   const { brief, notes } = draft
   const edit = data.briefEdit
   const blocked = busy || data.streaming
-  const tooLong = brief.length > 12000
+  const tooLong = brief.length > 250000
   const changed = data.brief !== brief
   const replaceBrief =
     changed &&
@@ -378,7 +388,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
     if (proposal && !matches(saved)) return 'Proposed answer'
     return item.picked ? 'Kept for review' : 'Open decision'
   }
-  const answerStatus = stageOf(q)
+  const answerStatus = q.options ? stageOf(q) : q.reference ? 'Design source' : 'Working brief'
   const [grilling, setGrill] = useState(resume?.grill)
   const focus = grilling?.value
   const prior = grilling?.prior || ''
@@ -387,14 +397,22 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
   const leadWithText = restored && resume?.draft?.resolution && !draft.earlier && draft.resolution
   const unfinished = grilling?.edited ? grilling : undefined
   const unsaved = dirty ? draft : undefined
+  const pendingAnswers = React.useMemo(() => {
+    if (!local || !decision) return
+    const edits = m.questions.filter((q) => {
+      const prior = ctx.saved.questions.find((a) => a.id === q.id)
+      return prior && (prior.answer !== q.answer || prior.other !== q.other || !!prior.picked !== !!q.picked)
+    }).map((q) => ({ id: q.id, answer: q.answer, label: q.options[q.answer], other: q.other, picked: !!q.picked }))
+    if (edits.length) return { key: data.key, decision, textMode: ctx.textMode, edits }
+  }, [m, ctx.saved, decision, data.key, ctx.textMode, local])
   React.useLayoutEffect(() => {
     if (!unsaved && !unfinished) setRestored(false)
-    if (resume && resume.draft === unsaved && resume.grill === unfinished) return
-    return keepInTab(data.workspace, unsaved, unfinished, warn)
-  }, [data.workspace, unsaved, unfinished, resume])
+    if (resume && !resume.interview && !pendingAnswers && resume.draft === unsaved && resume.grill === unfinished) return
+    return keepInTab(data.workspace, unsaved, unfinished, warn, pendingAnswers)
+  }, [data.workspace, unsaved, unfinished, resume, pendingAnswers])
   useEffect(() => {
     const id = resume?.grill?.value.question
-    if (id && questions.some((x) => x.id === id)) focusQuestion(id)
+    if (id && targets.some((x) => x.id === id)) focusQuestion(id)
   }, [])
   const [contextNotes, include] = useState([])
   const recordAt = useRef()
@@ -403,7 +421,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
     (n) => n.question === q.id && ['Objection', 'Question'].includes(n.disposition),
   )
   function basis(question) {
-    const current = data.base.questions.find((item) => item.id === question)
+    const current = subject(data.base, question)
     return {
       key: data.key,
       n: data.n,
@@ -417,7 +435,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
     open('focus')
   }
   function grill(topic, existing, question = q.id, origin = existing?.origin) {
-    if (!questions.some((item) => item.id === question)) return
+    if (!targets.some((item) => item.id === question)) return
     if (unfinished) return resumeGrill()
     focusQuestion(question)
     setGrill({
@@ -518,8 +536,10 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
         ...notes,
         {
           id: crypto.randomUUID(),
+          shareWithFigJam: false,
           text,
           source,
+          ...(artifact && source === 'Workshop' && panel === 'notes' && artifact),
           ...(origin ? { origin } : {}),
           question,
           group,
@@ -625,7 +645,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
         {conflict && panel !== 'review' && panel !== 'handoff' && (
           <div role="alert">The workshop changed. Compare your edits in Review changes.</div>
         )}
-        {tooLong && <div role="alert">Shorten by {brief.length - 12000} characters before saving.</div>}
+        {tooLong && <div role="alert">Shorten by {brief.length - 250000} characters before saving.</div>}
         {panel !== 'handoff' &&
           changed &&
           !conflict &&
@@ -664,7 +684,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
       </button>
     </div>
   )
-  if (!visible) return null
+  if (!visible) return unavailable ? <p role="alert">This tab can’t keep your work through a reload.</p> : null
   return (
     <div className={'brief-page' + (desk ? ' comparing' : '')}>
       <div className="brief-actions">
@@ -694,7 +714,13 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
       <div className="brief-grid">
         {!desk && (
           <nav aria-label="Brief outline">
-            <small>Decisions</small>
+            <small>Working material</small>
+            {[standalone, ...(m.sources || [])].map((item) => (
+              <button key={item.id} aria-pressed={q.id === item.id} onClick={() => focusQuestion(item.id)}>
+                {item.reference?.label || 'Brief'}
+              </button>
+            ))}
+            {questions.length > 0 && <small>Decisions</small>}
             {questions.map((item) => (
               <button key={item.id} aria-pressed={item === q} onClick={() => focusQuestion(item.id)}>
                 <b>
@@ -790,7 +816,29 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
           </details>
         </section>
         <aside className="margin" id="brief-margin">
-          {desk ? (
+          {!q.options ? (
+            <>
+              <small>{answerStatus} · v{data.n}</small>
+              <h2>{q.reference ? q.prompt : 'Explore the brief'}</h2>
+              {q.reference && <Reference id={q.id} source={q.reference} context={ctx} />}
+              {q.passage && <blockquote>{q.passage}
+                {brief.split(q.passage).length !== 2 && <b> · Recheck this passage</b>}
+              </blockquote>}
+              <button className="primary" onClick={() => launch('notes')}>Brainstorm together</button>
+              {m.experiments.map((e) => (
+                <button key={e.id} onClick={() => go(e.id)}>Try {e.title} →</button>
+              ))}
+              {!!questions.length && <button onClick={() => go('Interview')}>Guided interview</button>}
+              {!questions.length && data.reviewers.length > 0 && <p>Add a question before polling reviewers.</p>}
+              {!!m.cases.length && <button onClick={() => go('Replay')}>Replay saved scenario</button>}
+              {!m.cases.length && <p>Replay becomes available with a recorded case.</p>}
+              {notes.filter((n) => n.question === q.id).slice(-3).map((n) => (
+                <button className={'paper ' + n.disposition} key={n.id} onClick={() => launch('notes')}>
+                  <small>{n.disposition}</small>{n.text}
+                </button>
+              ))}
+            </>
+          ) : desk ? (
             <>
               <button
                 className="back"
@@ -826,7 +874,8 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
               <details>
                 <summary>Evidence and experiments</summary>
                 <button onClick={() => launch('trace')}>Trace {q.id}</button>
-                <button onClick={() => go('ideas')}>Idea lab</button>
+                {m.cases.length ? <button onClick={() => go('ideas')}>Idea lab</button> :
+                  <button onClick={() => launch('notes')}>Brainstorm together</button>}
               </details>
               {q.reference && (
                 <p>
@@ -908,12 +957,12 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
           <FocusedGrill
             grill={grilling}
             update={(change) => setGrill({ ...grilling, ...change })}
-            question={data.base.questions.find((item) => item.id === focus.question)}
+            question={subject(data.base, focus.question)}
             notes={notes}
             data={data}
             latest={basis(focus.question)}
             active={
-              questions.some((item) => item.id === focus.question) &&
+              targets.some((item) => item.id === focus.question) &&
               (!focus.replaces || data.focused.some((f) => f.id === focus.replaces))
             }
             locked={!canAsk || !!proposal}
@@ -1044,7 +1093,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
                     <p>{edit.reason}</p>
                     <del>{edit.before}</del>
                     <ins>{edit.after}</ins>
-                    <button
+                    {edit.question.startsWith('Q') && <button
                       onClick={() => {
                         focusQuestion(edit.question)
                         open('')
@@ -1052,7 +1101,7 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
                       }}
                     >
                       Compare outcomes
-                    </button>
+                    </button>}
                   </div>
                 )}
                 <ProposedAnswers data={data} />
@@ -1207,14 +1256,14 @@ export function Brief({ resume, data, context: ctx, renderView, go, visible, ini
               .map((c, i) => (
                 <p key={i}>{probeSummary(m, c)}</p>
               ))}
-            <button
+            {q.options && <button
               onClick={() => {
                 open('')
                 split(true)
               }}
             >
-              Replay {q.id}
-            </button>
+              {m.cases.length ? "Replay" : "Review"} {q.id}
+            </button>}
             {currentFindings.map((f) => (
               <article key={f.id}>
                 <small>{f.stale ? 'Recheck' : f.open ? 'Open question' : 'Decision'}</small>

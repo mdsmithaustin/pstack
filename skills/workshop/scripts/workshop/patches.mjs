@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { active, validate, answers, replay, json, ready } from './model.mjs'
+import { active, validate, answers, replay, json, ready, reopen } from './model.mjs'
 import { compileExperiment, defaults } from './experiment.mjs'
 import { notebook } from './ideas.mjs'
 import { scenario, validateScenario } from './scenario.mjs'
@@ -97,6 +97,31 @@ const delivery = obj({
   ).length(4),
 })
 export const customAnswer = z.string().trim().min(1).max(800)
+const customParent = obj({ id: name, other: customAnswer })
+const decision = obj({
+  id: name,
+  prompt: s.min(1),
+  section: z.string().min(1).max(3000).optional(),
+  recommendation: s.trim().min(1).optional(),
+  options: list(s.trim().min(1)).optional(),
+  answer: z.int().optional(),
+  picked: z.boolean().optional(),
+  other: customAnswer.optional(),
+  resolves: customParent.optional(),
+  requiresOther: list(customParent).min(1).optional(),
+  reference: reference.optional(),
+  compare: name.optional(),
+  situation: s.optional(),
+  why: s,
+  when: z.string().default(''),
+}).transform((q) => {
+  if (q.recommendation) {
+    q.options ??= [q.recommendation]
+    q.answer ??= q.options.indexOf(q.recommendation)
+  }
+  return q
+})
+
 const schema = obj({
   returnsLab: z.boolean().optional(),
   focus: name.default('Brief'),
@@ -106,25 +131,16 @@ const schema = obj({
     .default([]),
   guarantee: z.enum(['open', 'confirmed', 'pending']).default('open'),
   title: name,
-  start: name,
-  summary: s,
-  questions: list(
-    obj({
-      id: name,
-      prompt: s,
-      options: list(name),
-      answer: z.int(),
-      picked: z.boolean().optional(),
-      other: customAnswer.optional(),
-      resolves: obj({ id: name, other: customAnswer }).optional(),
-      reference: reference.optional(),
-      compare: name.optional(),
-      situation: s.optional(),
-      why: s,
-      when: z.string(),
-    }),
-  ),
-  edges: list(pose.extend({ from: name, to: name, event: s, when: z.string() })),
+  start: name.optional(),
+  summary: s.default(''),
+  sources: list(obj({
+    id: z.string().regex(/^S[1-9]\d*$/),
+    prompt: s.min(1),
+    passage: z.string().min(1).max(3000).optional(),
+    reference,
+  })).max(60).refine((xs) => new Set(xs.map((x) => x.id)).size === xs.length).optional(),
+  questions: list(decision).default([]),
+  edges: list(pose.extend({ from: name, to: name, event: s, when: z.string() })).default([]),
   cases: list(
     obj({
       title: name,
@@ -139,10 +155,10 @@ const schema = obj({
         inputs: z.record(z.string(), num).optional(),
       }).optional(),
     }),
-  ),
-  tasks: list(obj({ text: s, when: z.string() })).max(40),
-  unknowns: list(s).max(30),
-  views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])),
+  ).default([]),
+  tasks: list(obj({ text: s, when: z.string() })).max(40).default([]),
+  unknowns: list(s).max(30).default([]),
+  views: list(z.enum(['Interview', 'Replay', 'Map', 'Records', 'Permissions', 'Work'])).default([]),
   experiments: list(experiment).default([]),
   notebook: notebook.optional(),
 })
@@ -153,7 +169,9 @@ export function check(m) {
     throw Error(issue.path.join('/') + ': ' + issue.message.slice(0, 150))
   }
   m = result.data
-  const available = ['Brief', ...m.views, ...m.experiments.map((x) => x.id), 'flow', 'modules']
+  if (!m.start && !m.views.length && m.questions.length) m.views.push('Interview')
+  const available = ['Brief', ...m.views, ...m.experiments.map((x) => x.id), 'modules']
+  if (m.cases.length) available.push('flow')
   if (m.delivery || m.architecture.length) available.push('arch')
   if (!available.includes(m.focus)) throw Error('Unknown opening view ' + m.focus)
   for (const a of m.architecture)
@@ -188,6 +206,7 @@ export function check(m) {
     const run = compileExperiment(exp, m.questions)
     for (const alternative of variants(m, q)) {
       const initial = defaults(exp)
+      if (!m.cases.length) run(initial, answers(alternative), [])
       for (const c of m.cases) run(initial, answers(alternative), replay(alternative, c.steps))
     }
   }
@@ -233,17 +252,31 @@ export function apply(model, batch) {
       throw Error('Expected ["/path",value]')
     const [pointer, value] = row,
       keys = pointer.slice(1).split('/')
+    if (pointer === '/sources/-') {
+      if (value?.reference?.snapshot) throw Error('Use refresh to attach a snapshot')
+      m.sources ??= []
+      m.sources.push(structuredClone(value))
+      continue
+    }
     if (!fields.has(keys[0]) || keys.length > 8) throw Error('Invalid path ' + pointer)
     const last = keys.pop()
     let node = m
     for (const k of keys) node = node[address(node, k, false)]
-    const key = address(node, last, true)
+    const key = node === m && last === 'start' ? last : address(node, last, true)
     if (value === null) {
       if (!Array.isArray(node) || last === '-') throw Error('Only array items may be deleted')
       node.splice(key, 1)
     } else node[key] = structuredClone(value)
   }
   const checked = check(m)
+  const visualEdit = json(model.experiments) !== json(checked.experiments) ||
+    checked.questions.some((q, i) => q.compare !== model.questions[i]?.compare)
+  if (visualEdit) {
+    const interview = (source) => json(source.questions.map(q => [
+      q.id, q.prompt, q.situation, q.options, q.recommendation, q.why, q.answer, q.other, q.picked, q.when,
+    ]))
+    if (interview(model) !== interview(checked)) throw Error('A visual edit cannot change Grilling decisions.')
+  }
   for (const exp of model.experiments.filter((e) => e.scenario)) {
     const next = checked.experiments.find((e) => e.id === exp.id)
     if (
@@ -257,9 +290,15 @@ export function apply(model, batch) {
   if (protectedCases(checked.cases) !== protectedCases(model.cases))
     throw Error('Preserve saved examples and their expected results.')
 
+  const changed = new Set()
   for (const q of checked.questions) {
     const old = model.questions.find((prev) => prev.id === q.id)
-    if (q.other !== old?.other || json(q.resolves) !== json(old?.resolves))
+    if (old && old.answer >= 0 && old.answer === q.answer && json(old.options) !== json(q.options)) {
+      const index = q.options.indexOf(old.options[old.answer])
+      if (index >= 0) q.answer = index
+    }
+    if (q.other !== old?.other || json(q.resolves) !== json(old?.resolves) ||
+        json(q.requiresOther) !== json(old?.requiresOther))
       throw Error('Preserve operator answers and their follow-ups.')
     if (q.reference?.snapshot && json(old?.reference) !== json(q.reference))
       throw Error('Use refresh to attach or change a snapshot')
@@ -274,14 +313,16 @@ export function apply(model, batch) {
     if (
       !old?.picked ||
       old.prompt !== q.prompt ||
+      old.section !== q.section ||
       old.situation !== q.situation ||
       json(old.reference) !== json(q.reference) ||
       old.options[old.answer] !== q.options[q.answer] ||
       old.when !== q.when
     )
-      delete q.picked
+      changed.add(q.id)
     else q.picked = true
   }
+  reopen(checked, changed)
   return checked
 }
 export function localChange(m, text) {
@@ -294,6 +335,18 @@ export function localChange(m, text) {
     return { pick: id, other: other.data, reply: id + ' · Other saved for review.' }
   }
   const t = text.trim().replace(/[.!]$/, '').trim()
+  const yes = /^(?:(Q[1-9]\d*)(?:\s*[:=]\s*|\s+))?yes$/i.exec(t)
+  if (yes) {
+    const open = ready(m).filter((q) => !q.picked && (!yes[1] || q.id === yes[1].toUpperCase()))
+    const item = open[0]
+    if (open.length !== 1 || !item.recommendation || item.options.some((o) => /^yes$/i.test(o) && o !== item.recommendation))
+      return { defer: 'Name one open question and your answer, for example Q2: B.' }
+    return {
+      pick: item.id,
+      answer: item.options.indexOf(item.recommendation),
+      reply: item.id + ' now uses “' + item.recommendation + '”.',
+    }
+  }
   const lookup =
     /^(what did i (?:choose|pick|answer) for|what are the (?:options|choices) for|what is my (?:answer|choice) for) (Q[1-9]\d*)\??$/i.exec(
       t,

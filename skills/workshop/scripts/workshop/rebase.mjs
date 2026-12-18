@@ -17,6 +17,7 @@ export function reconcile({ saved, m, example, widgets }, next) {
       target &&
       (q.other !== undefined ? JSON.stringify(target.options) === JSON.stringify(q.options) : index >= 0) &&
       JSON.stringify(target.resolves) === JSON.stringify(q.resolves) &&
+      JSON.stringify(target.requiresOther) === JSON.stringify(q.requiresOther) &&
       target.prompt === q.prompt &&
       target.situation === q.situation &&
       target.when === q.when &&
@@ -27,9 +28,9 @@ export function reconcile({ saved, m, example, widgets }, next) {
       target.picked = q.picked
     } else lost.push(q.id + ' · ' + value)
   }
-  const title = m.cases[example].title
+  const title = m.cases[example]?.title
   const chosen = model.cases.findIndex((c) => c.title === title)
-  if (chosen < 0) lost.push('Example · ' + title)
+  if (title && chosen < 0) lost.push('Example · ' + title)
   const retained = {}
   for (const e of model.experiments || []) {
     if (!widgets[e.id]) continue

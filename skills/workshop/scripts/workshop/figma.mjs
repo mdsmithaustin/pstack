@@ -1,3 +1,4 @@
+import { subjects } from './subjects.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -88,8 +89,8 @@ export function bindings(model, links) {
     const i = link.indexOf('=')
     const id = link.slice(0, i)
     const url = frame(link.slice(i + 1))
-    if (!url || !model.questions.some(q => q.id === id) || Object.hasOwn(sources, id))
-      throw Error('Use one --figma Q1=URL per question, with a Figma Design node link')
+    if (!url || !subjects(model).some(q => q.id === id) || Object.hasOwn(sources, id))
+      throw Error('Use one --figma Q1=URL per decision or S1=URL per source, with a Figma Design node link')
     sources[id] = url
   }
   return sources
@@ -118,7 +119,7 @@ export async function pull(model, sources, dir, connect = connectFigma) {
     for (const url of urls) {
       const input = await capture(client, url, sessionId, staging, inputs.length)
       inputs.push(input)
-      for (const q of working.questions.filter(q => sources[q.id] === url)) {
+      for (const q of subjects(working).filter(q => sources[q.id] === url)) {
         const same = frame(q.reference?.url) === url
         if (!same) q.reference = { label: input.evidence.frame.name.slice(0, 100), url, revision: 'Figma MCP' }
         const prior = q.reference.snapshot

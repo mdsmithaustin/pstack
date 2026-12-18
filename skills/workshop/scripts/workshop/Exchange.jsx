@@ -9,7 +9,7 @@ export function downloadText(name, text) {
 }
 
 export function boardText(notes) {
-  return notes.map((n) => '[' + n.question + ' ' + n.id + '] ' + n.text.replaceAll('\n', ' ')).join('\n')
+  return notes.filter((n) => n.shareWithFigJam !== false).map((n) => '[' + n.question + ' ' + n.id + '] ' + n.text.replaceAll('\n', ' ')).join('\n')
 }
 
 export function incomingNotes(text, notes, question) {
@@ -19,7 +19,7 @@ export function incomingNotes(text, notes, question) {
     .split(/\r?\n/)
     .map((x) => x.trim())
     .filter(Boolean)) {
-    const tag = /^\[(Q\d+) ([\da-f-]{36})\]\s+(.+)$/i.exec(line)
+    const tag = /^\[(Brief|[QS]\d+) ([\da-f-]{36})\]\s+(.+)$/i.exec(line)
     const note = tag && notes.find((n) => n.id === tag[2] && n.question === tag[1])
     const body = tag?.[3] || line
     const id = note?.question || question
@@ -64,7 +64,7 @@ export function Exchange({ notes, question, brief, version, add, change }) {
       </div>
       <p>
         {board
-          ? 'One sticky per line. Preserve the ID tag. Missing notes stay here.'
+          ? 'Select notes on the sticky board to include them here. Preserve the ID tag.'
           : 'Only the editable passage travels. Decisions and agreement stay in Workshop.'}
       </p>
       <textarea aria-label="Outgoing text" readOnly value={value} onFocus={(e) => e.target.select()} />
@@ -85,7 +85,7 @@ export function Exchange({ notes, question, brief, version, add, change }) {
               accept=".md,.txt"
               onChange={async (e) => {
                 const file = e.target.files[0]
-                if (file && file.size <= 48000) {
+                if (file && file.size <= 1000000) {
                   remember((await file.text()).replaceAll('\r\n', '\n'))
                   resolve('')
                 }
@@ -138,7 +138,7 @@ export function Exchange({ notes, question, brief, version, add, change }) {
                   <textarea
                     rows="8"
                     aria-label="Reconciled wording"
-                    maxLength={12000}
+                    maxLength={250000}
                     value={merged}
                     onChange={(e) => resolve(e.target.value)}
                   />
@@ -149,7 +149,7 @@ export function Exchange({ notes, question, brief, version, add, change }) {
               ) : (
                 <>
                   <p>Only the returned text changed. Review and save separately.</p>
-                  <button disabled={incoming.length > 12000} onClick={() => change(incoming)}>
+                  <button disabled={incoming.length > 250000} onClick={() => change(incoming)}>
                     Stage returned wording
                   </button>
                 </>

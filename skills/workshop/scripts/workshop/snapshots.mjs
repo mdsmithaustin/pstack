@@ -1,3 +1,4 @@
+import { subjects } from './subjects.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
@@ -98,7 +99,7 @@ function copy(from, to, models, includeRecords) {
   const records = new Map()
   const assets = new Map()
   for (const model of models) {
-    for (const { reference } of model?.questions || []) {
+    for (const { reference } of subjects(model)) {
       if (!reference?.snapshot) continue
       if (!frame(reference.url)) throw Error('Snapshot requires a Figma frame link')
       const { sha256: hash, evidence: record } = reference.snapshot
@@ -128,8 +129,8 @@ export function publishSnapshots(dir, site, ...models) {
 export function comparisonImages(dir, base, draft) {
   const images = {}
   let remaining = 2 * 1024 * 1024
-  for (const q of draft?.questions || []) {
-    const before = base.questions.find(item => item.id === q.id)?.reference?.snapshot?.sha256
+  for (const q of subjects(draft)) {
+    const before = subjects(base).find(item => item.id === q.id)?.reference?.snapshot?.sha256
     const after = q.reference?.snapshot?.sha256
     if (!before || !after || before === after) continue
     const files = [before, after].filter(hash => !images[hash])
@@ -151,7 +152,7 @@ export function attach(model, input, from, dir) {
   const seen = new Set()
   for (const { url, png: file, revision, observedAt, facts, sha256: expected, evidence: details } of captures.parse(input)) {
     const key = frame(url)
-    const matches = updated.questions.filter(q => key && frame(q.reference?.url) === key)
+    const matches = subjects(updated).filter(q => key && frame(q.reference?.url) === key)
     if (!matches.length || seen.has(key)) throw Error('Unmatched or duplicate Figma frame')
     seen.add(key)
     const bytes = png(path.join(from, file), expected)

@@ -95,7 +95,7 @@ export function Experiment({ experiment: e, context }) {
         experiment: e.id,
         inputs: state,
         answers: answers(m),
-        example: example.title,
+        example: example?.title,
         result: view.output,
       },
     })

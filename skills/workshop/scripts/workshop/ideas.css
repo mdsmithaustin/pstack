@@ -6,11 +6,6 @@
     display: block;
   }
 }
-.lab-launch {
-  background: var(--wash);
-  color: var(--blue);
-  border-color: var(--wash);
-}
 .ideas {
   --leaf: var(--blue);
   --pale: var(--soft);

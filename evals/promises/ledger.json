@@ -20,7 +20,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/alignment.md",
-     "quote": "When another skill or playbook runs this, return the working spec, workshop, agreed outcomes, supporting examples and unresolved questions."
+     "quote": "When another skill or playbook runs this, return the working brief, any workshop, agreed outcomes, supporting examples and unresolved questions."
     }
    ],
    "harness_sensitive": false,

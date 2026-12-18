@@ -118,9 +118,17 @@ export function Canvas({ resume, context, data, download, labels, status, update
   const [config, configure] = useState(false),
     [menu, show] = useState(false)
   const [draft, edit] = useState(init.screen)
-  const [writing, write] = useState(!!resume || m.focus === 'Brief')
+  const [writing, write] = useState(
+    !!(resume?.draft || resume?.grill) || (m.focus === 'Brief' && !(resume?.interview && m.questions.length)),
+  )
   const [initial, start] = useState('')
+  const [artifact, setArtifact] = useState()
   function openBrief(panel = '') {
+    const exp = m.experiments.find((e) => e.id === view)
+    setArtifact(panel === 'notes' && exp ? {
+      artifact: exp.id,
+      inputs: { ...Object.fromEntries(exp.vars.map(({ name, value }) => [name, value])), ...widgets[exp.id] },
+    } : undefined)
     configure(false)
     show(false)
     inspect(false)
@@ -132,7 +140,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
   const home = route(s.spec, s.question)
   useEffect(() => {
     function followLink() {
-      if (/^#Q[0-9]+$/.test(location.hash)) {
+      if (m.questions.some((q) => location.hash === "#" + q.id)) {
         write(false)
         ctx.focusQuestion(location.hash.slice(1))
         change({ view: 'Interview' })
@@ -150,9 +158,9 @@ export function Canvas({ resume, context, data, download, labels, status, update
       ? { ...names, ...labels }
       : {
           ...labels,
-          flow: names.flow,
+          ...(m.cases.length && { flow: names.flow }),
           modules: names.modules,
-          ideas: names.ideas,
+          ...(m.cases.length && m.questions.length && { ideas: names.ideas }),
           ...(m.architecture.length || m.delivery ? { arch: names.arch } : {}),
         }
   const view =
@@ -162,7 +170,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
         ? 'ask'
         : all[focus]
           ? focus
-          : 'Interview'
+          : resume?.interview && all.Interview ? 'Interview' : m.focus
   const go = (view) => {
     write(false)
     change({ view })
@@ -204,11 +212,12 @@ export function Canvas({ resume, context, data, download, labels, status, update
     revision: data.key,
     ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
     focus: writing ? 'Brief' : demo ? choices[s.answer ?? 0] : view,
+    ...(widgets[view] && { inputs: widgets[view] }),
     ...(writing || view === 'Interview' || view === 'ideas'
       ? {
-          question: ctx.decision,
+          question: writing ? (ctx.questionId || ctx.decision || m.sources?.[0]?.id || 'Brief') : ctx.decision,
           inputs: widgets[m.questions.find((q) => q.id === ctx.decision)?.compare],
-          example: m.cases[ctx.example].title,
+          example: m.cases[ctx.example]?.title,
         }
       : {}),
     answers: answers(m),
@@ -327,8 +336,8 @@ export function Canvas({ resume, context, data, download, labels, status, update
               Choose canvas
             </button>
           )}
-          {view !== 'ideas' && (
-            <button className="lab-launch" onClick={() => go('ideas')}>
+          {all.ideas && view !== 'ideas' && (
+            <button onClick={() => go('ideas')}>
               Idea lab
             </button>
           )}
@@ -779,6 +788,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
   return (
     <Work.Provider value={props}>
       <Brief
+        artifact={artifact}
         resume={resume}
         data={data}
         context={ctx}

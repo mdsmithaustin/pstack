@@ -45,7 +45,9 @@ const clarified = continueInterview(custom, { kind: 'ask', questions: [ask] }).m
 assert.equal(active(clarified).qs.at(-1).id, 'Q3')
 clarified.questions[0].other = 'Another idea'
 assert.equal(active(clarified).qs.length, 1)
-assert.throws(() => continueInterview(custom, { kind: 'ask', questions: [{ ...ask, dependsOn: ['Q1'] }] }))
+const both = continueInterview(custom, { kind: 'ask', questions: [{ ...ask, dependsOn: ['Q1'] }] })
+assert.deepEqual(both.model.questions.at(-1), continueInterview(custom, { kind: 'ask', questions: [ask] }).model.questions.at(-1))
+assert.throws(() => continueInterview(custom, { kind: 'ask', questions: [{ ...ask, dependsOn: ['Q2'] }] }))
 const state = { reviewers: input.reviewers, n: 1 }
 pollCommand(state, m, { action: 'start', question: 'Q1', inputs: {}, example: m.cases[0].title })
 const poll = state.polls[0]

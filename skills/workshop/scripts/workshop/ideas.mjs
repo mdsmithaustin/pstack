@@ -83,6 +83,7 @@ function scope(m, q) {
     q.options,
     q.reference,
     q.resolves,
+    ...(q.requiresOther || []),
     m.edges.filter((e) => e.when.split('&').some((term) => term.startsWith(q.id + '='))),
     m.experiments.find((e) => e.id === q.compare),
   ])

@@ -46,13 +46,17 @@ export function editor(dir) {
       const prompts = '  app.post("/api/:key/prompts", async (req, res, next) => {'
       replace(
         prompts,
-        `  app.post(["/api/:key/brief","/api/:key/figma"], async (req,res) => {
+        `  app.post(["/api/:key/brief","/api/:key/figma","/api/:key/listener"], async (req,res) => {
         if(!isSameOriginRequest(req, allowedHostnames, allowAnyHostname))return res.sendStatus(403);
         try {
           const session=await store.findByKey(req.params.key);
           if(!session || session.status==="ended")return res.sendStatus(409);
           const dir=await canonicalFile(path10.dirname(attachmentStateRoot));
           if(session.file!==path10.join(dir,"site","index.html"))return res.sendStatus(403);
+          if(req.path.endsWith("/listener")){
+            const {listenerActive}=await import("../../responder.mjs");
+            return res.json({active:listenerActive(dir)});
+          }
           if(req.path.endsWith("/figma")){
             if(!req.headers.origin || !req.is("application/json") || allowAnyHostname)return res.sendStatus(403);
             const {exchange}=await import("../../native-figma.mjs");
@@ -69,6 +73,10 @@ export function editor(dir) {
         }
       });
 ` + prompts,
+      )
+      replace(
+        'Your agent is not listening. If this persists, ask your agent to poll for updates from Lavish.',
+        'No active listener. You can still send messages. They’ll wait for the agent to reconnect.',
       )
       remove('  app.get("/api/:key/export",', '  app.post("/api/end",')
       remove('        export: exportCommand,', '        libraries: librariesCommand')
@@ -119,6 +127,31 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      // Check the local listener only across gaps in the editor's long poll.
+      replace(
+        'function setAgentPresence(state) {',
+        `let waitingTimer, presenceVersion = 0;
+function setAgentPresence(state) {
+  const version = ++presenceVersion;
+  clearTimeout(waitingTimer);
+  if (state !== "waiting") return renderPresence(state);
+  async function checkListener() {
+    if (ended || version !== presenceVersion) return;
+    let active = false;
+    try {
+      const response = await fetch("/api/"+key+"/listener", {method:"POST", signal:AbortSignal.timeout(3000)});
+      active = response.ok && (await response.json()).active;
+    } catch {}
+    if (ended || version !== presenceVersion) return;
+    const next = active ? "working" : "waiting";
+    if (agentPresence !== next || presenceBanner?.hidden !== active) renderPresence(next);
+    if (active) waitingTimer = setTimeout(checkListener, 1500);
+  }
+  waitingTimer = setTimeout(checkListener, 500);
+}
+function renderPresence(state) {`,
+      )
+      replace('Agent is busy; delivered on its next poll', 'Queued while the agent works')
       replace(
         '  ended = true;',
         '  ended = true;\n  try {sessionStorage.removeItem("workshop:unsaved:"+key)} catch {}',

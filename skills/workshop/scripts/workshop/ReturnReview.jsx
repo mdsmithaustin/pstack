@@ -101,7 +101,7 @@ export function ReturnReview({ data, blocked, steps, reviewPassage, write, trace
     ...data.context.openQuestions,
     ...data.base.unknowns,
   ]
-  const discussions = outsideBrief(data.rounds, qs)
+  const discussions = outsideBrief(data.rounds, [...qs, { id: 'Brief' }, ...(data.base.sources || [])])
   const caller = data.context.caller
   const conflicts = data.conflicts.length > 0
   const pending = steps.length > 0

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { replay } from './replay.mjs'
+import { replayScoped } from './scoped.mjs'
 
 const here = import.meta.dirname
 const mise = (...args) => execFileSync('mise', args, { encoding: 'utf8' }).trim()
@@ -29,7 +30,9 @@ function check(name, fault = 'none', expected) {
   if (!expected) {
     assert.equal(run.status, 0, output)
     assert.match(output, /Model checking completed. No error has been found/, output)
-    console.log(name, output.match(/.*distinct states found, 0 states left on queue\./)?.[0])
+    const summary = output.match(/.*distinct states found, 0 states left on queue\./)
+    assert.ok(summary, output)
+    console.log(name, summary[0])
     return
   }
   assert.notEqual(run.status, 0, output)
@@ -49,6 +52,14 @@ try {
       lose: 'Dissent',
       reply: 'RequestIdentity',
       pending: 'ReviewOnly',
+    },
+    Scoped: {
+      prompt: 'CurrentAnswers',
+      shallow: 'CurrentAnswers',
+      reset: 'KeepUnrelated',
+      restore: 'CurrentAnswers',
+      global: 'CurrentAnswers',
+      ballot: 'CurrentBallots',
     },
     Exchange: {
       key: 'FreshKey',
@@ -77,15 +88,22 @@ try {
       auto: 'MayBuild',
       push: 'MayPublish',
       land: 'MayMerge',
+      delegate: 'BriefPreserved',
+      later: 'BriefPreserved',
+      vote: 'AwaitingConsent',
+      reuse: 'MayBuild',
     },
   })) {
     check(name)
     for (const [fault, invariant] of Object.entries(mutants)) {
       const trace = check(name, fault, invariant)
       if (name === 'Workshop') await replay(trace)
+      if (name === 'Scoped') replayScoped(trace)
     }
   }
-  check('Lifecycle', 'none', 'NoSecondMerge')
+  for (const prop of ['NoReconfirmedParent', 'NoScopedRecovery']) replayScoped(check('Scoped', 'none', prop))
+  for (const prop of ['NoChatAgreement', 'NoPausedReturn', 'NoAdvisoryPoll', 'NoSecondMerge'])
+    check('Lifecycle', 'none', prop)
   check('Readback', 'none', 'NoLateRecovery')
   for (const prop of ['NoRoundTrip', 'NoRecheck', 'NoRematch']) await replay(check('Workshop', 'none', prop))
 } finally {

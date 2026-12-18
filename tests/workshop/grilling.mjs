@@ -257,6 +257,10 @@ const file=__dirname+'/calls'
 const calls=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):[]
 const response=${JSON.stringify(responses)}[calls.length]
 fs.writeFileSync(file,JSON.stringify([...calls,prompt]))
+if (!calls.length) {
+  const wait = new Int32Array(new SharedArrayBuffer(4))
+  for (let i = 0; i < 200 && !fs.existsSync(__dirname+'/release'); i++) Atomics.wait(wait, 0, 0, 50)
+}
 console.log(JSON.stringify(response))
 `,
   { mode: 0o700 },
@@ -287,15 +291,34 @@ try {
   await frame.getByLabel(/Why these choices/).fill(reason)
   assert.ok(!fs.existsSync(tmp + '/calls'))
   await click('Send answers')
+  for (let i = 0; i < 100 && !fs.existsSync(tmp + '/calls'); i++) await page.waitForTimeout(50)
+  assert.equal(state().followUp.kind, 'pending')
+  await page.waitForTimeout(1000)
+  assert.equal(await page.locator('#presenceBanner').isVisible(), false)
+  const prompt = JSON.parse(fs.readFileSync(tmp + '/calls'))[0]
+  const example = JSON.parse(prompt.split('\n').find(line => line.startsWith('{"kind":"ask"')))
+  assert.ok(example.questions[0].options.length >= 2)
+  assert.equal(example.questions[0].options[0], example.questions[0].recommendation)
+  fs.writeFileSync(tmp + '/release', '')
   await frame.locator('#Q3').waitFor()
   assert.equal(await frame.locator('.samples button').count(), 2)
+  await frame.getByText('Decisions · Q3').waitFor()
+  const chat = page.locator('#chatLog')
+  await chat.getByText(/3 decisions are ready/).waitFor()
+  assert.ok(!(await chat.innerText()).includes(ask.prompt))
+  assert.equal(await frame.locator('.outcomes svg').count(), 0)
+  assert.equal(await frame.locator('.samples button').first().isVisible(), false)
   const preview = await frame.locator('.outcomes').innerText()
+  assert.ok(preview.includes(options[0].event) && preview.includes(options[1].event))
+  await frame.getByText('Try another example · Booking page').click()
   await frame.locator('.samples button').last().click()
   assert.notEqual(await frame.locator('.outcomes').innerText(), preview)
   assert.equal(await frame.locator('.outcomes button[aria-pressed=true]').count(), 0)
   await click('Explore scenarios')
   await click('Compare answers · Q3')
+  await frame.getByText('Try another example · Booking page').click()
   await frame.locator('.samples button').first().click()
+  assert.equal(await frame.locator('.outcomes').innerText(), preview)
   assert.ok(!(await page.getByText('Layout issues', { exact: true }).first().isVisible()))
   assert.notEqual(
     await frame

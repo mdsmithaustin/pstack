@@ -1,6 +1,6 @@
 import { Interview as Decision } from './Interview.jsx'
 import { Notebook } from './Ideas.jsx'
-import { recover } from './recovery.mjs'
+import { recover, restoreInterview } from './recovery.mjs'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -8,6 +8,7 @@ import { createLibrary, defineComponent, Renderer, useRenderNode } from '@openui
 import { z } from 'zod/v4'
 import {
   choice,
+  clearInactivePicks,
   ready,
   probeSummary,
   replay,
@@ -324,12 +325,16 @@ function Changes() {
   )
 }
 function App({ resume }) {
-  const [m, set] = useState(saved),
-    [notice, note] = useState('')
-  const [questionId, focusQuestion] = useState(null)
-  const [textMode, setTextMode] = useState(false)
+  const interview = resume?.interview
+  const [m, set] = useState(() => restoreInterview(saved, interview, d.key)),
+    [notice, note] = useState(interview && interview.key !== d.key
+      ? 'The brief changed. Check these unsent answers before re-entering them: ' +
+        interview.edits.map((e) => e.id + ' · ' + (e.other ?? e.label)).join(' / ')
+      : '')
+  const [questionId, focusQuestion] = useState(interview?.key === d.key ? interview.decision : null)
+  const [textMode, setTextMode] = useState(interview?.textMode ?? false)
   const qs = React.useMemo(() => ready(m), [m])
-  const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0]).id
+  const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0])?.id
   const [widgets, setWidgets] = useState({}),
     [update, announce] = useState(null)
   const library = React.useMemo(() => libraryFor(allViews()), [json(allViews())])
@@ -346,7 +351,7 @@ function App({ resume }) {
       ),
     ),
   )
-  const rows = React.useMemo(() => replay(m, m.cases[example].steps), [m, example])
+  const rows = React.useMemo(() => replay(m, m.cases[example]?.steps ?? []), [m, example])
   useEffect(() => {
     function receive(ev) {
       if (ev.source !== window.parent || ev.origin !== location.origin || ev.data?.type !== 'workshop-update')
@@ -421,9 +426,10 @@ function App({ resume }) {
     const next = {
       ...m,
       questions: m.questions.map((q) =>
-        q.id === id ? { ...q, answer: i, other, picked: i !== -1 || !!other?.trim() } : q,
+        q.id === id ? { ...q, answer: i, other, picked: i !== -1 || !!other?.trim() } : { ...q },
       ),
     }
+    clearInactivePicks(next)
     const diff = impact(m, next).changed
     if (
       !m.questions.find((q) => q.id === id)?.compare &&
@@ -501,6 +507,7 @@ function App({ resume }) {
         set,
         revision: d.key,
         startingPoints: d.context?.startingPoints,
+        illustrations: d.illustrations,
         hasProposal: !!d.draft,
         round: d.rounds.length,
         figma: d.figma,
@@ -513,6 +520,7 @@ function App({ resume }) {
         textMode,
         setTextMode,
         decision,
+        questionId,
         focusQuestion,
         rows,
         example,

@@ -4,6 +4,7 @@ import { deliveryBrief } from './delivery.mjs'
 import { validateExperiments } from './experiment.mjs'
 export const json = JSON.stringify
 export const revisionLabel = (revision) => revision === 'Figma MCP' ? 'Figma' : revision
+export { subjects, subject } from './subjects.mjs'
 export const choice = (q) => (q.answer === -1 ? 'Other · ' + q.other : q.options[q.answer])
 export function answers(m) {
   const { qs } = active(m)
@@ -15,13 +16,14 @@ export const applies = (when, a) =>
     let [k, v] = term.split('=')
     return a[k] === Number(v)
   })
+const customParents = (q) => q.resolves ? [...(q.requiresOther || []), q.resolves] : q.requiresOther || []
 export function active(m) {
   const a = {},
     qs = []
   for (const q of m.questions)
     if (
       applies(q.when, a) &&
-      (!q.resolves || qs.some((parent) => parent.id === q.resolves.id && parent.other === q.resolves.other))
+      customParents(q).every(({ id, other }) => qs.some((p) => p.id === id && p.other === other))
     ) {
       a[q.id] = q.answer
       qs.push(q)
@@ -37,15 +39,38 @@ export function ready(m) {
   const settled = {}
   const questions = []
   for (const q of active(m).qs) {
-    if (!applies(q.when, settled) || (q.resolves && settled[q.resolves.id] !== -1)) continue
+    if (!applies(q.when, settled) || customParents(q).some(({ id }) => settled[id] !== -1)) continue
     questions.push(q)
     if (q.picked) settled[q.id] = q.answer
   }
   return questions
 }
 
+export function clearInactivePicks(model) {
+  const available = new Set(ready(model))
+  for (const q of model.questions) if (!available.has(q)) delete q.picked
+}
+
+const numberedParents = (q) => q.when ? q.when.split('&').map((term) => term.split('=')[0]) : []
+export function prerequisites(q) {
+  return numberedParents(q).concat(customParents(q).map((p) => p.id))
+}
+
+// Validation orders prerequisites before their dependents, including custom follow-ups.
+export function reopen(model, changed) {
+  for (const q of model.questions) {
+    if (prerequisites(q).some((id) => changed.has(id))) changed.add(q.id)
+    if (changed.has(q.id)) delete q.picked
+  }
+  return changed
+}
+
 export function validate(m) {
-  if (!m.questions.length || !m.cases.length || !m.edges.length) throw Error('Design size')
+  const simulation = !!m.start
+  if (simulation !== !!m.cases.length || simulation !== !!m.edges.length)
+    throw Error('Replay needs a starting state, rules and a case.')
+  if (!simulation && m.views.some((v) => !['Work', 'Interview'].includes(v)))
+    throw Error('This view needs a replay case.')
   if (m.experiments?.some((e) => json(e).length > 16000)) throw Error('Experiment size')
   const options = {}
   function check(when) {
@@ -57,32 +82,42 @@ export function validate(m) {
   }
   for (const q of m.questions) {
     check(q.when)
+    const ids = new Set(numberedParents(q))
+    for (const { id } of customParents(q)) {
+      if (ids.has(id) || !Object.hasOwn(options, id)) throw Error('Invalid prerequisite for ' + q.id)
+      ids.add(id)
+    }
     if (
       !/^Q[1-9]\d*$/.test(q.id) ||
       options[q.id] ||
-      q.options.length < 2 ||
+      !q.options ||
+      q.options.length < (q.recommendation ? 1 : 2) ||
+      (q.recommendation && !q.options.includes(q.recommendation)) ||
+      new Set(q.options.map((o) => o.toLowerCase())).size !== q.options.length ||
       q.options.length > 4 ||
       !Number.isInteger(q.answer) ||
-      (q.other === undefined ? !q.options[q.answer] : q.answer !== -1) ||
-      (q.resolves && !options[q.resolves.id])
+      (q.other === undefined ? !q.options[q.answer] : q.answer !== -1)
     )
       throw Error('Invalid choice ' + q.id)
     options[q.id] = q.options
   }
+  if (m.questions.length && !ready(m).length) throw Error('The interview needs a reachable question.')
   for (const e of [...m.edges, ...m.tasks]) check(e.when)
   for (const c of m.cases) {
     if (!c.steps.some(step => !step.when)) throw Error('Empty replay')
     for (const step of c.steps) check(step.when)
   }
-  if (new Set(m.views).size !== m.views.length || !['Interview', 'Replay'].every((v) => m.views.includes(v)))
+  if (new Set(m.views).size !== m.views.length ||
+      m.views.includes('Interview') !== !!m.questions.length ||
+      (simulation && !m.views.includes('Replay')))
     throw Error('Missing or repeated view')
   // Only rules for the same command need comparing. Each condition requires a
   // conjunction of earlier answers, including the prerequisites of those answers.
   const gates = new Map()
-  function requirements(when, resolves) {
+  function requirements(when, parents = []) {
     const values = new Map()
     const terms = when ? when.split('&').map((t) => t.split('=')) : []
-    if (resolves) terms.push([resolves.id, 'other:' + resolves.other])
+    for (const { id, other } of parents) terms.push([id, 'other:' + other])
     for (const [id, value] of terms) {
       const prior = gates.get(id)
       if (!prior) return null
@@ -93,7 +128,7 @@ export function validate(m) {
     }
     return values
   }
-  for (const q of m.questions) gates.set(q.id, requirements(q.when, q.resolves))
+  for (const q of m.questions) gates.set(q.id, requirements(q.when, customParents(q)))
   const byCommand = new Map()
   for (const e of m.edges) {
     const needs = requirements(e.when)
@@ -106,7 +141,7 @@ export function validate(m) {
     prior.push(needs)
     byCommand.set(key, prior)
   }
-  validateExperiments(m, replay(m, m.cases[0].steps), answers(m))
+  validateExperiments(m, simulation ? replay(m, m.cases[0].steps) : [], answers(m))
   return m
 }
 export function replay(m, steps) {
@@ -203,6 +238,8 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
     brief,
     m.summary,
     ...(context?.goal ? ['Goal · ' + context.goal] : []),
+    ...(context?.delegated?.length ? ['Delegated · ' + context.delegated.join(' / ')] : []),
+    ...(context?.endpoint ? ['Stop at · ' + context.endpoint] : []),
     ...(context?.acceptedRevision ? ['Prior accepted revision · ' + context.acceptedRevision] : []),
     ...['facts', 'constraints', 'decisions', 'openQuestions'].flatMap((k) =>
       context?.[k]?.length
@@ -235,7 +272,10 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
             : (r.other || t.card.options[r.vote] || r.vote) + (r.reason ? ' · ' + r.reason : '')),
       ),
     ]),
-    '## Interview',
+    ...(m.sources || []).map(({ prompt, reference: ref, passage }) =>
+      '### ' + prompt + ' · ' + ref.label + ' · ' + ref.revision +
+      (ref.url ? ' <' + ref.url + '>' : '') + (passage ? '\n\n' + passage : '') + evidence(ref.snapshot)),
+    ...(m.questions.length ? ['## Interview'] : []),
     ...m.questions.map(
       (q) =>
         '### ' +
@@ -263,12 +303,12 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
     ...(qs.some((q) => q.other)
       ? ['Custom answers are recorded for review. Their effects remain unresolved until modeled.']
       : []),
-    '## Rules for the selected answers',
+    ...(m.start ? ['## Rules for the selected answers',
     'Start at ' +
       m.start +
       '. Apply commands in order. An exact match advances the record version by one and emits the listed event. Otherwise deny without a write or event and continue from the same state. Conditions use zero-based option numbers.',
     ...edges.map(edgeText),
-    '## Predicted examples · no live service',
+    '## Predicted examples · no live service'] : []),
     ...m.cases.map(
       (c) =>
         '### ' +

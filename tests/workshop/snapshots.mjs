@@ -14,6 +14,7 @@ const { check, apply } = await import(root + '/patches.mjs')
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-captures-'))
 const dir = temp + '/workshop'
 const bundle = temp + '/bundle'
+const brief = temp + '/brief'
 const seed = JSON.parse(fs.readFileSync(import.meta.dirname + '/waitlist.json'))
 const write = (name, value) => {
   const file = temp + '/' + name + '.json'
@@ -52,6 +53,52 @@ try {
   const shared = structuredClone(model)
   shared.questions[1].reference.url = first
   assert.deepEqual(attach(shared, [a], temp, temp).changes, ['Q1', 'Q2'])
+
+  const notes = [{
+    id: crypto.randomUUID(), question: 'Brief', text: 'Check expiry', group: 'Offer',
+    source: 'Workshop', disposition: 'Question',
+  }]
+  const info = run('open', brief, write('brief', { brief: 'Hold the offer.', notes }))
+  const frame = page.frameLocator('#artifact')
+  const button = (name) => frame.getByRole('button', { name, exact: true }).first()
+  const status = () => run('status', brief)
+  async function review(action = 'Keep in draft') {
+    await page.goto(info.url)
+    await button('Review proposal').click()
+    await button(action).click()
+    await frame.locator('.brief-actions').getByText('Draft v').waitFor()
+    assert.equal(status().proposal, false)
+  }
+  const add = (source) => run('revise', brief, write('add', {
+    key: status().key, reply: 'Review the offer frame.', changes: [['/sources/-', source]],
+  }))
+  const source = { id: 'S1', prompt: 'Offer state', reference: { label: 'Offer', revision: 'Initial', url: first } }
+  assert.ok(add(source).proposal)
+  await review('Reject proposal')
+  assert.equal(read(info.design).sources, undefined)
+  add(source)
+  await review()
+  const capture = (item) => run('refresh', brief, write('capture', { key: status().key, captures: [item] }))
+  assert.deepEqual(capture(a).changes, ['S1'])
+  await review()
+  const captured = read(info.design).sources[0]
+  assert.ok(captured.reference.snapshot.evidence)
+  assert.throws(() => add({ ...captured, id: 'S2' }), /refresh/)
+  assert.throws(() => add(source), /sources/)
+  assert.throws(() => apply(read(info.design), [['/sources/0', null]]), /Invalid path/)
+  add({ ...source, id: 'S2', reference: { ...source.reference, label: 'Branch', url: second } })
+  await review()
+  assert.deepEqual(capture(b).changes, ['S2'])
+  await review()
+  run('export', brief, temp + '/transfer')
+  const transfer = read(temp + '/transfer/design.json')
+  assert.deepEqual(transfer.notes, notes)
+  assert.deepEqual(transfer.design.questions, [])
+  assert.deepEqual(transfer.design.sources[0], captured)
+  assert.equal(transfer.design.sources[1].reference.url, second)
+  for (const { reference } of transfer.design.sources)
+    assert.ok(fs.existsSync(temp + '/transfer/references/' + reference.snapshot.sha256 + '.png'))
+
   const session = run('open', dir, write('seed', seed))
   const current = read(session.design)
   const [q1, q2] = current.questions
@@ -82,8 +129,6 @@ try {
   assert.equal(read(update.design).questions[0].reference.snapshot.previous.sha256, hash)
   assert.throws(() => run('export', dir, bundle), /Resolve pending/)
   assert.ok(fs.readFileSync(session.spec, 'utf8').includes('references/' + hash + '.png'))
-  const frame = page.frameLocator('#artifact')
-  const button = (name) => frame.getByRole('button', { name, exact: true }).first()
   const image = frame.locator('.frame-evidence img')
   async function width() {
     await image.waitFor()
@@ -131,6 +176,6 @@ try {
   console.log('Snapshot binding, refresh, discard, export, browser reload and tamper checks passed.')
 } finally {
   await browser.close()
-  for (const folder of [dir, temp + '/offline']) if (fs.existsSync(folder + '/state.json')) run('close', folder)
+  for (const folder of [brief, dir, temp + '/offline']) if (fs.existsSync(folder + '/state.json')) run('close', folder)
   fs.rmSync(temp, { recursive: true, force: true })
 }

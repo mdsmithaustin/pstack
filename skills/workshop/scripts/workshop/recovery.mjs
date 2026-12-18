@@ -34,6 +34,18 @@ const entry = z.object({
   at: z.number(),
   draft: draft.optional(),
   grill: grill.optional(),
+  interview: z.object({
+    key: z.uuid(),
+    decision: z.string(),
+    textMode: z.boolean(),
+    edits: z.array(z.object({
+      id: z.string(),
+      answer: z.int().min(-1).max(3),
+      label: z.string().max(1000).optional(),
+      other: field.optional(),
+      picked: z.boolean(),
+    })),
+  }).optional(),
 })
 
 // The sandbox has no storage access. Keep private text on a dedicated
@@ -62,16 +74,28 @@ export async function recover(workspace) {
   })
 }
 
-export function keepInTab(workspace, draft, grill, warn) {
-  if (!tab) return warn(!!(draft || grill))
+export function restoreInterview(saved, interview, key) {
+  if (!interview || interview.key !== key) return saved
+  const model = structuredClone(saved)
+  for (const edit of interview.edits) {
+    const q = model.questions.find((item) => item.id === edit.id)
+    if (!q || (edit.answer === -1 ? edit.other === undefined : !q.options[edit.answer])) return saved
+    Object.assign(q, edit)
+    if (edit.answer !== -1) delete q.other
+  }
+  return model
+}
+
+export function keepInTab(workspace, draft, grill, warn, interview) {
+  if (!tab) return warn(!!(draft || grill || interview))
   const id = ++sequence
-  const timer = setTimeout(() => warn(!!(draft || grill)), 1200)
+  const timer = setTimeout(() => warn(!!(draft || grill || interview)), 1200)
   tab.onmessage = ({ data }) => {
     if (data.id !== id) return
     clearTimeout(timer)
-    warn(!data.ok && !!(draft || grill))
+    warn(!data.ok && !!(draft || grill || interview))
   }
-  const value = draft || grill ? { workspace, at: Date.now(), draft, grill } : null
+  const value = draft || grill || interview ? { workspace, at: Date.now(), draft, grill, interview } : null
   tab.postMessage({ id, value })
   return () => clearTimeout(timer)
 }

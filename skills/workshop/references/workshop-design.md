@@ -1,6 +1,8 @@
 # Workshop design format
 
-Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Keep Interview and Replay in the views. Give each question two to four options. Include all independent choices that are ready in the same round. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Include Interview for questions and Replay for simulations. A recommendation can stand alone. To review a comp or component without a question, add `"sources":[{"id":"S1","prompt":"Checkout button, disabled","passage":"Exact text","reference":{"label":"Library","revision":"R18"}}]` to design. Use `--figma S1=URL` or local captures as below. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+
+A question scoped only to one heading can use its unique `section` ID from `sections.mjs`. Changes elsewhere preserve that answer unless a prerequisite changes. Leave cross-cutting choices unscoped.
 
 ## Reference for a decision
 
@@ -40,7 +42,7 @@ Expressions use numeric variables, earlier formulas, question IDs, `finalState`,
 
 ## Scenarios during grilling
 
-For a follow-up where the result depends on a shared input, the listener can add a scenario to the question. For example, two answers may disagree about notifying someone who closed a page, but agree while the page stays open.
+For a modeled follow-up where the result depends on a shared input, attach a scenario to the question. For example, two answers may disagree about notifying someone who closed a page, but agree while the page stays open.
 
 ```json
 {"title":"Offer visibility","input":"Booking page","samples":[{"label":"Closed","outcomes":[0,1]},{"label":"Open","outcomes":[1,1]}]}
