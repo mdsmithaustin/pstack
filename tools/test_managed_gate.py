@@ -150,8 +150,10 @@ db.commit()
         for name in ("pre-receive", "post-receive"):
             (gate / "hooks" / name).touch(mode=0o700)
         self.git("remote", "add", "no-mistakes", str(gate))
-        self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
-        (self.root / "no-mistakes").touch(mode=0o700)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "no-mistakes").touch(mode=0o700)
+        self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
         main = self.repo
         self.git("worktree", "add", "-qb", "feature", str(self.root / "linked"))
         self.repo = self.root / "linked"
