@@ -2463,15 +2463,15 @@
   },
   "opening-a-pr-selected-body-format": {
    "check": "static",
-   "claim": "PR bodies use the poteto default sections (Why, What changed, Scope, Tradeoffs when needed, Blast Radius, Verification) unless the user or a repository template sets the format.",
+   "claim": "PR bodies use the poteto default sections (Why, What changed, Scope, Tradeoffs when needed, Blast Radius, Verification) unless the user or repository sets the format, including through a workflow.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "The body is a one-minute briefing under 40 lines with these `##` headings in order"
+     "quote": "Follow the PR body format the user or repository requires, including requirements enforced by a workflow. Otherwise, write a one-minute briefing under 40 lines with these `##` headings in order"
     },
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "adding `--no-headings` when the user or a template sets the format"
+     "quote": "adding `--no-headings` when the user or repository sets the format"
     }
    ],
    "harness_sensitive": false,

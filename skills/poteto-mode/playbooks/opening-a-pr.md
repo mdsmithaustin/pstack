@@ -1,12 +1,12 @@
 ### Opening a PR
 
-When another playbook's step runs it, it needs no worklist of its own. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
+When another playbook calls Opening a PR, use the caller’s worklist. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 
 Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Never commit to trunk. Rebase into small, landable commits.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 
-**Body format.** The body is a one-minute briefing under 40 lines with these `##` headings in order: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`. Drop only an empty Tradeoffs, and state a known gap instead of inventing content. Feature PRs add `## Departures from existing patterns` after Scope, or after a repository template's own sections.
+**Body format.** Follow the PR body format the user or repository requires, including requirements enforced by a workflow. Otherwise, write a one-minute briefing under 40 lines with these `##` headings in order: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`. Drop only an empty Tradeoffs, and state a known gap instead of inventing content. Feature PRs add `## Departures from existing patterns` after Scope, or after a repository template's own sections.
 
 **Diff cost.** Run the command below before drafting or refreshing the PR body. Pass `--ci-path <path>` for custom CI paths changed by the PR. Include any output in the body. Report only diff facts and omit durations.
 
@@ -14,7 +14,7 @@ Keep unrelated work out of the work location. When no worktree can be made and t
 bun "<installed skills root>/poteto-mode/scripts/pr-diff-cost.ts" <base-ref> <head-ref>
 ```
 
-Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post the swarm report or arena synthesis note as a PR comment, leaving out any security, privacy, auth, data, or permission-boundary finding, and link it from `## Verification`. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or a template sets the format, and fix each failure.
+Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post the swarm report or arena synthesis note as a PR comment, leaving out any security, privacy, auth, data, or permission-boundary finding, and link it from `## Verification`. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or repository sets the format, and fix each failure.
 
 ```sh
 python3 "<installed skills root>/poteto-mode/scripts/check-writing.py" title "<title>"
