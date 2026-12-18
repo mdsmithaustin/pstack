@@ -3394,6 +3394,26 @@
    ],
    "scenario": "setup-run"
   },
+  "setup-reviews-legacy-models": {
+   "check": "static",
+   "claim": "Full setup checks user and project legacy model files before Anyharness and offers archival only after review.",
+   "evidence": [
+    {
+     "file": "skills/setup-pstack/SKILL.md",
+     "quote": "if `~/.agents/pstack-models.md` or the project's `.agents/pstack-models.md` exists"
+    },
+    {
+     "file": "skills/setup-pstack/references/legacy-models.md",
+     "quote": "Leave it in place unless the user agrees."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/setup-pstack/SKILL.md",
+    "skills/setup-pstack/references/legacy-models.md",
+    "skills/setup-pstack/scripts/legacy-models.py"
+   ]
+  },
   "setup-runs-anyharness-and-checks-search": {
    "check": "static",
    "claim": "Full setup runs Anyharness, registers agents and checks local code search.",
@@ -4549,14 +4569,6 @@
     "port"
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
-  },
-  "0d1c34ee898c": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "If you used `pstack-models.md`, review it in both `~/.agents/` and the project's `.agents/`."
   },
   "0d8db8656f30": {
    "class": "context",
@@ -6056,6 +6068,14 @@
    ],
    "text": "When no model from another vendor can run, the coordinator skips the judge and picks the base itself."
   },
+  "30d6e17cf272": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Review the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md) for each directory separately."
+  },
   "30ef830976b1": {
    "class": "promise",
    "file": "08-principles.md",
@@ -6697,6 +6717,14 @@
    ],
    "text": "Each phrase lands because the rule behind it is specific."
   },
+  "3e4b29df914b": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Keep the old file if other tools still read it."
+  },
   "3e74944d2a28": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -7022,6 +7050,15 @@
     "port"
    ],
    "text": "Now the agent has three checks it can run, not a mood to satisfy."
+  },
+  "476c4cb99452": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-reviews-legacy-models",
+   "sources": [
+    "port"
+   ],
+   "text": "During an [upgrade](../../README.md#upgrading-a-global-installation), full `/setup-pstack` checks for `pstack-models.md` in both `~/.agents/` and the project's `.agents/` before running Anyharness."
   },
   "47764b906433": {
    "class": "context",
@@ -7620,6 +7657,15 @@
     "port"
    ],
    "text": "A plateau means pivot, not stop, and the finish condition never quietly relaxes to declare victory."
+  },
+  "5a43594b77d7": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-reads-model-files",
+   "sources": [
+    "port"
+   ],
+   "text": "Only `anyharness-models.md` controls delegation."
   },
   "5aa3474c0fa3": {
    "class": "context",
@@ -8807,6 +8853,15 @@
     "port"
    ],
    "text": "`/poteto-mode` is the front door."
+  },
+  "752710a44c32": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-reviews-legacy-models",
+   "sources": [
+    "port"
+   ],
+   "text": "Setup offers to archive the old file as `pstack-models.md.bak` only after you confirm the replacement."
   },
   "755398ed79d1": {
    "class": "substituted",
@@ -12025,15 +12080,6 @@
    ],
    "text": "It does not use the base-selection and grafting ceremony."
   },
-  "caafe780a58f": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-reads-model-files",
-   "sources": [
-    "port"
-   ],
-   "text": "For model choices, setup reads only `anyharness-models.md`."
-  },
   "cb2022959f29": {
    "class": "promise",
    "file": "05-build-and-clean.md",
@@ -12370,14 +12416,6 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
-  },
-  "d3965e99c74d": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Transfer the roles you still need to `anyharness-models.md` in the same directory using the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md)."
   },
   "d39894d677c5": {
    "class": "context",

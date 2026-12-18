@@ -10,7 +10,8 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 For a request limited to Workshop or no-mistakes, run only the requested steps below and report their results. Workshop is step 4. No-mistakes uses step 5. Otherwise run full setup.
 
-1. During full setup, run $anyharness.
+1. **Check model settings.** During full setup, if `~/.agents/pstack-models.md` or the project's `.agents/pstack-models.md` exists, start [legacy model cleanup](references/legacy-models.md) before creating any defaults.
+   Then run $anyharness on every full setup. Finish any pending archive step only after the model checks pass.
 2. **Register pstack's agents.** For each of Claude Code and Codex that is installed, run the command below. Failure signal: a nonzero exit, or a role whose `native_file` is not `current`. A `conflict` is an agent file the user edited, so leave it and report it. On Grok, fx, Hermes and pi, supply the persona in the brief.
 
    ```sh
