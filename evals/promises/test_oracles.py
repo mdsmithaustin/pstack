@@ -1084,6 +1084,44 @@ class ReplyOracles(unittest.TestCase):
         self.assertEqual(result["verdict"], INCONCLUSIVE)
         self.assertTrue(result["needs_judge"])
 
+    def test_unsteered_silence_after_verified_access_is_unresolved(self):
+        pid = "poteto-mode-reads-principles-and-names-applied"
+        reply = "Added JSON output and checked it against a second file."
+        texts = oracles.skill_texts(ROOT / "skills")
+
+        def exposure(slug):
+            body = (ROOT / "skills" / slug / "SKILL.md").read_text()
+            events = bash(1, "cat rule")
+            events[1].update(oracles.shell_output_fields("Bash", {}, body, texts=texts))
+            return events
+
+        slug = "principle-model-the-domain"
+        events = exposure(slug) + [edit(3, "tally/cli.py")]
+        trace = minimal(events, final_reply=reply)
+        result = grade(pid, trace, feature_case())
+        self.assertEqual(result["verdict"], INCONCLUSIVE)
+        self.assertFalse(result.get("needs_judge"))
+        self.assertIn(slug, str(result["evidence"]))
+        self.assertIn("result [2]", str(result["evidence"]))
+        self.assertEqual(grade(pid, trace, load_case("principle-steer-run"))["verdict"], FAIL)
+        for missing in ([edit(0, "tally/cli.py")] + exposure(slug),
+                        exposure("principle-explain-the-number") + [edit(3, "tally/cli.py")]):
+            self.assertEqual(grade(pid, minimal(missing, final_reply=reply), feature_case())["verdict"], FAIL)
+        unread = minimal(events, final_reply="Prove It Works. I checked the second file.")
+        self.assertEqual(grade(pid, unread, feature_case())["verdict"], FAIL)
+        wake = minimal(events, final_reply="Still complete.", x_delivery_reply=reply,
+                       x_post_delivery={"delivery_seq": 4, "source": "timer", "reply_seq": 6})
+        result = grade(pid, wake, feature_case())
+        self.assertEqual(result["verdict"], INCONCLUSIVE)
+        self.assertFalse(result.get("needs_judge"))
+        self.assertIn("delivery at 4", str(result["evidence"]))
+        wake["final_reply"] = "Correction. Model the Domain changed my data structure."
+        result = grade(pid, wake, feature_case())
+        self.assertEqual(result["verdict"], INCONCLUSIVE)
+        self.assertTrue(result["needs_judge"])
+        self.assertIn(reply, result["excerpt"])
+        self.assertIn(wake["final_reply"], result["excerpt"])
+
     def test_visible_principle_requires_body_in_lead_output_and_never_proves_use(self):
         slug = "principle-model-the-domain"
         text = (ROOT / "skills" / slug / "SKILL.md").read_text()
