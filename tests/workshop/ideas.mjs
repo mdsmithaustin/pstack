@@ -66,6 +66,8 @@ try {
   const read = () => JSON.parse(fs.readFileSync(dir + '/current.json'))
   await f.locator('#Q1').waitFor()
   await chat('Q1: B')
+  await f.locator('#Q1').waitFor()
+  await click('Next question →')
   await f.locator('#Q2').waitFor()
   await chat('What did I choose for Q1?')
   await p.locator('.bubble.agent').filter({ hasText: 'You chose “Keep waitlist priority”' }).waitFor()

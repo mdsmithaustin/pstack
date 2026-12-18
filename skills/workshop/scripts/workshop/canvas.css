@@ -1152,15 +1152,34 @@ main:has(.guided) header button {
   background: var(--blue);
   border-color: var(--blue);
 }
+.guided .pick {
+  font-weight: 400;
+  text-align: left;
+}
+.guided .option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.guided .recommendation-tag {
+  display: block;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #e1f4ed;
+  color: #145c48;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: normal;
+  line-height: 1.5;
+}
 .guided .answer .pick {
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
-  font-weight: 650;
   font-size: clamp(15px, 2.35vw, 19px);
-  letter-spacing: -0.3px;
-  line-height: 1.2;
+  line-height: 1.35;
 }
 .guided .shared-preview {
   max-width: 640px;
@@ -1447,7 +1466,6 @@ main:has(.guided) header button {
 }
 .guided .text-question .pick {
   font-size: 15px;
-  text-align: left;
   padding: 9px 12px;
 }
 .guided .text-question textarea {

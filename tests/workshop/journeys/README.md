@@ -8,6 +8,7 @@ The models and tests use synthetic inputs. No hosted model, Figma credentials, p
 
 | Model | Finite scope | Safety checks |
 | --- | --- | --- |
+| Round | Two independent questions with two answers each, revisions and two views | Saving and exploring cannot advance the round. A requested review uses the latest answers. |
 | Workshop | One active decision, two content states, one objection and focused finding, three saves, two agent requests | Pick freshness, exact return packet, dissent preservation, reply identity, no return while work is pending |
 | Scoped | Two sections, a three-question dependency chain, an independent answer, a whole-brief answer, original ballots and up to three edits | Reopen only affected answers. Editing then restoring text cannot confirm them. A changed prerequisite expires downstream ballots. |
 | Exchange | An embedded source and a separate review copy, two content classes, three local generations | Workshop cannot change the shared source. Preview is single use and the copy, source and local generation must match at receipt. |
@@ -15,7 +16,7 @@ The models and tests use synthetic inputs. No hosted model, Figma credentials, p
 | Readback | Two reviewers, two revisions, Alignment and caller | A late reviewer invalidates previous receipts. A changed revision or different caller cannot reuse them. |
 | Lifecycle | Four caller classes, conversation or visual review, three starting points, two revisions | Preserve delegation and open work, distinguish a blocker from a deferred question, keep votes advisory and require current acceptance and separate grants |
 
-Each normal run must exhaust its queue without an invariant failure. The checker then introduces 39 faults one by one. Each run must fail on the expected invariant. It replays the six Workshop counterexamples against the real browser and session commands, expecting the product to resist those faults. Three more traces exercise a completed review, stale finding and exact text restoration. The last test distinguishes content equality from revision identity. Restoring the same basis can match an earlier finding again. An unscoped answer reopens on any prose change.
+Each normal run must exhaust its queue without an invariant failure. The checker then introduces 42 faults one by one. Each run must fail on the expected invariant. It replays the six Workshop counterexamples against the real browser and session commands, expecting the product to resist those faults. Three more traces exercise a completed review, stale finding and exact text restoration. The last test distinguishes content equality from revision identity. Restoring the same basis can match an earlier finding again. An unscoped answer reopens on any prose change.
 
 Scoped compares each pick with the revision counts of the passages and prerequisites it depends on. Six fault traces and two successful traces run through the packaged Workshop modules. The replay checks stored picks, listener input, the Markdown handoff and outstanding ballots. It supplies explicit confirmations in memory. The browser grid covers the controls separately. The model assumes an ordered chain, fixed answer labels and original ballots only. It does not infer which passages matter to a decision.
 

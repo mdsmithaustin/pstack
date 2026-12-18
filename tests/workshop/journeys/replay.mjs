@@ -64,7 +64,7 @@ export async function replay(steps) {
           stale = recorded
           break
         case 'Reject':
-          await click('Reset local answers')
+          await click('Reset all unsent answers')
           await click('← Back to writing')
           local = false
           break

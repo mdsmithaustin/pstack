@@ -325,7 +325,7 @@ export function apply(model, batch) {
   reopen(checked, changed)
   return checked
 }
-export function localChange(m, text) {
+export function localChange(m, text, focused) {
   const custom = /^\s*(Q[1-9]\d*)\s*:\s*other(?:\s*[:—-]\s*|\s+|$)([\s\S]*)$/i.exec(text)
   if (custom) {
     const id = custom[1].toUpperCase()
@@ -337,7 +337,8 @@ export function localChange(m, text) {
   const t = text.trim().replace(/[.!]$/, '').trim()
   const yes = /^(?:(Q[1-9]\d*)(?:\s*[:=]\s*|\s+))?yes$/i.exec(t)
   if (yes) {
-    const open = ready(m).filter((q) => !q.picked && (!yes[1] || q.id === yes[1].toUpperCase()))
+    const id = yes[1]?.toUpperCase() || focused
+    const open = ready(m).filter(q => id ? q.id === id : !q.picked)
     const item = open[0]
     if (open.length !== 1 || !item.recommendation || item.options.some((o) => /^yes$/i.test(o) && o !== item.recommendation))
       return { defer: 'Name one open question and your answer, for example Q2: B.' }

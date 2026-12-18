@@ -14,9 +14,9 @@ Use `Interview` for Decisions, `Map` for transitions, `flow` for role play, `Per
 
 For a sequence, pair each reply with its request. Show who waits, what can proceed independently and where control returns. Expand nested work when it affects the decision. Try a failure that distinguishes the alternatives. Label simulations and record what needs verification in the real system.
 
-For an interactive interview use `--illustrate` with the live listener. It reads the settled question text and separately models what the person sees and can try under each answer. Check that the same request exposes the decision before its outcome. If the person cannot tell which option they would choose and why, revise the illustration alone. The operator can select **Other** and enter an answer or an open question. It follows the same review path as the cards. **Next question** follows the active choices. **Review answers** lets the operator change them before **Send answers** updates the proposal. For a step-by-step replay, use **All tools** and **Replay saved scenario**.
+Use `--illustrate` with the live listener. Try the same example under each answer. Switch available views without losing your place. Revise an unhelpful example separately.
 
-Use **Visual** to step through a round with a progress count. Switch to **Text** to see the whole round and answer in any order. In Conversation, send one or more answers, one per line. Give the question ID and a letter such as `Q2: B`, or the ID and exact option. Use `Q2: Other — Allow a short undo window. How long?` for a custom answer. When returning to the lead’s chat, check the saved answers first. Carry decisions made in chat into the brief and workshop before resuming.
+Choose any question from the agenda or use **Text** for the full round. Discuss or answer several in Conversation. A clear yes accepts the focused recommendation. Answers update the working draft. **Next round** reconsiders it with the latest choices and carries open questions forward. Review the draft separately before agreement.
 
 Use **Explore scenarios** to revisit an example, see which decision it illustrates and compare the alternatives. Changing inputs leaves the answer alone. Save a distinguishing result from Decisions after choosing an answer. Reusable definitions are under **Advanced**. Generated scenarios stay with their questions.
 
