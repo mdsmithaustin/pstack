@@ -1,12 +1,14 @@
 import { Interview as Decision } from './Interview.jsx'
 import { Notebook } from './Ideas.jsx'
 import { recover, restoreInterview } from './recovery.mjs'
+import { simulate, chartExample } from './simulation.mjs'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createLibrary, defineComponent, Renderer, useRenderNode } from '@openuidev/react-lang'
 import { z } from 'zod/v4'
 import {
+  answerDraft,
   choice,
   clearInactivePicks,
   ready,
@@ -26,6 +28,7 @@ import { reconcile } from './rebase.mjs'
 import { flushSync } from 'react-dom'
 let d = JSON.parse(document.querySelector('#payload').textContent),
   saved = d.draft || d.base
+const tab = crypto.randomUUID()
 const View = React.memo(Renderer)
 const C = React.createContext(null)
 const use = () => useContext(C)
@@ -332,6 +335,15 @@ function App({ resume }) {
         interview.edits.map((e) => e.id + ' · ' + (e.other ?? e.label)).join(' / ')
       : '')
   const [questionId, focusQuestion] = useState(interview?.key === d.key ? interview.decision : null)
+  const [trials, setTrials] = useState({})
+  function tryExample(scene, patch, action) {
+    const key = json(scene)
+    setTrials(all => {
+      const prior = all[scene.id]
+      const trial = simulate(prior?.key === key ? prior : {}, patch, action)
+      return { ...all, [scene.id]: { ...trial, key } }
+    })
+  }
   const [textMode, setTextMode] = useState(interview?.textMode ?? false)
   const qs = React.useMemo(() => ready(m), [m])
   const decision = (qs.find((q) => q.id === questionId) || qs.find((q) => !q.picked) || qs[0])?.id
@@ -376,29 +388,37 @@ function App({ resume }) {
       const arrived =
         next.followUp?.kind === 'ask' &&
         next.key !== d.key &&
-        !saved.questions.some((q) => q.id === next.followUp.question)
-      const textPicks = next.rounds.length > d.rounds.length && next.rounds.at(-1)?.textPicks
+        next.rounds.at(-1)?.followUp?.kind === 'ask'
+      const feedback = next.rounds.length > d.rounds.length
+      const textPicks = feedback && next.rounds.at(-1)?.textPicks
       const incoming = next.draft || next.base
       if (textPicks)
         result.model.questions = result.model.questions.map((q, i) =>
           textPicks.includes(q.id) ? incoming.questions[i] : q,
         )
-      const advance = (arrived || textPicks) && json(result.model) === json(incoming)
+      const advance = arrived && json(result.model) === json(incoming)
       d = next
       saved = d.draft || d.base
       document.querySelector('[data-lavish-revisions]').textContent = json(d.rounds.slice(-6))
       flushSync(() => {
-        if (advance)
-          focusQuestion(
-            arrived
-              ? next.followUp.question
-              : ready(result.model).find((q) => !q.picked)?.id || textPicks.at(-1),
-          )
+        if (advance) focusQuestion(next.followUp.question)
+        else if (textPicks) focusQuestion(decision)
+        const display = feedback && next.rounds.at(-1)?.display
+        if (display && display.tab === tab && decision === display.id) {
+          const chart = next.rounds.findLast(r => r.chart && r.revision === next.key && r.question === decision)
+          const scene = next.illustrations[decision] ?? (chart && chartExample(decision, chart.chart))
+          if (scene?.kind) {
+            tryExample(scene, { view: display.view })
+            setTextMode(false)
+          }
+        }
         set(result.model)
         setWidgets(result.widgets)
         choose(result.example)
-        note('')
-        announce({ round: d.rounds.length, question: d.rounds.at(-1)?.question, lost: result.lost })
+        if (feedback || result.lost.length) {
+          note('')
+          announce({ round: d.rounds.length, question: d.rounds.at(-1)?.question, lost: result.lost })
+        }
       })
       for (const el of document.querySelectorAll('details')) {
         const prior = savedDetails.find(
@@ -420,7 +440,7 @@ function App({ resume }) {
     }
     window.addEventListener('message', receive)
     return () => window.removeEventListener('message', receive)
-  }, [m, widgets, example])
+  }, [m, widgets, example, decision])
   function select(id, i, other) {
     focusQuestion(id)
     const next = {
@@ -467,9 +487,7 @@ function App({ resume }) {
           command,
           ...(sendNow && command === 'answers' ? { review: true, reason } : {}),
           pin,
-          picked: m.questions.filter((q) => q.picked).map((q) => q.id),
-          answers: m.questions.map((q) => q.answer),
-          other: Object.fromEntries(m.questions.filter((q) => q.other).map((q) => [q.id, q.other])),
+          ...answerDraft(m),
         },
       },
     )
@@ -508,6 +526,8 @@ function App({ resume }) {
         revision: d.key,
         startingPoints: d.context?.startingPoints,
         illustrations: d.illustrations,
+        tab, trials, tryExample,
+        chart: d.rounds.findLast(r => r.chart && r.revision === d.key && r.question === decision),
         hasProposal: !!d.draft,
         round: d.rounds.length,
         figma: d.figma,

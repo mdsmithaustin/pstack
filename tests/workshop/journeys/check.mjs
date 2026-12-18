@@ -45,6 +45,7 @@ function check(name, fault = 'none', expected) {
 
 try {
   for (const [name, mutants] of Object.entries({
+    Round: { auto: "Intentional", explore: "Intentional", old: "Latest" },
     Workshop: {
       pick: 'FreshPick',
       retain: 'CurrentPacket',
@@ -104,6 +105,8 @@ try {
   for (const prop of ['NoReconfirmedParent', 'NoScopedRecovery']) replayScoped(check('Scoped', 'none', prop))
   for (const prop of ['NoChatAgreement', 'NoPausedReturn', 'NoAdvisoryPoll', 'NoSecondMerge'])
     check('Lifecycle', 'none', prop)
+  check('Round', 'none', 'NoEditedRound')
+  check('Round', 'none', 'NoPartialRound')
   check('Readback', 'none', 'NoLateRecovery')
   for (const prop of ['NoRoundTrip', 'NoRecheck', 'NoRematch']) await replay(check('Workshop', 'none', prop))
 } finally {

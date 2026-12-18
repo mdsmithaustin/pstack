@@ -20,7 +20,7 @@ import { Ideas } from './Ideas.jsx'
 import { Architecture } from './Architecture.jsx'
 import { Sketch, Actors } from './Flow.jsx'
 import { engine, briefs, route, describe, outcomes } from './policy.mjs'
-import { active, answers, json, choice, ready } from './model.mjs'
+import { active, answerDraft, answers, json, choice, ready } from './model.mjs'
 const names = {
   arch: 'Call sequence',
   screen: 'Buyer preview',
@@ -220,6 +220,11 @@ export function Canvas({ resume, context, data, download, labels, status, update
           example: m.cases[ctx.example]?.title,
         }
       : {}),
+    ...(view === 'Interview' && !writing && {
+      focused: !ctx.textMode && ctx.decision,
+      tab: ctx.tab,
+    }),
+    local,
     answers: answers(m),
     role: s.actor,
     actions: s.trail?.slice(-5),
@@ -246,11 +251,12 @@ export function Canvas({ resume, context, data, download, labels, status, update
       {
         type: 'alignment-focus',
         focus: json(info),
+        draft: local ? answerDraft(m) : undefined,
         artifact_load_token: new URLSearchParams(location.search).get('artifact_load_token'),
       },
-      '*',
+      location.origin,
     )
-  }, [json(info)])
+  }, [json(info), m, local])
   const available = useMemo(() => ready(m), [m])
   const owners = (e) => available.filter((q) => q.compare === e.id)
   const scenarios = m.experiments.filter(
