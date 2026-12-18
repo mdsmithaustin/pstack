@@ -61,6 +61,14 @@ try {
     walkthrough: [{ title: 'Try a return', caption: '</script><script>alert(1)</script>',
       png: 'screen.png', action: 'Submit', hit: [10, 10, 50, 50] }],
   }))
+  const build = execFileSync(process.execPath, [cli, 'prepare'], { encoding: 'utf8' }).trim()
+  const { run: poll } = await import(build + '/session.mjs')
+  const lock = session + '/session.lock'
+  fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+  for (const cmd of ['listen', 'watch-figma'])
+    assert.equal((await poll(cmd, session, '1')).event, 'busy')
+  assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid))
+  fs.unlinkSync(lock)
   const sync = (url, key = state().key) => run('sync', session, write('frame', { key, url, passage: excerpt }))
   assert.throws(() => sync(link, 'old'), /brief changed/)
   assert.throws(() => sync(link.replace('figma.com', 'figma.com.fake')), /Figma Design/)
@@ -149,6 +157,24 @@ try {
   assert.ok(fs.existsSync(temp + '/offline/site/walkthrough.html'))
   assert.throws(() => run('open', temp + '/bad', write('bad',{brief,walkthrough:[
     {title:'Invalid',caption:'Test',png:'../screen.png'}]})), /Invalid/)
+  await click('Markdown')
+  const editor = f.getByLabel('Markdown source')
+  const local = brief + '\n\nUnsaved clarification.'
+  await editor.fill(local)
+  for (const [action, version] of [['Discard', 3], ['Keep frame', 4]]) {
+    assert.ok(sync(link.replace('1-5', '1-7')).proposal)
+    await review()
+    await click(action)
+    await dlg.getByRole('button', { name: 'Review with v' + version }).click()
+    await dlg.getByRole('button', { name: 'Close' }).click()
+    assert.equal(await editor.inputValue(), local)
+    assert.equal(state().brief, brief)
+    assert.equal(state().n, version)
+  }
+  await click('Review changes')
+  await dlg.getByRole('button', { name: 'Save draft' }).click()
+  await f.locator('.brief-actions').getByText('Draft v5').waitFor()
+  assert.equal(state().brief, local)
   assert.deepEqual(errors, [])
   console.log('Frame intake, discard, one review, no-op refresh and offline walkthrough passed.')
 } finally {

@@ -563,7 +563,7 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
   const reviewing = panel === 'review' && !!incoming
   const preview = reviewing ? incoming : panel === 'full' && q.reference?.snapshot ? q : null
   useEffect(() => {
-    if (data.frameReview && visible && !dirty && !local) {
+    if (data.frameReview && visible && !local) {
       focusQuestion(data.frameReview)
       open('review')
     }
@@ -942,8 +942,9 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
         </div>
         {panel && !(panel === 'figma' && draft.via) && warnings()}
         {panel === 'frame' && <FrameInput selection={brief.includes(passage) ? passage : ''} busy={busy} write={write} />}
+        {reviewing && dirty && <p role="status">Review against the saved brief. Your unsaved edits stay in this tab.</p>}
         {preview && <FrameReview key={preview.id} source={preview} brief={data.brief}
-          review={reviewing} blocked={blocked || local || dirty} write={write} />}
+          review={reviewing} blocked={blocked || local} write={write} />}
         {panel === 'notes' && (
           <>
             {passage && <blockquote>{passage}</blockquote>}
