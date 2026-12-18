@@ -704,7 +704,7 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
         </strong>
         <span role="status">{dirty ? 'Unsaved edits' : data.label}</span>
         <div className="options">
-          <a href={'walkthrough.html?v=' + data.n} target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
+          <a href="walkthrough.html" target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
           <button onClick={() => launch('frame')} disabled={blocked || dirty || local || !!proposal}>Add Figma frame</button>
           <button onClick={() => launch('figma')}>Figma exchange</button>
           <button onClick={() => launch('notes')}>Sticky notes · {notes.length}</button>

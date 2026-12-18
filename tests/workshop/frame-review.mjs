@@ -70,6 +70,14 @@ try {
   const f = page.frameLocator('#artifact')
   const click = name => f.getByRole('button', {name, exact:true}).first().click()
   const dlg = f.locator('dialog[open]')
+  async function openWalkthrough(version) {
+    const link = f.getByRole('link', { name: /Walkthrough/ }).first()
+    assert.equal(await link.getAttribute('href'), 'walkthrough.html')
+    const [tour] = await Promise.all([page.waitForEvent('popup'), link.click()])
+    await tour.getByText('Draft v' + version + ' · Read only', { exact: true }).waitFor()
+    return tour
+  }
+  await (await openWalkthrough(1)).close()
   const review = () => dlg.getByRole('heading', {name:'Review Figma frame'}).waitFor()
   const send = async action => {
     const receipt = page.waitForResponse(r => r.url().endsWith('/prompts') && r.request().method() === 'POST')
@@ -124,7 +132,7 @@ try {
   assert.equal(state().brief, brief)
   assert.equal((await send(() => click('Check Figma'))).proposal, false)
   assert.equal(state().n, 3)
-  const [tour] = await Promise.all([page.waitForEvent('popup'), f.getByRole('link',{name:/Walkthrough/}).first().click()])
+  const tour = await openWalkthrough(3)
   await tour.getByText('Returns',{exact:true}).waitFor()
   run('export', session, bundle)
   const saved = bundle + '/walkthrough.html'

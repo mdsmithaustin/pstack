@@ -327,7 +327,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
           {demo ? 'Design lab' : ['Interview', 'ideas'].includes(view) ? m.title : 'Working spec'}
         </Title>
         <div className="options">
-          <a href={'walkthrough.html?v=' + data.n} target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
+          <a href="walkthrough.html" target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
           <button onClick={() => openBrief()}>Edit brief</button>
           <button onClick={() => openBrief('notes')}>Sticky notes</button>
           {demo && (
