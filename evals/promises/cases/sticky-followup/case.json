@@ -1,7 +1,6 @@
 {
  "promises": [
   "poteto-mode-sticky",
-  "short-prompt-continues-in-context",
   "new-task-rematches",
   "read-only-phrase-pins-investigation"
  ],

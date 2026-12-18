@@ -1,0 +1,5 @@
+check: studio/team/tern
+release: ridge/rail@high
+notes: studio/grebe@medium
+## codex
+default: codex/crow@high

@@ -1,6 +1,7 @@
 {
   "version": 1,
   "triggers": [
+    {"skill":"anyharness","example_request":"Check my anyharness models file.","description_contains":["Set up or check the anyharness models file"],"implicit_allowed":false},
     {"skill":"architect","example_request":"Design this refactor.","description_contains":["Sketch types"],"implicit_allowed":false},
     {"skill":"arena","example_request":"Compare approaches.","description_contains":["Spawn N parallel"],"implicit_allowed":false},
     {"skill":"automate-me","example_request":"Make a mode skill.","description_contains":["automate me"],"implicit_allowed":false},
@@ -10,7 +11,7 @@
     {"skill":"correct","example_request":"Stop agents repeating this mistake.","description_contains":["mistakes agents keep repeating"],"implicit_allowed":false},
     {"skill":"create-formal-verification-skill","example_request":"Model-check this race.","description_contains":["formally verifies"],"implicit_allowed":false},
     {"skill":"create-verification-skill","example_request":"Create a verification skill.","description_contains":["Generate a project-local"],"implicit_allowed":false},
-    {"skill":"deslop","example_request":"deslop it","description_contains":["deslop it","before any commit"],"implicit_allowed":true},
+    {"skill":"deslop","example_request":"deslop it","description_contains":["deslop it","strip the slop"],"implicit_allowed":true},
     {"skill":"pr-recap","example_request":"Recap this PR for the reviewers.","description_contains":["recap this PR","visual recap"],"implicit_allowed":true},
     {"skill":"documentation-impact","example_request":"Does this change need documentation updates?","description_contains":["Check documentation impact"],"implicit_allowed":true},
     {"skill":"figure-it-out","example_request":"Complete this migration.","description_contains":["Design an auditable"],"implicit_allowed":false},
@@ -19,7 +20,6 @@
     {"skill":"interrogate","example_request":"Review this adversarially.","description_contains":["adversarial review"],"implicit_allowed":false},
     {"skill":"maintain-formal-verification-skill","example_request":"Is the model still true to the code?","description_contains":["drift in the verification"],"implicit_allowed":false},
     {"skill":"maintain-verification-skill","example_request":"Audit the verification skill.","description_contains":["verification skill"],"implicit_allowed":false},
-    {"skill":"make-bot-ui","example_request":"Build a custom bot UI.","description_contains":["building a custom UI"],"implicit_allowed":false},
     {"skill":"no-comments","example_request":"Review these comments.","description_contains":["Spawn Comment"],"implicit_allowed":false},
     {"skill":"poteto-help","example_request":"Which pstack skill should I use to review this branch?","description_contains":["Type /poteto-help"],"implicit_allowed":false},
     {"skill":"poteto-mode","example_request":"Work in poteto mode.","description_contains":["poteto's agent"],"implicit_allowed":false},
@@ -49,13 +49,12 @@
     {"skill":"principle-subtract-before-you-add","example_request":"Remove stale code first.","description_contains":["sequencing an addition"],"implicit_allowed":false},
     {"skill":"principle-test-behavior-not-implementation","example_request":"Write a behavior test.","description_contains":["Assert what the code's users can observe"],"implicit_allowed":false},
     {"skill":"principle-type-system-discipline","example_request":"Make bad states impossible.","description_contains":["illegal states"],"implicit_allowed":false},
-    {"skill":"pstack-harness","example_request":"Map this to Codex.","description_contains":["Maps pstack's"],"implicit_allowed":true},
     {"skill":"recall","example_request":"Catch me up.","description_contains":["recent working context"],"implicit_allowed":false},
     {"skill":"ketchup","example_request":"What happened while I was away in this chat?","description_contains":["since their last message"],"implicit_allowed":false},
     {"skill":"ketchup-video","example_request":"Catch me up on this chat as a short video.","description_contains":["short subtitled video"],"implicit_allowed":false},
     {"skill":"reflect","example_request":"Review this transcript.","description_contains":["durable learnings"],"implicit_allowed":false},
     {"skill":"runtime-probes","example_request":"Probe for defects.","description_contains":["probe, stress"],"implicit_allowed":true},
-    {"skill":"setup-pstack","example_request":"Configure pstack models.","description_contains":["Configure which models"],"implicit_allowed":true},
+    {"skill":"setup-pstack","example_request":"Set up pstack.","description_contains":["Set up pstack on this machine","registers pstack's agents"],"implicit_allowed":false},
     {"skill":"sharpen","example_request":"Rewrite this prompt with /sharpen before I send it.","description_contains":["rewrite the prompt"],"implicit_allowed":false},
     {"skill":"reframe","example_request":"Teach me the expert words for what I'm building with /reframe.","description_contains":["expert words"],"implicit_allowed":false},
     {"skill":"show-me-your-work","example_request":"Keep a decision trail.","description_contains":["reviewable decision trail"],"implicit_allowed":false},
@@ -66,6 +65,7 @@
     {"skill":"typescript-best-practices","example_request":"Review this TypeScript file.","description_contains":["TypeScript best practices"],"implicit_allowed":false},
     {"skill":"unslop","example_request":"Tighten this prose.","description_contains":["Cut AI tells"],"implicit_allowed":true},
     {"skill":"verify-commands","example_request":"Review this CI command.","description_contains":["command that decides"],"implicit_allowed":true},
-    {"skill":"why","example_request":"Why was this chosen?","description_contains":["why does X work"],"implicit_allowed":true}
+    {"skill":"why","example_request":"Why was this chosen?","description_contains":["why does X work"],"implicit_allowed":true},
+    {"skill":"workshop","example_request":"Open a workshop to compare these two outcomes.","description_contains":["interactive HTML workshop"],"implicit_allowed":false}
   ]
 }

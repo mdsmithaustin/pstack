@@ -22,7 +22,7 @@ The design isn't sacred once code starts. If the same workaround keeps coming ba
 /arena take my prompt to the arena verbatim. i want to compare their proposals with yours.
 ```
 
-[`/arena`](../../skills/arena/SKILL.md) runs the same design or code brief in parallel, with one worktree or directory per candidate. A read-only judge scores every candidate against a rubric. Arena tries a judge from a different model family first, then a different tier of the parent's family. When no other model can run, the coordinator skips the judge. The coordinator reads each candidate end to end, picks a base, grafts in the best ideas from the other candidates, and verifies the result.
+[`/arena`](../../skills/arena/SKILL.md) runs the same design or code brief in parallel, with one worktree or directory per candidate. A read-only judge scores every candidate against a rubric. Arena picks the first judge in the pool whose model differs from the lead’s. If none differs, it skips the judge. The coordinator reads each candidate end to end, picks a base, grafts in the best ideas from the other candidates, and verifies the result.
 
 ```mermaid
 flowchart LR
@@ -30,17 +30,17 @@ flowchart LR
     B --> C[Candidate 1]
     B --> D[Candidate 2]
     B --> E[Candidate N]
-    C --> F[Cross-judge]
+    C --> F{Different model available to judge?}
     D --> F
     E --> F
-    F --> G[Pick a base]
+    F -->|Yes| J[Cross-judge]
+    F -->|No| G[Pick a base]
+    J --> G
     G --> H[Graft the best parts]
     H --> I[Verify]
 ```
 
-When the [model resolver](../../skills/setup-pstack/references/models-config.md#resolution) marks a comparison `skip`, the coordinator writes and verifies a new design itself, unless you ask for candidates, which then run labeled `same-model`. For a review or second opinion with that marker, every configured reviewer runs with the `same-model` label. The coordinator skips the cross-judge, picks a base review, combines the findings, and verifies the result.
-
-The panel comes from your [`/setup-pstack`](../../skills/setup-pstack/SKILL.md) configuration, and you can adjust it per task. Ask for more candidates when the decision matters, fewer when it doesn't:
+The [models file](../../skills/anyharness/examples/anyharness-models.md) sets the runners and judge pool. Ask for more candidates when the decision matters, fewer when it doesn't:
 
 ```text
 /arena this, 5 candidates. the cache key format is expensive to change later.
@@ -117,13 +117,14 @@ For a migration, state the bar in the prompt:
 You might be wondering whether every change needs this. No. Most changes need none of it. A rough ladder:
 
 - A small, finished change you're unsure about needs `/interrogate` alone.
-- In Bug fix, Feature, Refactoring, and Perf issue, `/architect` runs on the intensive route only. A change that crosses two or more source files and admits several plausible shapes earns `/architect`, which brings `/arena` with it when the design is large or contested. On the standard route the lead compares the shapes itself. Every other playbook keeps `/architect` as written. Feature chooses its route from risk evidence, not module count. A confirmed bug with one localized repair goes straight to the failing reproducer and repair, even across a function boundary.
+- Feature, Refactoring and Perf issue call `/architect` when the change crosses two or more source files and has several plausible designs.
+- Bug fix calls `/architect` when the design or scope of the repair is still open. When runtime evidence points to one localized repair, the agent goes straight to the failing reproducer and the fix.
 - A standalone decision where independent attempts would help, like naming, formats, or an algorithm, is `/arena` directly.
 - A coverage matrix, set of parallel checks, or race with declared arms is `/swarm`.
 - An open question you could answer by running something, like a layout, a timing, or an approach, gets a prototype, not a debate.
 - A contested design that's expensive to reverse gets `/architect`, then `/interrogate` before shipping.
 - Work that spans several PRs gets a plan, written after the design settles.
 
-`/poteto-mode` already applies this ladder. On the intensive route, multi-file work with several plausible shapes triggers `/architect` on its own, except for a confirmed bug with one localized repair. Unresolved design choices or repair scope still need architecture work. Reach for these directly when you want more or less scrutiny than the default.
+`/poteto-mode` already applies this ladder. Reach for these directly when you want more or less scrutiny than the default.
 
 Next: [Build and clean the change](./05-build-and-clean.md).

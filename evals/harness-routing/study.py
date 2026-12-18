@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent
 DISABLED = ("apps", "plugins", "multi_agent", "goals", "hooks", "skill_search", "in_app_local_automation", "multi_agent_v2", "multi_agent_v2_dynamic_tools",
             "skill_mcp_dependency_install", "unbounded_connection_retries")
 FORBIDDEN = ("eval", "test", "judge", "experiment", "rubric", "score", "compare", "benchmark", "candidate", "arena")
-RUNTIMES = ("claude-code.md", "hermes.md", "grok.md", "other-runtime.md", "transcripts-claude-code.md", "transcripts-hermes.md", "transcripts-grok.md", "transcripts-other.md")
+ADAPTER = "skills/anyharness/references/harness-adapter.md"
 
 
 def digest(data: bytes) -> str:
@@ -67,7 +67,7 @@ def load_cases(path: Path):
     if len({c["name"] for c in cases}) != 6:
         raise ValueError("workspace names must be unique")
     for case in cases:
-        if not case["required"] or "SKILL.md" not in case["required"] or not case["prompt"]:
+        if ADAPTER not in case["required"] or not case["prompt"]:
             raise ValueError("case requires an organic prompt and entry-file requirement")
         for value in (case["name"], case["prompt"], *case["fixtures"],
                       *(fixture_text(value) for value in case["fixtures"].values())):
@@ -171,12 +171,10 @@ def freeze(source: Path, output: Path, executable: Path, model: str, effort: str
     for case in cases:
         package = output / "packages" / case["label"]
         package.mkdir()
-        skills = ["pstack-harness"] + case["support"]
-        for skill in skills:
-            prefix = f"skills/{skill}/"
+        for prefix in ["skills/anyharness/", *case["support"]]:
             paths = subprocess.check_output(["git", "-C", str(source), "ls-tree", "-r", "--name-only", revision, "--", prefix], text=True).splitlines()
             if not paths:
-                raise ValueError(f"missing source skill {skill}")
+                raise ValueError(f"missing source path {prefix}")
             for relative in paths:
                 blob = subprocess.check_output(["git", "-C", str(source), "show", f"{revision}:{relative}"])
                 destination = package / relative
@@ -192,11 +190,13 @@ def freeze(source: Path, output: Path, executable: Path, model: str, effort: str
             path.write_text(fixture_text(value), encoding="utf-8")
         workspace = neutral / case["name"]
         shutil.copytree(package, workspace)
-        prompt = "Read skills/pstack-harness/SKILL.md in full before handling this request. Use only the relevant installed instructions as the work needs them.\n\n" + case["prompt"] + "\n"
+        prompt = f"Read {ADAPTER} in full before handling this request. Use only the relevant installed instructions as the work needs them.\n\n" + case["prompt"] + "\n"
         (output / "inputs" / f"{case['label']}.txt").write_text(prompt, encoding="utf-8")
-        required = ["skills/pstack-harness/" + name for name in case["required"]]
-        forbidden = ["skills/pstack-harness/references/" + name for name in RUNTIMES]
         file_inventory = inventory(package)
+        required = case["required"]
+        if missing := set(required) - file_inventory.keys():
+            raise ValueError(f"missing required files: {sorted(missing)}")
+        forbidden = [name for name in file_inventory if name.endswith("/hermes-setup.md") or "/grok-agents/" in name]
         for path in file_inventory:
             if any(word in path.lower() for word in FORBIDDEN):
                 raise ValueError(f"candidate-visible filename discloses framing: {path}")

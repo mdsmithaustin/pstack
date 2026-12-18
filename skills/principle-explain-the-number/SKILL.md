@@ -1,7 +1,10 @@
 ---
 name: principle-explain-the-number
 description: "Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result. Find what limits it, and rule out that it measured something other than the work you think."
+disable-model-invocation: true
 ---
+
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
 # Explain the Number
 
@@ -10,4 +13,4 @@ description: "Apply before you measure, and before you trust, report, or act on 
 - **List what else the number could be measuring** (errors, skipped or cached work, code that never ran, an untuned side, a harness configured differently from the production caller, noise, a piece too small to matter) and rule out each one with evidence.
 - **Keep the run count, the spread, and the limiter with the number.**
 
-For a performance number, call the Skill tool with `benchmark-checklist`. For an eval result, ask whether every run did the task, whether the gap holds across trials and models, and whether the scenario matters.
+For a performance number, run $benchmark-checklist. For an eval result, ask whether every run did the task, whether the gap holds across trials and models, and whether the scenario matters.

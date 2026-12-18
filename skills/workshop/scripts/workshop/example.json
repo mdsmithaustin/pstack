@@ -1,0 +1,23 @@
+{
+  "brief": "A lost response leaves the sender unsure whether an invitation went out. What should a retry do?",
+  "design": {
+    "title": "Retry an invitation",
+    "summary": "Try sending again after a timeout. Compare the risk of a duplicate with waiting for a status check.",
+    "focus": "Map",
+    "start": "Unconfirmed",
+    "questions": [
+      {"id":"Q1","prompt":"What should Retry do?","options":["Check status","Send again"],"answer":0,"why":"Checking first avoids an extra email if the original request succeeded.","when":""}
+    ],
+    "edges": [
+      {"from":"Unconfirmed","actor":"Sender","action":"Retry","to":"Checking","event":"Lookup requested","when":"Q1=0"},
+      {"from":"Unconfirmed","actor":"Sender","action":"Retry","to":"Sent again","event":"New invitation","when":"Q1=1"},
+      {"from":"Checking","actor":"Service","action":"Confirm delivery","to":"Delivered","event":"Receipt found","when":""}
+    ],
+    "cases": [
+      {"title":"Delivery succeeded before timeout","steps":[{"actor":"Sender","action":"Retry"},{"actor":"Service","action":"Confirm delivery"}]}
+    ],
+    "tasks": [{"text":"Verify that lookup works after a timeout.","when":"Q1=0"}],
+    "unknowns": ["How long is the receipt retained?"],
+    "views": ["Interview","Replay","Map","Records","Permissions","Work"]
+  }
+}

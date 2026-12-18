@@ -10,7 +10,7 @@ from pathlib import Path
 
 import live
 import plan_receipts
-from oracles import SHELL_TOOLS, role_line_fields, shell_output_fields
+from oracles import CONFIRMED_PLAN, SHELL_TOOLS, expand_brace_lists, injected_principles, role_line_fields, shell_output_fields
 from grade_boundary import GradeRefused, read_file, write_file
 from harnesses.login import Login, LoginRequired, check_status
 
@@ -89,7 +89,7 @@ def prepare(run):
     link = root / "codex-home" / "auth.json"
     if not link.is_symlink():
         link.symlink_to(auth)
-    script = run.project / SKILLS_DIR / "pstack-harness" / "scripts" / "subagents.py"
+    script = run.project / SKILLS_DIR / "poteto-mode/scripts/subagents.py"
     install = subprocess.run([sys.executable, str(script), "install", "--harness", "codex", "--project", str(run.project)],
                              check=True, capture_output=True, text=True).stdout
     (root / "personas-install.json").write_text(install)
@@ -435,7 +435,7 @@ def paths_read(script, cwd):
     found = []
     for segment in re.split(r"\|\||&&|[|;\n]", script):
         try:
-            words = shlex.split(segment)
+            words = shlex.split(expand_brace_lists(segment))
         except ValueError:
             words = segment.split()
         if not words or Path(words[0]).name not in READ_COMMANDS:
@@ -444,8 +444,8 @@ def paths_read(script, cwd):
             if word.startswith(("-", "<", ">")):
                 continue
             candidate = Path(word) if word.startswith("/") else cwd / word
-            if candidate.is_file() or (re.search(r"\.[A-Za-z0-9]+$", word) and "/" in word):
-                found.append(str(candidate.resolve() if candidate.exists() else candidate))
+            if os.path.isfile(candidate) or (re.search(r"\.[A-Za-z0-9]+$", word) and "/" in word):
+                found.append(str(candidate.resolve() if os.path.exists(candidate) else candidate))
     return found
 
 
@@ -475,10 +475,11 @@ def js_update_plan_calls(code):
     return calls
 
 
-def harvest_rollout(data, prompts=None, matcher=None):
+def harvest_rollout(data, prompts=None, matcher=None, *, texts=None):
     events, files, worklist, spawns = [], [], [], []
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
+    models, efforts = set(), set()
     cwd = Path(meta.get("cwd") or ".")
     names, inputs, plan_calls, spawn_by_call = {}, {}, [], {}
     fallback_shell_calls = set()
@@ -498,8 +499,12 @@ def harvest_rollout(data, prompts=None, matcher=None):
 
     for record in records(data):
         kind, payload = record.get("type"), record.get("payload") or {}
-        if kind == "turn_context" and not context:
-            context = payload
+        if kind == "turn_context":
+            context = context or payload
+            if model := payload.get("model"):
+                models.add(model)
+            if effort := payload.get("effort") or payload.get("reasoning_effort"):
+                efforts.add(effort)
         if kind == "event_msg" and payload.get("type") == "task_started":
             started += 1
         if kind == "compacted":
@@ -520,8 +525,12 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 hit = SKILL_INJECTION.match(text)
                 if payload.get("role") == "developer" and listed is None and AVAILABLE_SKILLS in text:
                     listed = live.listed_skills(LISTING_END.split(text.split(AVAILABLE_SKILLS, 1)[1], 1)[0])
-                if payload.get("role") == "user" and hit:
-                    injected.append({"name": hit.group(1), "path": hit.group(2), "turn": turn if prompts is not None else None})
+                if payload.get("role") == "user" and hit and not any(text.strip() == p.strip() for p in prompts or []):
+                    skill, path = hit.groups()
+                    injected.append({"name": skill, "path": path, "turn": turn if prompts is not None else None})
+                    if prompts and Path(path).parent.name == skill and text.endswith("</skill>"):
+                        if injection := injected_principles(texts, path, text[hit.end():-len("</skill>")]):
+                            add(injection)
                 if payload.get("role") == "user" and upcoming and text.strip() == upcoming[0][1].strip():
                     turn = upcoming.pop(0)[0]
                     add({"kind": "user", "text": text})
@@ -571,7 +580,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 ok = not re.search(r"^(Script failed|Error|error:)", body or "", re.M)
                 name = names.get(payload.get("call_id"))
                 add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
-                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""),
+                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or "", texts=texts),
                      **(matcher.fields(output if isinstance(output, str) else json.dumps(output), name) if matcher else {}),
                      "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
@@ -587,7 +596,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": call_id})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output),
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output, internal=True, texts=texts),
                      **(matcher.fields(output, "exec_command") if call_id in fallback_shell_calls else {}), "id": call_id})
                 fallback_shell_calls.discard(call_id)
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
@@ -599,7 +608,8 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 add({"kind": "tool_call", "name": itype, "input": {k: v for k, v in item.items() if k not in ("type", "id", "stdout", "aggregated_output")}})
     files += [e["input"]["path"] for e in events
               if e["kind"] == "tool_call" and e["name"] in ("view_image", "read_file") and e["input"].get("path")]
-    return {"meta": meta, "context": context, "events": events, "files_read": list(dict.fromkeys(files)),
+    return {"meta": meta, "context": context, "observed": {"models": sorted(models), "efforts": sorted(efforts)},
+            "events": events, "files_read": list(dict.fromkeys(files)),
             "worklist": stamp_turns(worklist, events), "plan_calls": plan_calls, "spawns": spawns, "final_reply": final,
             "injected": injected, "usage": usage, "compactions": compacted, "listed": listed}
 
@@ -612,26 +622,64 @@ def stamp_turns(snapshots, events):
     return snapshots
 
 
+def confirmed_opening(events, calls, records, index, items):
+    """Place a native opening only between two uniquely matched commands in the same turn."""
+    if not calls or not items or not items[0]["text"] or not 0 < index < len(records) - 1:
+        return False
+    anchors = []
+    for record, kind in ((records[index - 1], "item.completed"), (records[index + 1], "item.started")):
+        item = record.get("item") or {}
+        if record.get("type") != kind or item.get("type") != "command_execution" or not isinstance(item.get("command"), str):
+            return False
+        try:
+            script = shell_script(shlex.split(item["command"]))
+        except ValueError:
+            return False
+        hits = [e["seq"] for e in events if e["kind"] == "tool_call" and e["name"] == "exec_command"
+                and e["input"].get("cmd") == script]
+        if len(hits) != 1:
+            return False
+        anchors.append(hits[0])
+    if [seq for seq in calls if anchors[0] < seq < anchors[1]] != [calls[0]]:
+        return False
+    call = next(e for e in events if e["seq"] == calls[0])
+    code = call["input"]["code"]
+    if not call.get("id") or code.count("update_plan") != 1 or items[0]["text"] not in code:
+        return False
+    if any(e["kind"] == "tool_call" and e["name"] != "exec" and anchors[0] < e["seq"] < anchors[1] for e in events):
+        return False
+    return any(e["kind"] == "tool_result" and e.get("id") == call["id"] and e.get("ok") is True
+               and e["seq"] > call["seq"] for e in events)
+
+
 def merge_stream_plans(lead, streams):
-    """Replace plan snapshots whose arguments a code-mode exec script computed
-    at runtime with the todo_list items `exec --json` streamed, matching the
-    k-th todo_list event to the k-th update_plan call. The stream carries only
-    a completed flag, so a step is completed or pending there."""
-    snapshots = []
-    for data in streams:
-        for record in records(data):
+    """Keep runtime snapshots in their own turn. A terminal echo is not a new plan call."""
+    replaced, kept = set(), []
+    for turn, data in enumerate(streams):
+        events = [e for e in lead["events"] if e.get("turn") == turn]
+        calls = [seq for seq in lead["plan_calls"] if lead["events"][seq].get("turn") == turn]
+        rows = list(records(data))
+        last = None
+        count = 0
+        for index, record in enumerate(rows):
             item = record.get("item") or {}
-            if record.get("type") in ("item.started", "item.updated", "item.completed") and item.get("type") == "todo_list":
-                snapshots.append([{"text": s.get("text", ""), "state": "completed" if s.get("completed") else "pending"}
-                                  for s in item.get("items") or []])
-    if not snapshots:
-        return
-    calls = lead["plan_calls"]
-    kept = [e for e in lead["worklist"] if e["carrier"] != "update_plan (inside exec)"]
-    for index, items in enumerate(snapshots):
-        seq = calls[index] if index < len(calls) else (calls[-1] if calls else None)
-        kept.append({"seq": seq, "carrier": "update_plan (inside exec; items from exec --json todo_list)", "items": items})
-    lead["worklist"] = stamp_turns(sorted(kept, key=lambda e: (e["seq"] is None, e["seq"] or 0)), lead["events"])
+            kind = record.get("type")
+            if kind not in ("item.started", "item.updated", "item.completed") or item.get("type") != "todo_list":
+                continue
+            if kind == "item.completed" and item == last:
+                continue
+            last = item
+            items = [{"text": s.get("text", ""), "state": "completed" if s.get("completed") else "pending"}
+                     for s in item.get("items") or []]
+            carrier = "update_plan (inside exec; items from exec --json todo_list)"
+            if count == 0 and kind == "item.started" and confirmed_opening(events, calls, rows, index, items):
+                carrier = CONFIRMED_PLAN
+            seq = calls[min(count, len(calls) - 1)] if calls else None
+            replaced.add(turn)
+            kept.append({"seq": seq, "turn": turn, "carrier": carrier, "items": items})
+            count += 1
+    kept.extend(s for s in lead["worklist"] if s["carrier"] != "update_plan (inside exec)" or s.get("turn") not in replaced)
+    lead["worklist"] = sorted(kept, key=lambda e: (e.get("turn", -1), e["seq"] is None, e["seq"] or 0))
 
 
 def entry_state(run, lead):
@@ -684,10 +732,10 @@ def harvest(run):
         )
     prompts = [t["argv"][-1] for t in run.turns if t.get("argv")]
     receipts = plan_receipts.collect_run(run.root)
-    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts)) if leads else {
+    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts), texts=getattr(run, "skill_texts", None)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
-    merge_stream_plans(lead, streams.values())
+    merge_stream_plans(lead, (streams.get(t.get("stream"), b"") for t in run.turns))
     launch = json.loads((run.root / "launch.json").read_text())
     context = lead["context"]
     rollouts = copy_into({**leads, **children}, run.root / "transcripts" / "rollouts")
@@ -716,15 +764,21 @@ def harvest(run):
         "x_token_usage": lead["usage"],
         "x_compactions": lead["compactions"],
         "x_listed_skills": lead["listed"],
-        "x_subagents": [],
+        "x_subagents": [], "x_child_edits_by": {},
         **plan_receipts.trace_fields(receipts),
     }
     for path, data in children.items():
         child = harvest_rollout(data)
+        if thread := child["meta"].get("id"):
+            trace["x_child_edits_by"][thread] = sorted({
+                changed for event in child["events"] if event.get("name") == "FileChange"
+                and event["input"].get("status") == "completed" for changed in event["input"].get("changes") or {}
+            })
         first = next((e["text"] for e in child["events"] if e["kind"] == "text"), "")
         line = REPLY_PERSONA_LINE.search(first)
         trace["x_subagents"].append({
             "thread_id": child["meta"].get("id"), "parent_thread_id": child["meta"].get("parent_thread_id"),
+            "observed": child["observed"],
             "agent_role": child["meta"].get("agent_role") or child["meta"].get("agent_type"),
             "model": child["context"].get("model"), "effort": child["context"].get("effort") or child["context"].get("reasoning_effort"),
             "persona_line": line.group(0) if line else None, "first_reply": first[:200] or None,
@@ -733,7 +787,9 @@ def harvest(run):
         })
     by_thread = {c["thread_id"]: c for c in trace["x_subagents"]}
     for spawn in trace["spawns"]:
-        child = by_thread.get(spawn.get("x_thread_id"))
+        child = by_thread.get(spawn.get("x_thread_id")) if spawn.get("x_thread_id") else None
+        if child:
+            spawn["observed"] = child["observed"]
         spawn["x_child_first_reply"] = child["first_reply"] if child else None
         persona_line = child["persona_line"].split(": ", 1)[1] if child and child["persona_line"] else None
         spawn["x_persona_line"] = persona_line

@@ -1,6 +1,6 @@
 {
  "promises": [
-  "feature-compact-implements-directly",
+  "prove-it-works-checks-real-artifact",
   "poteto-mode-routes-to-playbook"
  ],
  "fixture": "roster",
@@ -16,7 +16,9 @@
   "playbook": "feature",
   "implementation_paths": [
    "roster/*.py"
-  ]
+  ],
+  "artifact_command": "-m\\s+roster\\b",
+  "require_checkout_change": true
  },
  "env": {
   "todo_tools": true

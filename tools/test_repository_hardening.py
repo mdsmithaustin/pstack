@@ -83,7 +83,7 @@ class RepositoryHardening(unittest.TestCase):
             {
                 "version": PIN["version"],
                 "skills_dir": "skills",
-                "invocation_policy": "openai-yaml",
+                "invocation_policy": "paired",
                 "evals_dir": "evals",
                 "trigger_cases": "tools/skill-trigger-cases.json",
                 "pii_scope": "repository",
@@ -114,6 +114,19 @@ class RepositoryHardening(unittest.TestCase):
         gate = jobs["skills"]
         self.assertEqual(set(gate["needs"]), parts)
         self.assertEqual(gate["if"], "always()")
+
+    def test_required_skills_gate_includes_the_pinned_integration_build(self) -> None:
+        jobs = workflow_job_models(WORKFLOW)
+        self.assertIn("skills-integrations", jobs["skills"]["needs"])
+        self.assertIn("skills-oracles", jobs["skills"]["needs"])
+        self.assertRegex(WORKFLOW, r"(?m)^  skills-integrations:\n    uses: \./\.github/workflows/integration-build\.yml\n  \S")
+        integration = (ROOT / ".github/workflows/integration-build.yml").read_text(encoding="utf-8")
+        self.assertIn("  workflow_call: {}", integration)
+        self.assertNotIn("  pull_request:", integration)
+        self.assertIn("python3 tools/probe-subagent-install.py", integration)
+        self.assertIn('python3 tools/rebase_integrations.py --installed-skills "$installed"', integration)
+        self.assertNotIn("tools/probe-subagent-install.py", WORKFLOW)
+        self.assertNotIn("contents: write", integration)
 
     def test_required_skills_gate_accepts_only_successful_results(self) -> None:
         jobs = workflow_job_models(WORKFLOW)

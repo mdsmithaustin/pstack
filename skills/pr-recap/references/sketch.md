@@ -76,13 +76,7 @@ It prints a JSON report and exits 0 when the image is clean, 1 when it lists `pr
 
 Then open `sketch.png` and look at it yourself. The tool cannot see a crowded corner, an arrow that points the wrong way, or a ✕ that hides its arrow. Fix what you see and render again.
 
-Last, have another model read it as a reviewer would. Put the two story sentences in `story.txt` next to the PNG, then give a fresh reader only [the reader prompt](reader.md), `story.txt`, and the PNG. Pick a reader from a different model family when you can:
-
-Run both commands from the same work folder that holds `sketch.png` and `story.txt`, using the same absolute `<skill>` path:
-
-- On Claude Code, run `codex exec -s read-only --skip-git-repo-check -i sketch.png -- - < "<skill>/references/reader.md"` when `codex` is on PATH.
-- On Codex, run `claude -p --model sonnet --allowedTools Read < "<skill>/references/reader.md"` when `claude` is on PATH.
-- Otherwise use a subagent of your own family, and say so in your reply.
+Last, have another model read it as a reviewer would. Put the two story sentences in `story.txt` next to the PNG, then spawn @default@pr-recap-reader with only [the reader prompt](reader.md) and the absolute paths of `story.txt` and the PNG. Its line in the models file names a model from another family. When it resolves to your own model, say so in your reply.
 
 Then fix the sketch from its answer. Change at most two labels per read, and make every word you add replace one, so the sketch gets clearer instead of busier:
 
@@ -94,7 +88,13 @@ Render again and repeat the read once. Report the reader's model and what you ch
 
 ## Setup
 
-The tool needs Bun 1.4.0 or later. Earlier releases cannot read its `bun.lock`, and some would install unpinned packages, so the tool checks the version first. With no Bun, or a Bun older than 1.4.0, run `npx --allow-scripts=bun bun@1.4.0 "<skill>/scripts/sketch/sketch.mjs" scene.json sketch.png`, which needs Node 20 or later, npm, and network access. The tool prints that command with your real paths and exits 2, without installing or rendering, when it finds an older Bun or when Node runs it and no working `bun` is on PATH to install with. Paste the printed line as it is. Without `--allow-scripts=bun`, npm 12 skips Bun's install script and the command fails. `npm ci` does not work here, because the folder has no `package-lock.json`.
+The tool needs Bun 1.4.0 or later. Earlier releases cannot read its `bun.lock`, and some would install unpinned packages, so the tool checks the version first. With no Bun, or a Bun older than 1.4.0, run the command below, which needs Node 20 or later, npm, and network access.
+
+```sh
+npx --allow-scripts=bun bun@1.4.0 "<skill>/scripts/sketch/sketch.mjs" scene.json sketch.png
+```
+
+The tool prints that command with your real paths and exits 2, without installing or rendering, when it finds an older Bun or when Node runs it and no working `bun` is on PATH to install with. Paste the printed line as it is. Without `--allow-scripts=bun`, npm 12 skips Bun's install script and the command fails. `npm ci` does not work here, because the folder has no `package-lock.json`.
 
 Its pinned dependencies are in [its package.json](../scripts/sketch/package.json): Rough.js for the strokes, opentype.js to measure text, and resvg to write the PNG. On its first run, and after `package.json` or `bun.lock` changes, the tool runs `bun install --frozen-lockfile`, which needs network access. It first tries its own folder. If installation there fails, it creates a fresh private temporary folder and installs there for that invocation. None of the packages starts a browser. A sandbox needs a writable output folder and either a writable skill folder or a writable temporary folder for the dependencies.
 

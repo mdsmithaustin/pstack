@@ -1,0 +1,190 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills/poteto-mode/scripts"
+
+
+class Readiness(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.repo = self.home / "consumer project"
+        self.repo.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
+        self.env.update(HOME=str(self.home), XDG_CACHE_HOME=str(self.home / "cache"),
+                        GIT_CONFIG_NOSYSTEM="1", PATH=str(self.home) + os.pathsep + self.env["PATH"])
+        self.marker = self.home / "invoked"
+        self.stock = self.home / "no-mistakes"
+        self.stock.write_text('#!/bin/sh\ntouch "$HOME/invoked"\nexit 1\n')
+        self.stock.chmod(0o700)
+        self.git("init", "-q", "-b", "main")
+        self.git("remote", "add", "origin", "https://example.invalid/private.git?token=secret")
+        self.git("-c", "user.name=test", "-c", "user.email=gate-fixture", "commit", "-qm", "base", "--allow-empty")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    def git(self, *cmd):
+        return subprocess.check_output(["git", *cmd], cwd=self.repo, env=self.env, text=True).strip()
+
+    def call(self, *args, code=0, legacy=False):
+        script = "gate-review.py" if legacy else "no-mistakes.py"
+        p = subprocess.run([sys.executable, "-IB", str(SCRIPTS / script), *args], cwd=self.repo,
+                           capture_output=True, text=True, env=self.env, timeout=15)
+        self.assertNotIn("secret", p.stdout + p.stderr)
+        self.assertEqual(p.returncode, code, p.stdout + p.stderr)
+        return json.loads(p.stdout)
+
+    def gate(self, home=".no-mistakes"):
+        gate = self.home / home / "repos" / "example.git"
+        self.git("init", "-q", "--bare", str(gate))
+        for hook in ("pre-receive", "post-receive"):
+            path = gate / "hooks" / hook
+            path.write_text(self.stock.read_text())
+            path.chmod(0o700)
+        self.git("remote", "add", "no-mistakes", str(gate))
+        return gate
+
+    def test_off_ignores_untracked_policy_and_installed_executable(self):
+        (self.repo / ".no-mistakes.yaml").touch()
+        result = self.call("readiness")
+        self.assertEqual(result["status"], "off")
+        self.assertEqual(result["policy"]["default"], "absent")
+        for legacy in (True, False):
+            self.assertEqual(self.call("plan", "--endpoint", "pr", legacy=legacy)["route"], "pstack")
+        self.assertFalse((self.home / "cache").exists())
+        self.assertFalse((self.home / ".no-mistakes").exists())
+        self.assertFalse(self.marker.exists())
+
+    def test_tracked_policy_missing_gate_and_branch_drift(self):
+        path = self.repo / ".no-mistakes.yaml"
+        path.write_text("auto_fix:\n  review: 3\n")
+        self.git("add", path.name)
+        self.git("-c", "user.name=test", "-c", "user.email=gate-fixture", "commit", "-qm", "policy")
+        self.assertEqual(self.call("readiness")["status"], "required")
+        self.assertEqual(self.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "HEAD~1")
+        result = self.call("readiness")
+        self.assertEqual(result["status"], "required")
+        self.assertTrue(result["policy"]["differs"])
+        self.assertIsNone(result["branch"])
+        self.assertFalse(self.marker.exists())
+
+    def test_stock_is_read_only_and_never_accepts_trial_options(self):
+        gate = self.gate()
+        before = {f: f.stat().st_mtime_ns for f in self.home.rglob("*")}
+        result = self.call("readiness")
+        self.assertEqual(result["status"], "upstream")
+        self.assertEqual(before, {f: f.stat().st_mtime_ns for f in self.home.rglob("*")})
+        self.call("plan", "--harness", "codex", "--builder", "feature", "--accept", "guess", code=2)
+        self.assertFalse(self.marker.exists())
+        (gate / "hooks/post-receive").unlink()
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+
+    def test_conflicting_fetch_push_or_home_never_probes(self):
+        self.gate()
+        self.env["NM_HOME"] = str(self.home / "elsewhere")
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+        del self.env["NM_HOME"]
+        self.git("remote", "set-url", "--push", "no-mistakes", "https://secregate-fixture/a.git")
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+        for legacy in (True, False):
+            self.call("plan", "--endpoint", "pr", "--reviewer", "codex/example@high", code=2, legacy=legacy)
+        self.assertFalse(self.marker.exists())
+
+    def test_trial_never_falls_back_to_stock(self):
+        self.gate("pstack-nm-trial")
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+        self.env["NM_HOME"] = str(self.home / "pstack-nm-trial")
+        self.assertEqual(self.call("readiness")["status"], "trial")
+        for legacy in (True, False):
+            self.call("plan", "--endpoint", "push", "--reviewer", "codex/example@high", code=2, legacy=legacy)
+        self.assertFalse(self.marker.exists())
+
+    def test_nested_or_sandbox_never_accepts_trial(self):
+        self.gate("pstack-nm-trial")
+        self.env["NM_HOME"] = str(self.home / "pstack-nm-trial")
+        for key, route in (("NO_MISTAKES_GATE", "outer-run"), ("SANDBOX_NAME", "host")):
+            self.env[key] = "1"
+            self.assertEqual(self.call("readiness")["status"], route)
+            self.assertEqual(self.call("plan", "--harness", "codex", "--builder", "feature",
+                                       "--accept", "abc")["route"], route)
+            del self.env[key]
+        self.assertFalse(self.marker.exists())
+
+    def test_brief_and_unknown_default(self):
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.assertIsNone(self.call("readiness")["policy"]["default"])
+        self.assertEqual(self.call("readiness", "--brief-gated")["status"], "required")
+        self.call("plan", "--brief-gated", "--endpoint", "pr", code=2)
+        self.assertFalse(self.marker.exists())
+
+    def test_upstream_receives_only_the_resolved_reviewer(self):
+        self.gate()
+        (self.repo / ".agents").mkdir()
+        (self.repo / ".agents/anyharness-models.md").write_text(
+            "## codex\ntrail-reviewer: reader@medium\ndefault: writer@high")
+        self.stock.write_text("""#!/bin/sh
+case "$*" in
+"help axi run")
+    for flag in reviewer reviewer-model reviewer-effort verification-plan caller-restrictions no-publish-intent intent-file skip
+    do echo "    --$flag value"; done ;;
+"help axi status") echo "    --branch value" ;;
+"help export") echo "no-mistakes export --run ID" ;;
+"axi status --branch main") echo 'schema: branch-publication.v1
+scope:
+  repository_id: example
+  branch: main
+inventory_complete: true
+newest_run_id: null
+run: null
+other_running_run_ids[0]:' ;;
+*) touch "$HOME/invoked"; exit 9 ;;
+esac
+""")
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature")
+        result = self.call(*args)
+        self.assertEqual(result["route"], "gate-candidate")
+        self.assertEqual(result["new_run_options"], [
+            "--reviewer", "codex", "--reviewer-model", "reader", "--reviewer-effort", "medium", "--no-publish-intent"])
+        self.assertEqual(result, self.call(*args, legacy=True))
+        self.call(*args, "--reviewer", "codex/other@high", code=2)
+        self.call(*args, "--coordinate", "rules", code=2)
+        self.assertFalse(self.marker.exists())
+
+    def test_previews_match_and_hold_on_ambiguous_model(self):
+        self.gate("pstack-nm-trial")
+        self.env["NM_HOME"] = str(self.home / "pstack-nm-trial")
+        (self.repo / ".agents").mkdir()
+        models = self.repo / ".agents/anyharness-models.md"
+        models.write_text("default: writer@high")
+        args = ("--harness", "codex", "--builder", "feature")
+        preview = self.call("readiness", *args)
+        self.assertTrue(preview["models"]["same_model"])
+        result = self.call("plan", *args)
+        self.assertEqual(result["route"], "trial")
+        self.assertEqual(result["profiles"]["pstack"]["builder"], preview["models"]["builder"])
+        self.assertNotIn("arguments", result)
+        models.write_text("default: writer@high, other@high")
+        self.assertIn("issue", self.call("readiness", *args)["models"])
+        self.call("plan", *args, code=2)
+        self.assertFalse(self.marker.exists())
+
+    def test_linked_checkout_reports_model_drift(self):
+        self.gate()
+        (self.repo / ".agents").mkdir()
+        (self.repo / ".agents/anyharness-models.md").write_text("default: builder@high")
+        linked = self.home / "linked"
+        self.git("worktree", "add", "-qb", "topic", str(linked))
+        self.repo = linked
+        result = self.call("readiness", "--harness", "codex", "--builder", "feature")
+        self.assertEqual(result["status"], "upstream")
+        self.assertTrue(result["linked"])
+        self.assertTrue(result["models"]["worktree_differs"])
+        self.assertFalse(self.marker.exists())

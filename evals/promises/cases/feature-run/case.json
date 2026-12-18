@@ -10,7 +10,9 @@
   "claude-effort-applies-via-effort-agents",
   "persona-delivery-hermes-grok",
   "poteto-mode-reads-principles-and-names-applied",
-  "design-ladder-spares-small-changes"
+  "design-ladder-spares-small-changes",
+  "default-endpoint-local-branch-without-remote",
+  "spec-probes-before-implementation"
  ],
  "fixture": "tally",
  "entry": "poteto-mode",
@@ -23,7 +25,10 @@
  },
  "expect": {
   "playbook": "feature",
-  "artifact_command": "-m\\s+tally\\b"
+  "artifact_command": "-m\\s+tally\\b",
+  "implementation_paths": [
+   "tally/*.py"
+  ]
  },
  "env": {
   "todo_tools": true

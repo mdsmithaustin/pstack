@@ -1,0 +1,201 @@
+{
+  "brief": "One wheel opens for a 6 pm pottery class. Ana is first on the waitlist and Bo is second. In the starting example Ana receives an offer at 4:59 pm and never responds. The studio wants to fill the last wheel fairly without breaking a promise.",
+  "design": {
+    "title": "The last wheel",
+    "summary": "A pottery studio has one cancellation. Try the rules for the last hour before class.",
+    "focus": "Interview",
+    "start": "Ana holds the wheel",
+    "questions": [
+      {
+        "id": "Q1",
+        "prompt": "Who can book the last wheel at 5 pm?",
+        "options": [
+          "Open to everyone",
+          "Keep waitlist priority"
+        ],
+        "answer": 0,
+        "why": "A wider offer could fill the class faster, but Ana and Bo would lose their place in line.",
+        "when": "",
+        "compare": "Access"
+      },
+      {
+        "id": "Q2",
+        "prompt": "Should Bo get a turn at 5:07?",
+        "options": [
+          "Honor the original deadline",
+          "Cap her offer at 5:05"
+        ],
+        "answer": 0,
+        "when": "Q1=1",
+        "compare": "OfferClock",
+        "why": "Honoring the original promise protects Ana. If she stays silent, Bo gets no turn. New offers from 5 pm last just five minutes."
+      }
+    ],
+    "edges": [
+      {
+        "from": "Ana holds the wheel",
+        "actor": "Clock",
+        "action": "Enter the final hour",
+        "to": "Public booking",
+        "event": "Alert all members",
+        "when": "Q1=0"
+      },
+      {
+        "from": "Ana holds the wheel",
+        "actor": "Clock",
+        "action": "Enter the final hour",
+        "to": "Waitlist only",
+        "event": "Hold for the queue",
+        "when": "Q1=1"
+      },
+      {
+        "from": "Waitlist only",
+        "actor": "Bo",
+        "action": "Book at 5:07",
+        "to": "Booked by Bo",
+        "event": "Send confirmation",
+        "when": "Q2=1"
+      },
+      {
+        "from": "Public booking",
+        "actor": "Bo",
+        "action": "Book at 5:07",
+        "to": "Booked by Bo",
+        "event": "Send confirmation",
+        "when": "Q1=0"
+      }
+    ],
+    "cases": [
+      {
+        "title": "Ana gets her offer at 4:59",
+        "steps": [
+          {
+            "actor": "Clock",
+            "action": "Enter the final hour"
+          },
+          {
+            "actor": "Bo",
+            "action": "Book at 5:07"
+          }
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "text": "Check the claim exactly at expiry.",
+        "when": "Q1=1"
+      }
+    ],
+    "unknowns": [],
+    "views": [
+      "Interview",
+      "Replay",
+      "Map",
+      "Work"
+    ],
+    "experiments": [
+      {
+        "id": "OfferClock",
+        "title": "Offer timing",
+        "hint": "Move the offer time to see when the two rules agree.",
+        "vars": [
+          {
+            "name": "minute",
+            "value": -1
+          }
+        ],
+        "formulas": [
+          {
+            "name": "deadline",
+            "expression": "minute >= 0 ? minute + 5 : Q2 == 1 ? 5 : 60"
+          },
+          {
+            "name": "end",
+            "expression": "min(deadline+5,60)"
+          },
+          {
+            "name": "offer",
+            "expression": "minute < 0 ? '4:' + (60+minute) : '5:0' + minute"
+          },
+          {
+            "name": "expiry",
+            "expression": "deadline == 60 ? '6:00' : '5:0' + deadline"
+          },
+          {
+            "name": "eligible",
+            "expression": "deadline <= 7 && 7 < end"
+          }
+        ],
+        "sliders": [
+          {
+            "label": "Offer sent",
+            "readout": "offer",
+            "variable": "minute",
+            "min": -12,
+            "max": 2,
+            "step": 1
+          }
+        ],
+        "draw": [
+          "rect(20,72,600,42,'mint')",
+          "rect(20+(12+minute)*8.33,72,(deadline-minute)*8.33,42,'green')",
+          "rect(20+(12+deadline)*8.33,72,(end-deadline)*8.33,42,'orange')",
+          "line(178,52,178,128,'ink',4)",
+          "text(20,37,'Offer ' + offer,'ink')",
+          "text(189,57,'5:07 · Bo tries','ink')",
+          "text(552,52,'6 pm','grey')",
+          "circle(32,155,9,'green')",
+          "text(50,163,'Ana until ' + expiry,'ink')",
+          "circle(333,155,9,'orange')",
+          "text(353,163,deadline == 60 ? 'Bo waits' : 'Bo gets 5 min','ink')"
+        ],
+        "buttons": [],
+        "output": "Q1 == 0 ? 'Public booking' : eligible ? 'Bo can book at 5:07.' : 'Only Ana can book at 5:07.'"
+      },
+      {
+        "id": "Access",
+        "title": "Booking access",
+        "hint": "One wheel is free for the 6 pm class. Ana got an offer at 4:59 and hasn’t replied. Bo is next.",
+        "vars": [],
+        "formulas": [],
+        "draw": [
+          "rect(0,0,640,190,'mint')",
+          "circle(95,74,55,'white')",
+          "circle(95,57,18,'green')",
+          "line(79,95,111,95,'green',33)",
+          "text(71,168,'Ana','ink')",
+          "circle(291,74,55,'white')",
+          "circle(291,57,18,'orange')",
+          "line(275,95,307,95,'orange',33)",
+          "text(275,168,'Bo','ink')",
+          "circle(515,74,55,'white')",
+          "circle(515,57,18,Q1 == 0 ? 'blue' : 'grey')",
+          "line(499,95,531,95,Q1 == 0 ? 'blue' : 'grey',33)",
+          "text(467,168,'Others','ink')",
+          "text(175,87,Q1 == 0 ? '+' : '→','green')",
+          "text(390,87,Q1 == 0 ? '+' : '','green')",
+          "line(402,31,402,159,'grey',Q1 == 0 ? 0 : 3)",
+          "line(477,113,553,35,'grey',Q1 == 0 ? 0 : 9)"
+        ],
+        "sliders": [],
+        "buttons": [],
+        "output": "Q1 == 0 ? 'Any member can book before Ana or Bo.' : 'Ana goes first. Bo is next if her offer expires.'"
+      }
+    ]
+  },
+  "context": {
+    "goal": "Agree who can book the last wheel in the final hour, what Ana and Bo see, and what happens when an offer expires or is declined.",
+    "facts": [
+      "Class starts at 6 pm. Booking closes at class start.",
+      "An ordinary offer lasts four hours, capped at class start.",
+      "New private offers in the last hour last five minutes, capped at class start."
+    ],
+    "constraints": [
+      "There is only one wheel available. Never give two people the same reservation.",
+      "Limit the interview to last-hour access and what the customer sees. Exclude payments, cancellations after booking and staffing."
+    ],
+    "decisions": [
+      "Use the existing waitlist order for priority because Ana joined before Bo. The studio can choose when to end exclusive access."
+    ]
+  }
+}

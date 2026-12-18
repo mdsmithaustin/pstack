@@ -28,7 +28,7 @@ def build_project(run_root: Path) -> Path:
     project = run_root / "project"
     project.mkdir(parents=True)
     shutil.copytree(ROOT / "skills", project / ".agents/skills", ignore=shutil.ignore_patterns("__pycache__"))
-    script = project / ".agents/skills/pstack-harness/scripts/subagents.py"
+    script = project / ".agents/skills/poteto-mode/scripts/subagents.py"
     no_tools_environment = dict(os.environ, PATH=str(run_root / "no-git-or-network-tools"))
     run([sys.executable, str(script), "install", "--harness", "claude-code", "--project", str(project)],
         project, no_tools_environment)
@@ -138,7 +138,7 @@ def main() -> int:
         report["claude_version"] = version
         project = build_project(run_root)
         persona_briefing = subprocess.run(
-            [sys.executable, "skills/pstack-harness/scripts/subagents.py", "brief", "poteto-agent"],
+            [sys.executable, "skills/poteto-mode/scripts/subagents.py", "brief", "poteto-agent"],
             cwd=ROOT, capture_output=True, text=True, check=True,
         ).stdout
         for name, session_effort, arms in build_cases(persona_briefing):

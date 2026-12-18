@@ -1,13 +1,16 @@
 ---
 name: poteto-help
 description: Guides users through pstack setup, /poteto-mode, and picking the skill, playbook, or principle for a task. Type /poteto-help with a question.
+disable-model-invocation: true
 ---
+
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
 # Poteto help
 
 Answer the user's question about pstack, hand them a prompt they can send, and link the file the answer came from. For a help question, don't start the work. The user asked how, and a pstack run spends real tokens, so let them send the prompt.
 
-A message that asks for work, such as "use pstack to fix this bug", is not a help question. Call the Skill tool with `poteto-mode` and do the work under it.
+A message that asks for work, such as "use pstack to fix this bug", is not a help question. Use $poteto-mode and do the work under it.
 
 This file maps questions to the skills and guide pages that hold the answers. Those files own the details. Read the file you route to before you quote it, and trust it when it disagrees with this map. Read a sibling skill from the installed skills root. The README and guide pages don't ship with an installed skill, so read them from a pstack checkout when the session runs in one, and otherwise from their public copy. Give the user the file's public copy: `https://github.com/mdsmithaustin/pstack/blob/main/` followed by its repository path, such as `skills/how/SKILL.md` or `docs/guide/01-setup.md`. A skill's file sits under `skills/`, so a path relative to the skills root, such as `how/SKILL.md`, 404s.
 
@@ -23,32 +26,26 @@ Infer the need from the message and the conversation. A named situation, such as
 
 Check the state that changes the answer, and mention it only when it does:
 
-- No `~/.agents/pstack-models.md` and no workspace `.agents/pstack-models.md` means `/setup-pstack` hasn't run for this user, so every role uses its default model.
 - No `verify-*` skill or other app harness in the project means agents have no scripted way to drive the app. Mention `/create-verification-skill` when the question is about proving a change works.
 - No formal verification skill in the project means no property is checked past what tests reach. Mention `/create-formal-verification-skill` when the question is about a race, an invariant, or another case tests rarely hit. When one exists and the code it covers changed after the commit it records as last in sync, mention `/maintain-formal-verification-skill` if the question touches that code.
 
-When the models config is missing and it matters, ask whether the user wants to pick a model for each role and a reasoning budget now. It matters when the user is new, the question is about setup or cost, or the answer depends on which models run. Ask at most once per chat. If the need is also unclear, ask both questions together. Offer two choices:
-
-- Now: give them `/setup-pstack` to type, and answer their question too.
-- Later: answer their question, and add one line saying every role keeps its default model until they run `/setup-pstack`.
-
 ## Get set up
 
+pstack runs in Claude Code, Codex, Grok Build, fx, Hermes, and pi.
+
 1. Install from the project root with `npx skills add mdsmithaustin/pstack`, and pick the targets the user runs. `-g` installs user-level instead of per-project.
-2. Run [`/setup-pstack`](../setup-pstack/SKILL.md). It checks the bundled personas, asks for a reasoning budget, maps a model to each role, and writes `~/.agents/pstack-models.md`. When a pstack step spawns a subagent, the resolver reads that file to pick the subagent's model and effort. It does not decide whether a step delegates. On Claude Code it also sets the skill listing, so the skills that load only by name stop showing their descriptions. Then it offers once each to generate a verification skill and a formal verification skill for the project, unless the project already has one.
+2. Run [`/setup-pstack`](../setup-pstack/SKILL.md).
 3. Start a real task with `/poteto-mode`, a goal, and a check that can pass or fail.
 
-The skills that load from the user's words are listed under Fix a run that went wrong. For invocation behavior and the Claude Code setup requirement, see the [README](https://github.com/mdsmithaustin/pstack/blob/main/README.md#get-started). [Guide page 1](https://github.com/mdsmithaustin/pstack/blob/main/docs/guide/01-setup.md) covers setup in detail. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
+See [Guide page 1](https://github.com/mdsmithaustin/pstack/blob/main/docs/guide/01-setup.md) for setup. Offer to word their first prompt with them, per [`references/prompting.md`](references/prompting.md).
 
-If cost is the worry, say where the tokens go and how to spend fewer. pstack spends extra tokens on subagents and review panels. Rerun `/setup-pstack` and pick a smaller budget or cheaper models. A role set to `auto` or `inherit-parent` runs on the session's model, which saves tokens when the session runs on a cheaper model. A shorter panel list runs fewer subagents, one for each entry, and a design comparison that the model resolver marks as same-model runs none. For a small change the user understands, tell them to say `keep this lightweight`. The [lightweight route](../poteto-mode/references/routes.md) skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment. A review that a rule requires still runs. Save `/poteto-mode` for work that needs rigor.
-
-pstack runs in Claude Code, Codex, Hermes, and Grok Build. Most workflow skills, including `/poteto-mode`, `/how`, `/why`, and `/poteto-teach`, spawn subagents with per-role models. The [`pstack-harness`](../pstack-harness/SKILL.md) skill maps spawning, models, worklists, and loops to each CLI. Hermes has no translation for the shipped Claude aliases, so on Hermes a default role runs on the session model and a default multi-model panel becomes a same-model panel. A Hermes model name written in the models config runs as written.
+If cost is the worry, show how to set a cheaper model for a role in `.agents/anyharness-models.md`. A role set to `inherit-parent` uses the session's model and effort.
 
 ## Start a task with `/poteto-mode`
 
 `/poteto-mode` matches the task to a playbook, tracks progress under the mode's [worklist and completion rules](../poteto-mode/SKILL.md#playbooks), and runs the other skills as the steps need them. A step it skips stays in the list as `skipped: <reason>`. A playbook that ends in a PR runs the commit, push, and PR steps its endpoint calls for without a separate request, unless the user says "no PR" or "don't commit". Its commits leave out credential files such as `.env`, and the user's own notes or data they did not ask to version. With the task tools off, the worklist is a numbered list in chat. A good prompt states the goal and how to tell it's done. It doesn't list skills, because a hand-written sequence tends to drop or reorder steps the playbook would keep. Read [`references/prompting.md`](references/prompting.md) before you help word one. [Guide page 2](https://github.com/mdsmithaustin/pstack/blob/main/docs/guide/02-poteto-mode.md) has examples.
 
-`/poteto-mode` is sticky. Once invoked, it stays on for the rest of the conversation, applies itself when a playbook matches or the task needs rigor, and stays out of the way otherwise. The user opts out by saying so. The mode treats each new code-changing request as a new task, even one that reads as a follow-up. When a playbook matches the task, the mode opens a new worklist for it. For compaction or truncation, read the mode's [recovery rule](../poteto-mode/SKILL.md#recover-after-compaction-or-truncation). Mid-chat, "new task" makes the mode match a fresh playbook. `/poteto-mode` already uses `poteto-agent` for the subagents its playbook steps spawn. To get the same style from a subagent of your own, spawn the `poteto-agent` persona as the **pstack-harness** skill's Spawn a role section describes. `/setup-pstack` can register it as a native agent.
+`/poteto-mode` is sticky. Once invoked, it stays on for the rest of the conversation, applies itself when a playbook matches or the task needs rigor, and stays out of the way otherwise. The user opts out by saying so. The mode treats each new code-changing request as a new task, even one that reads as a follow-up. When a playbook matches the task, the mode opens a new worklist for it. For compaction or truncation, read the mode's [recovery rule](../poteto-mode/references/recovery.md). Mid-chat, "new task" makes the mode match a fresh playbook. `/poteto-mode` already uses `poteto-agent` for the subagents its playbook steps spawn. To get the same style from a subagent of your own, spawn the `poteto-agent` persona as the **anyharness** skill's adapter describes. `/setup-pstack` can register it as a native agent.
 
 ## Pick a skill
 
@@ -91,11 +88,10 @@ The default answer is `/poteto-mode`, which runs most of the others when its ste
 | Vet a performance number before reporting or acting on it | [`/benchmark-checklist`](../benchmark-checklist/SKILL.md) |
 | Run a large or cross-cutting change, or one to review after stepping away | [`/figure-it-out`](../figure-it-out/SKILL.md) |
 | Keep a decision log during a run, and review it afterward | [`/show-me-your-work`](../show-me-your-work/SKILL.md) |
-| Pick a model for each role and a reasoning budget | [`/setup-pstack`](../setup-pstack/SKILL.md) |
+| Set up or check the per-role models file | [`/anyharness`](../anyharness/SKILL.md) |
 | Turn their own working habits into a personal mode skill | [`/automate-me`](../automate-me/SKILL.md) |
 | Turn what a finished task taught into skill edits | [`/reflect`](../reflect/SKILL.md) |
 | Stop agents from repeating the same mistakes in this repo | [`/correct`](../correct/SKILL.md) |
-| Build a page whose buttons wake a Grok Bot over a webhook | [`/make-bot-ui`](../make-bot-ui/SKILL.md) |
 | Find their way around pstack | `/poteto-help` |
 
 If a skill directory next to this one is missing from the table, read its frontmatter and route by its description. The `principle-*` directories are covered under principles below.
@@ -139,9 +135,9 @@ Principles are one-rule skills that `/poteto-mode` reads and cites in its replie
 |---|---|
 | The mode stopped applying | Read the [README's continuation guidance](https://github.com/mdsmithaustin/pstack/blob/main/README.md#usage). |
 | A question got treated as the next step of the last task | Say "new task", or say the turn doesn't need the mode. |
-| A new model choice had no effect | A workspace `.agents/pstack-models.md` overrides the home file, and a harness section such as `## codex` beats a flat line. On Claude Code before 2.1.292, a written effort applies only once `/setup-pstack` has registered pstack's effort agents. |
+| A new model choice had no effect | Check the role in the project's `.agents/anyharness-models.md` first, then the user's file. Follow the [adapter](../anyharness/references/harness-adapter.md#2-find-the-roles-line). |
 | Runs cost more than expected | See the cost paragraph under Get set up. |
-| A skill didn't load on its own | On Codex, and on Claude Code once `/setup-pstack` sets the skill listing, only `/setup-pstack`, `/how`, `/why`, `/unslop`, `/deslop`, `/pr-recap`, `/documentation-impact`, `/verify-commands`, `/spec-probes`, and `/runtime-probes` load from the user's words. The others load when the user types them or when another pstack skill, such as `/poteto-mode`, tells the agent to use them. `/poteto-mode` doesn't run every skill. |
+| A skill didn't load on its own | On Claude Code and Codex, only `/how`, `/why`, `/unslop`, `/deslop`, `/pr-recap`, `/documentation-impact`, `/verify-commands`, `/spec-probes`, and `/runtime-probes` load from the user's words. The others load when the user types them or another pstack skill calls them. |
 | Parallel agents overwrote each other | Give each agent its own worktree. |
 | An overnight run moved but finished nothing | `/loop` needs a check that can pass or fail, not a duration. See [guide page 7](https://github.com/mdsmithaustin/pstack/blob/main/docs/guide/07-overnight.md). |
 | The reply claims success from a green build | Ask for the real command, flow, stored value, or profile. That's the prove-it-works principle. |

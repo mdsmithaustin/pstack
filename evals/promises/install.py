@@ -2,7 +2,6 @@
 
 import argparse
 import fcntl
-import importlib.util
 import json
 import os
 import re
@@ -30,7 +29,7 @@ INSTALLER_AGENT = {"claude-code": "claude-code", "codex": "codex", "grok": "grok
 CODEX_APP = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 HERMES_GATEWAY = "hermes-default-gateway"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-PERSONAS = ("poteto-agent", "comment-sicko")
+PERSONAS = ("poteto-agent", "comment-sicko", "trail-reviewer")
 EFFORT_AGENTS = tuple(f"pstack-effort-{level}" for level in ("low", "medium", "high", "xhigh", "max"))
 HERMES_SCAN = """
 import json, sys
@@ -101,14 +100,6 @@ def frontmatter_name(skill_md):
     return match.group(1).strip("\"'") if match else skill_md.parent.name
 
 
-def name_only_skills(skills_root):
-    """The skills setup-pstack lists by name only on Claude Code, from the snapshot's own script."""
-    spec = importlib.util.spec_from_file_location("skill_listing", skills_root / "setup-pstack/scripts/skill-listing.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.managed_skills(skills_root)
-
-
 class Box:
     def __init__(self, ctx, label):
         self.ctx = ctx
@@ -150,7 +141,6 @@ class Context:
         self.snapshot_source()
         self.skills_version = self.skills_cli_version()
         self.skill_names = sorted(frontmatter_name(p) for p in (self.snapshot / "skills").glob("*/SKILL.md"))
-        self.name_only = name_only_skills(self.snapshot / "skills")
         self.path_scoped = sorted(frontmatter_name(p) for p in (self.snapshot / "skills").glob("*/SKILL.md")
                                   if re.search(r"^paths:", p.read_text(encoding="utf-8").split("\n---", 2)[0], re.M))
         self.guide_names = self.read_guide_names()
@@ -391,7 +381,7 @@ def check_slash_skills_invocable(ctx, harness):
     named = sorted(n for n in ctx.guide_names if n in ctx.skill_names)
     missing = sorted(n for n in named if n not in listing.invocable)
     outcome = Outcome({"entry_syntax": ENTRY_SYNTAX[harness], "guide_named_pstack_skills": len(named), "invocable": len(named) - len(missing),
-                       "listed_by_name_only": len(ctx.name_only), "via": listing.via,
+                       "via": listing.via,
                        "not_pstack_skills_named_in_guide": sorted(n for n in ctx.guide_names if n not in ctx.skill_names)})
     outcome.expect(not missing, f"{harness} offers no user-invocable entry for: {', '.join(missing)}")
     return outcome
@@ -532,9 +522,9 @@ def check_hermes_global_discovery(ctx, harness):
 
 
 def register_agents(box, harness):
-    script = box.project / ".agents/skills/pstack-harness/scripts/subagents.py"
+    script = box.project / ".agents/skills/poteto-mode/scripts/subagents.py"
     if not script.exists():
-        script = box.project / ".claude/skills/pstack-harness/scripts/subagents.py"
+        script = box.project / ".claude/skills/poteto-mode/scripts/subagents.py"
     done = run([sys.executable, script, "install", "--harness", harness, "--project", box.project], box.env, box.project, 60)
     if done.code != 0:
         raise Inconclusive(f"subagents.py install --harness {harness} exited {done.code}: {done.text.strip()[-200:]}")
@@ -572,7 +562,7 @@ def check_codex_project_agents_need_trust(ctx, harness):
         states[label] = sorted(set(PERSONAS) & codex_digest(codex_request(ctx, box, "hi", trust))[2])
     outcome = Outcome({"personas_in_catalog": states, "via": "codex exec against a stub provider; spawn tool's role list read from the captured request",
                        "codex_version": run([ctx.tool("codex", find_codex), "--version"], os.environ, None, 30).out.strip()})
-    outcome.expect(set(states["trusted"]) == set(PERSONAS), f"trusted project catalog lists {states['trusted']}, not both personas")
+    outcome.expect(set(states["trusted"]) == set(PERSONAS), f"trusted project catalog lists {states['trusted']}, not all personas")
     outcome.expect(not states["untrusted"], f"an explicitly untrusted project still lists {states['untrusted']}")
     return outcome
 

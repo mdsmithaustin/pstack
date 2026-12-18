@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -166,5 +166,58 @@ describe('command line', () => {
   test('a command without --host or with an unknown name exits 1', () => {
     expect(run(() => ['check']).code).toBe(1);
     expect(run(() => ['nope', '--host', 'github.com']).code).toBe(1);
+  });
+});
+
+describe('authenticated attachment fetch', () => {
+  function fetchWithStubs(url, env = {}) {
+    const cwd = mkdtempSync(join(work, 'fetch-'));
+    writeFileSync(join(cwd, 'gh'), `#!/bin/sh
+echo gh >> calls
+[ "$*" = "auth token --hostname git.example.test" ] || exit 2
+echo dummy-credential
+exit "$AUTH_STATUS"
+`, { mode: 0o755 });
+    writeFileSync(join(cwd, 'curl'), `#!/bin/sh
+[ "$1" = -q ] || exit 2
+if [ "$2" = --version ]; then
+  echo "curl 8.0.0 libcurl/$VERSION"
+  exit
+fi
+echo curl >> calls
+printf '%s\\n' "$@" > args
+IFS= read -r line
+[ "$line" = 'Authorization: Bearer dummy-credential' ] || exit 3
+printf '200 image/png'
+`, { mode: 0o755 });
+    const r = Bun.spawnSync([process.execPath, tool, 'fetch', '--host', 'git.example.test', url], {
+      cwd, env: { PATH: cwd, VERSION: '7.83.0', AUTH_STATUS: '0', ...env },
+    });
+    return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString(), cwd };
+  }
+
+  test('passes the host credential on stdin and reports the response', () => {
+    const r = fetchWithStubs(GHES);
+    expect([r.code, r.out, r.err]).toEqual([0, '200 image/png\n', '']);
+    const args = readFileSync(join(r.cwd, 'args'), 'utf8');
+    expect(args).not.toContain('dummy-credential');
+    expect(args).toContain('-H\n@-\n');
+    expect(args).toContain('--proto\n=https\n');
+    expect(args).not.toContain('--location-trusted');
+    expect(args).toContain(GHES);
+  });
+
+  test('rejects a foreign attachment or unsafe redirect handling before asking for a token', () => {
+    for (const r of [fetchWithStubs(DOTCOM), fetchWithStubs(GHES, { VERSION: '7.82.0' })]) {
+      expect(r.code).toBe(1);
+      expect(existsSync(join(r.cwd, 'calls'))).toBe(false);
+    }
+  });
+
+  test('failed authentication never falls back to a public fetch', () => {
+    const r = fetchWithStubs(GHES, { AUTH_STATUS: '1' });
+    expect(r.code).toBe(1);
+    expect(r.out + r.err).not.toContain('dummy-credential');
+    expect(readFileSync(join(r.cwd, 'calls'), 'utf8')).toBe('gh\n');
   });
 });

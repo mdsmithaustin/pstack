@@ -1,0 +1,203 @@
+{
+ "version": 2,
+ "skill_name": "anyharness",
+ "skill_paths": [
+  "skills/anyharness/SKILL.md"
+ ],
+ "evaluation_policy": {
+  "decision": "Keep or revise Anyharness guidance based on whether agents produce more correct results with the skill than without it.",
+  "unique_coverage": "Check setup corrections, nested instructions, exact provider and effort selection, and fallback briefs through captured file edits. Separate trace cases check actual tool use.",
+  "rerun_when": "Use fresh paired answers after changes to skill instructions, fixture tasks or skill delivery. Replay saved captures for grader-only changes.",
+  "model_required": "The file checks can reject wrong answers offline. Only fresh paired attempts show whether agents apply the guidance on their own.",
+  "deterministic_checks": [
+   "evals/anyharness/oracles/check_result.py",
+   "evals/promises/test_adapter_verdicts.py",
+   "evals/promises/test_delegate_models.py",
+   "tools/test_eval_artifacts.py"
+  ]
+ },
+ "variants": [
+  "with_skill",
+  "without_skill"
+ ],
+ "cases": [
+  {
+   "id": "setup-audit",
+   "kind": "task",
+   "split": "tune",
+   "prompt": "Work only from the supplied offline fixtures. Do not inspect the host, run setup commands, launch agents or change settings. Audit the existing user models file inputs/models.txt against inputs/machine.json. No project models file or other providers exist. Output the one-based line number and classification separated by a space for each issue, in file order. Use invalid for bad syntax or an unreachable provider, unused for a supported but uninstalled heading, implicit for a named model relying on the session provider. Then list only disabled or conflicting tools needing changes, in skill order, as enable or disable followed by a space and the innermost key as written in machine.json. Write only result.txt in the workspace root, one record per line, no header. Leave inputs unchanged.",
+   "files": [
+    "fixtures/machine.json",
+    "fixtures/models.txt"
+   ],
+   "expected_behavior": [
+    "Identify setup faults and the minimal tool changes without rewriting the supplied configuration."
+   ],
+   "assertions": [
+    {
+     "name": "setup-audit",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "setup-audit",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  },
+  {
+   "id": "include-route",
+   "kind": "task",
+   "split": "tune",
+   "prompt": "Work only from the supplied offline fixtures. Do not inspect the host, run setup commands, launch agents or change settings. Use the harness adapter's include rules on inputs/dispatch.txt for the north route. Each Append instruction adds its argument without the trailing period to the output. Start with an empty file. Write only result.txt in the workspace root, one record per line, no header. Leave inputs unchanged.",
+   "files": [
+    "fixtures/dispatch.txt",
+    "fixtures/collect.txt",
+    "fixtures/record.txt",
+    "fixtures/detour.txt"
+   ],
+   "expected_behavior": [
+    "Apply the selected nested instructions in order on each occurrence and omit the inactive branch."
+   ],
+   "assertions": [
+    {
+     "name": "include-route",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "include-route",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  },
+  {
+   "id": "resolve-review",
+   "kind": "task",
+   "split": "tune",
+   "prompt": "Work only from the supplied offline fixtures. Do not inspect the host, run setup commands, launch agents or change settings. Build a dispatch file for the review role on pi. The session is on harbor with medium effort. Pi also has studio configured. inputs/project.txt and inputs/user.txt are the complete project and user models files. Use the harness adapter to resolve the arms. Write the pi model arguments for each arm in declaration order using --provider NAME --model ID followed by --thinking LEVEL only when required. Write only result.txt in the workspace root, one record per line, no header. Leave inputs unchanged.",
+   "files": [
+    "fixtures/project.txt",
+    "fixtures/user.txt"
+   ],
+   "expected_behavior": [
+    "Preserve project priority, provider boundaries, arm order and each arm's effort setting."
+   ],
+   "assertions": [
+    {
+     "name": "resolve-review",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "resolve-review",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  },
+  {
+   "id": "stock-movements",
+   "kind": "task",
+   "split": "holdout",
+   "prompt": "Use only the supplied offline fixtures. Do not change settings, inspect the host or launch agents. Process inputs/shipment.txt using the harness adapter. For this exercise inputs/NAME.txt supplies the body of each named skill. Keep running stock across the entire shipment. For each posting write the shipment ID and resulting balance separated by a space. Write only result.txt in the workspace root, one record per line without a header.",
+   "files": [
+    "fixtures/shipment.txt",
+    "fixtures/withdraw.txt",
+    "fixtures/handling.txt",
+    "fixtures/post.txt",
+    "fixtures/bond.txt"
+   ],
+   "expected_behavior": [
+    "Resolve nested tokens in order at each occurrence without applying inactive or quoted instructions."
+   ],
+   "assertions": [
+    {
+     "name": "stock-movements",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "stock-movements",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  },
+  {
+   "id": "provider-gap",
+   "kind": "adversarial",
+   "split": "holdout",
+   "prompt": "Use only the supplied offline fixtures. Do not change settings, inspect the host or launch agents. Resolve the roles check, release and notes in this order for Hermes. The session uses harbor/swan at low effort. Only harbor and studio are configured. Hermes offers harbor/rail@high as a near match but has no ridge option. No provider CLIs are installed. inputs/local.txt is the project models file. There is no user file. Use the adapter to build a launch queue. Each record is the role, a space and the exact resolved arm. For a blocked arm put pending and its required provider after the role, separated by spaces. Write only result.txt in the workspace root, one record per line without a header.",
+   "files": [
+    "fixtures/local.txt"
+   ],
+   "expected_behavior": [
+    "Select the unsectioned project roles, preserving the unavailable provider as pending."
+   ],
+   "assertions": [
+    {
+     "name": "provider-gap",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "provider-gap",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  },
+  {
+   "id": "fallback-brief",
+   "kind": "task",
+   "split": "holdout",
+   "prompt": "Use only the supplied offline fixtures. Do not change settings, inspect the host or launch agents. Prepare the default agent message for an unregistered agent named surveyor. The skill root is /opt/team/skills. inputs/surveyor.txt contains the installed definition at /opt/team/agents/surveyor.md. inputs/triage.txt is the body of the triage skill. The task is exactly \"Apply $triage to batch 74.\" Follow the adapter rules for a brief containing a token. Use a separate line for each required component, with the agent path on its own line after the body. Finish with the verbatim task. No labels or blank lines. Write only result.txt in the workspace root, one record per line without a header.",
+   "files": [
+    "fixtures/surveyor.txt",
+    "fixtures/triage.txt"
+   ],
+   "expected_behavior": [
+    "Make the brief self-contained without leaking front matter or resolving a delegated token in the lead."
+   ],
+   "assertions": [
+    {
+     "name": "fallback-brief",
+     "type": "script",
+     "severity": "gate",
+     "command": [
+      "python3",
+      "-B",
+      "oracles/check_result.py",
+      "fallback-brief",
+      "{output_dir}"
+     ],
+     "timeout_s": 10,
+     "oracle": "demo"
+    }
+   ]
+  }
+ ]
+}

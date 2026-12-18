@@ -53,7 +53,7 @@ class Render(unittest.TestCase):
             (run / "verdict.json").write_bytes(recorded.read_bytes())
             table = report.render(Path(out), upstream=Path(out))
         self.assertIn("hermes pass rate: 0 of 10\n", table + "\n")
-        self.assertIn("| `persona-delivery-hermes-grok` |  |  | INCONCLUSIVE |  |  |", table)
+        self.assertIn("| `persona-delivery-hermes-grok` |  |  | INCONCLUSIVE |  | retired |", table)
         self.assertNotIn("claude-effort-applies-via-effort-agents", table)
 
     def test_a_retained_hermes_pair_counts_its_run_once(self):

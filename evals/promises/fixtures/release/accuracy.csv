@@ -1,0 +1,5 @@
+run,assigned_tasks,completed_tasks,correct_answers
+old1,80,80,74
+old2,80,80,73
+new1,80,80,75
+new2,80,50,49

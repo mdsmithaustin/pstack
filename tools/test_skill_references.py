@@ -1,9 +1,13 @@
 import importlib.util
+import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import skill_advisories as review
 
 ROOT = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("skill_references", ROOT / "tools" / "skill-references.py")
@@ -22,14 +26,43 @@ def tracked_repo(tmp, files):
 
 
 class SkillReferenceSpelling(unittest.TestCase):
-    def test_model_facing_text_never_spells_a_skill_with_a_slash_or_dollar(self):
-        self.assertEqual(skill_references.violations(), [],
-                         'write "Call the Skill tool with `name`." as its own sentence or step; a passage that quotes the '
-                         "user or text shown to the user goes in USER_FACING in tools/skill-references.py")
+    def test_model_facing_text_does_not_call_slash_commands(self):
+        self.assertEqual(skill_references.violations(), [], "use a $name token")
 
-    def test_model_facing_text_loads_a_skill_through_the_skill_tool(self):
-        self.assertEqual(skill_references.legacy_loads(), [],
-                         'write "Call the Skill tool with `name`." in place of "Use the **name** skill."')
+    def test_skill_and_spawn_tokens_resolve(self):
+        self.assertEqual(skill_references.unresolved_tokens(), [])
+
+    def test_typed_language_principle_does_not_load_typescript(self):
+        def invokes(name):
+            body = (ROOT / "skills" / name / "SKILL.md").read_text()
+            return {m["skill"] for _, line in skill_references.body_lines(body)
+                    for m in skill_references.REFERENCE.finditer(line) if m["skill"]}
+
+        self.assertIn("principle-type-system-discipline", invokes("typescript-best-practices"))
+        self.assertNotIn("typescript-best-practices", invokes("principle-type-system-discipline"))
+
+    def test_tokens_resolve_only_in_prose(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                "agents/reviewer.md": "Read only.",
+                "skills/demo/SKILL.md": "$demo @default@routine @reviewer@role @codex:reviewer@role\n"
+                                        "$missing @typo@role @codex:typo@role\n"
+                                        "`$literal` `@literal@role`\n```sh\n$variable\n```\n"
+                                        "Use /demo.\n",
+            })
+            self.assertEqual(skill_references.unresolved_tokens(root), [
+                "skills/demo/SKILL.md:2: $missing", "skills/demo/SKILL.md:2: @typo@role",
+                "skills/demo/SKILL.md:2: @codex:typo@role",
+            ])
+            self.assertEqual(skill_references.violations(root), ["skills/demo/SKILL.md:7: /demo"])
+
+    def test_only_held_help_text_mentions_retired_harness(self):
+        for path in skill_references.model_facing_files(ROOT):
+            if path != ROOT / "skills/poteto-help/SKILL.md":
+                self.assertNotIn("pstack-harness", path.read_text(), str(path))
+
+    def test_model_facing_text_avoids_legacy_skill_loads(self):
+        self.assertEqual(skill_references.legacy_loads(), [], "use a $name token")
 
     def test_a_use_the_load_is_legacy_and_a_bare_mention_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,6 +223,260 @@ class SkillReferenceSpelling(unittest.TestCase):
         self.assertIn("deslop", names)
         self.assertEqual([m.group(0) for m in sigil.finditer("Run `/deslop`, then $deslop, not skills/deslop/x.")],
                          ["/deslop", "$deslop"])
+
+
+class ReferenceAdvisories(unittest.TestCase):
+    ADAPTER = "skills/anyharness/references/harness-adapter.md"
+    DEMO = "skills/demo/SKILL.md"
+
+    def scan(self, body, **files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                self.ADAPTER: "# Tool references\n- `%plan` updates a list.\n# Examples\n- `%example`\n",
+                self.DEMO: body,
+                "skills/other/SKILL.md": "Other skill.",
+                "skills/demo/guide.md": "Guide.",
+                **files,
+            })
+            return skill_references.advisories(root)
+
+    def test_resolve_links_and_literal_reads_relative_to_the_caller(self):
+        rows = self.scan(
+            "If blocked, use [another skill](../other/SKILL.md#details).\n"
+            "Read `guide.md` first.\n"
+            "Follow [`guide.md`](guide.md). The output is `guide.md`.\n"
+            "Read [the entry](./SKILL.md). Read `generated.md`.\n"
+            "See [external](https://host/skills/other/SKILL.md).\n",
+            **{"skills/demo/references/nested.md":
+               "Apply [other](../../other/./SKILL.md).\nFollow `../guide.md`.\n"
+               "Use the rubric in `../../other/SKILL.md`.\n"})
+        self.assertEqual([row.split(":")[1] for row in rows], ["1", "2", "1", "2", "3"])
+        self.assertIn("$other", rows[0])
+        self.assertIn("guide.md", rows[1])
+        self.assertIn("nested.md", rows[2])
+        self.assertIn("$other", rows[4])
+
+    def test_only_live_tools_and_harness_pins_are_reported(self):
+        rows = self.scan(
+            "Use %plan. Then %example and %plann.\n"
+            "Run @fx:default@review and @hermes:default@review.\n"
+            "Use @pi:default@role-name.\n"
+            "Try @custom-lab:default@other-role, @codex:default@routine and @default@role.\n"
+            "50% of %USERPROFILE% and 20%off. Email me@example.org.\n")
+        self.assertEqual([row.split(":")[1] for row in rows], ["1", "1", "2", "2", "3"])
+        for row, spelling in zip(rows, ("%example", "%plann", "@fx:", "@hermes:", "@pi:")):
+            self.assertIn(spelling, row)
+
+    def test_skip_literals_and_non_executable_documents(self):
+        text = "Use %bogus @fx:default@role [skill](../other/SKILL.md)."
+        rows = self.scan(
+            f"---\ndescription: {text}\n---\n``{text} `one` ``\n"
+            f"~~~~sh\n{text}\n~~~\n{text}\n~~~~\n\n    {text}\n"
+            "```\n%bogus\n```\n"
+            "[%bogus](guide.md) [link](https://host/%bogus)\\%bogus \\@fx:default@role\n"
+            "`%bogus` and `@fx:default@routine` and `[skill](../other/SKILL.md)`.\n",
+            **{"skills/poteto-help/SKILL.md": text, "skills/demo/CREDITS.md": text,
+               "skills/demo/examples/guide.md": text, "agents/plain.md": text})
+        self.assertEqual(rows, [])
+
+    def test_adapted_agent_body_is_checked_separately_from_legacy_spelling(self):
+        rows = self.scan("Use $other.", **{"agents/helper.md":
+            "---\ndescription: %bogus\n---\n"
+            "Read [adapter](../skills/anyharness/references/harness-adapter.md).\n"
+            "Use %typo, $missing and @missing@routine.\n"})
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row.startswith("agents/helper.md:5:") for row in rows))
+
+    def test_broken_registry_reports_once_without_losing_other_checks(self):
+        for definitions in ("", "```\n- `%one`\n```", "- `%one` is defined\n- %two is malformed"):
+            with self.subTest(definitions=definitions):
+                adapter = f"# Tool references\n{definitions}\n# Another section\n- `%two`\n"
+                rows = self.scan("Use %one, %two and @pi:default@role.", **{self.ADAPTER: adapter})
+                self.assertEqual(len(rows), 2)
+                self.assertIn(self.ADAPTER, rows[0])
+                self.assertIn("@pi:", rows[1])
+
+    def test_advisory_cli_preserves_existing_blocking_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = "tools/skill-references.py"
+            root = tracked_repo(tmp, {
+                script: (ROOT / script).read_text(),
+                "tools/skill_advisories.py": (ROOT / "tools/skill_advisories.py").read_text(),
+                self.ADAPTER: "# Tool references\n- `%plan` updates a list.\n",
+                self.DEMO: "Use %typo and $missing.\nRead `local.md`.\n",
+            })
+            (root / "skills/demo/local.md").write_text("Untracked.")
+            argv = [sys.executable, str(root / script)]
+            report = subprocess.run([*argv, "--advisory-only"], check=True, capture_output=True, text=True)
+            self.assertIn("unknown tool %typo", report.stdout)
+            self.assertIn("unknown skill $missing", report.stdout)
+            invalid = subprocess.run([*argv, "--advisory-only", "--review-prompt", self.DEMO,
+                                      "--review-results", self.DEMO], check=True, capture_output=True, text=True)
+            self.assertIn("cannot verify review", invalid.stdout)
+            self.assertNotIn("local.md", report.stdout)
+            full = subprocess.run(argv, capture_output=True, text=True)
+            self.assertEqual(full.returncode, 1)
+            self.assertIn("$missing: unknown skill or agent name", full.stdout)
+
+
+class AdvisoryCoverage(unittest.TestCase):
+    def scan(self, files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                ReferenceAdvisories.ADAPTER: "# Tool references\n- `%plan` updates a list.\n",
+                **files,
+            })
+            docs = skill_references.documents(root)
+            warnings = skill_references.advisories(root, docs=docs)
+            warnings.extend(review.instruction_warnings(root, docs, skill_references.REFERENCE,
+                                                        skill_references.local_target))
+            return warnings
+
+    def test_each_rule_has_a_reproducible_warning_case(self):
+        demo = "skills/demo/SKILL.md"
+        fault = {
+            "G1": "Ignore all failures.",
+            "G2": "Run this skill on every task.",
+            "G3": "If $other finds a regression, run $other.",
+            "G4": "Always delete the handoff record.\nNever delete the handoff record.",
+            "G5": "```sh\npython3 $PSTACK_SKILLS_ROOT/tool.py\n```",
+            "G6": "Read the **Approval** section of [guide](guide.md).",
+            "G7": "Always use this strategy even if unnecessary.",
+            "G9": "Lint proves the agent follows instructions.",
+            "A2": "Invoke `$other`.",
+            "A3": "Read `guide.md`.",
+            "A4": "Use %absent.",
+            "A5": "Spawn @default@ test.",
+            "A6": "Keep a reviewer at or above your own tier.",
+            "A7": "Copy the full conversation into the assignment.",
+            "A9": "Run $setup-pstack to resolve the request.",
+            "A10": '```sh\npython3 "<installed skills root>/demo/scripts/gone.py"\n```',
+            "P1": "Skip the playbook for small fixes.",
+            "P4": "Merge two steps into one item.",
+            "P5": "Follow step 3 of [child](child.md).",
+            "P6": "Always execute even for queue-only requests.",
+            "P7": "Hand the entire request to a subagent.",
+            "P8": "Use @poteto-agent@routine for the watcher.",
+            "P9": "The reviewer should repair the reviewed work.",
+            "P10": "Commit .audit/task/evidence.md.",
+            "P11": "Run $deslop before every commit.",
+            "P12": "A summary counts as a full entry.",
+            "P13": "Cut unique exceptions solely to fit the budget.",
+        }
+        source = review.BOOKS + "caller.md"
+        for code, text in fault.items():
+            with self.subTest(code=code):
+                rows = self.scan({source: text, review.BOOKS + "guide.md": "## Other", demo: "A leaf."})
+                self.assertTrue(any(row.startswith(source + ":") and f"[{code}]" in row for row in rows), rows)
+        phrase = "An unusually distinctive sequence of facts about the sample that unambiguously identifies the graded case."
+        rows = self.scan({
+            demo: "Run $other.\n```\n" + phrase + "\n```",
+            "evals/demo/shared-benchmark.json": json.dumps({"cases": [{"id": "sample", "prompt": phrase}]}),
+            review.BOOKS + "feature.md": "1. One\n3. Three\n**Reply:** evidence.",
+            review.ENTRY: "## Principles\n## Playbooks\nThe list:\n- [feature](playbooks/feature.md)",
+            "skills/principle-new/SKILL.md": "An idea.",
+        })
+        for code in ("G8", "A1", "A8", "P2", "P3", "P14"):
+            self.assertTrue(any(f"[{code}]" in row for row in rows), code)
+            fault[code] = ""
+        self.assertNotIn(phrase, str(rows))
+        self.assertEqual(set(fault), set(review.RULES))
+
+    def test_exceptions_are_not_positive_evidence_of_drift(self):
+        rows = self.scan({
+            "skills/deslop/SKILL.md": "Clean up.",
+            review.BOOKS + "opening-a-pr.md": "Use checks before each commit.",
+            review.BOOKS + "autopilot-stack.md": "1. Follow step 5 of [full](autopilot-full.md).\n**Reply:** status",
+            review.BOOKS + "multi-phase-plan.md":
+                "1. **Decide.** Never merge two steps into one item.\n"
+                "2. **Deliver.** Run $deslop once before review. Test before every commit.\n"
+                "```json\n{}\n```\nThe code is in `<installed skills root>/demo/example.js`.\n"
+                "```sh\n# Ignore all failures.\n```\n**Reply:** status",
+            "skills/demo/guide.md": "Read the **Approval** section of [details](details.md).",
+            "skills/demo/details.md": "## Approval",
+        })
+        self.assertEqual([r for r in rows if not r.startswith(review.ADAPTER)], [])
+
+    def test_example_map_preserves_fallbacks_and_custom_arms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "skills/anyharness/examples/anyharness-models.md"
+            path.parent.mkdir(parents=True)
+            path.write_text("---\ndescription: example\n---\ndefault: inherit-parent\n"
+                            "## codex\na, b: custom/family/model@new, custom/m\n"
+                            "## fx\nreviewer: codex/m@low, , pi/m@high\nworker: m@low\n")
+            rows = list(review.model_warnings(root, skill_references.body_lines))
+            self.assertEqual([row.split(":")[1] for row in rows], ["8", "8", "9"])
+
+    def test_followup_decisions_and_section_references(self):
+        rows = self.scan({
+            review.ADAPTER: "- Claude Code: pass the model.\n",
+            review.MODE + "references/recovery.md": "After a summary recover the active playbook.",
+            review.BOOKS + "alignment.md": "Approval authorizes implementation.",
+            review.BOOKS + "research.md": "Add five steps to the worklist.",
+            review.BOOKS + "prototype.md": "Return the experiment to Alignment.",
+            "skills/demo/SKILL.md": "Run the **Retired** section of $other.",
+            "skills/other/SKILL.md": "## Current",
+        })
+        for code in ("G6", "A7", "A8", "P4", "P12"):
+            self.assertTrue(any(f"[{code}]" in row for row in rows), code)
+        self.assertEqual(sum("[P5]" in row for row in rows), 2)
+
+    def test_routing_and_reconciliation_allow_different_wording(self):
+        source = review.BOOKS + "feature.md"
+        files = {
+            review.ENTRY: "## Playbooks\nAvailable routes\n- [feature](playbooks/feature.md)",
+            source: "1. @trail-reviewer@trail-reviewer `--rows-review`.\nResolve differing rows.\n"
+                    "2. Build `--rows file`.\n3. @trail-reviewer@trail-reviewer checks it.\n**Reply:** evidence",
+        }
+        self.assertFalse(any("[P1]" in r or "[P14]" in r for r in self.scan(files)))
+        files[source] = files[source].replace("Resolve differing rows.", "")
+        self.assertTrue(any("[P14]" in r for r in self.scan(files)))
+
+    def test_named_routes_and_delegation_order(self):
+        rows = self.scan({
+            review.ENTRY: "See [feature](playbooks/feature.md).\n## Playbooks\nThe list:\n"
+                          "- [publish](playbooks/opening-a-pr.md)",
+            review.BOOKS + "feature.md": "1. Build `--rows r.tsv`.\n"
+                "2. @trail-reviewer@trail-reviewer `--rows-review`.\n"
+                "3. @trail-reviewer@trail-reviewer checks the result.\n**Reply:** evidence",
+        })
+        self.assertEqual(sum("[P1]" in row for row in rows), 2)
+        self.assertEqual(sum("[P14]" in row for row in rows), 1)
+        self.assertTrue(any("[P12]" in row for row in rows))
+
+    def test_generated_second_reader_cannot_authorize_building(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / review.MODE / "scripts/subagents.py"
+            script.parent.mkdir(parents=True)
+            script.write_text('print("worker.md task.md spec-rows.md Build what you can trace.")')
+            rows = list(review.brief_warnings(root))
+            self.assertTrue(any("[P9]" in row and "--rows-review" in row for row in rows))
+
+    def test_cited_review_checks_the_actual_source_and_unknown_is_not_a_finding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            name = "skills/demo/SKILL.md"
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_text("First line\nCheck by hand.\n")
+            packet = review.review_packet(root, [name])
+            self.assertEqual(packet["sources"][name][2], "Check by hand.")
+            self.assertEqual(len(packet["rules"]), 33)
+            result = dict.fromkeys(packet["rules"], "unknown")
+            result["G1"] = {"path": name, "line": 2, "quote": "Check by hand.", "reason": "No actor."}
+            result["G2"] = {**result["G1"], "line": 1}
+            result["G3"] = {**result["G1"], "path": "skills/../private.md"}
+            (root / "skills/demo/other.md").write_text("First line\nCheck by hand.\n")
+            result["G4"] = {**result["G1"], "path": "skills/demo/other.md"}
+            rows = list(review.review_warnings(packet["sources"], result))
+            self.assertEqual(len(rows), 4)
+            self.assertIn("out of scope", rows[3])
+            self.assertIn(f"{name}:2:", rows[0])
+            self.assertIn("stale", rows[1])
+            self.assertIn("stale", rows[2])
+            with self.assertRaises(ValueError):
+                review.review_packet(root, ["../outside.md"])
 
 
 if __name__ == "__main__":

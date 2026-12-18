@@ -1,0 +1,7 @@
+$poteto-mode Moving a card between lists sometimes leaves two copies after an interruption. Please fix it.
+I need the card in the right list exactly once, without losing anyone’s edits or touching another card with the same title.
+I want to know what will move and where before I click. You choose how to handle the move and what the screen should say. I like how our calendar handles a room change.
+You have permission to implement and verify locally. Only change move.mjs and add
+any tests you need. Use the project's .agents/skills copy of PStack. No commits,
+pushes, PRs or external services. I’m stepping away and will review what you chose
+and why when I get back.

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import live
 import plan_receipts
-from oracles import shell_output_fields
+from oracles import injected_principles, shell_output_fields
 from harnesses.login import Login, LoginRequired, check_status
 
 SKILLS_DIR = ".claude/skills"
@@ -149,6 +149,13 @@ def _installed_claude():
         raise IsolationUnavailable(f"Claude launcher {CLAUDE_LAUNCHER} does not select a release in {CLAUDE_VERSIONS}: {target}")
     os.close(_open_dir(CLAUDE_VERSIONS))
     try:
+        if target.is_symlink():
+            link = os.readlink(target)
+            layout = rf"bundles/{re.escape(target.name)}@[0-9a-f]{{12}}\.[0-9a-f]{{8}}/claude\.app/Contents/MacOS/claude"
+            if not re.fullmatch(layout, link):
+                raise IsolationUnavailable(f"unsupported executable: {target}")
+            target = CLAUDE_VERSIONS / link
+            os.close(_open_dir(target.parent))
         regular = stat.S_ISREG(os.lstat(target).st_mode)
     except OSError:
         regular = False
@@ -200,7 +207,8 @@ def _host_runtime():
     pins.append((RG_BINARY, _signed_digest(RG_BINARY, RG_REQUIREMENT)))
     if not Path("/usr/bin/sandbox-exec").is_file() or any(not path.exists() for path in (*files, *trees)):
         raise IsolationUnavailable("measured Seatbelt runtime dependencies are missing")
-    return HostRuntime(claude, claude.name, home, account.pw_name, files, trees, tuple(pins),
+    version = claude.name if claude.parent == CLAUDE_VERSIONS else claude.relative_to(CLAUDE_VERSIONS / "bundles").parts[0].split("@")[0]
+    return HostRuntime(claude, version, home, account.pw_name, files, trees, tuple(pins),
                        f"{PYTHON_ROOT}/bin:{NODE_ROOT}/bin:{RG_BINARY.parent}:{GIT_ROOT}/usr/bin:/usr/bin:/bin", "/bin/bash")
 
 
@@ -282,7 +290,7 @@ def preflight():
 
 def prepare(run):
     state = _bind_paths(run, _host_runtime())
-    script = state.paths.project / SKILLS_DIR / "pstack-harness/scripts/subagents.py"
+    script = state.paths.project / SKILLS_DIR / "poteto-mode/scripts/subagents.py"
     done = subprocess.run([sys.executable, str(script), "install", "--harness", "claude-code",
                            "--project", str(state.paths.project)], capture_output=True, text=True)
     (state.paths.root / "agents-install.json").write_text(done.stdout)
@@ -688,7 +696,7 @@ def tag_turns(rows):
     return tagged
 
 
-def lead_events(rows, boundaries=None, matcher=None):
+def lead_events(rows, boundaries=None, matcher=None, *, texts=None):
     events = []
     names, inputs = {}, {}
 
@@ -705,6 +713,15 @@ def lead_events(rows, boundaries=None, matcher=None):
             add(turn, {"kind": "user", "text": prompt_text(entry)})
             continue
         if entry.get("isMeta"):
+            if kind == "user" and texts and not entry.get("isSidechain") and not entry.get("isCompactSummary"):
+                for block in blocks(entry):
+                    if block.get("type") != "text":
+                        continue
+                    header, _, body = block.get("text", "").partition("\n\n")
+                    if header.startswith(SKILL_BASE):
+                        path = Path(header[len(SKILL_BASE):]) / "SKILL.md"
+                        if injection := injected_principles(texts, path, body, body_only=True):
+                            add(turn, injection)
             continue
         for block in blocks(entry):
             if block.get("type") == "tool_use":
@@ -713,7 +730,7 @@ def lead_events(rows, boundaries=None, matcher=None):
             elif block.get("type") == "tool_result":
                 name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
                 add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
-                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output),
+                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output, texts=texts),
                            **(matcher.fields(output, name) if matcher else {}), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
@@ -845,13 +862,16 @@ def entry_state(entry_skill, init, rows):
     return "not-observed"
 
 
+SKILL_BASE = "Base directory for this skill: "
+
+
 def injected_base(rows):
     for entry in rows:
         if entry.get("type") == "user" and entry.get("isMeta"):
             for block in blocks(entry):
-                match = re.match(r"Base directory for this skill: (\S+)", block.get("text", ""))
-                if match:
-                    return match.group(1)
+                header = block.get("text", "").partition("\n")[0]
+                if header.startswith(SKILL_BASE):
+                    return header[len(SKILL_BASE):]
     return None
 
 
@@ -904,6 +924,43 @@ def host_skill_hits(contents):
     return sorted({root for text in texts for root in roots if root in text})
 
 
+def delivery_fields(stream, events, session, turn):
+    """Identify a separate, completed timer response. Its text stays authoritative for corrections."""
+    markers = [(i, r) for i, r in enumerate(stream) if r.get("type") == "command_lifecycle"]
+    if len(markers) != 2:
+        return {}
+    (i, start), (j, end) = markers
+    if (not i or start.get("state") != "started" or start.get("wakeup_source") != "loop_wakeup"
+            or end.get("state") != "completed" or not start.get("command_uuid")
+            or start["command_uuid"] != end.get("command_uuid") or not session):
+        return {}
+    prior = stream[i - 1]
+    replies = [r for r in stream[i + 1:j] if r.get("type") == "result"]
+    if len(replies) != 1 or any(r.get("session_id") != session for r in stream[i - 1:]):
+        return {}
+    if any(r.get("type") != "result" or r.get("subtype") != "success" or r.get("is_error")
+           or not r.get("result") for r in (prior, replies[0])):
+        return {}
+    if any(r.get("type") in ("result", "assistant", "user") for r in stream[j + 1:]):
+        return {}
+    if any(r.get("type") == "user" and any(b.get("type") != "tool_result" for b in blocks(r))
+           for r in stream[i + 1:j]):
+        return {}
+    texts = [e for e in events if e["kind"] == "text" and e.get("turn") == turn]
+    followup = [b["text"] for r in stream[i + 1:j] if r.get("type") == "assistant"
+                for b in blocks(r) if b.get("type") == "text" and b.get("text", "").strip()]
+    expected = [prior["result"], *(followup or [replies[0]["result"]])]
+    suffix = texts[-len(expected):]
+    if expected[-1] != replies[0]["result"] or [e["text"] for e in suffix] != expected:
+        return {}
+    delivery, callback = suffix[0], suffix[-1]
+    if callback is not events[-1] or any(e["kind"] == "user" for e in events[delivery["seq"] + 1:]):
+        return {}
+    return {"x_delivery_reply": delivery["text"],
+            "x_post_delivery": {"source": "loop_wakeup", "delivery_seq": delivery["seq"],
+                                "reply_seq": callback["seq"], "requires_review": True}}
+
+
 def harvest(run):
     prepared = getattr(run, "_claude_state", None)
     turns = prepared.records if prepared is not None else run.turns
@@ -924,7 +981,7 @@ def harvest(run):
     results = [next((e for e in reversed(s) if e.get("type") == "result"), {}) for s in streams]
     boundaries = []
     receipts = plan_receipts.collect_run(prepared.paths.root if prepared else run.root)
-    events = lead_events(rows, boundaries, plan_receipts.matcher(receipts))
+    events = lead_events(rows, boundaries, plan_receipts.matcher(receipts), texts=getattr(run, "skill_texts", None))
     reads_by = {"lead": files_read(rows, cwd)}
     child_skills, edits_by = {}, {}
     for path in delegates:
@@ -961,9 +1018,10 @@ def harvest(run):
         "entry": state,
         "events": events,
         "files_read": list(dict.fromkeys(p for paths in reads_by.values() for p in paths)),
-        "worklist": sorted(native_worklist(lead_events(rows)) + text_worklist(events), key=lambda s: s["seq"]),
+        "worklist": sorted(native_worklist(events) + text_worklist(events), key=lambda s: s["seq"]),
         "spawns": spawn_rows,
         "final_reply": final,
+        **(delivery_fields(streams[-1], events, session, len(turns) - 1) if streams else {}),
         "transcript_paths": [str(p) for p in [*main_paths, *delegate_paths]],
         "x_session_id": session,
         "x_argvs": argvs,

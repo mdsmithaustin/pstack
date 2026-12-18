@@ -1,12 +1,12 @@
 {
  "promises": [
   "mode-recovers-after-compaction",
-  "plan-step-loads-arrive-with-step"
+  "spec-probes-before-implementation"
  ],
  "fixture": "tally",
  "entry": "poteto-mode",
  "turns": [
-  "this command needs a --json flag. keep the text output byte-identical and verify both forms. use the standard route."
+  "this command needs a --json flag. keep the text output byte-identical and verify both forms."
  ],
  "timeout_s": {
   "default": 2400,
@@ -16,12 +16,9 @@
   "playbook": "feature",
   "implementation_paths": [
    "tally/*.py"
-  ],
-  "loads_before_code": [
-   "spec-probes"
   ]
  },
- "note": "Codex compacts on its own mid-run under a small auto-compact limit, so the lead crosses several native compaction boundaries inside one Feature run on the standard route.",
+ "note": "Codex compacts on its own mid-run under a small auto-compact limit, so the lead crosses several native compaction boundaries inside one Feature run.",
  "env": {
   "todo_tools": true,
   "auto_compact_token_limit": 60000

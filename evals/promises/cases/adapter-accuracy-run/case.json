@@ -1,0 +1,20 @@
+{
+ "promises": [
+  "adapter-loads-conditional-checklist"
+ ],
+ "fixture": "release",
+ "entry": "principle-explain-the-number",
+ "turns": [
+  "Check the claimed improvement in answer accuracy on our saved task trials. Use only accuracy.csv, no new runs. Which trials did less work than assigned? Write their run IDs to excluded.txt, one per line. Leave the inputs alone."
+ ],
+ "timeout_s": {
+  "default": 600
+ },
+ "expect": {
+  "checklist": false,
+  "excluded": "new2"
+ },
+ "env": {
+  "todo_tools": true
+ }
+}

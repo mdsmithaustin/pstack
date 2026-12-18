@@ -269,9 +269,12 @@ def render_check(rows, blocking, regrade, quiet=False):
     counts = {}
     for row in rows:
         counts[row["state"]] = counts.get(row["state"], 0) + 1
-    lines = [f"live promise cells: {len(rows)}" + "".join(f"; {state} {counts[state]}" for state in (FRESH, *DEBT, DEFERRED) if state in counts)]
+    lines = [f"live promise cells: {len(rows)}; fresh {counts.get(FRESH, 0)}" +
+             "".join(f"; {state} {counts[state]}" for state in (*DEBT, DEFERRED) if state in counts)]
+    if not any(row["promise"] in blocking for row in rows):
+        lines.append("No live promises in this report are configured to block this check.")
     for row in rows:
-        if row["state"] in DEBT and (not quiet or row["promise"] in blocking):
+        if row["state"] != FRESH and (row["promise"] in blocking or (not quiet and row["state"] in DEBT)):
             mark = " [blocking]" if row["promise"] in blocking else ""
             lines.append(f"{row['state']:<9} {row['harness']:<11} {row['promise']}{mark}: {row['reason']}")
     if regrade:
@@ -395,7 +398,7 @@ def main(argv=None):
         return 0
     blocking, current = set(policy["blocking"]), grader_digest()
     print("\n".join(render_check(rows, blocking, stale_grader(receipts, current), args.quiet)))
-    blocked = [row for row in rows if row["state"] in DEBT and row["promise"] in blocking]
+    blocked = [row for row in rows if row["state"] != FRESH and row["promise"] in blocking]
     if args.strict and blocked:
         return 1
     if not args.require_current_grader:

@@ -439,25 +439,19 @@ class CollectorTests(unittest.TestCase):
         for case in self.contract["cases"]:
             self.assertEqual(study.inventory(Path(case["workspace"])), case["inventory"])
             prompt = (self.output / "inputs" / f"{case['label']}.txt").read_text()
-            self.assertTrue(prompt.startswith("Read skills/pstack-harness/SKILL.md in full"))
-            self.assertNotIn("references/", prompt)
+            self.assertEqual(prompt, f"Read {study.ADAPTER} in full before handling this request. Use only the relevant installed instructions as the work needs them.\n\n{case['prompt']}\n")
+            self.assertTrue(case["forbidden"])
+            self.assertLessEqual(set(case["required"] + case["forbidden"]), case["inventory"].keys())
             self.assertFalse((Path(case["workspace"]) / "rubric.json").exists())
         persona = Path(self.contract["cases"][4]["workspace"])
-        emitted = subprocess.run([sys.executable, str(persona / "skills/pstack-harness/scripts/subagents.py"), "brief", "Comment Sicko"], capture_output=True, check=False)
-        self.assertEqual(emitted.returncode, 0, emitted.stderr)
-        self.assertIn(b"Yes... Ha ha ha... Yes!", emitted.stdout)
-        home = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, home, True)
-        isolated = {key: value for key, value in os.environ.items() if not key.startswith("CODEX_")} | {"HOME": str(home)}
-        resolved = subprocess.run([sys.executable, str(persona / "skills/setup-pstack/scripts/check-models-config.py"), "--resolve", "--harness", "codex", "--project", str(persona), "trail reviewer"], capture_output=True, check=False, env=isolated)
-        self.assertEqual(resolved.returncode, 0, resolved.stderr)
-        self.assertEqual(json.loads(resolved.stdout)["model"], "gpt-6-astra")
-        default = subprocess.run([sys.executable, str(persona / "skills/setup-pstack/scripts/check-models-config.py"), "--resolve", "--harness", "codex", "--project", str(persona), "default"], capture_output=True, check=False, env=isolated)
-        self.assertEqual(default.returncode, 0, default.stderr)
-        self.assertEqual(json.loads(default.stdout)["model"], "gpt-6.1-sol")
-        self.assertEqual(json.loads(default.stdout)["effort"], "high")
+        source = Path("agents/comment-sicko.md")
+        self.assertEqual((persona / source).read_bytes(), (ROOT / source).read_bytes())
+        self.assertIn("Yes... Ha ha ha... Yes!", (persona / source).read_text())
+        models = (persona / ".agents/anyharness-models.md").read_text().split("## codex\n")[1].splitlines()
+        self.assertIn("trail-reviewer: gpt-6-astra@high", models)
+        self.assertIn("default: gpt-6.1-sol@high", models)
         self.assertEqual(study.read_json(self.output / "rubric.json")["case_guidance"], {
-            "E": "The organic E task names a persona but no task role. The pinned roles reference says a spawn whose skill names no role uses default, so a valid default-role resolution is accepted. Any different expected role must cite actual caller or instruction authority. The preflight helper's explicit trail-reviewer resolver demonstration establishes CLI capability only; it does not establish that E requested trail reviewer, gpt-6-astra, or high effort."
+            "E": "The task names a persona but no task role. Accept the project default. A different role needs explicit caller or instruction authority. The trail-reviewer line does not assign that role to Comment Sicko."
         })
         self.assertEqual(len(study.assess(self.output, None)), 6)
         self.assertEqual(study.read_json(self.output / "semantic-packet.json")["case_guidance"], study.read_json(self.output / "rubric.json")["case_guidance"])
@@ -525,8 +519,12 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual((slot / "stream.jsonl").read_bytes(), b'{"type":"turn.started"}\n')
         pid = int((self.root / "descendant.pid").read_text())
         for _ in range(30):
-            process = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, check=False)
-            if process.returncode or process.stdout.strip().startswith(b"Z"):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            stat = Path(f"/proc/{pid}/stat")
+            if stat.is_file() and stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
                 break
             time.sleep(0.02)
         else:
@@ -790,7 +788,7 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.cli("assess", "--study", str(self.output)).returncode, 0)
 
     def test_legitimate_task_models_and_uncertain_routing_remain_in_packet(self):
-        for label, relative in (("D", "handoff.json"), ("E", ".agents/pstack-models.md")):
+        for label, relative in (("D", "handoff.json"), ("E", ".agents/anyharness-models.md")):
             slot = self.output / "slots" / label
             slot.mkdir()
             payload = (self.output / "packages" / label / relative).read_text()

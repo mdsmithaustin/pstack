@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import freshness
 import ledger
@@ -360,12 +361,26 @@ class Audit(Tree):
 class Check(Tree):
     def test_only_a_blocking_promise_in_debt_is_marked(self):
         lines = freshness.render_check(self.rows(), {"routes"}, 2)
-        self.assertEqual(lines[0], "live promise cells: 3; missing 2; deferred 1")
+        self.assertEqual(lines[0], "live promise cells: 3; fresh 0; missing 2; deferred 1")
         self.assertIn("missing   claude-code routes [blocking]: no receipt", lines)
         self.assertIn("missing   claude-code builds: no receipt", lines)
         self.assertIn("2 receipt(s) were graded by an earlier grader", lines[-1])
         quiet = freshness.render_check(self.rows(), {"routes"}, 0, quiet=True)
         self.assertEqual(quiet[1:], ["missing   claude-code routes [blocking]: no receipt"])
+
+    def test_no_applicable_blocking_promise_is_visible(self):
+        for blocking in (set(), {"unrelated"}):
+            lines = freshness.render_check(self.rows(), blocking, 0, quiet=True)
+            self.assertIn("fresh 0", lines[0])
+            self.assertIn("No live promises", lines[1])
+
+    def test_deferring_the_last_case_does_not_bypass_a_blocking_promise(self):
+        policy = {"harnesses": ["claude-code"], "blocking": ["parked"]}
+        with mock.patch.object(freshness, "load_policy", return_value=policy), \
+                mock.patch.object(freshness, "cells", return_value=self.rows()), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(freshness.main(["check", "--strict", "--quiet"]), 1)
+        self.assertIn("parked [blocking]", out.getvalue())
 
 
 class Committed(unittest.TestCase):

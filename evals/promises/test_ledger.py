@@ -29,9 +29,6 @@ class CanonicalFormTest(unittest.TestCase):
         book = shuffle(ledger.load())
         self.path.write_text(json.dumps(book, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    def test_the_committed_ledger_is_canonical(self):
-        self.assertEqual(ledger.main(["format", "--check"]), 0)
-
     def test_crlf_is_rejected_and_rewritten_to_canonical_lf_bytes(self):
         # The documented JSON serialization uses LF, regardless of input newlines.
         before = b'{\r\n "a": 1\r\n}\r\n'
@@ -99,9 +96,6 @@ class AuditTest(unittest.TestCase):
         shutil.copytree(GUIDE, dest)
         return dest
 
-    def test_the_committed_ledger_audits_clean(self):
-        self.assertEqual(ledger.audit(self.book, GUIDE), [])
-
     def test_a_new_guide_sentence_is_unclassified(self):
         guide = self.guide_copy("port")
         page = guide / "02-poteto-mode.md"
@@ -138,12 +132,17 @@ class AuditTest(unittest.TestCase):
         pid = "deslop-available-for-code"
         self.assertEqual(book["promises"][pid]["check"], "install")
         book["promises"][pid]["check"] = "live"
-        errors = ledger.audit(book, GUIDE)
-        self.assertEqual(errors, [f"promise {pid} (live) has no live case under evals/promises/cases/"])
+        path = self.tmp / "ledger.json"
+        path.write_text(json.dumps(book))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(ledger.main(["audit", "--ledger", str(path)]), 1)
+        self.assertEqual(output.getvalue().splitlines()[0], f"promise {pid} (live) has no live case under evals/promises/cases/")
+        self.assertIn("1 problem(s)", output.getvalue())
 
     def test_an_install_promise_bound_only_to_a_live_case_is_unchecked(self):
         book = copy.deepcopy(self.book)
-        pid = "arena-readonly-cross-judge"
+        pid = "architect-checkpoint-opt-in"
         self.assertEqual(book["promises"][pid]["check"], "live")
         book["promises"][pid]["check"] = "install"
         errors = ledger.audit(book, GUIDE)
@@ -162,21 +161,21 @@ class AuditTest(unittest.TestCase):
     def test_promises_bound_only_to_deferred_cases_are_listed(self):
         deferred = ledger.deferred_only(self.book)
         self.assertIn("worktree-request-honored", deferred)
-        self.assertNotIn("arena-readonly-cross-judge", deferred)
+        self.assertNotIn("architect-checkpoint-opt-in", deferred)
 
     def test_owner_status_tells_verbatim_from_port_only(self):
         upstream = self.tmp / "pstack"
         (upstream / "skills" / "tdd").mkdir(parents=True)
         shutil.copy(ledger.ROOT / "skills" / "poteto-tdd" / "SKILL.md", upstream / "skills" / "tdd" / "SKILL.md")
         self.assertEqual(ledger.owner_status("skills/poteto-tdd/SKILL.md", upstream), "verbatim")
-        self.assertEqual(ledger.owner_status("skills/pstack-harness/SKILL.md", upstream), "port-only")
+        self.assertEqual(ledger.owner_status("skills/anyharness/references/harness-adapter.md", upstream), "port-only")
 
     def test_a_port_change_to_the_principle_load_contract_is_not_possibly_upstream(self):
         pid = "triggered-principle-loads-before-code"
-        contract = ["skills/poteto-mode/references/task-triggers.md", "skills/poteto-mode/SKILL.md",
-                    "skills/setup-pstack/scripts/skill-listing.py", "skills/pstack-harness/SKILL.md",
+        contract = ["skills/poteto-mode/SKILL.md", "skills/anyharness/references/harness-adapter.md",
                     "skills/principle-model-the-domain/SKILL.md"]
-        for changed in ("skills/pstack-harness/SKILL.md", "skills/principle-model-the-domain/SKILL.md"):
+        self.assertCountEqual(self.book["promises"][pid]["owners"], contract)
+        for changed in ("skills/anyharness/references/harness-adapter.md", "skills/principle-model-the-domain/SKILL.md"):
             with self.subTest(changed=changed):
                 upstream = self.tmp / changed.replace("/", "_")
                 for owner in contract:

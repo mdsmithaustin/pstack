@@ -1,13 +1,16 @@
 ---
 name: automate-me
 description: "Use for \"automate me\", \"create/update/refresh my -mode skill\", \"turn/capture my preferences or working style into a skill\", or wanting agents to follow how the user works. Drafts or revises a personal -mode skill via the authoring-a-skill playbook + unslop, optionally pulling fresh evidence from recent transcripts."
+disable-model-invocation: true
 ---
+
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
 # Automate me
 
 A guided flow for turning the user's working conventions into a skill agents will follow. The output is one `-mode` skill tailored to them (e.g. `jay-mode`, `priya-mode`).
 
-This skill orchestrates three others: an inline mining pass (see step 1), the authoring guidance in `../poteto-mode/playbooks/authoring-a-skill.md`, and the **unslop** skill (prose discipline). It sequences them. It doesn't replace them.
+This skill orchestrates three others: an inline mining pass (see step 1), the Authoring a skill playbook, and the unslop skill (prose discipline). It sequences them. It doesn't replace them.
 
 ## Flow
 
@@ -25,9 +28,9 @@ Update mode changes the rest of the flow:
 
 ### 1. Mine their history
 
-Call the Skill tool with `pstack-harness` to locate the active workspace's transcripts before fanning out. Use only this workspace's store. Don't read other workspaces' sessions. That crosses workspace boundaries and reads private chats from unrelated projects.
+Locate the active workspace's transcripts per [transcripts](../anyharness/references/transcripts.md) before fanning out. Use only this workspace's store. Don't read other workspaces' sessions. That crosses workspace boundaries and reads private chats from unrelated projects.
 
-Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel subagents on the `routine` role across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Call the Skill tool with `pstack-harness`, then follow its **Spawn a role** section to resolve the role. Each slice mining subagent reads transcripts from the workspace-scoped path the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
+Survey recent agent conversations within that scope for recurring patterns. Run multiple parallel @default@routine subagents across slices of history (e.g. last 2-4 weeks, split into 3 slices so each has enough material). Each slice mining subagent reads transcripts from the workspace-scoped path the parent provides, looks for the signals below, and returns a short structured list of patterns it saw with evidence pointers. Default signals worth hunting:
 
 - Response preferences (length, tone, format, "dumb it down" corrections)
 - Delegation habits (subagents, models, specialized workflows, parallelism)
@@ -40,7 +43,7 @@ Cross-check across slices before elevating a signal. Patterns seen in 2+ slices 
 
 ### 2. Ask the user directly
 
-Mining misses intent that hasn't come up yet. Use the `AskQuestion` tool (structured multi-choice) rather than asking the user to type from scratch.
+Mining misses intent that hasn't come up yet. %ask with choices rather than asking the user to type from scratch.
 
 Shape: one or two questions with 4-6 options each, `allow_multiple: true` for category questions. Start broad ("Which areas matter most?"), then follow up on selected areas with specific options. After the structured rounds, one free-form chat question catches anything the options missed.
 
@@ -59,21 +62,21 @@ Group the combined signals into sections. Common ones (use only what applies):
 - **Process**: git worktrees, commits, PRs, review/merge tooling.
 - **Skills**: skill-authoring habits, fix-the-skill-first, proposing new skills.
 
-The **poteto-mode** skill shows the shape. Read it for granularity. Don't copy its content. The user's rules are not the same as poteto-mode's.
+The poteto-mode skill shows the shape. Read it for granularity. Don't copy its content. The user's rules are not the same as poteto-mode's.
 
 ### 4. Draft the skill
 
-Author the skill per `../poteto-mode/playbooks/authoring-a-skill.md`. Placement:
+Author the skill per [authoring-a-skill](../poteto-mode/playbooks/authoring-a-skill.md). Placement:
 
 - Path: preserve an existing mode skill's category. For a new mode, use `.agents/skills/<handle>/<handle>-mode/SKILL.md` when the repo has an established personal category for that handle. Otherwise default to `.agents/skills/<handle>-mode/SKILL.md` in the project (or `~/.agents/skills/<handle>-mode/` if the user prefers a personal skill).
 - Handle: the user's first name or chosen identifier.
 - Frontmatter `description`: trigger on their name + `/<handle>-mode` + "work in their style", not on generic keywords like "write code" or "review PR".
 - Frontmatter formatting: Keep frontmatter valid YAML. Keep `description` as one YAML scalar. Quote it or use `description: >-` with indented continuation lines when punctuation or wrapping requires it.
-- Gate the skill by default, so it loads only when the user types it or a skill names it. Write `agents/openai.yaml` beside its `SKILL.md`, with `allow_implicit_invocation: false` under `policy:`, which gates it on Codex. On Claude Code, offer to add `"<handle>-mode": "name-only"` under `skillOverrides` in the user's `~/.claude/settings.json`, as setup-pstack step 0c does for pstack's own skills. Write the entry only after the user says yes, and keep every other key. Never write `disable-model-invocation`, because Claude Code's Skill tool then refuses the skill when another skill names it. Opt out of the gate only if the user explicitly wants their mode to apply on every turn.
+- Gate the skill by default, so it loads only when the user types it or a skill names it. Write `agents/openai.yaml` beside its `SKILL.md`, with `allow_implicit_invocation: false` under `policy:`, which gates it on Codex. On Claude Code, offer to add `"<handle>-mode": "name-only"` under `skillOverrides` in the user's `~/.claude/settings.json`. Write the entry only after the user says yes, and keep every other key. Never write `disable-model-invocation`, because Claude Code's Skill tool then refuses the skill when another skill names it. Opt out of the gate only if the user explicitly wants their mode to apply on every turn.
 
 ### 5. Iterate on prose
 
-Call the Skill tool with `unslop` on every line, with the authoring-a-skill playbook's writing guidelines.
+Apply $unslop on every line, with the authoring-a-skill playbook's writing guidelines.
 
 Show the draft to the user and take feedback. Expect multiple iterations. Cut ruthlessly. A mode skill is not a manual.
 
@@ -85,7 +88,7 @@ Work in a worktree off main. Commit and open a PR. Don't push to main directly.
 
 - **Don't overfit to one conversation.** A preference stated once and contradicted another time is noise. Require multiple instances before codifying it.
 - **Don't be clever.** Restating other skills' contents, inventing metaphors, or writing "poetic" prose for an agent reader is cost without benefit. Keep it operational.
-- **Reference, don't inline.** Name another skill the user relies on with "Call the Skill tool with `<name>`.", for example "Call the Skill tool with `unslop`.", using that skill's bare name, per the authoring playbook, never as a pasted excerpt. Point at principle docs they maintain elsewhere by path.
+- **Reference, don't inline.** Name another skill the user relies on by its name after a dollar sign in plain text, as for the unslop skill, per the authoring playbook, never as a pasted excerpt. Point at principle docs they maintain elsewhere by path.
 - **Keep sections minimal.** Only add a section if the user has a specific, non-default rule there. "Communicate clearly" is not a section. "Short paragraphs. Tables when comparing options. Bullets only when items are genuinely parallel." is.
 - **Name conventions generic.** Use "the user" or "the human" in imperatives, not the author's first name.
 - **Don't force symmetry.** If a user has no process rules worth writing down, skip the Process section entirely.

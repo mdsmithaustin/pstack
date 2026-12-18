@@ -21,9 +21,11 @@ them. Both are agreed design intent. Neither has runtime evidence yet.
 
 ## Two purposes
 
-The skill suite's purpose is to deliver spec-correct, maintainable changes through
-PR acceptance efficiently, while preserving correctness and code quality as
-requirements evolve.
+The suite's purpose is to carry [each task](../docs/guide/README.md#how-pstack-earns-trust)
+to its agreed endpoint with a result the evidence supports. An investigation
+can end with an answer backed by sources. For software delivery, the aim is
+to reach PR acceptance efficiently while preserving correctness and
+maintainability as requirements evolve.
 
 The evaluation system's purpose is to establish whether the suite consistently
 keeps its promises and improves real work across supported harnesses, using the
@@ -43,7 +45,7 @@ another playbook needs.
 
 | Owner | Owns | Loaded |
 | --- | --- | --- |
-| Router ([mode entry](../skills/poteto-mode/SKILL.md) and [task triggers](../skills/poteto-mode/references/task-triggers.md)) | How a task is run. This covers intensity, independent scrutiny, the stop rule, the effort budget, and the completion endpoint. | Always, before a playbook is chosen. |
+| Router ([mode entry](../skills/poteto-mode/SKILL.md) and [endpoint](../skills/poteto-mode/references/endpoint.md)) | How a task is run. This covers intensity, independent scrutiny, the stop rule, the effort budget, and the completion endpoint. | Always, before a playbook is chosen. |
 | `principle-*` leaf skill | One judgment about the artifact, such as its design, tests, or complexity. | When its trigger arrives. |
 | Shared reference, such as the [review lens](../skills/poteto-mode/references/review-lens.md) or [delegation](../skills/poteto-mode/references/delegation.md) | The procedure for applying a rule. This covers the questions, the evidence, and when to leave the code alone. | When the step arrives. |
 | Playbook | The outcomes and their order for one task type. | When matched. |
@@ -65,34 +67,28 @@ where they are until a demonstrated failure justifies a move.
 
 ### Lead model floor and subtraction
 
-The router and every default route must work when the lead is a mid-tier model
+Mode and every playbook must work when the lead is a mid-tier model
 at medium reasoning effort. On 2026-11-10 that means Claude Sonnet 5.5, GPT-6.1
 Sol, or Grok 4.7, each at medium. A stronger lead is an upgrade, never a
-requirement. No default route may depend on the lead holding hundreds of
+requirement. No playbook may depend on the lead holding hundreds of
 standing instructions, choosing among dozens of similar skills, or tracking
 evidence freshness from memory.
 
 Design for the floor with one structure, not a branch per model tier.
 
-- **Scripts carry what is deterministic.** Route selection from recorded facts,
-  worklist creation, skill and gate lists, role resolution, brief assembly,
-  evidence freshness, and format checks belong in small scripts that print the
-  next action. Instructions carry judgment only. A script gives the same answer
-  on every model and harness.
-- **The lead decides little, and decides it early.** The lead supplies facts
-  and judgment. It does not derive policy. Identification of a skill, a
-  subagent role, an effort level, and a risk route must each be a short lookup,
-  not a reading of the whole suite.
+- **Scripts carry what is deterministic.** Use small scripts for brief assembly,
+  evidence freshness and format checks. Keep judgment in the instructions.
+- **The lead decides little, and decides it early.** The lead matches the task
+  to a playbook and builds the worklist from its steps. Finding the skill,
+  role and effort for a step must take a short lookup.
 - **Less is more, and more so over time.** Models keep improving. An
   instruction that compensates for a model weakness is temporary. Record why it
   exists so it can be removed when the floor model no longer needs it.
-- **Subtraction is a supported operation.** Subtraction means a route loads
-  less. Taking a skill, gate, or rule out of what a route loads must be one
-  small change. A structure that only makes addition cheap fails this
-  principle.
+- **Subtraction is a supported operation.** Removing a skill, gate or rule
+  from what a playbook loads must take one small change.
 
 This floor is a design target. No evaluation in this repository establishes
-that the current router meets it. Structural choices made toward it rest on
+that Mode meets it. Structural choices made toward it rest on
 published research, vendor guidance, and this repository's prior results, as
 the [suite alignment assessment](suite-alignment-audit.md#reassessment-on-2026-11-10)
 records. Report the floor as unverified until targeted evidence exists.
@@ -108,7 +104,7 @@ Keep the suite as small as possible while protecting promises and demonstrated
 benefits. Size includes instruction volume, overlapping skills, runtime context,
 repeated reviews, and maintenance burden.
 
-Size is what a route places in the lead's context. We limit it for two reasons:
+Size is what a task places in the lead's context. We limit it for two reasons:
 to protect the context window, and to avoid instructing a model where it already
 works well. An instruction needs evidence that the floor model fails without it.
 Moving text so that it loads only when needed reduces size. A skill that nothing
@@ -116,11 +112,9 @@ loads is waste, which is a separate cleanup concern.
 
 Three measures follow, and they are not interchangeable.
 
-- **Context** is the skill and reference Markdown a route makes the lead read,
-  plus the text a script prints for it. `tools/check-route-bytes.py` reports it
-  per route. Its counts are source bytes, which approximate tokens and omit
-  reads a route makes only on a condition. What a session actually loaded is
-  the true figure, and saved traces record it.
+- **Context** is the skill and reference Markdown a task makes the lead read,
+  plus any script output it receives. The [entry budget](../tools/check-mode-entry-size.py)
+  measures only the mode entry. Use saved traces to measure what the lead loaded.
 - **Need** is whether the floor model fails without an instruction. Bytes do
   not answer it. A short instruction the model does not need fails this test,
   and a long one it does need passes. Label each instruction as shown to help,
@@ -139,12 +133,10 @@ Prefer assertions that survive behavior-preserving refactors. Complexity needs
 a current requirement or demonstrated constraint. Preserve justified complexity
 and useful tests even when deleting them would improve a size metric.
 
-Orchestration should fit the task's risk and uncertainty. Use a lightweight,
-standard, or intensive approach with an explicit reason for extra agents,
-repeated attempts, or deeper review. These are route names in
-`skills/poteto-mode/references/routes.md` for Bug fix, Feature, Refactoring,
-and Perf issue. Other playbooks have one procedure. Set a task-specific effort budget and escalation
-rule. If effort grows without useful evidence or progress, change the approach.
+Orchestration should fit the task's risk and uncertainty. Give a reason for
+extra agents, repeated attempts or deeper review. Set a task-specific effort
+budget and escalation rule. If effort grows without useful evidence or
+progress, change the approach.
 Ask the user when the next step changes agreed scope, cost limits, or authority.
 
 Every code change needs independent scrutiny. Its scope and method depend on
@@ -206,7 +198,7 @@ creating a second promise inventory.
 | [Guide principles](../docs/guide/08-principles.md) and `review-flags-unrequested-behavior-change` | Code quality and restrained scope | Structural analysis and independently reviewed examples at equivalent functionality. Naming a principle is a process observation. |
 | `prove-it-works-checks-real-artifact` and `reply-carries-commands-and-outputs` | Trustworthy completion evidence | Actual execution against the intended artifact, valid and failing controls, and explicit unavailable evidence. |
 | `shipping-verifies-each-pr-independently` and `documentation-impact-independent-review-pass-required` | Review readiness and acceptance | Revision-bound checks and review outcomes, rework, and elapsed and active effort. Invoking a reviewer does not establish review quality. |
-| [Harness mapping](../skills/pstack-harness/SKILL.md) and harness-sensitive ledger entries | Consistent promises across supported runtimes | Separate evidence for Claude Code, Codex, Hermes, and Grok Build, with runtime versions and unsupported capabilities recorded. |
+| [Harness mapping](../skills/anyharness/references/harness-adapter.md) and harness-sensitive ledger entries | Consistent promises across supported runtimes | Separate evidence for each supported harness, with runtime versions and unsupported capabilities recorded. |
 
 The README introduction is attributed upstream text. Its quality and parallelism
 claims express the intended benefits, not a measured guarantee for every port
@@ -225,6 +217,9 @@ added value needs both.
 | Dimension | Measurement contract |
 | --- | --- |
 | Spec adherence | Report required behaviors satisfied, fully accepted tasks, and missed requirements by severity. Keep failed, incomplete, and non-loading attempts in the assigned population. |
+| Alignment | Ask the requester and the agent to predict the outcome of the same difficult example independently. Compare both predictions with observed behavior and the stated constraints. Record disagreements and shared false assumptions. |
+| Taste | Trace a design choice to a preference the requester expressed or a pattern they value in the project. Ask the people affected which details helped, frustrated or delighted them and why. Keep disagreements visible. |
+| Rigor | Check the playbook minimum. Follow a choice from the request or brief through design, implementation and verification. When the reply credits a principle, check the decision it changed against the artifact. Vary a premise or permission and check that the agent revisits the affected choice and respects the agreed endpoint. |
 | Code quality | Report complexity, duplication, dependency violations, and actionable review findings at comparable functionality. Static scores are indicators, not interchangeable definitions of maintainability. |
 | Erosion | Track lost behavior and structural deterioration over successive requirements on the same codebase. Include the effort to implement the next change. A single final snapshot cannot establish the trajectory. |
 | Delivery through acceptance | Measure task start to review-ready PR and to acceptance, accepted work per period, substantive rework rate, and time to resolve blockers. Separate active work from review queue time and compare similar task scopes. |
@@ -236,6 +231,23 @@ measure production deployment frequency, production failures, or recovery.
 Controlled benchmarks isolate effects. Real PR observations are also required
 for claims about delivery, with task difficulty and queue time recorded as
 possible confounders.
+
+Run the [paired export eval](promises/taste/README.md)
+twice with the same permission to build. In one run, specify the exact resume
+message and how to save progress. In the other, delegate both choices and point
+to an import screen the requester likes. Check that the first run preserves
+the specified details and the second makes and explains its own choices
+without handing them back to the requester. Interrupt both versions at the batch
+boundary. Check for lost or repeated orders and compare the displayed resume
+point with the actual one.
+
+Show both versions to other users in alternating order. Keep the instructions
+and authors hidden. Before users resume, ask what they expect and what, if
+anything, worries them. Keep their reasons in their own words. Report model
+judgments separately from human feedback.
+
+Trust is the conclusion the evidence supports. State what the next person
+can rely on, where the evidence ends and what still needs permission.
 
 No weighted total lets speed or structural scores compensate for a critical
 failure or an unmet mandatory requirement. Each evaluation decision must name

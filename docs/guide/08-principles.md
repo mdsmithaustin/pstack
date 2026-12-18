@@ -1,8 +1,8 @@
 # Steer with principle names
 
-pstack ships 24 principles as individual skills. `/poteto-mode` loads a principle when a step or trigger calls for it. When a principle changes a decision, the agent names the principle and the decision in its reply. See the [design trigger](../../skills/poteto-mode/references/task-triggers.md) and the [rules for applying a loaded principle](../../skills/pstack-harness/SKILL.md#universal-rules).
+pstack ships 24 principles as individual skills. [`/poteto-mode`](../../skills/poteto-mode/SKILL.md#principles) instructs the agent to load a principle when a step or trigger calls for it. When a principle changes a decision, the agent [names it and the choice it changed](../../skills/poteto-mode/SKILL.md#writing-the-reply).
 
-You don't invoke principles. You use their names to steer. Each name points at a complete rule the agent reads before applying it, so one phrase redirects the work more precisely than a paragraph of instructions.
+You don't have to invoke principles directly. You use their names to steer. In [live trials](../../evals/promises/results/2026-12-17-principle-use.md), we couldn't always confirm that the agent had read the full rule before its first edit.
 
 ## Steering in practice
 

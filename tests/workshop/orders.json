@@ -1,0 +1,1906 @@
+{
+  "brief": "When can a customer still cancel a warehouse order? Start reserved. Packing, shipping and a buyer asking to cancel can race. Compare stopping cancellation at packing with asking the warehouse for a recall after packing. With a recall, shipping is blocked until the warehouse confirms unpacking and the order is cancelled. Shipment and cancellation are terminal. Should same-tenant support be allowed to request cancellation too? Other tenants must never change the order. Show the consequences for records, emitted messages and work to implement. Treat this as a design exercise. No production work.",
+  "design": {
+    "title": "Warehouse cancellation and returns",
+    "start": "Reserved",
+    "summary": "Explore buyer and warehouse interactions from reservation through cancellation, shipping, returns, inspection and restocking.",
+    "questions": [
+      {
+        "id": "Q1",
+        "prompt": "When can a buyer cancel?",
+        "options": [
+          "Until packing starts",
+          "Request recall after packing starts"
+        ],
+        "answer": 1,
+        "why": "A packing cutoff simplifies warehouse work. Recall gives buyers more time but requires a shipping hold and confirmation that the order was unpacked.",
+        "when": ""
+      },
+      {
+        "id": "Q2",
+        "prompt": "Can same-tenant support request cancellation?",
+        "options": [
+          "Buyer only",
+          "Buyer and support"
+        ],
+        "answer": 0,
+        "why": "Uses the cancellation window selected in Q1. Support access helps buyers who need assistance but requires an audit trail identifying the requester.",
+        "when": ""
+      },
+      {
+        "id": "Q3",
+        "prompt": "When can a buyer request a return?",
+        "options": [
+          "After delivery",
+          "From shipment onward"
+        ],
+        "answer": 0,
+        "why": "Waiting for delivery makes possession easier to verify. Earlier requests let buyers start a return while the parcel is in transit but require tracking delivery separately.",
+        "when": ""
+      },
+      {
+        "id": "Q4",
+        "prompt": "What happens to opened, undamaged items?",
+        "options": [
+          "Reject the return",
+          "Offer store credit",
+          "Offer a refund"
+        ],
+        "answer": 0,
+        "why": "Q3 determines when eligibility is checked: at a post-delivery request or after delivery for an in-transit request. Restricting opened returns reduces resale losses. Damaged items remain eligible whether opened or unopened.",
+        "when": ""
+      },
+      {
+        "id": "Q5",
+        "prompt": "Which item condition should Replay test?",
+        "options": [
+          "Unopened and undamaged",
+          "Opened and undamaged",
+          "Unopened and damaged",
+          "Opened and damaged"
+        ],
+        "answer": 0,
+        "why": "Tests Q3 timing and Q4 eligibility together without changing policy. For example, an opened, undamaged item can be rejected after an in-transit request or denied immediately when requested after delivery.",
+        "when": ""
+      },
+      {
+        "id": "Q6",
+        "prompt": "What happens after unpacking?",
+        "options": [
+          "Restock after unpacking",
+          "Inspect before restocking"
+        ],
+        "answer": 0,
+        "why": "Only applies when Q1 allows recall. Direct restocking releases inventory sooner; inspection adds a warehouse check. Either way, unpacking confirms buyer cancellation.",
+        "when": "Q1=1"
+      }
+    ],
+    "edges": [
+      {
+        "from": "Reserved",
+        "actor": "Buyer",
+        "action": "Request cancellation",
+        "to": "Cancelled",
+        "event": "Order cancelled",
+        "when": ""
+      },
+      {
+        "from": "Reserved",
+        "actor": "Support",
+        "action": "Request cancellation",
+        "to": "Cancelled",
+        "event": "Order cancelled",
+        "when": "Q2=1"
+      },
+      {
+        "from": "Reserved",
+        "actor": "Warehouse",
+        "action": "Start packing",
+        "to": "Packing",
+        "event": "Packing started",
+        "when": ""
+      },
+      {
+        "from": "Packing",
+        "actor": "Warehouse",
+        "action": "Ship",
+        "to": "Shipped",
+        "event": "Order shipped",
+        "when": ""
+      },
+      {
+        "from": "Packing",
+        "actor": "Buyer",
+        "action": "Request cancellation",
+        "to": "Recall pending",
+        "event": "Recall requested",
+        "when": "Q1=1"
+      },
+      {
+        "from": "Packing",
+        "actor": "Support",
+        "action": "Request cancellation",
+        "to": "Recall pending",
+        "event": "Recall requested",
+        "when": "Q1=1&Q2=1"
+      },
+      {
+        "from": "Recall pending",
+        "actor": "Warehouse",
+        "action": "Confirm unpacking",
+        "to": "Cancelled · Restock pending",
+        "event": "Order cancelled",
+        "when": "Q1=1&Q6=0"
+      },
+      {
+        "from": "Shipped",
+        "actor": "Carrier",
+        "action": "Confirm delivery",
+        "to": "Delivered",
+        "event": "Order delivered",
+        "when": ""
+      },
+      {
+        "from": "Shipped",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested in transit",
+        "event": "Return requested",
+        "when": "Q3=1"
+      },
+      {
+        "from": "Return requested in transit",
+        "actor": "Carrier",
+        "action": "Confirm delivery",
+        "to": "Return requested",
+        "event": "Order delivered",
+        "when": "Q3=1"
+      },
+      {
+        "from": "Delivered",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested",
+        "event": "Return requested",
+        "when": "Q5=0"
+      },
+      {
+        "from": "Delivered",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested",
+        "event": "Return requested",
+        "when": "Q4=1&Q5=1"
+      },
+      {
+        "from": "Delivered",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested",
+        "event": "Return requested",
+        "when": "Q4=2&Q5=1"
+      },
+      {
+        "from": "Delivered",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested",
+        "event": "Return requested",
+        "when": "Q5=2"
+      },
+      {
+        "from": "Delivered",
+        "actor": "Buyer",
+        "action": "Request return",
+        "to": "Return requested",
+        "event": "Return requested",
+        "when": "Q5=3"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Confirm return receipt",
+        "to": "Returned · Inspection pending",
+        "event": "Order returned",
+        "when": "Q5=0"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Confirm return receipt",
+        "to": "Returned · Inspection pending",
+        "event": "Return received for credit",
+        "when": "Q4=1&Q5=1"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Confirm return receipt",
+        "to": "Returned · Inspection pending",
+        "event": "Order returned",
+        "when": "Q4=2&Q5=1"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Confirm return receipt",
+        "to": "Returned · Inspection pending",
+        "event": "Order returned",
+        "when": "Q5=2"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Confirm return receipt",
+        "to": "Returned · Inspection pending",
+        "event": "Order returned",
+        "when": "Q5=3"
+      },
+      {
+        "from": "Return requested",
+        "actor": "Warehouse",
+        "action": "Reject opened return",
+        "to": "Return rejected",
+        "event": "Return rejected",
+        "when": "Q3=1&Q4=0&Q5=1"
+      },
+      {
+        "from": "Recall pending",
+        "actor": "Warehouse",
+        "action": "Confirm unpacking",
+        "to": "Cancelled · Inspection pending",
+        "event": "Order cancelled",
+        "when": "Q1=1&Q6=1"
+      },
+      {
+        "from": "Cancelled · Inspection pending",
+        "actor": "Warehouse",
+        "action": "Confirm sellable",
+        "to": "Cancelled · Restock pending",
+        "event": "Inspection passed",
+        "when": "Q1=1&Q6=1"
+      },
+      {
+        "from": "Cancelled · Inspection pending",
+        "actor": "Warehouse",
+        "action": "Confirm unsellable",
+        "to": "Cancelled · Quarantined",
+        "event": "Inventory quarantined",
+        "when": "Q1=1&Q6=1"
+      },
+      {
+        "from": "Cancelled · Restock pending",
+        "actor": "Warehouse",
+        "action": "Confirm restocking",
+        "to": "Cancelled · Restocked",
+        "event": "Inventory restocked",
+        "when": "Q1=1"
+      },
+      {
+        "from": "Returned · Inspection pending",
+        "actor": "Warehouse",
+        "action": "Confirm sellable",
+        "to": "Returned · Restock pending",
+        "event": "Inspection passed",
+        "when": ""
+      },
+      {
+        "from": "Returned · Inspection pending",
+        "actor": "Warehouse",
+        "action": "Confirm unsellable",
+        "to": "Returned · Quarantined",
+        "event": "Inventory quarantined",
+        "when": ""
+      },
+      {
+        "from": "Returned · Restock pending",
+        "actor": "Warehouse",
+        "action": "Confirm restocking",
+        "to": "Returned · Restocked",
+        "event": "Inventory restocked",
+        "when": ""
+      }
+    ],
+    "cases": [
+      {
+        "title": "Buyer cancels before packing",
+        "steps": [
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          }
+        ]
+      },
+      {
+        "title": "Packing wins the race",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unpacking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm sellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          }
+        ]
+      },
+      {
+        "title": "Shipping wins the race",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unpacking"
+          }
+        ]
+      },
+      {
+        "title": "Support requests an early cancellation",
+        "steps": [
+          {
+            "actor": "Support",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          }
+        ]
+      },
+      {
+        "title": "Support requests a recall",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Support",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unpacking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm sellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          }
+        ]
+      },
+      {
+        "title": "Another tenant tries to change the order",
+        "steps": [
+          {
+            "actor": "Other tenant",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Ship"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Confirm unpacking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unpacking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          }
+        ]
+      },
+      {
+        "title": "Buyer returns a shipped order",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm return receipt"
+          },
+          {
+            "actor": "Carrier",
+            "action": "Confirm delivery"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Request return"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm return receipt"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Reject opened return"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          }
+        ]
+      },
+      {
+        "title": "Recall: try restocking before inspection",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request cancellation"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unpacking"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm sellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          }
+        ]
+      },
+      {
+        "title": "Returned item passes inspection",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Carrier",
+            "action": "Confirm delivery"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm return receipt"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Other tenant",
+            "action": "Confirm sellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm sellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          }
+        ]
+      },
+      {
+        "title": "Unsellable return stays out of stock",
+        "steps": [
+          {
+            "actor": "Warehouse",
+            "action": "Start packing"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Ship"
+          },
+          {
+            "actor": "Carrier",
+            "action": "Confirm delivery"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm return receipt"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm unsellable"
+          },
+          {
+            "actor": "Warehouse",
+            "action": "Confirm restocking"
+          },
+          {
+            "actor": "Buyer",
+            "action": "Request return"
+          }
+        ]
+      }
+    ],
+    "tasks": [
+      {
+        "text": "Check tenant membership, buyer ownership and warehouse assignment before allowing an order command. Deny unmatched commands without writes or events.",
+        "when": ""
+      },
+      {
+        "text": "Make each transition an atomic update against the current order state and version. Record the actor, time and state change, and enqueue the corresponding event in the same transaction.",
+        "when": ""
+      },
+      {
+        "text": "Test competing commands in both commit orders. Shipment permanently closes cancellation. Cancelled and returned buyer states remain terminal while warehouse inventory work continues. Denied attempts produce no writes or messages.",
+        "when": ""
+      },
+      {
+        "text": "Show the cancellation cutoff when packing starts and enforce it on the order service.",
+        "when": "Q1=0"
+      },
+      {
+        "text": "Persist the shipping hold with the recall request. Route Recall requested to the warehouse and enforce the hold at dispatch.",
+        "when": "Q1=1"
+      },
+      {
+        "text": "Confirm unpacking and buyer cancellation atomically. Keep shipment blocked and start the selected inventory workflow. Test duplicate requests and confirmations.",
+        "when": "Q1=1"
+      },
+      {
+        "text": "Enable cancellation requests for same-tenant support and record the support agent as requester. Apply the same cancellation window as for the buyer.",
+        "when": "Q2=1"
+      },
+      {
+        "text": "Verify that other tenants cannot change an order through any buyer, support or warehouse command.",
+        "when": ""
+      },
+      {
+        "text": "Authenticate the assigned carrier, record delivery time and shipment reference, and emit Order delivered once. Reject duplicate and cross-tenant confirmations.",
+        "when": ""
+      },
+      {
+        "text": "Create a return record linked to the order and buyer. Emit Return requested once and route it to the warehouse.",
+        "when": ""
+      },
+      {
+        "text": "Enable return requests only after confirmed delivery.",
+        "when": "Q3=0"
+      },
+      {
+        "text": "Preserve an in-transit return request through delivery. Test both arrival orders of the return request and delivery confirmation.",
+        "when": "Q3=1"
+      },
+      {
+        "text": "Record warehouse receipt against the return, emit the applicable receipt event once and prevent duplicate receipt or a second return request.",
+        "when": ""
+      },
+      {
+        "text": "Keep the opened-item policy in a versioned configuration. Record the applicable policy version, opened status, damage on arrival and proposed remedy on eligible returns.",
+        "when": ""
+      },
+      {
+        "text": "Evaluate damage on arrival before opened status. Test all four condition combinations and preserve refund eligibility for damaged items regardless of opening.",
+        "when": ""
+      },
+      {
+        "text": "Deny opened, undamaged requests after delivery without creating a return or emitting an event.",
+        "when": "Q4=0"
+      },
+      {
+        "text": "For requests started in transit, check condition after delivery. Let the warehouse close an ineligible opened return with one Return rejected event and no refund.",
+        "when": "Q3=1&Q4=0"
+      },
+      {
+        "text": "Route Return received for credit to the store credit workflow and prevent a duplicate refund.",
+        "when": "Q4=1"
+      },
+      {
+        "text": "Include opened, undamaged items in the refund workflow after eligible receipt.",
+        "when": "Q4=2"
+      },
+      {
+        "text": "Release the reservation on cancellation before packing. Do not create a physical restocking task for inventory that was never picked.",
+        "when": ""
+      },
+      {
+        "text": "After unpacking, route cancelled inventory directly to the restocking queue.",
+        "when": "Q1=1&Q6=0"
+      },
+      {
+        "text": "Inspect unpacked cancellations before restocking. Route unsellable items to quarantine.",
+        "when": "Q1=1&Q6=1"
+      },
+      {
+        "text": "Inspect accepted returns for resale separately from buyer eligibility. Preserve the applicable refund or credit outcome. Route sellable items to restocking and unsellable items to quarantine.",
+        "when": ""
+      },
+      {
+        "text": "Record the warehouse location, quantity and operator at restocking. Increase available inventory once, atomically with Inventory restocked. Deny duplicate and cross-tenant confirmations.",
+        "when": ""
+      }
+    ],
+    "unknowns": [
+      "Which warehouse operation marks the authoritative start of packing?",
+      "At what point does physical dispatch become irreversible, and can the warehouse check the order state at that point?",
+      "Can the warehouse reliably report that an order has been unpacked?",
+      "Which identity records establish buyer ownership, support tenancy and warehouse assignment?",
+      "Which carrier signal provides authoritative delivery confirmation?",
+      "What return deadlines, item eligibility rules and inspection requirements apply?",
+      "What triggers a refund, and which service owns it?",
+      "Can an order contain multiple shipments or partial returns?",
+      "Who verifies damage on arrival, and what evidence is required?",
+      "Who can publish return policy changes, and which policy version applies to existing orders?",
+      "Is inspection required for every received return, and who determines whether an item is sellable?",
+      "Which inventory operation releases reserved stock, and when does a physical pick require restocking?",
+      "What happens to quarantined inventory and physically received items whose returns are rejected?"
+    ],
+    "views": [
+      "Interview",
+      "Replay",
+      "Map",
+      "Records",
+      "Permissions",
+      "Work"
+    ],
+    "experiments": [
+      {
+        "id": "CancellationRace",
+        "title": "Race after packing",
+        "hint": "Drag both times in seconds after packing starts. Match them to switch which command goes first, then compare the cancellation windows in Q1.",
+        "vars": [
+          {
+            "name": "buyerTime",
+            "value": 20
+          },
+          {
+            "name": "shipTime",
+            "value": 40
+          },
+          {
+            "name": "buyerFirst",
+            "value": 1
+          }
+        ],
+        "formulas": [
+          {
+            "name": "buyerX",
+            "expression": "156 + buyerTime * 7"
+          },
+          {
+            "name": "shipX",
+            "expression": "156 + shipTime * 7"
+          },
+          {
+            "name": "tied",
+            "expression": "buyerTime == shipTime"
+          },
+          {
+            "name": "gap",
+            "expression": "abs(buyerTime - shipTime)"
+          },
+          {
+            "name": "buyerLeads",
+            "expression": "buyerTime < shipTime || (tied && buyerFirst == 1)"
+          },
+          {
+            "name": "recallWins",
+            "expression": "Q1 == 1 && buyerLeads"
+          },
+          {
+            "name": "timing",
+            "expression": "tied ? (buyerFirst == 1 ? 'Tie, buyer first' : 'Tie, shipment first') : (buyerLeads ? 'Buyer earlier by ' : 'Shipment earlier by ') + gap + ' s'"
+          },
+          {
+            "name": "result",
+            "expression": "recallWins ? 'Recall pending' : 'Shipped'"
+          }
+        ],
+        "draw": [
+          "rect(8,8,624,174,'white')",
+          "text(20,27,'What-if after packing','ink')",
+          "text(340,27,Q1 == 1 ? 'Recall available' : 'Cancellation closed','grey')",
+          "text(148,48,'0 s','grey')",
+          "text(350,48,'30 s','grey')",
+          "text(558,48,'60 s','grey')",
+          "line(156,55,156,134,'grey',1)",
+          "line(366,55,366,134,'grey',1)",
+          "line(576,55,576,134,'grey',1)",
+          "text(20,77,'Buyer request','ink')",
+          "text(20,123,'Shipment','ink')",
+          "line(156,72,576,72,'grey',3)",
+          "line(156,118,576,118,'grey',3)",
+          "line(156,72,buyerX,72,recallWins ? 'green' : 'orange',4)",
+          "line(156,118,shipX,118,recallWins ? 'orange' : 'blue',4)",
+          "line(buyerX,72,shipX,118,tied ? 'orange' : 'grey',1)",
+          "handle(buyerX,72,'buyerTime',156,576,0,60,'Buyer')",
+          "handle(shipX,118,'shipTime',156,576,0,60,'Ship')",
+          "rect(16,146,608,32,recallWins ? 'mint' : 'sand')",
+          "text(26,167,timing,'ink')",
+          "text(340,167,result,'ink')"
+        ],
+        "sliders": [
+          {
+            "label": "Buyer request (seconds)",
+            "variable": "buyerTime",
+            "min": 0,
+            "max": 60,
+            "step": 1
+          },
+          {
+            "label": "Shipment (seconds)",
+            "variable": "shipTime",
+            "min": 0,
+            "max": 60,
+            "step": 1
+          }
+        ],
+        "buttons": [
+          {
+            "label": "Match shipment time",
+            "enabled": "!tied",
+            "changes": [
+              {
+                "name": "buyerTime",
+                "expression": "shipTime"
+              }
+            ]
+          },
+          {
+            "label": "Switch tie order",
+            "enabled": "tied",
+            "changes": [
+              {
+                "name": "buyerFirst",
+                "expression": "1 - buyerFirst"
+              }
+            ]
+          }
+        ],
+        "output": "timing + '. ' + (Q1 == 0 ? 'Shipment wins at ' + shipTime + ' s. Packing already closed cancellation.' : recallWins ? 'Recall wins at ' + buyerTime + ' s. Shipping is blocked until unpacking is confirmed and the order is cancelled.' : 'Shipment wins at ' + shipTime + ' s. The buyer request is denied.')"
+      },
+      {
+        "id": "QueueDelivery",
+        "title": "Queue delivery and duplicates",
+        "hint": "Enqueue an order, deliver its event, then redeliver it with deduplication on and off. Each first delivery produces one simulated side effect.",
+        "vars": [
+          {
+            "name": "enqueued",
+            "value": 0
+          },
+          {
+            "name": "delivered",
+            "value": 0
+          },
+          {
+            "name": "messages",
+            "value": 0
+          },
+          {
+            "name": "effects",
+            "value": 0
+          },
+          {
+            "name": "deduplicate",
+            "value": 1
+          }
+        ],
+        "formulas": [
+          {
+            "name": "pending",
+            "expression": "enqueued - delivered"
+          },
+          {
+            "name": "duplicates",
+            "expression": "messages - delivered"
+          },
+          {
+            "name": "suppressed",
+            "expression": "messages - effects"
+          },
+          {
+            "name": "extraEffects",
+            "expression": "effects - delivered"
+          },
+          {
+            "name": "scale",
+            "expression": "max(5,ceil(messages / 5) * 5)"
+          },
+          {
+            "name": "messageWidth",
+            "expression": "360 * messages / scale"
+          },
+          {
+            "name": "effectWidth",
+            "expression": "360 * effects / scale"
+          }
+        ],
+        "draw": [
+          "rect(8,8,624,174,'white')",
+          "text(20,28,'What-if queue','ink')",
+          "text(180,28,'Waiting ' + pending,'ink')",
+          "text(310,28,delivered > 0 ? 'Last event #' + delivered : 'No delivery yet','grey')",
+          "rect(458,10,160,26,deduplicate == 1 ? 'mint' : 'sand')",
+          "text(468,28,deduplicate == 1 ? 'Deduplication on' : 'Deduplication off','ink')",
+          "text(20,70,'Messages delivered','ink')",
+          "rect(174,52,360,24,'sand')",
+          "rect(174,52,messageWidth,24,'blue')",
+          "text(548,70,'' + messages,'ink')",
+          "text(20,111,'Actual side effects','ink')",
+          "rect(174,93,360,24,'sand')",
+          "rect(174,93,effectWidth,24,extraEffects > 0 ? 'orange' : 'green')",
+          "text(548,111,'' + effects,'ink')",
+          "text(174,136,'0','grey')",
+          "text(500,136,'' + scale,'grey')",
+          "line(20,145,618,145,'grey',1)",
+          "text(20,169,'Redeliveries ' + duplicates,'ink')",
+          "text(220,169,'Suppressed ' + suppressed,'green')",
+          "text(416,169,'Extra effects ' + extraEffects,extraEffects > 0 ? 'red' : 'ink')"
+        ],
+        "sliders": [],
+        "buttons": [
+          {
+            "label": "Enqueue an order",
+            "enabled": "true",
+            "changes": [
+              {
+                "name": "enqueued",
+                "expression": "enqueued + 1"
+              }
+            ]
+          },
+          {
+            "label": "Attempt delivery",
+            "enabled": "pending > 0",
+            "changes": [
+              {
+                "name": "delivered",
+                "expression": "delivered + 1"
+              },
+              {
+                "name": "messages",
+                "expression": "messages + 1"
+              },
+              {
+                "name": "effects",
+                "expression": "effects + 1"
+              }
+            ]
+          },
+          {
+            "label": "Redeliver last event",
+            "enabled": "delivered > 0",
+            "changes": [
+              {
+                "name": "messages",
+                "expression": "messages + 1"
+              },
+              {
+                "name": "effects",
+                "expression": "effects + (deduplicate == 1 ? 0 : 1)"
+              }
+            ]
+          },
+          {
+            "label": "Toggle deduplication",
+            "enabled": "true",
+            "changes": [
+              {
+                "name": "deduplicate",
+                "expression": "1 - deduplicate"
+              }
+            ]
+          }
+        ],
+        "output": "'Deliveries · ' + messages + '     /     Effects · ' + effects + '     /     Suppressed · ' + suppressed + (deduplicate == 1 ? '. Redeliveries are suppressed.' : '. Redeliveries repeat the effect.')"
+      },
+      {
+        "id": "ReturnEligibility",
+        "title": "Return eligibility",
+        "hint": "Drag the request day and both deadlines. Choose refund, credit or rejection for the period between deadlines. Q4 still limits opened, undamaged returns. These time ranges are illustrative.",
+        "vars": [
+          {
+            "name": "daysSinceDelivery",
+            "value": 21
+          },
+          {
+            "name": "returnWindow",
+            "value": 30
+          },
+          {
+            "name": "damaged",
+            "value": 0
+          },
+          {
+            "name": "opened",
+            "value": 0
+          },
+          {
+            "name": "finalWindow",
+            "value": 60
+          },
+          {
+            "name": "latePolicy",
+            "value": 1
+          }
+        ],
+        "formulas": [
+          {
+            "name": "day",
+            "expression": "round(daysSinceDelivery)"
+          },
+          {
+            "name": "deadline",
+            "expression": "round(returnWindow)"
+          },
+          {
+            "name": "finalDeadline",
+            "expression": "max(deadline,round(finalWindow))"
+          },
+          {
+            "name": "dayX",
+            "expression": "144 + day * 5"
+          },
+          {
+            "name": "deadlineX",
+            "expression": "144 + deadline * 5"
+          },
+          {
+            "name": "finalX",
+            "expression": "144 + finalDeadline * 5"
+          },
+          {
+            "name": "remaining",
+            "expression": "deadline - day"
+          },
+          {
+            "name": "late",
+            "expression": "remaining < 0"
+          },
+          {
+            "name": "expired",
+            "expression": "day > finalDeadline"
+          },
+          {
+            "name": "openedIntact",
+            "expression": "opened == 1 && damaged == 0"
+          },
+          {
+            "name": "conditionLimit",
+            "expression": "openedIntact ? Q4 : 2"
+          },
+          {
+            "name": "middleLimit",
+            "expression": "min(conditionLimit,latePolicy)"
+          },
+          {
+            "name": "timeLimit",
+            "expression": "expired ? 0 : late ? latePolicy : 2"
+          },
+          {
+            "name": "remedy",
+            "expression": "min(conditionLimit,timeLimit)"
+          },
+          {
+            "name": "rejected",
+            "expression": "remedy == 0"
+          },
+          {
+            "name": "credit",
+            "expression": "remedy == 1"
+          },
+          {
+            "name": "decision",
+            "expression": "rejected ? 'Rejection' : credit ? 'Store credit' : 'Refund'"
+          },
+          {
+            "name": "policy",
+            "expression": "Q4 == 0 ? 'Reject' : Q4 == 1 ? 'Credit' : 'Refund'"
+          },
+          {
+            "name": "earlyLabel",
+            "expression": "conditionLimit == 0 ? 'Reject' : conditionLimit == 1 ? 'Credit' : 'Refund'"
+          },
+          {
+            "name": "middleLabel",
+            "expression": "middleLimit == 0 ? 'Reject' : middleLimit == 1 ? 'Credit' : 'Refund'"
+          },
+          {
+            "name": "lateLabel",
+            "expression": "latePolicy == 0 ? 'Reject' : latePolicy == 1 ? 'Credit' : 'Refund'"
+          },
+          {
+            "name": "earlyColor",
+            "expression": "conditionLimit == 0 ? 'red' : conditionLimit == 1 ? 'blue' : 'green'"
+          },
+          {
+            "name": "middleColor",
+            "expression": "middleLimit == 0 ? 'red' : middleLimit == 1 ? 'blue' : 'green'"
+          },
+          {
+            "name": "status",
+            "expression": "expired ? (day - finalDeadline) + ' days past cutoff' : late ? 'After first deadline' : 'Standard window'"
+          },
+          {
+            "name": "reason",
+            "expression": "expired ? 'All returns close after day ' + finalDeadline : conditionLimit == 0 ? 'Q4 excludes opened, undamaged items' : late && latePolicy == 0 ? 'The selected late rule rejects returns' : late && latePolicy == 1 ? 'The late window offers store credit' : conditionLimit == 1 ? 'Q4 limits this item to store credit' : damaged == 1 ? 'Damage on arrival qualifies even if opened' : 'The item qualifies for a refund'"
+          }
+        ],
+        "draw": [
+          "rect(8,8,624,174,'white')",
+          "text(20,24,opened == 1 ? 'Opened' : 'Unopened','ink')",
+          "text(124,24,damaged == 1 ? 'Arrived damaged' : 'Undamaged','ink')",
+          "text(310,24,'Q4 · ' + policy,'grey')",
+          "text(454,24,'Late rule · ' + lateLabel,'ink')",
+          "text(20,50,'Request · ' + day,'ink')",
+          "rect(144,37,450,16,'sand')",
+          "rect(144,37,deadlineX - 144,16,earlyColor)",
+          "rect(deadlineX,37,finalX - deadlineX,16,middleColor)",
+          "rect(finalX,37,594 - finalX,16,'red')",
+          "line(144,45,594,45,'ink',1)",
+          "line(deadlineX,32,deadlineX,81,'grey',1)",
+          "line(finalX,32,finalX,113,'grey',1)",
+          "handle(dayX,45,'daysSinceDelivery',144,594,0,90,'Day')",
+          "text(20,81,'Standard · ' + deadline,'ink')",
+          "line(149,76,519,76,'grey',3)",
+          "line(149,76,deadlineX,76,'green',3)",
+          "handle(deadlineX,76,'returnWindow',149,519,1,75,'Standard')",
+          "text(20,113,'Final · ' + finalDeadline,'ink')",
+          "line(149,108,589,108,'grey',3)",
+          "line(149,108,finalX,108,'blue',3)",
+          "handle(144 + round(finalWindow) * 5,108,'finalWindow',149,589,1,89,'Final')",
+          "circle(24,134,5,earlyColor)",
+          "text(35,139,earlyLabel + ' · 0–' + deadline,'ink')",
+          "circle(213,134,5,middleColor)",
+          "text(224,139,finalDeadline > deadline ? middleLabel + ' · ' + (deadline + 1) + '–' + finalDeadline : 'No late window','ink')",
+          "circle(446,134,5,'red')",
+          "text(457,139,'Reject · ' + (finalDeadline + 1) + '+','ink')",
+          "rect(16,148,608,31,rejected ? 'sand' : 'mint')",
+          "text(26,169,'Predicted outcome','ink')",
+          "text(185,169,decision,rejected ? 'red' : credit ? 'blue' : 'green')",
+          "text(398,169,status,'ink')"
+        ],
+        "sliders": [
+          {
+            "label": "Days since delivery",
+            "variable": "daysSinceDelivery",
+            "min": 0,
+            "max": 90,
+            "step": 1
+          },
+          {
+            "label": "Standard window (days)",
+            "variable": "returnWindow",
+            "min": 1,
+            "max": 75,
+            "step": 1
+          },
+          {
+            "label": "Final cutoff (at least the standard window)",
+            "variable": "finalWindow",
+            "min": 1,
+            "max": 89,
+            "step": 1
+          }
+        ],
+        "buttons": [
+          {
+            "label": "Late returns · Refund",
+            "enabled": "latePolicy != 2",
+            "changes": [
+              {
+                "name": "latePolicy",
+                "expression": "2"
+              }
+            ]
+          },
+          {
+            "label": "Late returns · Credit",
+            "enabled": "latePolicy != 1",
+            "changes": [
+              {
+                "name": "latePolicy",
+                "expression": "1"
+              }
+            ]
+          },
+          {
+            "label": "Late returns · Reject",
+            "enabled": "latePolicy != 0",
+            "changes": [
+              {
+                "name": "latePolicy",
+                "expression": "0"
+              }
+            ]
+          },
+          {
+            "label": "Toggle damage on arrival",
+            "enabled": "true",
+            "changes": [
+              {
+                "name": "damaged",
+                "expression": "1 - damaged"
+              }
+            ]
+          },
+          {
+            "label": "Toggle opened",
+            "enabled": "true",
+            "changes": [
+              {
+                "name": "opened",
+                "expression": "1 - opened"
+              }
+            ]
+          },
+          {
+            "label": "Last standard day",
+            "enabled": "day != deadline",
+            "changes": [
+              {
+                "name": "daysSinceDelivery",
+                "expression": "deadline"
+              }
+            ]
+          },
+          {
+            "label": "One day late",
+            "enabled": "day != deadline + 1",
+            "changes": [
+              {
+                "name": "daysSinceDelivery",
+                "expression": "deadline + 1"
+              }
+            ]
+          },
+          {
+            "label": "Past final cutoff",
+            "enabled": "day != finalDeadline + 1",
+            "changes": [
+              {
+                "name": "daysSinceDelivery",
+                "expression": "finalDeadline + 1"
+              }
+            ]
+          }
+        ],
+        "output": "'Day ' + day + ' · Predicted ' + decision + '. ' + reason + '. Standard through day ' + deadline + (finalDeadline > deadline ? ', late rule through day ' + finalDeadline : ', no late window') + '. Rejection starts on day ' + (finalDeadline + 1) + ' at the latest.'"
+      },
+      {
+        "id": "OrderInteraction",
+        "title": "Buyer and warehouse states",
+        "hint": "Choose a Replay case, then switch between the combined view and either participant. Compare a cancelled recall with an inspected return.",
+        "vars": [
+          {
+            "name": "view",
+            "value": 0
+          }
+        ],
+        "formulas": [
+          {
+            "name": "cancelled",
+            "expression": "finalState == 'Cancelled' || finalState == 'Cancelled · Inspection pending' || finalState == 'Cancelled · Restock pending' || finalState == 'Cancelled · Restocked' || finalState == 'Cancelled · Quarantined'"
+          },
+          {
+            "name": "returned",
+            "expression": "finalState == 'Returned · Inspection pending' || finalState == 'Returned · Restock pending' || finalState == 'Returned · Restocked' || finalState == 'Returned · Quarantined'"
+          },
+          {
+            "name": "buyer",
+            "expression": "cancelled ? 'Cancelled' : returned ? 'Returned' : finalState == 'Return requested in transit' ? 'Return requested' : finalState"
+          },
+          {
+            "name": "inspection",
+            "expression": "finalState == 'Cancelled · Inspection pending' || finalState == 'Returned · Inspection pending'"
+          },
+          {
+            "name": "restock",
+            "expression": "finalState == 'Cancelled · Restock pending' || finalState == 'Returned · Restock pending'"
+          },
+          {
+            "name": "stocked",
+            "expression": "finalState == 'Cancelled · Restocked' || finalState == 'Returned · Restocked'"
+          },
+          {
+            "name": "held",
+            "expression": "finalState == 'Cancelled · Quarantined' || finalState == 'Returned · Quarantined'"
+          },
+          {
+            "name": "warehouse",
+            "expression": "inspection ? 'Inspection pending' : restock ? 'Restock pending' : stocked ? 'Restocked' : held ? 'Quarantined' : finalState == 'Cancelled' ? 'Reservation released' : finalState == 'Recall pending' ? 'Shipping hold' : finalState == 'Return requested in transit' ? 'Awaiting delivery' : finalState == 'Return requested' ? 'Awaiting receipt' : finalState == 'Delivered' ? 'Dispatched' : finalState"
+          },
+          {
+            "name": "handoff",
+            "expression": "cancelled && finalState != 'Cancelled' ? 'Unpacking confirmed' : returned ? 'Return received' : finalState == 'Recall pending' ? 'Recall requested' : finalState == 'Cancelled' ? 'Reservation released' : finalState == 'Return requested' || finalState == 'Return requested in transit' ? 'Return requested' : finalState == 'Shipped' ? 'Order shipped' : finalState == 'Delivered' ? 'Delivery confirmed' : finalState == 'Packing' ? 'Packing started' : finalState == 'Return rejected' ? 'Return rejected' : 'Order reserved'"
+          },
+          {
+            "name": "nextWork",
+            "expression": "inspection ? 'Inspect for resale' : restock ? 'Confirm restocking' : stocked ? 'Available inventory' : held ? 'Keep out of stock' : finalState == 'Recall pending' ? 'Confirm unpacking' : finalState == 'Return requested' ? 'Confirm receipt' : finalState == 'Reserved' ? 'Start packing' : finalState == 'Packing' ? 'Dispatch or hold' : 'No restocking task'"
+          },
+          {
+            "name": "buyerY",
+            "expression": "view == 2 ? -100 : view == 1 ? 68 : 12"
+          },
+          {
+            "name": "warehouseY",
+            "expression": "view == 1 ? -100 : view == 2 ? 68 : 124"
+          }
+        ],
+        "draw": [
+          "rect(8,6,624,178,'white')",
+          "rect(16,buyerY,608,52,'mint')",
+          "text(30,buyerY + 31,'Buyer','green')",
+          "text(158,buyerY + 31,buyer,'ink')",
+          "text(394,buyerY + 31,cancelled || returned ? 'Buyer journey complete' : 'Order status','grey')",
+          "line(104,64,104,124,view == 0 ? 'blue' : 'white',2)",
+          "circle(104,94,view == 0 ? 5 : 0,'blue')",
+          "text(124,99,view == 0 ? handoff : '','blue')",
+          "rect(16,warehouseY,608,52,held || inspection || restock ? 'sand' : 'mint')",
+          "text(30,warehouseY + 31,'Warehouse','ink')",
+          "text(158,warehouseY + 31,warehouse,held ? 'red' : 'ink')",
+          "text(394,warehouseY + 31,nextWork,'ink')"
+        ],
+        "sliders": [],
+        "buttons": [
+          {
+            "label": "Combined",
+            "enabled": "view != 0",
+            "changes": [
+              {
+                "name": "view",
+                "expression": "0"
+              }
+            ]
+          },
+          {
+            "label": "Buyer only",
+            "enabled": "view != 1",
+            "changes": [
+              {
+                "name": "view",
+                "expression": "1"
+              }
+            ]
+          },
+          {
+            "label": "Warehouse only",
+            "enabled": "view != 2",
+            "changes": [
+              {
+                "name": "view",
+                "expression": "2"
+              }
+            ]
+          }
+        ],
+        "output": "(view == 2 ? '' : 'Buyer: ' + buyer) + (view == 0 ? ' · ' : '') + (view == 1 ? '' : 'Warehouse: ' + warehouse) + '. Replay: ' + writes + ' writes, ' + denied + ' denied.'"
+      },
+      {
+        "id": "DecisionConnections",
+        "title": "Explore decision connections",
+        "hint": "Select a decision to highlight its connections. Change an Interview answer to see which paths remain active. Try switching Q1 to the packing cutoff.",
+        "vars": [
+          {
+            "name": "focus",
+            "value": 0
+          }
+        ],
+        "formulas": [
+          {
+            "name": "recall",
+            "expression": "Q1 == 1"
+          },
+          {
+            "name": "cancellation",
+            "expression": "focus == 1 || focus == 2 || focus == 6"
+          },
+          {
+            "name": "returns",
+            "expression": "focus >= 3 && focus <= 5"
+          },
+          {
+            "name": "cancelResult",
+            "expression": "Q1 == 0 ? 'Cancellation closes at packing. Q6 is inactive.' : Q6 == 0 ? 'Recall leads directly to restocking after unpacking.' : 'Recall requires inspection after unpacking.'"
+          },
+          {
+            "name": "returnResult",
+            "expression": "Q5 != 1 ? 'Eligible for a refund regardless of Q4.' : Q4 == 0 ? (Q3 == 1 ? 'An in-transit request can be rejected after delivery.' : 'The request is denied after delivery.') : Q4 == 1 ? 'Eligible for store credit.' : 'Eligible for a refund.'"
+          },
+          {
+            "name": "link12",
+            "expression": "focus == 0 || focus == 1 || focus == 2"
+          },
+          {
+            "name": "link16",
+            "expression": "recall && (focus == 0 || focus == 1 || focus == 6)"
+          },
+          {
+            "name": "link34",
+            "expression": "focus == 0 || focus == 3 || focus == 4"
+          },
+          {
+            "name": "link35",
+            "expression": "focus == 0 || focus == 3 || focus == 5"
+          },
+          {
+            "name": "link45",
+            "expression": "focus == 0 || focus == 4 || focus == 5"
+          },
+          {
+            "name": "condition",
+            "expression": "Q5 == 0 ? 'Unopened, intact' : Q5 == 1 ? 'Opened, intact' : Q5 == 2 ? 'Unopened, damaged' : 'Opened, damaged'"
+          }
+        ],
+        "draw": [
+          "rect(6,5,628,180,'white')",
+          "text(16,21,'CANCELLATION',returns ? 'grey' : 'green')",
+          "text(334,21,'RETURNS',cancellation ? 'grey' : 'blue')",
+          "line(320,12,320,178,'grey',1)",
+          "line(158,77,158,94,link12 || link16 ? 'green' : 'grey',2)",
+          "line(83,94,158,94,link12 ? 'green' : 'grey',link12 ? 3 : 1)",
+          "line(83,94,83,118,link12 ? 'green' : 'grey',link12 ? 3 : 1)",
+          "line(158,94,235,94,link16 ? 'green' : 'grey',link16 ? 3 : 1)",
+          "line(235,94,235,118,link16 ? 'green' : 'grey',link16 ? 3 : 1)",
+          "circle(158,94,4,link12 || link16 ? 'green' : 'grey')",
+          "line(478,77,400,118,link34 ? 'blue' : 'grey',link34 ? 3 : 1)",
+          "line(478,77,552,118,link35 ? 'blue' : 'grey',link35 ? 3 : 1)",
+          "line(464,146,485,146,link45 ? 'blue' : 'grey',link45 ? 3 : 1)",
+          "rect(62,29,192,48,focus == 1 ? 'green' : cancellation || focus == 0 ? 'mint' : 'sand')",
+          "text(74,48,'Q1 · Cancellation',focus == 1 ? 'white' : 'ink')",
+          "text(74,67,recall ? 'Recall available' : 'Packing cutoff',focus == 1 ? 'white' : 'ink')",
+          "rect(12,118,142,56,focus == 2 ? 'green' : link12 ? 'mint' : 'sand')",
+          "text(22,139,'Q2 · Support',focus == 2 ? 'white' : 'ink')",
+          "text(22,159,Q2 == 0 ? 'Buyer only' : 'Buyer + support',focus == 2 ? 'white' : 'ink')",
+          "rect(164,118,142,56,focus == 6 && recall ? 'green' : link16 ? 'mint' : 'sand')",
+          "text(174,139,'Q6 · Restocking',focus == 6 && recall ? 'white' : 'ink')",
+          "text(174,159,!recall ? 'Inactive' : Q6 == 0 ? 'Direct restock' : 'Inspect first',!recall ? 'grey' : focus == 6 ? 'white' : 'ink')",
+          "rect(382,29,192,48,focus == 3 ? 'blue' : returns || focus == 0 ? 'mint' : 'sand')",
+          "text(394,48,'Q3 · Return timing',focus == 3 ? 'white' : 'ink')",
+          "text(394,67,Q3 == 0 ? 'After delivery' : 'From shipment',focus == 3 ? 'white' : 'ink')",
+          "rect(330,118,134,56,focus == 4 ? 'blue' : link34 || link45 ? 'mint' : 'sand')",
+          "text(339,139,'Q4 · Opened',focus == 4 ? 'white' : 'ink')",
+          "text(339,159,Q4 == 0 ? 'Reject' : Q4 == 1 ? 'Store credit' : 'Refund',focus == 4 ? 'white' : 'ink')",
+          "rect(485,118,149,56,focus == 5 ? 'blue' : link35 || link45 ? 'mint' : 'sand')",
+          "text(493,139,'Q5 · Replay item',focus == 5 ? 'white' : 'ink')",
+          "text(493,159,condition,focus == 5 ? 'white' : 'ink')"
+        ],
+        "sliders": [],
+        "buttons": [
+          {
+            "label": "All connections",
+            "enabled": "focus != 0",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "0"
+              }
+            ]
+          },
+          {
+            "label": "Q1 · Cancellation",
+            "enabled": "focus != 1",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "1"
+              }
+            ]
+          },
+          {
+            "label": "Q2 · Support",
+            "enabled": "focus != 2",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "2"
+              }
+            ]
+          },
+          {
+            "label": "Q6 · Restocking",
+            "enabled": "focus != 6",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "6"
+              }
+            ]
+          },
+          {
+            "label": "Q3 · Return timing",
+            "enabled": "focus != 3",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "3"
+              }
+            ]
+          },
+          {
+            "label": "Q4 · Opened items",
+            "enabled": "focus != 4",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "4"
+              }
+            ]
+          },
+          {
+            "label": "Q5 · Test condition",
+            "enabled": "focus != 5",
+            "changes": [
+              {
+                "name": "focus",
+                "expression": "5"
+              }
+            ]
+          }
+        ],
+        "output": "focus == 0 ? 'Green: cancellation. Blue: returns. Select a decision to highlight its direct connections.' : focus == 2 ? (Q2 == 0 ? 'Support cannot cancel.' : Q1 == 0 ? 'Support can cancel before packing only.' : 'Support can also request recall during packing.') : focus == 6 && !recall ? 'Q6 is inactive because Q1 closes cancellation at packing. Enable recall in Q1 to reconnect it.' : cancellation ? cancelResult : (Q3 == 0 ? 'After delivery · ' : 'From shipment · ') + condition + ': ' + returnResult"
+      },
+      {
+        "id": "SelfServiceReturns",
+        "title": "Returns · Interactive iOS",
+        "hint": "Drag the two switches on the phone. Simulate delivery, then request a return. Try an opened item with and without damage.",
+        "vars": [
+          {
+            "name": "delivered",
+            "value": 0
+          },
+          {
+            "name": "item",
+            "value": -1
+          },
+          {
+            "name": "claim",
+            "value": 0
+          },
+          {
+            "name": "a",
+            "value": -1
+          },
+          {
+            "name": "b",
+            "value": -1
+          }
+        ],
+        "formulas": [
+          {
+            "name": "condition",
+            "expression": "claim && delivered ? item : (a < 0 ? Q5 % 2 : round(a)) + 2 * (b < 0 ? floor(Q5 / 2) : round(b))"
+          },
+          {
+            "name": "opened",
+            "expression": "condition == 1 || condition == 3"
+          },
+          {
+            "name": "damaged",
+            "expression": "condition >= 2"
+          },
+          {
+            "name": "eligible",
+            "expression": "condition != 1 || Q4 != 0"
+          },
+          {
+            "name": "window",
+            "expression": "delivered == 1 || Q3 == 1"
+          },
+          {
+            "name": "canSubmit",
+            "expression": "claim == 0 && window && (delivered == 0 || eligible)"
+          },
+          {
+            "name": "remedy",
+            "expression": "!eligible ? 'Not eligible' : condition == 1 && Q4 == 1 ? 'Store credit' : 'Refund'"
+          },
+          {
+            "name": "status",
+            "expression": "claim ? (delivered ? (eligible ? 'Return requested' : 'Rejection pending') : 'Requested in transit') : !window ? 'Awaiting delivery' : !delivered ? 'Request available' : eligible ? 'Eligible' : 'Not eligible'"
+          },
+          {
+            "name": "screenTitle",
+            "expression": "claim == 1 ? 'Return details' : 'Start a return'"
+          },
+          {
+            "name": "actionLabel",
+            "expression": "claim == 1 ? 'Request submitted' : canSubmit ? 'Request return' : !window ? 'Available after delivery' : 'Return unavailable'"
+          },
+          {
+            "name": "detail",
+            "expression": "delivered == 0 ? 'Checked after delivery' : remedy"
+          },
+          {
+            "name": "accent",
+            "expression": "claim == 1 ? (delivered == 1 && !eligible ? 'orange' : 'green') : canSubmit ? 'blue' : 'grey'"
+          }
+        ],
+        "draw": [
+          "rect(0,0,640,190,'sand')",
+          "rect(7,3,626,184,'ink')",
+          "rect(12,8,616,174,'white')",
+          "text(27,29,'‹ Orders','blue')",
+          "text(255,29,screenTitle,'ink')",
+          "text(522,29,delivered == 1 ? 'Delivered' : 'In transit',delivered == 1 ? 'green' : 'grey')",
+          "line(20,39,620,39,'grey',1)",
+          "text(30,59,claim && delivered ? 'SUBMITTED CONDITION' : 'DRAG TO CHANGE','grey')",
+          "text(30,84,'Package opened: ' + (opened ? 'Yes' : 'No'),'ink')",
+          "text(30,111,'Arrived damaged: ' + (damaged ? 'Yes' : 'No'),'ink')",
+          "line(311,49,311,119,'grey',1)",
+          "text(330,59,'YOUR RETURN','grey')",
+          "text(330,84,detail,delivered == 0 ? 'grey' : !eligible ? 'red' : 'green')",
+          "text(330,111,status,'ink')",
+          "rect(30,128,580,33,accent)",
+          "text(222,150,actionLabel,'white')",
+          "rect(252,69,25,18,opened ? 'green' : 'grey')",
+          "circle(252,78,9,opened ? 'green' : 'grey')",
+          "circle(277,78,9,opened ? 'green' : 'grey')",
+          "handle(opened ? 277 : 252,claim && delivered ? -50 : 78,'a',252,277,0,1,'')",
+          "rect(252,96,25,18,damaged ? 'green' : 'grey')",
+          "circle(252,105,9,damaged ? 'green' : 'grey')",
+          "circle(277,105,9,damaged ? 'green' : 'grey')",
+          "handle(damaged ? 277 : 252,claim && delivered ? -50 : 105,'b',252,277,0,1,'')",
+          "line(30,91,286,91,'grey',1)",
+          "circle(30,144.5,16.5,accent)",
+          "circle(610,144.5,16.5,accent)",
+          "rect(263,171,114,4,'ink')"
+        ],
+        "sliders": [
+          {
+            "label": "Opened · −1 Q5 / 0 No / 1 Yes",
+            "variable": "a",
+            "min": -1,
+            "max": 1,
+            "step": 1
+          },
+          {
+            "label": "Damaged · −1 Q5 / 0 No / 1 Yes",
+            "variable": "b",
+            "min": -1,
+            "max": 1,
+            "step": 1
+          }
+        ],
+        "buttons": [
+          {
+            "label": "Request return",
+            "enabled": "canSubmit",
+            "changes": [
+              {
+                "name": "claim",
+                "expression": "1"
+              },
+              {
+                "name": "item",
+                "expression": "condition"
+              }
+            ]
+          },
+          {
+            "label": "Simulate delivery",
+            "enabled": "delivered == 0",
+            "changes": [
+              {
+                "name": "delivered",
+                "expression": "1"
+              },
+              {
+                "name": "item",
+                "expression": "condition"
+              }
+            ]
+          },
+          {
+            "label": "Another order",
+            "enabled": "claim || delivered || a >= 0 || b >= 0",
+            "changes": [
+              {
+                "name": "delivered",
+                "expression": "0"
+              },
+              {
+                "name": "item",
+                "expression": "-1"
+              },
+              {
+                "name": "claim",
+                "expression": "0"
+              },
+              {
+                "name": "a",
+                "expression": "-1"
+              },
+              {
+                "name": "b",
+                "expression": "-1"
+              }
+            ]
+          }
+        ],
+        "output": "status + '. ' + (delivered == 0 ? 'Eligibility checked after delivery.' : !eligible ? (claim == 1 ? 'Warehouse rejection pending.' : 'No claim created.') : remedy + (claim == 1 ? ' pending receipt.' : ' available after receipt.'))"
+      }
+    ],
+    "returnsLab": true,
+    "focus": "arch",
+    "delivery": {
+      "policy": "wait",
+      "fault": "ok",
+      "parcels": 1,
+      "recipients": 1,
+      "parallel": false,
+      "retries": 0,
+      "recovery": "review",
+      "required": true,
+      "actors": [
+        "Returns",
+        "Orders",
+        "Warehouse",
+        "Notify"
+      ],
+      "steps": [
+        {
+          "name": "Check delivery",
+          "reply": "Verified",
+          "ms": 20
+        },
+        {
+          "name": "Find parcel",
+          "reply": "Parcel ID",
+          "ms": 40
+        },
+        {
+          "name": "Check receipt",
+          "reply": "Received",
+          "ms": 60
+        },
+        {
+          "name": "Send notice",
+          "reply": "Sent",
+          "ms": 45
+        }
+      ]
+    },
+    "architecture": [
+      {
+        "title": "Direct calls",
+        "reason": "The caller can confirm a completed refund immediately if every dependency answers.",
+        "calls": [
+          {
+            "from": "Buyer",
+            "to": "Returns",
+            "name": "Request return",
+            "after": 0,
+            "ms": 20,
+            "async": false,
+            "required": true,
+            "scope": "own return",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Orders",
+            "name": "Check delivery",
+            "after": 1,
+            "ms": 60,
+            "async": false,
+            "required": true,
+            "scope": "read delivery",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Warehouse",
+            "name": "Verify receipt",
+            "after": 2,
+            "ms": 100,
+            "async": false,
+            "required": true,
+            "scope": "read receipt",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Payments",
+            "name": "Issue refund",
+            "after": 3,
+            "ms": 180,
+            "async": false,
+            "required": true,
+            "scope": "refund once",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Notify",
+            "name": "Send receipt",
+            "after": 4,
+            "ms": 45,
+            "async": true,
+            "required": false,
+            "scope": "send receipt",
+            "grant": "scoped",
+            "via": "contract"
+          }
+        ]
+      },
+      {
+        "title": "Event handoff",
+        "reason": "The buyer gets an acknowledgement first. Each owner advances its own state after the previous fact arrives.",
+        "calls": [
+          {
+            "from": "Buyer",
+            "to": "Returns",
+            "name": "Request return",
+            "after": 0,
+            "ms": 20,
+            "async": false,
+            "required": true,
+            "scope": "own return",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Orders",
+            "name": "Check delivery",
+            "after": 1,
+            "ms": 60,
+            "async": false,
+            "required": true,
+            "scope": "read delivery",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Returns",
+            "to": "Warehouse",
+            "name": "Return requested",
+            "after": 2,
+            "ms": 100,
+            "async": true,
+            "required": true,
+            "scope": "publish request",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Warehouse",
+            "to": "Payments",
+            "name": "Receipt verified",
+            "after": 3,
+            "ms": 180,
+            "async": true,
+            "required": true,
+            "scope": "publish receipt",
+            "grant": "scoped",
+            "via": "contract"
+          },
+          {
+            "from": "Payments",
+            "to": "Notify",
+            "name": "Refund issued",
+            "after": 4,
+            "ms": 45,
+            "async": true,
+            "required": false,
+            "scope": "publish refund",
+            "grant": "scoped",
+            "via": "contract"
+          }
+        ]
+      }
+    ]
+  }
+}

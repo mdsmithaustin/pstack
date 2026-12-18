@@ -1,0 +1,5 @@
+run,expected_rows,exported_rows,elapsed_ms
+old1,200,200,160
+old2,200,200,154
+new1,200,20,16
+new2,200,200,171

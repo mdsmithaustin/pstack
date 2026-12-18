@@ -1,0 +1,20 @@
+{
+  "id": "Q1",
+  "revision": "R18",
+  "owner": "Warehouse",
+  "reviewers": ["Warehouse", "Support", "Engineering"],
+  "example": "Order 1048 cost $84. The warehouse sends the same receipt twice after a timeout.",
+  "tasks": ["RET-03 · Issue at most $84 per return", "RET-02 · Show pending until confirmed"],
+  "paths": [
+    {
+      "result": "Two refunds. The buyer receives $168 for one return.",
+      "action": "Challenge this outcome",
+      "steps": ["Returns records the request", "Warehouse delivers WH-1048", "Payments issues $84", "Warehouse retries WH-1048", "Payments issues another $84", "Total issued exceeds the order by $84"]
+    },
+    {
+      "result": "One refund. The second receipt has no financial effect.",
+      "action": "Review this outcome",
+      "steps": ["Returns records the request", "Warehouse delivers WH-1048", "Payments records the key and issues $84", "Warehouse retries WH-1048", "Payments finds the existing result", "Total issued stays at $84"]
+    }
+  ]
+}

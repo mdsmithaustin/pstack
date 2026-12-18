@@ -1,11 +1,14 @@
 ---
 name: ketchup-video
 description: "Catch the user up as the ketchup skill does, with a short subtitled video of slides for what happened and the waiting calls as text under it. Use for /ketchup-video."
+disable-model-invocation: true
 ---
+
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
 # Ketchup video
 
-Call the Skill tool with `ketchup`. Show what happened in a short subtitled video instead of its summary and visuals. The catch-up window starts at the last message the user wrote before `/ketchup-video`, not before any earlier `/ketchup`. Writing and rendering the video, outside the repo, is the one exception to ketchup's read-only rule. The reply is ketchup's opening sentence, the embedded video, one line naming any work left that you can do yourself, and the action items. When the video shows a call's options, call each option by the name the video gives it. If the render fails, say so in one line and give only the calls.
+Follow $ketchup, but show what happened in a short subtitled video instead of its summary and visuals. Its window starts at the last message the user wrote before they invoked this skill, not before any earlier use of ketchup. Writing and rendering the video, outside the repo, is the one exception to ketchup's read-only rule. The reply is ketchup's opening sentence, the embedded video, one line naming any work left that you can do yourself, and the action items. When the video shows a call's options, call each option by the name the video gives it. If the render fails, say so in one line and give only the calls.
 
 ## Slides
 

@@ -1,77 +1,42 @@
 import hashlib
-import importlib.util
 import json
 import re
 import subprocess
-import sys
-import tempfile
 import unittest
 from pathlib import Path
+
+from live import gated_skills
 
 ROOT = Path(__file__).resolve().parents[2]
 GUIDE = ROOT / "docs" / "guide"
 SKILLS = ROOT / "skills"
 POTETO = SKILLS / "poteto-mode" / "SKILL.md"
 PLAYBOOKS = SKILLS / "poteto-mode" / "playbooks"
-MORE_PLAYBOOKS = SKILLS / "poteto-mode" / "references" / "playbooks.md"
-PRINCIPLES = SKILLS / "poteto-mode" / "references" / "principles.md"
-
-_spec = importlib.util.spec_from_file_location("skill_listing", SKILLS / "setup-pstack" / "scripts" / "skill-listing.py")
-skill_listing = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(skill_listing)
-
-PLAYBOOK_FILES = [
-    "authoring-a-skill",
-    "autonomous-run",
-    "autopilot-full",
-    "autopilot-stack",
-    "babysit",
-    "bug-fix",
-    "code-review",
-    "eval",
-    "feature",
-    "hillclimb",
-    "investigation",
-    "multi-phase-plan",
-    "opening-a-pr",
-    "pause-safely",
-    "perf-issue",
-    "prototype",
-    "refactoring",
-    "research",
-    "runtime-forensics",
-    "session-pickup",
-    "shipping",
-    "trace-forensics",
-    "visual-parity",
-    "worktree-cleanup",
-]
-
 PRINCIPLE_RULES = {
-    "principle-laziness-protocol": "Bias toward deletion and the smallest change that solves the problem.",
-    "principle-explain-the-number": "Find what limits it, and rule out that it measured something other than the work you think.",
-    "principle-foundational-thinking": "choosing core types and data structures",
-    "principle-redesign-from-first-principles": "foundational assumption from the start",
-    "principle-attack-the-premise": "test it directly",
-    "principle-subtract-before-you-add": "then build on the simpler base",
-    "principle-minimize-reader-load": "collapse one-caller wrappers",
+    "principle-laziness-protocol": "removes demonstrated complexity, even if the diff grows",
+    "principle-explain-the-number": "rule out each one with evidence",
+    "principle-foundational-thinking": "choose structures that match the dominant paths",
+    "principle-redesign-from-first-principles": "Redesign as if the requirement had been a foundational assumption from the start",
+    "principle-attack-the-premise": "Find an observation that would come out differently if the premise were false",
+    "principle-subtract-before-you-add": "Sequence removal before construction",
+    "principle-minimize-reader-load": "Collapse layers that only forward",
     "principle-outcome-oriented-execution": "Converge on the target architecture",
-    "principle-experience-first": "Choose user delight over implementation convenience",
-    "principle-exhaust-the-design-space": "Build 2-3 competing prototypes",
-    "principle-build-the-lever": "The tool is the artifact a reviewer can rerun.",
+    "principle-experience-first": "When implementation convenience conflicts with user delight, choose delight.",
+    "principle-exhaust-the-design-space": "build 2-3 competing prototypes or sketches",
+    "principle-build-the-lever": "prove it by rerunning it on that unit",
     "principle-model-the-domain": "Encode the real domain in a data structure instead of scattering it across conditionals.",
-    "principle-boundary-discipline": "trust internal types",
-    "principle-type-system-discipline": "Make illegal states unrepresentable",
-    "principle-make-operations-idempotent": "Converge to the same end state",
-    "principle-migrate-callers-then-delete-legacy-apis": "delete the old API in the same wave",
-    "principle-separate-before-serializing-shared-state": "Eliminate the sharing first",
-    "principle-prove-it-works": "Verify against the real artifact",
-    "principle-fix-root-causes": "Trace each symptom back to the first place the system went wrong",
-    "principle-sequence-verifiable-units": "check each before the next",
-    "principle-test-behavior-not-implementation": "Assert what the code's users can observe",
-    "principle-guard-the-context-window": "Route bulk to subagents",
-    "principle-never-block-on-the-human": "Proceed, then present.",
-    "principle-encode-lessons-in-structure": "Encode the rule as a lint, metadata flag, runtime check, or script",
+    "principle-boundary-discipline": "Validate, narrow types, and handle errors where data crosses a system boundary",
+    "principle-type-system-discipline": "Make the compiler reject impossible states, mismatched primitives, and unhandled variants",
+    "principle-make-operations-idempotent": "however many times it runs and wherever the previous run stopped",
+    "principle-migrate-callers-then-delete-legacy-apis": "remove the old API in the same refactor wave",
+    "principle-separate-before-serializing-shared-state": "Default to giving each actor its own file, key, branch, or state directory",
+    "principle-prove-it-works": "Verify every output by checking the real thing directly",
+    "principle-fix-root-causes": "the first place the system did something it should not do",
+    "principle-sequence-verifiable-units": "do not advance until the current one is green",
+    "principle-test-behavior-not-implementation": "Keep a test that catches the first edit and survives the second",
+    "principle-guard-the-context-window": "Route verbose outputs, screenshots, and large documents to subagents",
+    "principle-never-block-on-the-human": "Make reasonable decisions, proceed, and let the human course-correct after the fact",
+    "principle-encode-lessons-in-structure": "Encode recurring fixes in mechanisms (tools, code, metadata, automation)",
 }
 
 GUIDE_SLASH_SKILLS = {
@@ -79,11 +44,11 @@ GUIDE_SLASH_SKILLS = {
     "poteto-tdd", "deslop", "unslop", "no-comments", "blast-radius", "create-verification-skill",
     "maintain-verification-skill", "documentation-impact", "show-me-your-work", "figure-it-out",
     "automate-me", "reflect", "technical-writing", "bro", "setup-pstack", "poteto-mode",
-    "poteto-help", "typescript-best-practices", "benchmark-checklist", "correct", "make-bot-ui",
+    "poteto-help", "typescript-best-practices", "benchmark-checklist", "correct",
     "ketchup", "ketchup-video", "in-your-own-words", "sharpen", "reframe", "create-formal-verification-skill",
     "maintain-formal-verification-skill", "statechart",
 }
-GUIDE_LINKED_SKILLS = GUIDE_SLASH_SKILLS | set(PRINCIPLE_RULES) | {"pr-recap", "pstack-harness"}
+GUIDE_LINKED_SKILLS = GUIDE_SLASH_SKILLS | set(PRINCIPLE_RULES) | {"pr-recap", "anyharness"}
 GUIDE_SLASH_NON_SKILLS = {"loop": "loop-is-harness-facility-not-pstack"}
 
 ROUTER_ROUTES = {
@@ -114,8 +79,8 @@ def section(text, heading, next_level="## "):
 
 
 def poteto_playbook_bullets():
-    body = section(read(POTETO), "\n## Playbooks\n") + "\n" + read(MORE_PLAYBOOKS)
-    return re.findall(r"^- \*\*(.+?)\.\*\* .*?`playbooks/([a-z-]+)\.md`", body, flags=re.M)
+    body = section(read(POTETO), "\n## Playbooks\n")
+    return re.findall(r"\[[^\]]+\]\(playbooks/([a-z-]+)\.md\)", body)
 
 
 def guide_text():
@@ -147,12 +112,14 @@ def first_mermaid_block(path):
 class TestStaticPromises(unittest.TestCase):
     def test_twenty_five_playbooks(self):
         bullets = poteto_playbook_bullets()
-        self.assertEqual(sorted(f for _, f in bullets), PLAYBOOK_FILES)
+        self.assertEqual(len(bullets), 24)
+        self.assertIn("Opening a PR", read(POTETO))
         on_disk = sorted(p.stem for p in PLAYBOOKS.glob("*.md"))
-        self.assertEqual(on_disk, PLAYBOOK_FILES)
+        self.assertEqual(sorted([*bullets, "opening-a-pr"]), on_disk)
         self.assertEqual(len(list(PLAYBOOKS.iterdir())), len(on_disk))
         for doc in (ROOT / "README.md", GUIDE / "02-poteto-mode.md"):
-            self.assertEqual(stated_playbook_counts(read(doc)), {len(on_disk)}, doc.name)
+            with self.subTest(doc=doc.name):
+                self.assertEqual(stated_playbook_counts(read(doc)), {len(on_disk)})
 
     def test_a_stated_playbook_count_reads_digits_and_words(self):
         self.assertEqual(stated_playbook_counts("it comes with twenty-five playbooks, not 24 playbooks"), {25, 24})
@@ -163,32 +130,29 @@ class TestStaticPromises(unittest.TestCase):
         stated = {int(n) for n in re.findall(r"(?:ships|The) (\d+) (?:principles|names)", guide_text())}
         self.assertEqual(stated, {len(on_disk)})
         self.assertEqual(on_disk, sorted(PRINCIPLE_RULES))
-        self.assertIn("[principles](references/principles.md)", section(read(POTETO), "\n## Principles\n"))
-        index = read(PRINCIPLES)
-        listed = sorted(set(re.findall(r"\(\*\*(principle-[a-z-]+)\*\*\)", index)))
+        listed = sorted(set(re.findall(r"\$(principle-[a-z-]+)", section(read(POTETO), "\n## Principles\n"))))
         self.assertEqual(listed, on_disk)
 
-    def test_claude_listing_follows_codex_policy(self):
+    def test_claude_flags_follow_codex_policy(self):
         policy_off = {p.parents[1].name for p in SKILLS.glob("*/agents/openai.yaml")
                       if re.search(r"^\s+allow_implicit_invocation:\s*false\s*$", read(p), re.M)}
-        flagged = {p.parent.name for p in SKILLS.glob("*/SKILL.md")
-                   if re.search(r"^disable-model-invocation:", read(p).split("\n---", 1)[0], re.M)}
-        with tempfile.TemporaryDirectory() as home:
-            settings = Path(home) / "settings.json"
-            done = subprocess.run([sys.executable, str(SKILLS / "setup-pstack/scripts/skill-listing.py"), "install",
-                                   "--settings", str(settings), "--skills-root", str(SKILLS)], capture_output=True, text=True)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            overrides = json.loads(settings.read_text())["skillOverrides"]
-        self.assertEqual({name for name, value in overrides.items() if value == "name-only"}, policy_off)
         self.assertGreater(len(policy_off), 0)
-        self.assertEqual(flagged, set())
+        flagged = {p.parent.name for p in SKILLS.glob("*/SKILL.md")
+                   if "disable-model-invocation: true" in read(p).split("\n---", 1)[0].splitlines()}
+        self.assertEqual(flagged, policy_off)
+        self.assertEqual(set(gated_skills(SKILLS)), policy_off)
 
     def test_poteto_help_lists_every_ungated_skill(self):
         row = next(line for line in read(SKILLS / "poteto-help" / "SKILL.md").splitlines()
                    if line.startswith("| A skill didn't load on its own |"))
-        listed = set(re.findall(r"`/([a-z0-9-]+)`", row.split(" load from the user's words")[0]))
-        ungated = set(skill_listing.skill_dirs(SKILLS)) - set(skill_listing.managed_skills(SKILLS))
-        self.assertEqual(listed, ungated - {"pstack-harness"})
+        listed = re.findall(r"`/([a-z0-9-]+)`", row.split("|")[2])
+        ungated = {p.parent.name for p in SKILLS.glob("*/SKILL.md")} - set(gated_skills(SKILLS))
+        self.assertCountEqual(listed, ungated)
+
+    def test_help_names_the_shipped_models_file(self):
+        help_text = read(SKILLS / "poteto-help" / "SKILL.md")
+        example, = (SKILLS / "anyharness" / "examples").glob("*-models.md")
+        self.assertEqual(set(re.findall(r"[\w-]+-models\.md", help_text)), {example.name})
 
     def test_principle_leaf_summaries_match(self):
         page = read(GUIDE / "08-principles.md")
@@ -197,7 +161,14 @@ class TestStaticPromises(unittest.TestCase):
         for name, rule in PRINCIPLE_RULES.items():
             leaf = SKILLS / name / "SKILL.md"
             self.assertTrue(leaf.is_file(), name)
-            self.assertIn(rule, normalize(read(leaf)), name)
+            body = read(leaf).partition("\n---\n")[2]
+            self.assertIn(rule, normalize(body), name)
+
+    def test_context_guard_applies_before_bulk_enters_the_thread(self):
+        trigger = "Before large reads, long outputs or delegation, and as context fills,"
+        self.assertIn(f"{trigger} $principle-guard-the-context-window", read(POTETO))
+        guard = read(SKILLS / "principle-guard-the-context-window" / "SKILL.md")
+        self.assertIn(trigger, guard.partition("\n---\n")[2])
 
     def test_principle_promise_owners_are_the_pinned_leaves(self):
         pid = "principle-leaf-summaries-match"
@@ -228,34 +199,37 @@ class TestStaticPromises(unittest.TestCase):
         self.assertIn("(../../skills/poteto-mode/playbooks/)", text)
         self.assertTrue(PLAYBOOKS.is_dir())
         linked = sorted(set(re.findall(r"skills/poteto-mode/playbooks/([a-z-]+)\.md", text)))
-        self.assertEqual(linked, PLAYBOOK_FILES)
-        for name in linked:
-            self.assertTrue((PLAYBOOKS / f"{name}.md").is_file(), name)
+        shipped = sorted(p.stem for p in PLAYBOOKS.glob("*.md"))
+        owners = json.loads(read(ROOT / "evals/promises/ledger.json"))["promises"]["playbook-directory-complete"]["owners"]
+        self.assertEqual(sorted(owners), [f"skills/poteto-mode/playbooks/{name}.md" for name in shipped])
+        self.assertEqual(linked, shipped)
 
     def test_guide_named_skills_exist(self):
         text = guide_text()
         slashed = set(re.findall(r"`/([a-z][a-z0-9-]*)`", text))
         self.assertEqual(slashed - set(GUIDE_SLASH_NON_SKILLS), GUIDE_SLASH_SKILLS)
         linked = set(re.findall(r"\.\./\.\./skills/([a-z0-9-]+)/SKILL\.md", text))
-        self.assertEqual(linked, GUIDE_LINKED_SKILLS)
         for name in GUIDE_LINKED_SKILLS:
             self.assertTrue((SKILLS / name / "SKILL.md").is_file(), name)
         for name in GUIDE_SLASH_NON_SKILLS:
             self.assertFalse((SKILLS / name).exists(), name)
+        self.assertEqual(linked, GUIDE_LINKED_SKILLS)
 
     def test_router_diagram_routes_match_selector(self):
         block = first_mermaid_block(GUIDE / "02-poteto-mode.md")
         routes = dict(re.findall(r"D -->\|([^|]+)\| [A-Z]+\[([^\]]+)\]", block))
         self.assertEqual(routes, ROUTER_ROUTES)
-        self.assertIn("B --> C[Read the Principles section]", block)
+        self.assertIn("B --> D{Match the task}", block)
+        self.assertIn("B -.-> C[Load principles when they apply]", block)
         skill = read(POTETO)
-        self.assertIn("The Principles section below grounds every trigger.", skill)
-        selector = {name for name, _ in poteto_playbook_bullets()}
+        self.assertIn("then match the task to a playbook or figure-it-out", skill)
+        self.assertIn("Load each principle's skill when its condition is, or becomes, true.", skill)
+        selector = set(poteto_playbook_bullets())
         for target in ROUTER_ROUTES.values():
             if target == "figure-it-out":
-                self.assertIn("Call the Skill tool with `figure-it-out` whenever no bundled playbook fits.", skill)
+                self.assertIn("When no bundled playbook fits, use $figure-it-out.", skill)
             else:
-                self.assertIn(target, selector)
+                self.assertIn(target.lower().replace(" ", "-"), selector)
 
     def test_every_overlay_applies_at_its_case_skills(self):
         for case_file in sorted((ROOT / "evals" / "promises" / "cases").glob("*/case.json")):
@@ -300,18 +274,18 @@ class TestStaticPromises(unittest.TestCase):
 
     def test_loop_is_harness_facility_not_pstack(self):
         self.assertFalse((SKILLS / "loop").exists())
-        self.assertIn("not a pstack skill", read(PLAYBOOKS / "autonomous-run.md"))
+        self.assertIn("Pick the wake mechanism, which is a %loop.", read(PLAYBOOKS / "autonomous-run.md"))
+        self.assertIn("`%loop` is a prompt", read(SKILLS / "anyharness/references/harness-adapter.md"))
 
     def test_research_playbook_bundled(self):
         self.assertFalse((SKILLS / "research").exists())
         self.assertTrue((PLAYBOOKS / "research.md").is_file())
-        self.assertIn("`playbooks/research.md`", read(MORE_PLAYBOOKS))
-        self.assertIn("[more playbooks](references/playbooks.md)", read(POTETO))
+        self.assertIn("[research](playbooks/research.md)", read(POTETO))
 
     def test_comment_sicko_keep_list(self):
         agent = read(ROOT / "agents" / "comment-sicko.md")
         body = agent.split("---\n", 2)[2]
-        roles = json.loads(read(SKILLS / "pstack-harness" / "references" / "subagents" / "roles.json"))
+        roles = json.loads(read(SKILLS / "poteto-mode" / "references" / "subagents" / "roles.json"))
         role = next(r for r in roles["roles"] if r["id"] == "comment-sicko")
         self.assertEqual(role["body"], body)
         self.assertEqual(role["source_sha256"], hashlib.sha256(agent.encode("utf-8")).hexdigest())
