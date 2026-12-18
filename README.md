@@ -10,23 +10,7 @@ Start with an idea, an issue or a spec you already have. You decide how much to 
 
 [Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply.
 
-```mermaid
-flowchart TD
-    accTitle: How Poteto Mode takes a task from human intent to an authorized endpoint
-    accDescr: You decide what matters and what to authorize within project rules and permissions. Principles guide Poteto Mode and decisions throughout the playbook. Skills and agents do the work. Uncertainty sends the work back to the playbook. Once the outcome is established, work stops at the authorized endpoint. Learning informs the next task.
-    A[Human intent] --> B[Alignment]
-    A --> G[Constraints and authority]
-    P[Principles] --> D[Playbook]
-    B --> C[Poteto Mode]
-    P --> C
-    G --> C
-    C --> D
-    D --> E[Specialist skills and agents]
-    E --> F[Evidence and verification]
-    F -->|Uncertainty remains| D
-    F -->|Outcome established| H[Authorized endpoint]
-    H -->|New learning| A
-```
+![Human intent shapes alignment, constraints and authority. Principles guide Poteto Mode and the playbook. Skills and agents do the work. Verification sends unresolved questions back to the playbook. Once the outcome is established, work stops at the authorized endpoint. New learning informs the next task.](./docs/guide/images/trust-loop.svg)
 
 **[Principles](./docs/guide/08-principles.md) express taste.** Mode asks the agent to apply them as relevant choices arise throughout a playbook. When two solutions both work, the difference can come down to craft, attention to detail and care for how someone feels using the result. Sometimes that means knowing what to leave out.
 

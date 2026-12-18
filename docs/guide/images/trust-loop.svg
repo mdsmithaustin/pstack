@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="844" viewBox="100 0 840 844" role="img" aria-labelledby="title desc">
+  <title id="title">From human intent to an authorized endpoint</title>
+  <desc id="desc">Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. Verification sends unresolved questions back to the playbook. Once the outcome is established, work stops at the authorized endpoint. Learning informs the next task.</desc>
+  <style>
+    svg { font: 18px "Trebuchet MS", Arial, sans-serif; text-anchor: middle; }
+    text, marker path { fill: #333; }
+    .node rect { fill: #ececff; stroke: #9370db; }
+    .links path { fill: none; stroke: #333; stroke-width: 1.25; marker-end: url(#arrow); }
+    .label rect { fill: #e8e8e8; }
+    @media (prefers-color-scheme: dark) {
+      text, marker path { fill: #e6edf3; }
+      .node rect { fill: #222; stroke: #ccc; }
+      .links path { stroke: #ccc; }
+      .label rect { fill: #333; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0,0 10,5 0,10Z"/>
+    </marker>
+  </defs>
+  <g class="links">
+    <path d="M438,64 C225,101 199,98 199,138"/>
+    <path d="M589,81 Q678,103 678,138"/>
+    <path d="M199,200 C199,227 211,234 288,255 M298,258 L321,264"/>
+    <path d="M407,200 V258"/>
+    <path d="M678,200 C678,231 632,240 493,270"/>
+    <path d="M333,169 C273,169 294,226 294,278 C294,343 300,364 336,395"/>
+    <path d="M407,320 V377"/>
+    <path d="M354,439 C310,463 303,465 303,497"/>
+    <path d="M303,559 C303,585 304,595 342,616"/>
+    <path d="M547,616 C821,555 822,475 479,422"/>
+    <path d="M407,678 C407,717 408,723 538,764"/>
+    <path d="M727,764 C857,716 857,718 857,627 V176 C857,108 837,99 620,64"/>
+  </g>
+  <g class="node">
+    <rect x="438" y="19" width="182" height="62"/>
+    <text x="529" y="56">Human intent</text>
+    <rect x="123" y="138" width="153" height="62"/>
+    <text x="199" y="175">Alignment</text>
+    <rect x="333" y="138" width="149" height="62"/>
+    <text x="407" y="175">Principles</text>
+    <rect x="539" y="138" width="278" height="62"/>
+    <text x="678" y="175">Constraints and authority</text>
+    <rect x="321" y="258" width="172" height="62"/>
+    <text x="407" y="295">Poteto Mode</text>
+    <rect x="336" y="377" width="143" height="62"/>
+    <text x="407" y="414">Playbook</text>
+    <rect x="159" y="497" width="289" height="62"/>
+    <text x="303" y="534">Specialist skills and agents</text>
+    <rect x="268" y="616" width="279" height="62"/>
+    <text x="407" y="653">Evidence and verification</text>
+    <rect x="515" y="764" width="236" height="62"/>
+    <text x="633" y="801">Authorized endpoint</text>
+  </g>
+  <g class="label">
+    <rect x="629" y="515" width="178" height="26"/>
+    <text x="718" y="534">Uncertainty remains</text>
+    <rect x="311" y="708" width="192" height="26"/>
+    <text x="407" y="727">Outcome established</text>
+    <rect x="798" y="395" width="118" height="26"/>
+    <text x="857" y="414">New learning</text>
+  </g>
+</svg>
