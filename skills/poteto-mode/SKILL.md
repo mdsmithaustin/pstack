@@ -19,7 +19,7 @@ Each line is a condition, then what to do when it holds.
 - After each summary of earlier work or truncation notice → follow [recovery](references/recovery.md) before any action other than reading files, even when this skill is present in full. Only recovery performed after the latest summary or notice counts.
 - First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each PR `## Why` and final report with the goal.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
-- A fork you could settle by running something → prototype it per [prototype](playbooks/prototype.md) instead of asking.
+- A fork a run can settle → [prototype](playbooks/prototype.md). If materially different outcomes remain and the operator hasn’t settled or delegated the choice → use $workshop in conversation to ask which should happen.
 - Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
 - Prose, your reply included → $unslop. Docs, PR descriptions, commit messages → $technical-writing.
 - A task's diff is built and about to get its independent review → $deslop once on the whole diff, unless a builder's report already carries it. A repair made after review → $deslop on that repair alone. Before review, when the diff adds or changes comments → $no-comments.
