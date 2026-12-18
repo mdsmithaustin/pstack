@@ -153,6 +153,13 @@ default: other@high""")
             trial.unpack(archive, self.root)
         with patch.object(trial, "runtime", return_value=self.root), patch.object(trial.subprocess, "run") as run:
             binary = self.root / "no-mistakes"
-            binary.touch()
+            binary.touch(mode=0o600)
+            with self.assertRaisesRegex(ValueError, "cache"):
+                trial.prepare()
+            binary.chmod(0o700)
             self.assertEqual(trial.prepare(), binary)
+            binary.unlink()
+            binary.symlink_to(archive)
+            with self.assertRaisesRegex(ValueError, "cache"):
+                trial.prepare()
             run.assert_not_called()

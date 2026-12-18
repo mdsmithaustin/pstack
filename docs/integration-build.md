@@ -69,15 +69,17 @@ Read `status` and `reason`. Check `warnings` and `unchecked` when present. A non
 | `conflict` | Check the remote, home and hooks. Do not switch binaries, remove a remote or bypass the gate. |
 | `host` or `outer-run` | Return control to the host or the active validation run. |
 
+Outside a checkout, use `build-status` instead of `readiness` to inspect the pinned revision, build key and cache. Rerunning setup checks the installed suite’s pins. It never switches gates automatically. [Wrapper offers](../skills/poteto-mode/references/wrapper-offers.md) explain how to decline once across linked worktrees or restore prompts. An explicit setup request still works.
+
 Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
 
 For a model preview append `--harness codex --builder feature` for a Codex Feature task. Use the actual launching environment and builder role. Supply `--provider` for an ambiguous session and `--parent model@effort` for inheritance. Read `models.reviewer`, `models.builder` and `models.prose` for the planned model selections. Each role needs one Claude, Codex or Grok provider selection with explicit supported effort. A valid Anyharness choice can exceed these limits. Read `models.issue` even after exit zero. The preview leaves upstream settings unchanged. It cannot prove model access or independent sessions.
 
 ## Manage a private gate
 
-Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. Full setup defaults to skipping the gate. Installation and inspection never enroll a repository. Choose a trusted suite revision before building. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
+Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. Full setup checks readiness and offers changes only when applicable. Installation and inspection never enroll a repository. Choose a trusted suite revision before building. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-Leave a working upstream installation in place. To try a private gate alongside it, use a separate clone with a different branch. Never run two gates against the same branch. An existing registration, a conflicting home or ambiguous remote settings must be resolved before activation. Setup never runs upstream eject.
+Leave a working upstream installation in place. To try a private gate alongside it, use a worktree of a separate clone with a different branch. Linked worktrees of the original clone can preview models but share the original gate. Never run two gates against the same branch. An existing registration, a conflicting home or ambiguous remote settings must be resolved before activation. Setup never runs upstream eject.
 
 ### Prepare and activate
 

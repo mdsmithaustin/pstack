@@ -61,6 +61,62 @@ class Readiness(unittest.TestCase):
         self.assertFalse((self.home / ".no-mistakes").exists())
         self.assertFalse(self.marker.exists())
 
+    def test_host_cache_and_global_decline_outside_git(self):
+        self.repo = self.home
+        result = self.call("build-status")
+        self.assertEqual(result["offer"], "prepare")
+        build = result["private_build"]
+        self.assertFalse(build["cached"])
+        self.assertFalse((self.home / "cache").exists())
+        self.git("config", "--global", "pstack.noMistakesOffer", "false")
+        self.assertIsNone(self.call("build-status")["offer"])
+        self.git("config", "--global", "--unset", "pstack.noMistakesOffer")
+        self.assertEqual(self.call("build-status")["offer"], "prepare")
+        binary = self.home / "cache/pstack/no-mistakes" / build["key"] / "no-mistakes"
+        binary.parent.mkdir(parents=True)
+        binary.symlink_to(self.stock)
+        self.assertFalse(self.call("build-status")["private_build"]["cached"])
+        binary.unlink()
+        binary.touch(mode=0o700)
+        ready = self.call("build-status")
+        self.assertTrue(ready["private_build"]["cached"])
+        self.assertIsNone(ready["offer"])
+        self.assertFalse(self.marker.exists())
+
+    def test_decline_shared_across_worktrees_without_changing_registration(self):
+        gate = self.gate()
+        self.assertEqual(self.call("readiness")["offer"], "separate-worktree")
+        self.git("config", "--local", "pstack.noMistakesOffer", "false")
+        linked = self.home / "linked"
+        self.git("worktree", "add", "-qb", "feature", str(linked))
+        self.repo = linked
+        result = self.call("readiness")
+        self.assertEqual(result["status"], "upstream")
+        self.assertIsNone(result["offer"])
+        self.assertEqual(self.git("remote", "get-url", "no-mistakes"), str(gate))
+        self.call("activate", code=2)
+        binary = self.home / "cache/pstack/no-mistakes" / result["private_build"]["key"] / "no-mistakes"
+        binary.parent.mkdir(parents=True)
+        binary.touch(mode=0o700)
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.git("config", "--local", "--unset", "pstack.noMistakesOffer")
+        self.assertEqual(self.call("readiness")["offer"], "separate-worktree")
+        self.assertFalse(self.marker.exists())
+
+    def test_offers_never_override_a_hold(self):
+        self.assertEqual(self.call("readiness")["offer"], "activate")
+        self.git("config", "--global", "pstack.noMistakesOffer", "false")
+        result = self.call("readiness", "--brief-gated")
+        self.assertIsNone(result["offer"])
+        self.assertEqual(result["status"], "required")
+        self.call("plan", "--brief-gated", code=2)
+        self.git("config", "--global", "--unset", "pstack.noMistakesOffer")
+        self.gate()
+        self.stock.unlink()
+        self.stock.symlink_to(self.repo / "fake")
+        (self.repo / "fake").touch(mode=0o700)
+        self.assertIsNone(self.call("readiness")["offer"])
+
     def test_tracked_policy_missing_gate_and_branch_drift(self):
         path = self.repo / ".no-mistakes.yaml"
         path.write_text("auto_fix:\n  review: 3\n")
@@ -113,6 +169,7 @@ class Readiness(unittest.TestCase):
         for key, route in (("NO_MISTAKES_GATE", "outer-run"), ("SANDBOX_NAME", "host")):
             self.env[key] = "1"
             self.assertEqual(self.call("readiness")["status"], route)
+            self.assertIsNone(self.call("build-status")["offer"])
             self.assertEqual(self.call("plan", "--harness", "codex", "--builder", "feature",
                                        "--accept", "abc")["route"], route)
             del self.env[key]

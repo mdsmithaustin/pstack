@@ -119,6 +119,18 @@ db.commit()
         self.assertTrue(second.is_dir() and owned.is_dir())
         self.assertEqual(before, self.config.read_bytes())
 
+    def test_offer_tracks_patched_build_and_honors_decline(self):
+        first = self.change("activate")
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.next_build()
+        changed = self.call("readiness")
+        self.assertEqual(changed["offer"], "upgrade")
+        self.assertEqual(changed["generation"], first["generation"])
+        self.git("config", "--local", "pstack.noMistakesOffer", "false")
+        self.next_build()
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.assertEqual(self.call("upgrade")["status"], "preview")
+
     def test_preserve_foreign_remote_and_global_home(self):
         upstream = self.root / ".no-mistakes/repos/stock.git"
         self.git("init", "--bare", "-q", str(upstream))
