@@ -273,7 +273,7 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
       ),
     ]),
     ...(m.sources || []).map(({ prompt, reference: ref, passage }) =>
-      '### ' + prompt + ' · ' + ref.label + ' · ' + ref.revision +
+      '### ' + prompt + (prompt === ref.label ? '' : ' · ' + ref.label) + ' · ' + revisionLabel(ref.revision) +
       (ref.url ? ' <' + ref.url + '>' : '') + (passage ? '\n\n' + passage : '') + evidence(ref.snapshot)),
     ...(m.questions.length ? ['## Interview'] : []),
     ...m.questions.map(

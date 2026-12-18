@@ -63,6 +63,7 @@ export function editor(dir) {
             res.set("Cache-Control","no-store");
             return res.json(await exchange(dir,req.body));
           }
+          if(req.body?.action==="frame" && (!req.headers.origin || !req.is("application/json") || allowAnyHostname))return res.sendStatus(403);
           const {run}=await import("../../session.mjs");
           // Wake the local long poll so the edit need not wait five seconds for its lock.
           events.emit("feedback",req.params.key);

@@ -56,7 +56,7 @@ function parse(text) {
   })
   return protectedContent ? null : doc
 }
-export function Writer({ value, change, quote, locked, api }) {
+export function Writer({ value, change, mark, locked, api }) {
   const host = useRef(),
     editor = useRef(),
     latest = useRef(),
@@ -99,7 +99,7 @@ export function Writer({ value, change, quote, locked, api }) {
           latest.current.change(text)
         }
         const { from, to } = view.state.selection
-        quote.current = view.state.doc.textBetween(from, to, ' ').slice(0, 800)
+        mark(view.state.doc.textBetween(from, to, ' ').slice(0, 800))
       },
     })
     editor.current = view
@@ -119,7 +119,7 @@ export function Writer({ value, change, quote, locked, api }) {
         return
       }
       view.updateState(EditorState.create({ doc, plugins: plugins() }))
-      quote.current = ''
+      mark('')
     }
   }, [value, locked])
   api.current = {
@@ -177,7 +177,7 @@ export function Writer({ value, change, quote, locked, api }) {
           onClick={() => {
             show(false)
             toggle(!raw)
-            quote.current = ''
+            mark('')
           }}
         >
           {raw ? 'Formatted' : 'Markdown'}
@@ -211,7 +211,7 @@ export function Writer({ value, change, quote, locked, api }) {
           value={value}
           onChange={(e) => change(e.target.value)}
           onSelect={(e) => {
-            quote.current = value.slice(e.target.selectionStart, e.target.selectionEnd).slice(0, 800)
+            mark(value.slice(e.target.selectionStart, e.target.selectionEnd).slice(0, 800))
           }}
         />
       ) : (

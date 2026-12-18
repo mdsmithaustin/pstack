@@ -1,0 +1,41 @@
+* { box-sizing: border-box }
+body { margin: 0; background: #f6f6ef; color: #113c32; font: 16px/1.5 -apple-system, BlinkMacSystemFont, Arial, sans-serif }
+header, footer, main, nav { display: flex; align-items: center; gap: 14px }
+header, footer { justify-content: space-between; padding: 15px 3.5vw }
+header { border-bottom: 1px solid #ced7cd }
+header b { font-size: 20px; letter-spacing: -.6px }
+main { padding: 3vh 3.5vw; min-height: calc(100dvh - 150px); gap: 3vw }
+aside { flex: 0 0 clamp(275px, 23vw, 370px); max-height: 76vh; overflow: auto; overflow-wrap: anywhere }
+h1 { font: 600 clamp(30px, 3vw, 54px)/1.05 Georgia, serif; letter-spacing: -.04em; margin: 20px 0 }
+p { color: #38584f; font-size: clamp(16px, 1.25vw, 21px); margin-bottom: 24px; white-space: pre-wrap }
+small { font: 600 12px ui-monospace, monospace; letter-spacing: .09em; text-transform: uppercase }
+button { cursor: pointer; border: 1px solid #b1bfb5; border-radius: 10px; color: inherit; font: inherit; font-size: 15px; font-weight: 600; padding: 13px 17px; background: transparent }
+#next, #close { background: #133f36; color: #e3fc89; border-color: #133f36 }
+#links button { text-align: left; margin-bottom: 12px }
+button:disabled { opacity: .4; cursor: default }
+section { min-width: 0; flex: 1; display: grid; place-items: center }
+article { width: 100%; max-height: 73vh; overflow: auto; padding: 5vw; border-radius: 12px; background: white; font-size: clamp(17px, 1.4vw, 26px); white-space: pre-wrap; overflow-wrap: anywhere }
+article div { border-top: 1px solid #ced7cd; padding-top: 12px; margin-top: 12px; font-weight: 600 }
+figure { margin: 0; position: relative; max-width: 100% }
+img { display: block; max-width: 100%; max-height: 73vh; border-radius: 8px; box-shadow: 0 12px 32px #113c321c; cursor: zoom-in }
+#hit { position: absolute; padding: 0; border: 2px solid #e3fc89; box-shadow: 0 0 0 4px #133f3633 }
+#hit:hover { background: #ffffff24 }
+footer { border-top: 1px solid #ced7cd; font-size: 14px }
+#steps { gap: 5px; overflow: auto; max-width: 100% }
+#steps button { padding: 8px 4px; border: none; border-radius: 0; border-top: 4px solid #d0d9cd; min-width: 32px; font-size: 12px }
+#steps button[aria-current=true] { border-color: #133f36; background: #e3fc89 }
+dialog { padding: 0; border: 0; background: transparent }
+dialog::backdrop { background: #071d19e6 }
+dialog img { max-width: none; max-height: none; cursor: zoom-out }
+#close { position: fixed; top: 12px; right: 12px }
+button:hover { border-color: #113c32 }
+@media (max-width: 850px) {
+  main { flex-direction: column-reverse; min-height: auto; align-items: stretch }
+  aside { flex: auto }
+  footer { flex-wrap: wrap }
+  header b { font-size: 17px }
+  #steps button { min-width: 26px }
+  p { margin-bottom: 15px }
+  h1 { margin: 12px 0 }
+  img, article { max-height: 45vh }
+}

@@ -95,9 +95,52 @@ function store(dir, assets, records = new Map()) {
   }
 }
 
-function copy(from, to, models, includeRecords) {
+const screen = z.strictObject({
+  title: z.string().trim().min(1).max(150),
+  caption: z.string().trim().min(1).max(3000),
+  png: z.string().regex(/^[a-zA-Z0-9_][a-zA-Z0-9_ .-]{0,150}\.png$/).optional(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  action: z.string().trim().min(1).max(100).optional(),
+  hit: z.tuple([z.number().nonnegative(), z.number().nonnegative(), z.number().positive(), z.number().positive()])
+    .refine(([x, y, w, h]) => x + w <= 100 && y + h <= 100).optional(),
+}).refine(s => !(s.png && s.sha256) && (!s.hit || (s.action && (s.png || s.sha256))))
+
+export function importScreens(steps, from, to) {
+  if (steps === undefined) return
+  const assets = new Map()
+  const result = z.array(screen).max(40).parse(steps).map(({ png: name, ...step }) => {
+    if (!name && !step.sha256) return step
+    const file = name ? path.join(from, name) : path.join(folder(from), step.sha256 + '.png')
+    const bytes = png(file, step.sha256)
+    step.sha256 = digest(bytes)
+    assets.set(step.sha256, bytes)
+    return step
+  })
+  store(to, assets, new Map())
+  return result
+}
+
+export function frameLinks(dir, reference) {
+  const hash = reference.snapshot?.evidence
+  if (!hash) return []
+  const record = JSON.parse(readEvidence(folder(dir), hash, reference.url))
+  const targets = new Set()
+  for (const line of record.interactions || []) {
+    const node = / \| ON_CLICK -> NAVIGATE_TO (\d+):(\d+)$/.exec(line)
+    if (node) {
+      const target = new URL(frame(reference.url))
+      target.searchParams.set('node-id', node[1] + '-' + node[2])
+      targets.add(target.href)
+    }
+  }
+  return [...targets]
+}
+
+function copy(from, to, models, includeRecords, screens) {
   const records = new Map()
   const assets = new Map()
+  for (const { sha256: hash } of screens || [])
+    if (hash && !assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
   for (const model of models) {
     for (const { reference } of subjects(model)) {
       if (!reference?.snapshot) continue
@@ -111,12 +154,12 @@ function copy(from, to, models, includeRecords) {
   return new Set(assets.keys())
 }
 
-export function copySnapshots(from, to, model) {
-  copy(from, to, [model], true)
+export function copySnapshots(from, to, model, screens) {
+  copy(from, to, [model], true, screens)
 }
 
-export function publishSnapshots(dir, site, ...models) {
-  const visible = copy(dir, site, models, false)
+export function publishSnapshots(dir, site, screens, ...models) {
+  const visible = copy(dir, site, models, false, screens)
   if (!fs.existsSync(path.join(site, 'references'))) return
   const sub = folder(site)
   for (const name of fs.readdirSync(sub)) {

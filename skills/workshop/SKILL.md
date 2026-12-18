@@ -16,4 +16,6 @@ Stay in conversation or [open the same work visually](references/interactive-wor
 
 The operator can also edit the brief, annotate a prototype, brainstorm or invite review at any time. Carry the work back to the relevant passage or decision. In a live session, [supervise the listener](references/interactive-workshop.md#supervise-the-interview).
 
+Include the saved [interactive walkthrough](references/interactive-workshop.md#interactive-walkthrough) when returning a visual workshop. Review the actual steps and mark the limits of simulated examples.
+
 Return the revision, decisions, reasons, examples, dissent and unresolved questions, with a link if opened. Leave agreement and next steps to the caller.
