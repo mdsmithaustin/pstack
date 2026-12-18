@@ -1,24 +1,24 @@
 # pstack
 
-[Poteto Mode](./skills/poteto-mode/SKILL.md) brings skills and agents together to take one task from your intent to an [agreed endpoint](./skills/poteto-mode/references/endpoint.md). That might be an answer backed by evidence, a local fix or a pull request ready for review.
+You should be able to hand an agent a task and trust it to solve the right problem, meet your standards for quality and stop where you agreed.
 
-Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture the outcome you want and the choices you’re leaving to the agent. You don’t need a technical spec to get started.
+Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture what matters to you and what you’re leaving to the agent. You don’t need to write a technical spec.
 
 ## How PStack earns trust
 
-One task is the smallest loop. When loops run in parallel or inside a larger task, the agent is responsible for checking the combined result against your original intent.
+[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the skills and agents that do the work. The [smallest loop](./docs/guide/README.md#how-pstack-earns-trust) takes one task from your intent to an [agreed endpoint](./skills/poteto-mode/references/endpoint.md). That might be an answer backed by evidence, a local fix or a pull request ready for review. When loops run in parallel or inside a larger task, the agent still has to check the combined result.
 
 ```mermaid
 flowchart TD
     accTitle: How PStack earns trust
-    accDescr: Mode keeps the work aligned with human intent. You decide what to settle and what to delegate. Principles carry your taste into those decisions. A playbook sets the minimum rigor. Skills and agents help Mode check the work against your intent at the agreed endpoint.
+    accDescr: You set the goal, the limits and where to stop. Poteto Mode brings principles, a playbook, skills and agents together to check the result against your intent and standards before stopping at the agreed endpoint.
     P["Principles<br/>Your taste in practice"] --- M
-    H(["Your intent<br/>Limits and open choices"]) <--> M("/poteto-mode<br/>Keep the work aligned")
+    H(["Your intent<br/>Goal, limits and endpoint"]) <--> M("/poteto-mode<br/>Keep the work aligned")
     B["Playbook<br/>Minimum rigor"] --- M
     M <--> S["Skills and agents<br/>Design, build and verify"]
-    M --> E{"Does the work reflect<br/>your intent and taste?"}
+    M --> E{"Does the work meet<br/>your goal and standards?"}
     E -->|Not yet| M
-    E -->|Evidence confirms it| A(["Agreed endpoint<br/>What you can trust"])
+    E -->|Evidence confirms it| A(["Agreed endpoint<br/>Result and evidence"])
     classDef mode fill:#193655,color:#ffffff,stroke:#6386ac,stroke-width:2px
     classDef human fill:#d7f4e9,color:#123e37,stroke:#358879
     classDef guide fill:#fff0d6,color:#553407,stroke:#bd863f
@@ -27,19 +27,16 @@ flowchart TD
     class P,B guide
 ```
 
-- **[Principles](./docs/guide/08-principles.md)** guide how the agent applies your taste and respects your constraints across tasks. Taste is craft, attention to detail and care for how the work makes someone feel. Sometimes that means knowing what to leave out.
-- **[Playbooks](./docs/guide/02-poteto-mode.md)** set the minimum rigor for a task. Their steps keep design, implementation and verification aligned with your intent. The agent can go further within the limits you set.
+- **[Principles](./docs/guide/08-principles.md)** guide judgment across tasks. They give the agent a way to apply your taste within your constraints. Taste is craft, attention to detail and care for how the work makes someone feel. Sometimes that means leaving out an unnecessary step.
+- **[Playbooks](./docs/guide/02-poteto-mode.md)** set the minimum rigor for a task. Their steps protect your intent through design, implementation and verification. The agent can go further within the limits you set.
 
-Suppose an export stops after 400 orders. You can specify “Resume at row 401” or ask the agent to follow the style of your import screen. Either way, the agent chooses how to recover and [has to show that the finished file contains each order exactly once](./docs/guide/README.md#how-pstack-earns-trust).
+When a principle shapes a decision, the agent should [explain the choice](./skills/poteto-mode/SKILL.md#writing-the-reply) and show how it checked the result. Consider this request.
 
-<details>
-<summary>What did the agent actually do?</summary>
+> When I open **More** on a second row, the first menu stays open. Fix it locally so I can try it before we push.
 
-In the [export trial](./evals/promises/results/2026-12-17-taste.md), changing which import screen the requester named moved the next order number from the button to the status line. In the four original runs that named a screen, the agent explained which example it followed. None of those replies named a principle that changed the decision.
+Making you close the first menu yourself would satisfy a “one menu at a time” rule and still get in your way. Applying [Experience First](./skills/principle-experience-first/SKILL.md) here means letting you switch rows in one action and keeping keyboard focus on the row you chose.
 
-The [follow-up](./evals/promises/results/2026-12-17-taste-transfer.md) found that a repair could pass tests on new exports and still report a damaged file as complete. Neither trial compared agents with and without PStack.
-
-</details>
+The [bug fix playbook](./skills/poteto-mode/playbooks/bug-fix.md) calls for reproducing the problem and verifying the fix where it happened. Here the agent should show the same two-row sequence before and after the fix, using both mouse and keyboard, then leave the commits local for you to try.
 
 ## About this port
 
