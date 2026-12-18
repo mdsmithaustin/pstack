@@ -13,7 +13,7 @@ case $kind in
 esac
 out=$(mkdir -p "$1" && cd "$1" && pwd -P)
 cell=$2
-revision=74570e9a31730a698fe11a49238cf41731898783
+revision=f532ac7cf057884d0de466f0e8f1eb9f0d71826b
 home=$out/$cell/home
 user_home=$out/$cell/user-home
 mkdir -p "$home/skills" "$user_home" "$out/$cell/work"
