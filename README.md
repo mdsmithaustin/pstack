@@ -54,7 +54,7 @@ check that your agents can open both new skills beside `setup-pstack`. if links 
 npx skills@1.11.0 add mdsmithaustin/pstack -g -s anyharness workshop -a claude-code codex grok --symlink
 ```
 
-start a fresh session and run `/setup-pstack` to review old model choices and refresh registered agents.
+start a fresh session and rerun [`/setup-pstack`](#get-started) to review old model choices and refresh registered agents. setup compares your code search tools with the versions the installed skills recommend. it asks before updating older tools through their package manager and keeps newer working versions. if you have mise, setup can offer global pins for missing tools and tools mise manages. project pins still apply.
 
 ### tools
 
@@ -79,9 +79,13 @@ notes by CLI. confirm discovery in your installed version:
 /poteto-mode Find out why the list scrolls while idle. Show me how to reproduce it and stop before editing.
 ```
 
-new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. stuck, or unsure which skill fits? ask [`/poteto-help`](./skills/poteto-help/SKILL.md).
+New here? The [PStack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. Unsure which skill fits? Ask [`/poteto-help`](./skills/poteto-help/SKILL.md).
 
 By default, roles inherit your session’s model. You can [choose a different model for a role](#make-it-yours).
+
+Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [private no-mistakes build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
+
+Before an attended run, `/poteto-mode` can offer a [switch from the upstream gate to a managed gate](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A switch applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
 
 ## usage
 
@@ -165,7 +169,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/swarm`](./skills/swarm/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want adversaries to try to break it, on different models once you assign them, keeping only findings a run proves. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
-| [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | create the models file, check your harness settings, register agents and check code search. optionally prepare Workshop for offline use or check a no-mistakes gate. |
+| [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
