@@ -186,3 +186,5 @@ changed package offline. Identical copies count once. Inspect divergent copies b
 
 A null score can also mean the check does not apply. Inspect the event positions
 when a command combined reading and writing or its output was shortened.
+
+[Roster results and the correction found in review](../results/2026-12-17-principle-use.md)
