@@ -24,8 +24,9 @@ import {
 import fs from 'node:fs'
 import { Readable } from 'node:stream'
 import path from 'node:path'
-import { bindings, pull } from './figma.mjs'
-import { frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
+import { bindings, pull, previewFrame } from './figma.mjs'
+import { walkthrough } from './walkthrough.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -230,7 +231,7 @@ export async function run(cmd, dir, arg, links, plan) {
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'listen', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
   for (;;) {
@@ -248,6 +249,7 @@ export async function run(cmd, dir, arg, links, plan) {
         fs.rmSync(lock, { force: true })
         continue
       }
+      if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
       if (Date.now() >= deadline) throw Error('Another workshop command is active')
       await delay(25)
     }
@@ -290,13 +292,14 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
-    const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused } = parse(arg)
+    const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused, walkthrough: steps } = parse(arg)
     state = {
       brief: prose.parse(brief),
       originalBrief: prose.optional().parse(originalBrief),
       wording: wordingLinks.parse(wording ?? []),
       focused: focusedFindings.parse(focused ?? []),
       notes: notebook.parse(notes ?? []),
+      walkthrough: importScreens(steps, path.dirname(arg), dir),
       context: grounding.parse(context || {}),
       reviewers: reviewers.parse(seats),
       investigation: plan,
@@ -368,6 +371,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     finalBrief: dir + '/brief.md',
+    walkthrough: site + '/walkthrough.html',
     acknowledgments:
       state.returnKey === state.key && !state.draft && !state.pending ? state.returnAcks || [] : [],
     potetoReturn:
@@ -422,6 +426,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
           !draft &&
           subjects(base).some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
       },
+      frameReview: state.frameReview?.id,
       workspace: (state.workspace ??= randomUUID()),
       reviewers: state.reviewers,
       polls: state.polls,
@@ -454,8 +459,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
-    publishSnapshots(dir, site, base, draft)
+    publishSnapshots(dir, site, state.walkthrough, base, draft)
     if (!preview) {
+      save(site + '/walkthrough.html', walkthrough(dir, state))
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
@@ -597,11 +603,12 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     fs.mkdirSync(arg, { mode: 0o700 })
     try {
       const { brief, base: design, context } = state
-      copySnapshots(dir, arg, design)
+      copySnapshots(dir, arg, design, state.walkthrough)
+      save(arg + '/walkthrough.html', walkthrough(dir, state))
       save(
         arg + '/design.json',
         JSON.stringify(
-          { brief, originalBrief: state.originalBrief, design, context, notes: state.notes, wording: state.wording, focused: state.focused },
+          { brief, originalBrief: state.originalBrief, design, context, notes: state.notes, wording: state.wording, focused: state.focused, walkthrough: state.walkthrough },
           null,
           2,
         ),
@@ -736,6 +743,16 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       delete state.briefEdit
       delete state.editBasis
     }
+    if (decision && state.frameReview) {
+      if (decision === 'keep') {
+        const { id, url, checked } = state.frameReview
+        state.figma = { ...state.figma, [id]: url }
+        state.checked = checked
+        state.figmaMessage = 'Frame linked'
+        delete state.figmaError
+      }
+      delete state.frameReview
+    }
     if (decision === 'keep') {
       state.base = state.draft
       state.n++
@@ -821,11 +838,30 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     await receipt()
     return { ...status(), reply }
   }
+  function passage(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 3000 || !state.brief.includes(text))
+      throw Error('Choose a passage from the current brief, up to 3000 characters.')
+    return text
+  }
+  async function proposeFrame(input) {
+    if (state.ended || state.pending || state.draft || state.checkRequest || state.followUp?.kind === 'pending')
+      throw Error('Finish the current review before adding a frame.')
+    if (input?.key !== state.key) throw Error('The brief changed. Send the link again.')
+    const excerpt = input.passage ? passage(input.passage) : undefined
+    const result = await previewFrame(state.base, input.url, dir)
+    if (excerpt) result.design.sources.at(-1).passage = excerpt
+    state.frameReview = { id: result.id, url: result.url, checked: new Date().toISOString() }
+    return result.design
+  }
+  const frameReply = 'Review the Figma frame beside its passage. Keep it to link the two.'
+  if (cmd === 'sync' && arg) return finish(await proposeFrame(parse(arg)), frameReply)
   if (cmd === 'writeBrief') {
     if (state.ended || state.pending || state.checkRequest || state.followUp?.kind === 'pending')
       throw Error('Wait for the current review to finish before saving.')
     if (arg?.key !== state.key) throw Error('The draft changed. Compare your edits with the latest version.')
-    if (arg.action === 'poteto') {
+    if (arg.action === 'frame') {
+      await finish(await proposeFrame({ ...arg.frame, key: arg.key }), frameReply)
+    } else if (arg.action === 'poteto') {
       if (state.draft || mismatches(state).length)
         throw Error('Resolve the current proposal and wording conflicts before returning.')
       state.returnKey = state.key
@@ -849,6 +885,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       publish()
     } else if (arg.action === 'keep' || arg.action === 'discard') {
       if (!state.draft) throw Error('No proposal to review.')
+      if (state.frameReview && arg.action === 'keep') {
+        const source = subject(state.draft, state.frameReview.id)
+        source.passage = passage(arg.frame?.passage)
+        state.draft = check(state.draft)
+      }
       await finish(
         current(),
         arg.action === 'keep' ? 'Kept in draft.' : 'Discarded proposal.',
@@ -1077,6 +1118,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
           )
             throw Error('Outdated revision. Review the latest design and send again.')
+          if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
           if (p.command === 'resume') {
             if (feedback.length !== 1 || !['retry', 'changed'].includes(state.followUp?.kind))
               throw Error('This review has moved on.')
@@ -1092,7 +1134,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
                 'Could not verify Figma. The last capture is unchanged. Check access and retry.'
               throw Error(state.figmaError)
             }
-            model = result.design
+            if (result.changes.length) model = result.design
             reason = result.reply
             verdict = result.changes.length ? 'Proposed' : 'Explained'
           } else if (p.command === 'idea') {
@@ -1156,6 +1198,25 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         outcomes.push({ uid, verdict, reason })
       } else {
         const [message, focus] = prompt.split('\n\nCanvas focus: ')
+        if (feedback.length === 1 && tag === 'message' && !attachments?.length &&
+            /^https:\/\/(?:www\.)?figma\.com\/(?:design|file)\/\S+$/i.test(message.trim())) {
+          try {
+            const context = focus && JSON.parse(focus)
+            model = await proposeFrame({
+              key: context ? context.revision : state.key,
+              passage: context?.passage,
+              url: message.trim(),
+            })
+            outcomes.push({ uid, verdict: 'Proposed', reason: frameReply })
+          } catch (e) {
+            outcomes.push({ uid, verdict: 'Deferred', reason: e.message.slice(0, 240) })
+          }
+          continue
+        }
+        if (state.frameReview) {
+          outcomes.push({ uid, verdict: 'Deferred', reason: 'Finish the Figma review in the brief first.' })
+          continue
+        }
         const lines = message.trim().split(/(?:\n|[,;])\s*(?=Q[1-9]\d*\s*:)/i)
         const batch = lines.length > 1 && /^Q[1-9]\d*\s*:/i.test(lines[0])
         const single = feedback.length === 1 && tag === 'message' && !attachments?.length
@@ -1223,6 +1284,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     persist()
     return status()
   }
+  if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
   const response = answer.parse(typeof arg === 'string' ? parse(arg) : arg)
   if (status().key !== response.key) throw Error('Stale revision')
   const pending = state.pending

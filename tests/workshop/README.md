@@ -37,3 +37,7 @@ To try it by hand, send `Q1: B`, open **Idea lab** on Q2 and vary who can book a
 Use the [capture format](../../skills/workshop/references/workshop-design.md#reference-for-a-decision) and [refresh and transfer steps](../../skills/workshop/references/interactive-workshop.md#refresh-and-transfer-a-decision). For live MCP see [live frame links](../../skills/workshop/references/interactive-workshop.md#live-figma-frames). `node live-figma.mjs` uses simulated tool results to test intake, deduplication, changed evidence, incomplete reads and lost permissions. No Figma account or MCP connection is needed by the regression suite. `node snapshots.mjs` checks frame matching, data and image changes, stale keys, discard, offline transfer and tampering in disposable sessions. `node --test figma.test.mjs` covers the separate review path.
 
 For browser regression tests, run `npm ci`, `npx playwright install chromium` and `npm test` in this directory. Set `CHROME` to use an installed Chromium binary instead of downloading one. The tests use disposable loopback sessions and scripted replies. It requires no model login.
+
+## One review and walkthrough
+
+Run `node frame-review.mjs` to test a selected passage, a chat link, paste into the brief’s frame dialog, failed reads, discard, duplicate links, stale revisions, unchanged checks and portable replay. It uses a disposable Codex transport double and local Chromium. The exported walkthrough must navigate offline without changing the session.

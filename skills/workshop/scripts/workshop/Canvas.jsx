@@ -122,6 +122,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
     !!(resume?.draft || resume?.grill) || (m.focus === 'Brief' && !(resume?.interview && m.questions.length)),
   )
   const [initial, start] = useState('')
+  const [selection, mark] = useState('')
   const [artifact, setArtifact] = useState()
   function openBrief(panel = '') {
     const exp = m.experiments.find((e) => e.id === view)
@@ -136,6 +137,9 @@ export function Canvas({ resume, context, data, download, labels, status, update
     write(true)
     window.scrollTo(0, 0)
   }
+  useEffect(() => {
+    if (data.frameReview) openBrief('review')
+  }, [data.frameReview])
   const [review, inspect] = useState(false)
   const home = route(s.spec, s.question)
   useEffect(() => {
@@ -210,6 +214,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
   const info = {
     title: writing ? 'Working brief' : all[view],
     revision: data.key,
+    ...(writing && selection && data.brief.includes(selection) && { passage: selection }),
     ...(demo ? { spec: s.spec, policy: p, order: x } : {}),
     focus: writing ? 'Brief' : demo ? choices[s.answer ?? 0] : view,
     ...(widgets[view] && { inputs: widgets[view] }),
@@ -328,6 +333,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
           {demo ? 'Design lab' : ['Interview', 'ideas'].includes(view) ? m.title : 'Working spec'}
         </Title>
         <div className="options">
+          <a href="walkthrough.html" target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
           <button onClick={() => openBrief()}>Edit brief</button>
           <button onClick={() => openBrief('notes')}>Sticky notes</button>
           {demo && (
@@ -794,6 +800,8 @@ export function Canvas({ resume, context, data, download, labels, status, update
   return (
     <Work.Provider value={props}>
       <Brief
+        selection={selection}
+        mark={mark}
         artifact={artifact}
         resume={resume}
         data={data}

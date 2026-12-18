@@ -357,6 +357,10 @@ async function listen(dir, target) {
       }
       const request = await run('listen', dir, '5')
       if (fs.existsSync(stop(dir))) break
+      if (request.event === 'busy') {
+        await delay(100)
+        continue
+      }
       if (request.ended || request.event === 'browser_disconnected' || request.artifact_failures) break
       if (!request.pending && request.checkRequest?.route === 'auto') {
         const { investigation } = JSON.parse(fs.readFileSync(dir + '/state.json'))
@@ -384,8 +388,8 @@ async function listen(dir, target) {
         !request.figma.error &&
         Date.now() >= nextCheck
       ) {
-        await run('watch-figma', dir)
-        nextCheck = Date.now() + target.watchFigma * 1000
+        const check = await run('watch-figma', dir)
+        if (check.event !== 'busy') nextCheck = Date.now() + target.watchFigma * 1000
         continue
       }
       if (request.pending || reviewing) {

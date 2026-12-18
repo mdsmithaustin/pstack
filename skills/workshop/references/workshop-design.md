@@ -77,3 +77,9 @@ For example, a question with the matching Figma node URL receives this capture a
   }]
 }
 ```
+
+## Prototype walkthrough
+
+The lead can supply a top-level `walkthrough` array alongside `brief` and `design` at open. Each step needs a title and caption. For example, use `{"title":"Request the refund","caption":"The warehouse has not received the bag.","png":"request.png","action":"Submit return request","hit":[61,83,28,7]}` followed by a step showing the observed confirmation. Use a text-only step for a measured result.
+
+Use up to 40 steps. Place permitted PNGs beside the input, up to 8 MiB each. The optional `hit` rectangle is left, top, width and height as percentages of that image. Verify it against the visible control. Its action advances the replay to the next step. Use exact images from the prototype. A recorded click is an illustration. Run the real prototype to test the behavior. Workshop keeps the images by digest for export and reopening.

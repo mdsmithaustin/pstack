@@ -141,7 +141,7 @@ try {
     }
     if (figma && !(cmd === 'open' && arg) && cmd !== 'sync')
       throw Error('Use --figma with a new workshop or sync')
-    if (cmd === 'sync' && arg) throw Error('Use sync DIR [--figma Q1=URL]')
+    if (cmd === 'sync' && arg && figma) throw Error('Use sync DIR frame.json or sync DIR --figma Q1=URL')
     const dir = path.resolve(folder)
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
@@ -170,7 +170,7 @@ try {
     console.log(JSON.stringify(result))
   } else
     throw Error(
-      'Usage: node workshop.mjs readiness | prepare | open DIR [design.json] [--illustrate] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | ack DIR receipt.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [--figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
+      'Usage: node workshop.mjs readiness | prepare | open DIR [design.json] [--illustrate] [--investigation FILE] [--figma Q1=URL ...] [--watch-figma SECONDS] [--harness NAME --provider NAME --model ID --effort LEVEL] | signal|watch DIR [seconds] | resolve DIR finding.json | ack DIR receipt.json | pause DIR | next DIR [seconds] | preview|reply|revise DIR response.json | sync DIR [frame.json | --figma Q1=URL ...] | refresh DIR captures.json | export DIR DEST | exchange DIR [seconds] | status|reopen|close DIR',
     )
 } catch (error) {
   console.error('Workshop: ' + error.message)

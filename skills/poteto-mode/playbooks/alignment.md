@@ -19,4 +19,4 @@ When a Figma source or reviewer enters the interview, use [Figma in Alignment](.
 4. **Divided.** For a standalone alignment, group the outcomes into independently verifiable tasks. Give each its result, dependencies, sources, decisions and acceptance examples. Record which tasks to revisit if a decision changes.
 5. **Agreed.** Show the operator the current revision, any resulting tasks and examples where the choices matter. Show what changed since the last review. Record which revision the operator accepts. Work that depends on a decision stays blocked until the operator accepts the revision that settles it. Agreement alone does not authorize implementation.
 
-**Reply:** the brief and its acceptance status, the workshop link if opened, the decisions and examples, any tasks in dependency order and the questions still open.
+**Reply:** the brief and its acceptance status, the workshop and its [interactive walkthrough](../../workshop/references/interactive-workshop.md#interactive-walkthrough) if opened, the decisions and examples, any tasks in dependency order and the questions still open.
