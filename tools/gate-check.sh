@@ -46,6 +46,7 @@ run lint "skill line length" . "${py[@]}" tools/check-line-words.py
 run lint "skill reference spelling" . "${py[@]}" -m unittest discover -s tools -p test_skill_references.py
 run lint "skill reference advisories" . "${py[@]}" tools/skill-references.py --advisory-only
 
+run test "Workshop TLA+ models and replays" tests/workshop bash journeys/gate.sh
 run test "tools unit tests" . "${py[@]}" -m unittest discover -s tools -p 'test_*.py'
 run test "promise unit tests" . "${py[@]}" -m unittest discover -s evals/promises -p 'test_*.py'
 run test "poteto-mode bun install" skills/poteto-mode/scripts bun install --frozen-lockfile

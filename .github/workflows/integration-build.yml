@@ -37,6 +37,8 @@ jobs:
         with:
           node-version: "26.13.1"
           package-manager-cache: false
+      - name: Verify the pinned TLC jar and select Java for Workshop
+        run: bash tools/ci-tlc.sh
       - name: Verify npx copies, symlinks, personas and repository opt-in
         run: |
           set -o pipefail

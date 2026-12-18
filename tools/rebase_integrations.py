@@ -94,9 +94,7 @@ def workshop(root, lavish, openui):
         if f"{package}@{version or deps[package]}" not in notices:
             raise ValueError(f"Update NOTICE.txt for {package} and review its license")
     tests = root / "tests/workshop"
-    run(tests, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
-    if not os.environ.get("CHROME"):
-        run(tests, "node_modules/.bin/playwright", "install", "--only-shell", "chromium")
+    run(tests, "bash", "journeys/gate.sh")
     run(tests, "npm", "test")
     packages = json.loads((folder / "package-lock.json").read_text())["packages"]
     selected = {}
