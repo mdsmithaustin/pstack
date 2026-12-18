@@ -58,14 +58,17 @@ def private(path):
         raise ValueError("Expected a private, operator-owned directory: " + str(path))
 
 
-def origin_hash(git):
-    literal = git("config", "--get-all", "remote.origin.url")
-    if (not literal or "\n" in literal or literal.startswith("-") or "?" in literal or "#" in literal
-            or (re.search(r"://[^/]*@", literal) and not literal.startswith("ssh://git@"))
-            or literal != git("remote", "get-url", "--all", "origin")
-            or literal != git("remote", "get-url", "--push", "--all", "origin")):
-        raise ValueError("Expected one credential-free origin with matching fetch and push URLs")
-    return digest(literal.encode())
+def publication(info, git):
+    literal = git("config", "--null", "--get-all", "remote.origin.url").removesuffix("\0")
+    if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
+            or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
+        raise ValueError("Expected one credential-free origin")
+    for root in {info["root"], info["main"]}:
+        if (git("-C", root, "config", "--null", "--get-all", "remote.origin.url") != literal + "\0"
+                or git("-C", root, "remote", "get-url", "--all", "origin") != literal
+                or git("-C", root, "remote", "get-url", "--push", "--all", "origin") != literal):
+            raise ValueError("Expected matching origin fetch and push URLs across worktrees")
+    return dict(push=literal, pr=literal)
 
 
 def remote_config(git, info, target):
@@ -105,8 +108,9 @@ def verify(info, home, git):
     if record.is_symlink() or not record.is_file() or record.stat().st_size > 16384:
         raise ValueError("Missing or invalid generation manifest")
     manifest = json.loads(record.read_text())
+    target = publication(info, git)
     if (not isinstance(manifest, dict) or manifest.get("schema") != 1 or manifest.get("main") != info["main"]
-            or manifest.get("origin") != origin_hash(git) or manifest.get("generation") != home.parent.name
+            or manifest.get("origin") != digest(target["push"].encode()) or manifest.get("generation") != home.parent.name
             or manifest.get("files") != verify_files(home, info["main"])
             or manifest.get("build") != (home / "build").read_text()):
         raise ValueError("Managed registration, origin or installed files changed")
@@ -121,7 +125,7 @@ def verify(info, home, git):
     db = home / "state.sqlite"
     if db.is_symlink() or not db.is_file():
         raise ValueError("Missing managed database")
-    return manifest
+    return dict(manifest, publication=target)
 
 
 def identify(info, gate, git):
@@ -132,6 +136,7 @@ def identify(info, gate, git):
         remote_config(git, info, gate)
         record = verify(info, home, git)
         return dict(info, status="managed", gate=str(gate), binary=str(home / "no-mistakes"),
+                    publication=record["publication"],
                     environment={"NM_HOME": str(home)}, build=record["build"], generation=record["generation"],
                     previous=record["previous"], revision=record["revision"], reason="Use the pinned pstack gate.")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -227,8 +232,6 @@ def proposal(action, info, git, binary, revision):
         raise ValueError("Leave the existing installation unchanged: " + info["reason"])
     if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
         raise ValueError("Expected a main checkout, origin and a branch with a commit")
-    if action in ("activate", "upgrade") and "upstream" in git("remote").splitlines():
-        raise ValueError("Confirm fork routing separately. This workflow supports a single origin.")
     state = location(info)
     if state.resolve() != state or any(Path(p).resolve() in state.parents for p in (info["root"], info["main"])):
         raise ValueError("Keep managed state outside the checkout and off linked paths")
@@ -236,13 +239,14 @@ def proposal(action, info, git, binary, revision):
         raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")
     config = Path(info["main"]) / ".git/config"
     remote_config(git, info, info.get("gate"))
-    info["origin_hash"] = origin_hash(git)
+    destination = publication(info, git)
+    info["origin_hash"] = digest(destination["push"].encode())
     current = Path(info["gate"]).parent.parent if status == "managed" else None
     if action == "activate" and current:
         return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
     if not current and action != "activate":
         raise ValueError("No pstack-managed registration to change")
-    preview = dict(action=action, main=info["main"], state=str(state), origin_sha256=info["origin_hash"],
+    preview = dict(action=action, publication=destination, main=info["main"], state=str(state), origin_sha256=info["origin_hash"],
                    config_sha256=file_hash(config), head=info["head"], policy=info["policy"],
                    current=info.get("generation"), previous=info.get("previous"), status="preview")
     if current:
@@ -331,7 +335,7 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         if target:
             verify(info, target, git)
             stack.enter_context(idle(target, info))
-        if file_hash(config) != plan["config_sha256"] or origin_hash(git) != plan["origin_sha256"]:
+        if file_hash(config) != plan["config_sha256"] or publication(info, git) != plan["publication"]:
             raise ValueError("Git settings changed during staging")
         remote_config(git, info, info.get("gate"))
         with tempfile.TemporaryDirectory(dir=state) as tmp:

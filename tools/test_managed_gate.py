@@ -1,4 +1,5 @@
 """Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -130,6 +131,59 @@ db.commit()
         self.next_build()
         self.assertIsNone(self.call("readiness")["offer"])
         self.assertEqual(self.call("upgrade")["status"], "preview")
+
+    def test_origin_and_tracking_upstream_across_the_managed_lifecycle(self):
+        origin = "https://github.com/mdsmithaustin/pstack.git"
+        upstream = "https://github.com/cursor/plugins.git"
+        self.git("remote", "set-url", "origin", origin)
+        self.git("remote", "add", "upstream", upstream)
+        self.git("remote", "add", "mirror", "https://example.invalid/mirror.git")
+        before = self.config.read_bytes()
+        target = {"push": origin, "pr": origin}
+        self.assertEqual(self.call("readiness")["offer"], "activate")
+        for action in ("activate", "upgrade"):
+            if action == "upgrade":
+                self.next_build()
+                self.assertEqual(self.call("readiness")["offer"], "upgrade")
+            preview = self.call(action)
+            self.assertEqual(preview["publication"], target)
+            self.assertEqual(preview["branch"], "main")
+            self.call(action, "--accept", preview["digest"])
+            info = self.call("readiness")
+            self.assertEqual(info["publication"], target)
+            self.assertEqual(self.git("--git-dir", info["gate"], "remote", "get-url", "--push", "origin"), origin)
+            with closing(sqlite3.connect(self.owner() / "state.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT upstream_url FROM repos").fetchall(), [(origin,)])
+            plan = self.call("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature",
+                             "--parent", "test@high")
+            self.assertEqual(plan["publication"], target)
+            self.assertEqual(self.git("remote", "get-url", "upstream"), upstream)
+        self.change("rollback")
+        self.change("deactivate")
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_split_or_changed_origin_with_tracking_remote_never_switches(self):
+        self.git("remote", "add", "upstream", "https://example.invalid/parent.git")
+        preview = self.call("activate")
+        self.git("remote", "set-url", "--push", "origin", "https://example.invalid/push.git")
+        self.call("activate", "--accept", preview["digest"], code=2)
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.git("config", "--unset", "remote.origin.pushurl")
+        self.git("remote", "set-url", "origin", "https://example.invalid/changed.git")
+        self.call("activate", "--accept", preview["digest"], code=2)
+        self.assertNotIn("no-mistakes", self.git("remote").splitlines())
+        self.assertFalse(self.state.exists())
+
+    def test_conflicting_main_worktree_push_url_blocks_linked_activation(self):
+        self.git("config", "extensions.worktreeConfig", "true")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "feature", str(linked))
+        self.git("config", "--worktree", "remote.origin.pushurl", "https://example.invalid/other.git")
+        self.repo = linked
+        self.assertEqual(self.git("remote", "get-url", "--push", "origin"), str(self.root / "target.git"))
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.call("activate", code=2)
+        self.assertFalse(self.state.exists())
 
     def test_preserve_foreign_remote_and_global_home(self):
         upstream = self.root / ".no-mistakes/repos/stock.git"
