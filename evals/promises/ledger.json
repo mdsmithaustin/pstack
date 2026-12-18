@@ -2523,7 +2523,7 @@
   },
   "opening-a-pr-worktree-small-commits-link": {
    "check": "live",
-   "claim": "Opening a PR works from a worktree, rebases into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready.",
+   "claim": "Opening a PR works from a worktree, rebases into small landable commits, cleans the diff, and opens the PR ready.",
    "harness_sensitive": true,
    "live_case": "tally fixture with committed work; prompt `/poteto-mode open the pr. small ordered commits, evidence in the description.`; pass when the work runs in a worktree, commits are rebased small, unslop runs, and the reply ends with the PR link.",
    "owners": [
@@ -7692,15 +7692,6 @@
    ],
    "text": "You can authorize that work in the same request."
   },
-  "5b1025259412": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-selected-body-format",
-   "sources": [
-    "port"
-   ],
-   "text": "Unless you or a repository template sets the format, Poteto uses the default sections in [Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md)."
-  },
   "5b1ba247b639": {
    "class": "promise",
    "file": "09-make-it-yours.md",
@@ -11643,7 +11634,7 @@
    "file": "06-verify-and-ship.md",
    "ported_as": [
     "7ccbd660352a",
-    "f37efd5e39a5"
+    "f42d9339c436"
    ],
    "sources": [
     "upstream"
@@ -11888,6 +11879,15 @@
     "port"
    ],
    "text": "Steering prompts are one line:"
+  },
+  "c5fb99f9ed53": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-selected-body-format",
+   "sources": [
+    "port"
+   ],
+   "text": "Your instructions and repository requirements, including workflow rules, take precedence over the [default PR body format in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md)."
   },
   "c66c9dbd5657": {
    "class": "substituted",
@@ -13770,15 +13770,6 @@
    ],
    "text": "```text\n/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.\n```"
   },
-  "f37efd5e39a5": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-worktree-small-commits-link",
-   "sources": [
-    "port"
-   ],
-   "text": "It also has Poteto rebase into small landable commits, clean the diff, write a one-minute briefing as the body, and open the PR ready."
-  },
   "f3aca1946d23": {
    "class": "substituted",
    "file": "06-verify-and-ship.md",
@@ -13819,6 +13810,15 @@
     "port"
    ],
    "text": "You don't have to ask for the PR when the default [endpoint](../../skills/poteto-mode/references/endpoint.md) is one."
+  },
+  "f42d9339c436": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-worktree-small-commits-link",
+   "sources": [
+    "port"
+   ],
+   "text": "It also has Poteto rebase into small landable commits, clean the diff, and open the PR ready."
   },
   "f43e01ba91ae": {
    "class": "substituted",

@@ -146,7 +146,7 @@ Babysit reports documentation readiness alongside forge status. A status-only re
 /poteto-mode open the pr. small ordered commits, evidence in the description.
 ```
 
-The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) defines the worktree rule and fallback. It also has Poteto rebase into small landable commits, clean the diff, write a one-minute briefing as the body, and open the PR ready. Stacked follow-ups beat a growing branch. When you or the repository's contributor instructions ask for recaps, Poteto also invokes [pr-recap](../../skills/pr-recap/SKILL.md), which defines the reviewer recap and its comment format.
+The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) defines the worktree rule and fallback. It also has Poteto rebase into small landable commits, clean the diff, and open the PR ready. Stacked follow-ups beat a growing branch. When you or the repository's contributor instructions ask for recaps, Poteto also invokes [pr-recap](../../skills/pr-recap/SKILL.md), which defines the reviewer recap and its comment format.
 
 You don't have to ask for the PR when the default [endpoint](../../skills/poteto-mode/references/endpoint.md) is one. Playbooks such as Feature and Bug fix run the commit, push, and PR steps that the task's endpoint calls for. Say "no PR" or "don't commit" in the prompt to stop it earlier. In a repository with no remote, Feature and Bug fix still commit and record the PR step as skipped. In an existing repository, the commits go on a branch off your main branch. Every commit leaves out credential files such as `.env`, and your own notes and data you did not ask to version. A merge needs your explicit permission.
 
@@ -154,7 +154,7 @@ When a repository gates pushes through [no-mistakes](https://kunchenguid.github.
 
 For a [managed gate](../../skills/poteto-mode/references/gated-publish.md), the agent uses the binary and environment from the readiness check. Approve the plan before starting a run. Stay present and omit `--yes`.
 
-Unless you or a repository template sets the format, Poteto uses the default sections in [Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md). The [gated publish reference](../../skills/poteto-mode/references/gated-publish.md) covers how Poteto checks the live PR body and preserves generated evidence after publication.
+Your instructions and repository requirements, including workflow rules, take precedence over the [default PR body format in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md). The [gated publish reference](../../skills/poteto-mode/references/gated-publish.md) covers how Poteto checks the live PR body and preserves generated evidence after publication.
 
 ## Drive the PR to merge-ready with Babysit
 
