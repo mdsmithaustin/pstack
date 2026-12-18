@@ -6,7 +6,7 @@ Start with an idea, an issue or a spec you already have. You decide how much to 
 
 ## How PStack earns trust
 
-One task is the smallest loop. When loops run in parallel or inside a larger task, the agent checks the combined result against your original intent.
+One task is the smallest loop. When loops run in parallel or inside a larger task, the agent is responsible for checking the combined result against your original intent.
 
 ```mermaid
 flowchart TD
@@ -30,12 +30,12 @@ flowchart TD
 - **[Principles](./docs/guide/08-principles.md)** guide how the agent applies your taste and respects your constraints across tasks. Taste is craft, attention to detail and care for how the work makes someone feel. Sometimes that means knowing what to leave out.
 - **[Playbooks](./docs/guide/02-poteto-mode.md)** set the minimum rigor for a task. Their steps keep design, implementation and verification aligned with your intent. The agent can go further within the limits you set.
 
-Suppose an export stops after 400 orders. You can specify “Resume at row 401” or ask the agent to follow the style of your import screen. Either way, the agent chooses how to recover and [shows that the finished file contains each order exactly once](./docs/guide/README.md#how-pstack-earns-trust).
+Suppose an export stops after 400 orders. You can specify “Resume at row 401” or ask the agent to follow the style of your import screen. Either way, the agent chooses how to recover and [has to show that the finished file contains each order exactly once](./docs/guide/README.md#how-pstack-earns-trust).
 
 <details>
 <summary>What did the agent actually do?</summary>
 
-In the [export trial](./evals/promises/results/2026-12-17-taste.md), changing which import screen the requester named moved the next order number from the button to the status line. In all four runs that named a screen, the agent explained which example it followed. It never named a principle that changed its decision.
+In the [export trial](./evals/promises/results/2026-12-17-taste.md), changing which import screen the requester named moved the next order number from the button to the status line. In the four original runs that named a screen, the agent explained which example it followed. None of those replies named a principle that changed the decision.
 
 The [follow-up](./evals/promises/results/2026-12-17-taste-transfer.md) found that a repair could pass tests on new exports and still report a damaged file as complete. Neither trial compared agents with and without PStack.
 
@@ -63,7 +63,7 @@ fork it. improve it. make it yours. PRs are welcome!
 
 Upstream pstack is a Cursor plugin. This port keeps Poteto's workflows and goes further in six places. [PORTING.md](./PORTING.md) records every change.
 
-- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) keeps one models file and one [adapter](./skills/anyharness/references/harness-adapter.md) for Claude Code, Codex, Grok Build, fx, Hermes and pi. We’ve exercised all six in [live trials](./evals/promises/README.md#harness-coverage), with different tasks and revisions.
+- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) keeps one models file and one [adapter](./skills/anyharness/references/harness-adapter.md) for Claude Code, Codex, Grok Build, fx, Hermes and pi. Our [live trials](./evals/promises/README.md#harness-coverage) span all six, from a single Workshop request to multi-step coding tasks.
 - **Other additions.** [`/deslop`](./skills/deslop/SKILL.md), [`/pr-recap`](./skills/pr-recap/SKILL.md), [`/documentation-impact`](./skills/documentation-impact/SKILL.md), [`/verify-commands`](./skills/verify-commands/SKILL.md), [`/spec-probes`](./skills/spec-probes/SKILL.md), and [`/runtime-probes`](./skills/runtime-probes/SKILL.md).
 - **Additional playbooks.** [Alignment](./skills/poteto-mode/playbooks/alignment.md) turns open questions into a working brief. [Research](./skills/poteto-mode/playbooks/research.md) gathers outside evidence for a decision. [Code review](./skills/poteto-mode/playbooks/code-review.md) reviews someone else's branch without editing it.
 - **[Workshop](./skills/workshop/SKILL.md)** lets you compare outcomes, record disagreements and bring a draft back to Alignment for review.

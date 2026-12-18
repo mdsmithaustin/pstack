@@ -9,13 +9,13 @@ The ledger tracks [guide](../../docs/guide/README.md) changes at each upstream s
 
 ## Harness coverage
 
-[Anyharness](../../skills/anyharness/SKILL.md) supports six harnesses. Each ran at least one live task during development. The [evidence applies to the tasks and revisions tested](../framework.md#evaluation-policy).
+[Anyharness](../../skills/anyharness/SKILL.md) supports six harnesses. Each ran at least one live task during development. The [evidence applies to the tasks and revisions tested](../framework.md#evaluation-policy). Here are three examples.
 
-- **Workshop** ([`1bea44481`](https://github.com/mdsmithaustin/pstack/commit/1bea444819cdff21fd3c52a50caeefdfa6b99518)). Claude Code, Codex, fx, Hermes and pi each handled a request to rename a step in both a diagram and a written proposal.
-- **Command-line benchmark** ([`6b1880d67`](https://github.com/mdsmithaustin/pstack/commit/6b1880d67d212f847e4a6591298d4c28fa547177)). Codex, Grok Build and fx built and extended the same tool from a brief or a spec.
+- **Workshop** ([`1bea44481`](https://github.com/mdsmithaustin/pstack/commit/1bea444819cdff21fd3c52a50caeefdfa6b99518)). Claude Code, Codex, fx, Hermes and pi each handled a request to rename a step in both a diagram and a written proposal. Hermes and pi exchanged files with the host. The prompt supplied the task, so this trial didn’t test playbook selection.
+- **Command-line benchmark** ([`6b1880d67`](https://github.com/mdsmithaustin/pstack/commit/6b1880d67d212f847e4a6591298d4c28fa547177)). Codex, Grok Build and fx each built and extended the same tool from a brief and from a spec.
 - **[December 17 evaluation](results/2026-12-17-anyharness.md)** ([`cf6b4c56e`](https://github.com/mdsmithaustin/pstack/commit/cf6b4c56e40a93d27066a9b69d5fe120de1aba72)). Claude Code and Codex ran investigation, implementation, delegation and follow-up tasks.
 
-The Workshop and benchmark logs aren’t part of this repository. The `live.py` runner used for the December 17 evaluation has adapters for Claude Code, Codex, Hermes and Grok Build.
+The Workshop and benchmark logs aren’t part of this repository. The `live.py` runner has adapters for Claude Code, Codex, Hermes and Grok Build. Earlier reports include [Grok Build’s October 28 help trials](results/2026-10-28-grok-rerun.md) at `9323358c`.
 
 ## What the ledger holds
 
