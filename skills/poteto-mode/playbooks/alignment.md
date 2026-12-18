@@ -14,7 +14,7 @@ When a Figma source or reviewer enters the interview, use [Figma in Alignment](.
 2. **Choices settled.** Use $workshop on that brief in conversation or visually. Carry forward settled and delegated choices. Reopen only what changed. Use [Prototype](prototype.md) when a choice needs to be experienced.
    - When plausible designs change what the operator can rely on, use $architect for a design comparison only.
    - Show which answers shaped each design decision. Let the operator revisit an answer, see what changes and try the revised design.
-   - Record each decision, its reason and the example that settles it in the brief. Record what ruled out each discarded direction.
+   - Keep the brief to what helps you and the operator predict the same outcome. Link existing evidence when a reason matters.
 3. **Specified.** Say who needs what, what changes, what stays the same and what is out of scope. Write examples that give the expected result without the conversation or workshop. Name the reviewed revision and which details must match exactly. Apply $spec-probes. Reopen affected questions when an example exposes a gap.
 4. **Divided.** For a standalone alignment, group the outcomes into independently verifiable tasks. Give each its result, dependencies, sources, decisions and acceptance examples. Record which tasks to revisit if a decision changes.
 5. **Agreed.** Show the operator the current revision, any resulting tasks and examples where the choices matter. Show what changed since the last review. Record which revision the operator accepts. Work that depends on a decision stays blocked until the operator accepts the revision that settles it. Agreement alone does not authorize implementation.

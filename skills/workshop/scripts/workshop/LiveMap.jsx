@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { diagram, active, choice } from './model.mjs'
+import { diagram, transitionGraph, active, choice } from './model.mjs'
 let nextId = 0
 function drawSource(model, rows) {
   const nodes = [...new Set([model.start, ...active(model).edges.flatMap((e) => [e.from, e.to])])]
@@ -26,15 +26,9 @@ function drawSource(model, rows) {
       .join('\n')
   )
 }
-export function LiveMap({ context, board, source, streaming }) {
-  const { m, example, choose, rows, local } = context
-  const drawing = useRef(),
-    sketch = useRef()
+function useDiagram(graph) {
+  const drawing = useRef()
   const [error, showError] = useState(false)
-  const [open, setOpen] = useState(false)
-  const [sketchSource, pin] = useState('')
-  const graph = drawSource(m, rows)
-  const current = diagram(m)
   useEffect(() => {
     let cancelled = false
     const render = async () => {
@@ -57,6 +51,29 @@ export function LiveMap({ context, board, source, streaming }) {
       window.removeEventListener('load', render)
     }
   }, [graph])
+  return { drawing, error, showError }
+}
+
+export function ExampleChart({ ids, edges, labels, step }) {
+  const names = new Map(ids.map((id, i) => [id, labels[i]]))
+  const order = [...new Set([ids[0], ...edges.flatMap(e => [e.from, e.to])])]
+  const graph = transitionGraph(ids[0], edges, names) +
+    '\nstyle s' + order.indexOf(ids[step]) + ' fill:#183d6e,stroke:#183d6e,color:#ffffff'
+  const { drawing, error } = useDiagram(graph)
+  return <>
+    <div ref={drawing} className="chart-picture" hidden={error} />
+    {error && <ul>{edges.map((e, i) =>
+      <li key={i}>{names.get(e.from)} → {e.action} → {names.get(e.to)}</li>)}</ul>}
+  </>
+}
+
+export function LiveMap({ context, board, source, streaming }) {
+  const { m, example, choose, rows, local } = context
+  const sketch = useRef()
+  const [open, setOpen] = useState(false)
+  const [sketchSource, pin] = useState('')
+  const { drawing, error, showError } = useDiagram(drawSource(m, rows))
+  const current = diagram(m)
   useEffect(() => {
     if (!open || sketchSource) return
     const pre = document.createElement('pre')
