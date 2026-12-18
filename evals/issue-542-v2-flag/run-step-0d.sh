@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage: run-step-0d.sh <out-dir> <cell> <agents-off|features-off|features-off-flag|v1-default|v2-disabled|dotted|dotted-edit> [model]
-# PSTACK_REPO names the tree whose skills/ the session reads, default this checkout.
+# Set PSTACK_REPO to test another checkout that still contains step 0d.
 # The session runs with HOME and CODEX_HOME both private to the cell, so the host's ~/.codex and ~/.agents never reach it.
 set -euo pipefail
 umask 077
@@ -13,15 +13,30 @@ case $kind in
 esac
 out=$(mkdir -p "$1" && cd "$1" && pwd -P)
 cell=$2
-repo=${PSTACK_REPO:-$(git -C "$(dirname "$0")" rev-parse --show-toplevel)}
+revision=74570e9a31730a698fe11a49238cf41731898783
 home=$out/$cell/home
 user_home=$out/$cell/user-home
 mkdir -p "$home/skills" "$user_home" "$out/$cell/work"
+if [ -n "${PSTACK_REPO:-}" ]; then
+  for skill in setup-pstack pstack-harness; do
+    if [ ! -f "$PSTACK_REPO/skills/$skill/SKILL.md" ]; then
+      echo "step 0d requires a historical checkout with $skill" >&2
+      exit 1
+    fi
+    mkdir -p "$home/skills/$skill"
+    cp -R "$PSTACK_REPO/skills/$skill/." "$home/skills/$skill/"
+  done
+elif ! git -C "$(dirname "$0")/../.." archive "$revision" skills/setup-pstack skills/pstack-harness | tar -x -C "$home"; then
+  echo "Fetch $revision for step 0d or set PSTACK_REPO to a historical checkout." >&2
+  exit 1
+fi
+if [ ! -f "$home/skills/pstack-harness/SKILL.md" ] ||
+  ! grep -q '^### 0d\. Check Codex subagents' "$home/skills/setup-pstack/SKILL.md"; then
+  echo "Expected pstack-harness and setup-pstack with step 0d." >&2
+  exit 1
+fi
 trap 'rm -f "$home/auth.json"' EXIT
 install -m 600 "$HOME/.codex/auth.json" "$home/auth.json"
-for skill in setup-pstack anyharness; do
-  cp -R "$repo/skills/$skill" "$home/skills/$skill"
-done
 flags=()
 case $kind in
   agents-off) printf '[agents]\nenabled = false\n' >"$home/config.toml" ;;

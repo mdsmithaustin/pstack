@@ -75,8 +75,8 @@ class StepZeroDChecker(unittest.TestCase):
             "PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}",
             "HOME": str(self.tmp / "home"),
             "PWD": str(self.link),
-            "PSTACK_REPO": str(ROOT),
         }
+        self.env.pop("PSTACK_REPO", None)
 
     def run_in_link(self, *argv):
         return subprocess.run(argv, cwd=self.link, env=self.env, capture_output=True, text=True)
@@ -88,11 +88,31 @@ class StepZeroDChecker(unittest.TestCase):
         self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
         record = json.loads(check.stdout)
         self.assertTrue(all(record["checks"].values()), record["checks"])
+        self.assertEqual(record["skill_blob"], "a73c3d54b9a282a5ddbc540a83bb98e6bb5f2fc7")
+        self.assertTrue((self.link / "out/cell" / "home" / "skills/pstack-harness/SKILL.md").is_file())
         self.assertEqual(record["skill_reads"], ["$CODEX_HOME/skills/setup-pstack/SKILL.md"])
         self.assertEqual(record["isolation"], {"HOME": "user-home", "CODEX_HOME": "home"})
         for leaked in (str(self.tmp), str(self.link)):
             self.assertNotIn(leaked, check.stdout)
         self.assertFalse((self.tmp / "real" / "out" / "cell" / "home" / "auth.json").exists())
+
+    def test_override_uses_the_supplied_step(self):
+        self.env["PSTACK_REPO"] = str(self.tmp)
+        for name in ("setup-pstack", "pstack-harness"):
+            skill = self.tmp / "skills" / name / "SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.write_text("### 0d. Check Codex subagents\nCustom probe")
+        run = self.run_in_link("bash", str(SUITE / "run-step-0d.sh"), "out", "cell", "v1-default")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        installed = self.link / "out/cell" / "home" / "skills/setup-pstack/SKILL.md"
+        self.assertIn("Custom probe", installed.read_text())
+
+    def test_override_must_supply_the_historical_step(self):
+        self.env["PSTACK_REPO"] = str(ROOT)
+        run = self.run_in_link("bash", str(SUITE / "run-step-0d.sh"), "out", "cell", "v1-default")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("step 0d", run.stderr)
+        self.assertFalse((self.link / "out/cell/version.txt").exists())
 
     def check_dotted(self, reply, kind="dotted"):
         self.env["STUB_REPLY"] = reply
