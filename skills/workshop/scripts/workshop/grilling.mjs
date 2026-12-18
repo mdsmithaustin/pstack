@@ -2,7 +2,7 @@ import { currentEntry, describeRecord } from './ideas.mjs'
 import { attachScenario, caseFor } from './scenario.mjs'
 import { z } from 'zod/v4'
 import { defaults } from './experiment.mjs'
-import { active, applies, json, replay } from './model.mjs'
+import { active, applies, json, ready, replay } from './model.mjs'
 import { apply, check } from './patches.mjs'
 import { changedCheck, outputsFor } from './compare.mjs'
 
@@ -102,6 +102,7 @@ export function interviewInput(model) {
   const { qs, edges, tasks } = active(model)
   return {
     problem: model.summary,
+    open: ready(model).filter(q => !q.picked).map(({ id, prompt }) => ({ id, prompt })),
     observations: model.notebook
       ?.filter((n) => currentEntry(model, n))
       .map((n) => ({ question: n.question, kind: n.record.kind, note: describeRecord(n.record) })),
@@ -113,6 +114,8 @@ export function interviewInput(model) {
         ...(q.other
           ? {
               other: q.other,
+              offeredOptions: q.options,
+              recommendation: q.recommendation,
               clarifiedBy: qs.find((item) => item.resolves?.id === q.id)?.id,
             }
           : { choice: q.options[q.answer], originalRationale: q.why }),
@@ -147,8 +150,12 @@ export function interviewInput(model) {
   }
 }
 
+export function canContinue(model) {
+  return !model.start && ready(model).some(q => q.picked) && ready(model).some(q => !q.picked)
+}
+
 export function beginReview(model) {
-  if (!model.questions.length || !active(model).qs.every((q) => q.picked)) return
+  if (!model.questions.length || (!canContinue(model) && !active(model).qs.every((q) => q.picked))) return
   const changed = model.cases.filter(
     (c) => c.probe && ['Changed', 'Alternatives changed'].includes(changedCheck(model, c)),
   )
@@ -247,7 +254,8 @@ export function continueInterview(model, raw) {
     )
   }
   const { repairs, ...round } = parsed.data
-  if (!active(model).qs.every((q) => q.picked)) throw Error('Finish the open choices first.')
+  const open = ready(model).filter(q => !q.picked).map(q => q.id)
+  if (open.length && !canContinue(model)) throw Error('Finish the open choices first.')
   const repaired = restore(model, repairs)
   model = repaired.model
   const { restored } = repaired
@@ -264,6 +272,8 @@ export function continueInterview(model, raw) {
           'Your answers are saved. A project check is queued. The interview will resume when the result is available.',
       },
     }
+  if (round.kind === 'review' && open.length)
+    return { model, followUp: { kind: 'ask', question: open[0], questions: open, summary: 'Still open' } }
   if (round.kind === 'review') return { model, followUp: { ...round, restored } }
   const { qs, edges } = active(model)
   const picks = new Map(qs.map((q) => [q.id, q]))
@@ -274,7 +284,7 @@ export function continueInterview(model, raw) {
   for (const c of model.cases) for (const step of replay(model, c.steps)) commands.add(key(step))
   const distinct = (values) => new Set(values.map(normalized)).size === values.length
   const next = structuredClone(model)
-  const ids = []
+  const ids = [...open]
   let n = model.questions.length + 1
   const existing = new Set(model.questions.map((q) => q.id))
   for (const [index, r] of round.questions.entries()) {
@@ -342,7 +352,7 @@ export function continueInterview(model, raw) {
     next.cases.push({ title: id + ' · ' + r.action.slice(0, 85), steps })
     if (r.scenario) attachScenario(next, next.questions.at(-1), next.cases.at(-1), r.scenario)
   }
-  const summary = round.questions.map((q, i) => ids[i] + ' · ' + q.prompt).join('\n')
+  const summary = round.questions.map((q, i) => ids[open.length + i] + ' · ' + q.prompt).join('\n')
   return {
     model: check(next),
     followUp: { kind: 'ask', restored, question: ids[0], questions: ids, summary },

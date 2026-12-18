@@ -53,11 +53,19 @@ def download(work):
     return archive
 
 
+def cached_binary(binary):
+    if binary.is_symlink() or binary.parent.is_symlink():
+        return False
+    return binary.is_file() and os.access(binary, os.X_OK)
+
+
 def prepare(archive=None):
     target = runtime()
     binary = target / "no-mistakes"
-    if binary.is_file():
+    if cached_binary(binary):
         return binary
+    if binary.exists() or binary.is_symlink() or target.is_symlink():
+        raise ValueError("Invalid private build cache. Inspect it before preparing again.")
     if sys.version_info < (3, 12):
         raise ValueError("Preparing the trial needs Python 3.12 or later")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -91,7 +99,7 @@ def prepare(archive=None):
         try:
             dist.rename(target)
         except OSError:
-            if not binary.is_file():
+            if not cached_binary(binary):
                 raise
     return binary
 
@@ -159,8 +167,9 @@ def profiles(root, home, repo, args):
 def git(*args):
     env = dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1",
                GIT_NO_REPLACE_OBJECTS="1", GIT_ALLOW_PROTOCOL="")
-    return subprocess.run(["git", *args], text=True, capture_output=True, check=True,
-                          env=env, timeout=10).stdout.rstrip("\n")
+    # Remove only Git's record terminator. CR and LF can be part of a URL.
+    return subprocess.run(["git", *args], capture_output=True, check=True,
+                          env=env, timeout=10).stdout.removesuffix(b"\n").decode()
 
 
 def optional_git(*args):
@@ -260,21 +269,50 @@ def model_preview(info, args):
     return result
 
 
+def build_status():
+    binary = runtime() / "no-mistakes"
+    return dict(
+        revision=REV, key=binary.parent.name,
+        cached=cached_binary(binary),
+        python_3_12=sys.version_info >= (3, 12),
+        tools={name: bool(shutil.which(name)) for name in ("git", "go", "curl")},
+    )
+
+
+def wrapper_offer(build, info=None):
+    if "NO_MISTAKES_GATE" in os.environ or "SANDBOX_NAME" in os.environ or not build["tools"]["git"]:
+        return None
+    scope = () if info else ("--global",)
+    preference = optional_git("config", *scope, "--get", "pstack.noMistakesOffer")
+    if preference is not None and preference.lower() in ("false", "no", "off", "0"):
+        return None
+    preparation = None if build["cached"] else "prepare"
+    if not info:
+        return preparation
+    if info["status"] == "managed":
+        return "upgrade" if info["build"] != build["key"] else None
+    eligible = info.get("publication") and info["branch"] and info["head"] and info["policy"]["default_commit"]
+    if info["status"] == "upstream":
+        return "transition" if eligible and info["upstream_cli"] else None
+    if info["status"] in ("off", "required"):
+        return "activate" if eligible else preparation
+    return None
+
+
 def readiness(args):
     info = repository(args.brief_gated)
     if info["status"] in ("outer-run", "host"):
         return info
-    binary = runtime() / "no-mistakes"
-    info["private_build"] = dict(
-        revision=REV, key=binary.parent.name,
-        cached=binary.is_file() and not binary.is_symlink() and not binary.parent.is_symlink()
-        and os.access(binary, os.X_OK),
-        python_3_12=sys.version_info >= (3, 12),
-        tools={name: bool(shutil.which(name)) for name in ("git", "go", "curl")},
-    )
+    info["private_build"] = build_status()
     info["upstream_cli"] = bool(upstream_binary(info))
-    info["models"] = model_preview(info, args)
     warnings = []
+    if info["status"] in ("off", "required", "upstream") and info["origin"] and info["main"]:
+        try:
+            info["publication"] = managed().publication(info, git)
+        except (ValueError, subprocess.CalledProcessError):
+            warnings.append("Cannot verify a single credential-free origin for both pushes and PRs.")
+    info["offer"] = wrapper_offer(info["private_build"], info)
+    info["models"] = model_preview(info, args)
     if not info["origin"]:
         warnings.append("No origin remote.")
     if not info["branch"] or not info["head"]:
@@ -285,7 +323,7 @@ def readiness(args):
         warnings.append("Committed policy differs from the cached default. Inspect both before use.")
     if info["status"] == "upstream" and not info["upstream_cli"]:
         warnings.append("Upstream CLI missing or inside the checkout. Keep publication blocked.")
-    if info["status"] == "managed" and info["build"] != binary.parent.name:
+    if info["status"] == "managed" and info["build"] != info["private_build"]["key"]:
         warnings.append("Active version differs from the installed suite. Upgrade only by explicit choice.")
     if info["status"] == "trial" and not info["private_build"]["cached"]:
         warnings.append("Pinned trial build unavailable. Do not substitute the host CLI.")
@@ -368,6 +406,7 @@ def private_plan(args, info, models):
                   digest=digest, prepared=binary.is_file())
     if active:
         result.update(endpoint=args.endpoint, generation=info["generation"], policy=info["policy"],
+                      publication=info["publication"],
                       same_model=models["same_model"])
     if restrictions:
         result.update(coordination=COORDINATION, combined_sha256=context[-1])
@@ -695,6 +734,7 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     subs = parser.add_subparsers(dest="command", required=True)
+    subs.add_parser("build-status", help="Check the private build cache outside a checkout.")
     subs.add_parser("prepare", help="Build and cache the private binary.")
     lifecycle = ("activate", "upgrade", "rollback", "deactivate")
     for action in lifecycle:
@@ -730,7 +770,10 @@ def main():
         if args.command in ("readiness", "plan"):
             if bool(args.harness) != bool(args.builder) or (not args.harness and (args.parent or args.provider)):
                 raise ValueError("Supply --harness and --builder together for a model preview.")
-        if args.command == "prepare":
+        if args.command == "build-status":
+            build = build_status()
+            result = dict(private_build=build, offer=wrapper_offer(build))
+        elif args.command == "prepare":
             if "NO_MISTAKES_GATE" in os.environ:
                 raise ValueError("Do not prepare a trial inside a validation step")
             result = dict(binary=str(prepare()), revision=REV)

@@ -18,7 +18,7 @@ AWK_PROGRAM = (
 )
 
 SENTINEL = "Read this playbook in full."
-PR_PROCEDURE = "When another playbook's step runs it, it needs no worklist of its own."
+PR_PROCEDURE = "When another playbook calls Opening a PR, use the caller's worklist."
 INDEX_SHAPED = frozenset({"multi-phase-plan.md", "opening-a-pr.md"})
 REPLY = "**Reply:**"
 STEP = re.compile(r"[0-9]+\. ")

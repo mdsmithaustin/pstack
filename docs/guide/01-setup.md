@@ -28,7 +28,9 @@ Anyharness checks Claude Code's task tools and Codex's plan tool. When one is of
 
 ## Model settings
 
-For model choices, setup reads only `anyharness-models.md`. If you used `pstack-models.md`, review it in both `~/.agents/` and the project's `.agents/`. Transfer the roles you still need to `anyharness-models.md` in the same directory using the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md). Specify an effort for each bare model name.
+Only `anyharness-models.md` controls delegation. During an [upgrade](../../README.md#upgrading-a-global-installation), full `/setup-pstack` checks for `pstack-models.md` in both `~/.agents/` and the project's `.agents/` before running Anyharness. Review the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md) for each directory separately. Specify an effort for each bare model name.
+
+Setup offers to archive the old file as `pstack-models.md.bak` only after you confirm the replacement. Keep the old file if other tools still read it.
 
 If the user file is missing, Anyharness creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. For an existing file, the [setup instructions](../../skills/anyharness/SKILL.md) tell the agent to report invalid lines and leave the file unchanged. A `## codex` section holds the picks that apply only on Codex, so one file serves every CLI you use.
 

@@ -169,7 +169,7 @@ export function finalBrief(state) {
   if (context?.endpoint) lines.push('Stop at · ' + context.endpoint)
   section('Delegated choices', (context?.delegated || []).map(bullet))
   section('Design sources', (m.sources || []).map(({id, prompt, reference: ref, passage}) =>
-    bullet([id, prompt, ref.label, ref.revision, ref.url, passage, ...(ref.snapshot?.facts || [])].filter(Boolean).join(' · '))))
+    bullet([id, prompt, prompt !== ref.label && ref.label, revisionLabel(ref.revision), ref.url, passage, ...(ref.snapshot?.facts || [])].filter(Boolean).join(' · '))))
   const anchor = (a) => [a.artifact, a.inputs && JSON.stringify(a.inputs), a.sourceRevision,
     a.revision && 'v' + a.revision].filter(Boolean).join(' · ')
   section('Notes for review', notes.filter((a) => a.disposition === 'Addressed' || a.disposition === 'Idea')

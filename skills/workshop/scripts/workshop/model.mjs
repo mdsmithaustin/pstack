@@ -6,6 +6,14 @@ export const json = JSON.stringify
 export const revisionLabel = (revision) => revision === 'Figma MCP' ? 'Figma' : revision
 export { subjects, subject } from './subjects.mjs'
 export const choice = (q) => (q.answer === -1 ? 'Other · ' + q.other : q.options[q.answer])
+export function answerDraft(m) {
+  return {
+    picked: m.questions.filter(q => q.picked).map(q => q.id),
+    answers: m.questions.map(q => q.answer),
+    other: Object.fromEntries(m.questions.filter(q => q.other).map(q => [q.id, q.other])),
+  }
+}
+
 export function answers(m) {
   const { qs } = active(m)
   return Object.fromEntries(m.questions.map((q) => [q.id, qs.includes(q) ? q.answer : -1]))
@@ -273,7 +281,7 @@ export function markdown(m, label, brief, history = [], context, followUp, polls
       ),
     ]),
     ...(m.sources || []).map(({ prompt, reference: ref, passage }) =>
-      '### ' + prompt + ' · ' + ref.label + ' · ' + ref.revision +
+      '### ' + prompt + (prompt === ref.label ? '' : ' · ' + ref.label) + ' · ' + revisionLabel(ref.revision) +
       (ref.url ? ' <' + ref.url + '>' : '') + (passage ? '\n\n' + passage : '') + evidence(ref.snapshot)),
     ...(m.questions.length ? ['## Interview'] : []),
     ...m.questions.map(
@@ -429,8 +437,11 @@ export function componentIds(m) {
 }
 
 export function diagram(m) {
-  const edges = active(m).edges
-  const nodes = [...new Set([m.start, ...edges.flatMap((e) => [e.from, e.to])])]
+  return transitionGraph(m.start, active(m).edges)
+}
+
+export function transitionGraph(start, edges, labels = new Map()) {
+  const nodes = [...new Set([start, ...edges.flatMap((e) => [e.from, e.to])])]
   const name = (x) =>
     String(x)
       .replace(/[^a-zA-Z0-9 ._-]/g, ' ')
@@ -438,5 +449,5 @@ export function diagram(m) {
   const rows = new Set(
     edges.map((e) => 's' + nodes.indexOf(e.from) + ' -->|"' + name(e.action) + '"| s' + nodes.indexOf(e.to)),
   )
-  return ['flowchart TD', ...nodes.map((v, i) => 's' + i + '["' + name(v) + '"]'), ...rows].join('\n')
+  return ['flowchart TD', ...nodes.map((v, i) => 's' + i + '["' + name(labels.get(v) ?? v) + '"]'), ...rows].join('\n')
 }

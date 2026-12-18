@@ -1,3 +1,5 @@
+import { displayRequest, formats, chartExample } from './simulation.mjs'
+import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
   briefDigest,
@@ -22,8 +24,9 @@ import {
 import fs from 'node:fs'
 import { Readable } from 'node:stream'
 import path from 'node:path'
-import { bindings, pull } from './figma.mjs'
-import { frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
+import { bindings, pull, previewFrame } from './figma.mjs'
+import { walkthrough } from './walkthrough.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -55,11 +58,19 @@ const save = (file, text) => {
   fs.renameSync(file + '.new', file)
 }
 const inline = (data) => json(data).replaceAll('<', '\\u003c')
+const chartLabel = z.string().trim().min(1).max(45)
 const answer = z.strictObject({
+  view: z.enum(['Both','Preview','States','Trace','Plain text','Markdown','Code']).optional(),
+  chart: z.array(z.strictObject({ from: chartLabel, action: chartLabel, to: chartLabel })).min(1).max(9).optional(),
   key: z.string(),
   changes: z.array(z.tuple([z.string(), z.unknown()])).default([]),
   reply: z.string().trim().min(1).max(1000),
   briefEdit: briefEdit.optional(),
+  answers: z.array(z.strictObject({
+    id: z.string(),
+    quote: customAnswer,
+    option: z.string().optional(),
+  })).min(1).optional(),
   outcomes: z
     .array(
       z.strictObject({
@@ -95,6 +106,30 @@ function answerBasis(m) {
   const experiments = m.experiments.filter((e) => questions.some((q) => q.compare === e.id))
   return json({ questions, experiments, start: m.start, edges: m.edges, cases: m.cases, tasks: m.tasks })
 }
+function recordAnswers(model, changes) {
+  const next = structuredClone(model)
+  const available = new Map(ready(next).map(q => [q.id, q]))
+  const ids = []
+  for (const change of changes) {
+    const q = available.get(change.pick)
+    if (!q || ids.includes(q.id)) throw Error('Answer each available question once.')
+    if (change.other) {
+      q.answer = -1
+      q.other = customAnswer.parse(change.other)
+    } else {
+      if (!q.options[change.answer]) throw Error('Choose an available answer for ' + q.id)
+      q.answer = change.answer
+      delete q.other
+    }
+    q.picked = true
+    ids.push(q.id)
+  }
+  clearInactivePicks(next)
+  if (ids.some(id => !ready(next).some(q => q.id === id)))
+    throw Error('A changed answer closed another question. Review this round again.')
+  return check(next)
+}
+
 function control(m, p) {
   switch (p.command) {
     case 'answers':
@@ -196,7 +231,7 @@ export async function run(cmd, dir, arg, links, plan) {
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'listen', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
   for (;;) {
@@ -214,6 +249,7 @@ export async function run(cmd, dir, arg, links, plan) {
         fs.rmSync(lock, { force: true })
         continue
       }
+      if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
       if (Date.now() >= deadline) throw Error('Another workshop command is active')
       await delay(25)
     }
@@ -256,13 +292,14 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
-    const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused } = parse(arg)
+    const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused, walkthrough: steps } = parse(arg)
     state = {
       brief: prose.parse(brief),
       originalBrief: prose.optional().parse(originalBrief),
       wording: wordingLinks.parse(wording ?? []),
       focused: focusedFindings.parse(focused ?? []),
       notes: notebook.parse(notes ?? []),
+      walkthrough: importScreens(steps, path.dirname(arg), dir),
       context: grounding.parse(context || {}),
       reviewers: reviewers.parse(seats),
       investigation: plan,
@@ -316,6 +353,15 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     return decode(output)
   }
   const current = () => state.draft || state.base
+  function exampleAt(model, focus) {
+    if (focus?.revision !== state.key || focus.focus !== 'Interview' || focus.question !== focus.focused) return
+    const q = ready(model).find(q => q.id === focus.focused)
+    if (!q) return
+    const visual = state.illustrations?.[q.id]
+    if (visual?.basis === illustrationBasis(q, model.title)) return visual
+    const chart = state.rounds.findLast(r => r.chart && r.revision === state.key && r.question === q.id)
+    return chart && chartExample(q.id, chart.chart)
+  }
   const status = () => ({
     key: state.pending?.key ?? state.key,
     url: state.url,
@@ -325,6 +371,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     finalBrief: dir + '/brief.md',
+    walkthrough: site + '/walkthrough.html',
     acknowledgments:
       state.returnKey === state.key && !state.draft && !state.pending ? state.returnAcks || [] : [],
     potetoReturn:
@@ -379,6 +426,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
           !draft &&
           subjects(base).some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
       },
+      frameReview: state.frameReview?.id,
       workspace: (state.workspace ??= randomUUID()),
       reviewers: state.reviewers,
       polls: state.polls,
@@ -405,14 +453,15 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       context: state.context,
       illustrations: Object.fromEntries(m.questions.flatMap(q => {
         const item = state.illustrations?.[q.id]
-        return item && item.basis === illustrationBasis(q) ? [[q.id, item]] : []
+        return item && item.basis === illustrationBasis(q, m.title) ? [[q.id, item]] : []
       })),
       streaming: !!preview,
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
-    publishSnapshots(dir, site, base, draft)
+    publishSnapshots(dir, site, state.walkthrough, base, draft)
     if (!preview) {
+      save(site + '/walkthrough.html', walkthrough(dir, state))
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
@@ -446,6 +495,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +
         read(root + '/brief.css') +
+        read(root + '/comparison.css') +
         '</style><script type="application/json" data-lavish-revisions>' +
         inline(rounds.slice(-6)) +
         '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
@@ -553,11 +603,12 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     fs.mkdirSync(arg, { mode: 0o700 })
     try {
       const { brief, base: design, context } = state
-      copySnapshots(dir, arg, design)
+      copySnapshots(dir, arg, design, state.walkthrough)
+      save(arg + '/walkthrough.html', walkthrough(dir, state))
       save(
         arg + '/design.json',
         JSON.stringify(
-          { brief, originalBrief: state.originalBrief, design, context, notes: state.notes, wording: state.wording, focused: state.focused },
+          { brief, originalBrief: state.originalBrief, design, context, notes: state.notes, wording: state.wording, focused: state.focused, walkthrough: state.walkthrough },
           null,
           2,
         ),
@@ -692,6 +743,16 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       delete state.briefEdit
       delete state.editBasis
     }
+    if (decision && state.frameReview) {
+      if (decision === 'keep') {
+        const { id, url, checked } = state.frameReview
+        state.figma = { ...state.figma, [id]: url }
+        state.checked = checked
+        state.figmaMessage = 'Frame linked'
+        delete state.figmaError
+      }
+      delete state.frameReview
+    }
     if (decision === 'keep') {
       state.base = state.draft
       state.n++
@@ -720,6 +781,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       decision,
       briefEdit: state.briefEdit,
       textPicks: submission?.textPicks,
+      ...(submission?.display && { display: submission.display }),
+      ...(submission?.chart && { chart: submission.chart, revision: state.key }),
       ...(submission?.reason && { reason: submission.reason, picks: submission.picks }),
       question,
     })
@@ -730,12 +793,12 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     } else if (decision === 'keep' && state.checkRequest) {
       state.key = randomUUID()
       state.checkRequest.key = state.key
-    } else if (changedModel || submission?.poll || submission?.resume) {
+    } else if (changedModel || submission?.advance || submission?.resume) {
       const before = state.key
       if (changedModel) state.key = randomUUID()
       delete state.checkRequest
       delete state.followUp
-      if (submission && !state.ended) {
+      if ((submission?.advance || submission?.resume) && !state.ended) {
         state.followUp = submission.resume
           ? { kind: 'pending', summary: 'Reviewing your saved answers…' }
           : beginReview(model)
@@ -775,11 +838,30 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     await receipt()
     return { ...status(), reply }
   }
+  function passage(text) {
+    if (typeof text !== 'string' || !text.trim() || text.length > 3000 || !state.brief.includes(text))
+      throw Error('Choose a passage from the current brief, up to 3000 characters.')
+    return text
+  }
+  async function proposeFrame(input) {
+    if (state.ended || state.pending || state.draft || state.checkRequest || state.followUp?.kind === 'pending')
+      throw Error('Finish the current review before adding a frame.')
+    if (input?.key !== state.key) throw Error('The brief changed. Send the link again.')
+    const excerpt = input.passage ? passage(input.passage) : undefined
+    const result = await previewFrame(state.base, input.url, dir)
+    if (excerpt) result.design.sources.at(-1).passage = excerpt
+    state.frameReview = { id: result.id, url: result.url, checked: new Date().toISOString() }
+    return result.design
+  }
+  const frameReply = 'Review the Figma frame beside its passage. Keep it to link the two.'
+  if (cmd === 'sync' && arg) return finish(await proposeFrame(parse(arg)), frameReply)
   if (cmd === 'writeBrief') {
     if (state.ended || state.pending || state.checkRequest || state.followUp?.kind === 'pending')
       throw Error('Wait for the current review to finish before saving.')
     if (arg?.key !== state.key) throw Error('The draft changed. Compare your edits with the latest version.')
-    if (arg.action === 'poteto') {
+    if (arg.action === 'frame') {
+      await finish(await proposeFrame({ ...arg.frame, key: arg.key }), frameReply)
+    } else if (arg.action === 'poteto') {
       if (state.draft || mismatches(state).length)
         throw Error('Resolve the current proposal and wording conflicts before returning.')
       state.returnKey = state.key
@@ -803,6 +885,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       publish()
     } else if (arg.action === 'keep' || arg.action === 'discard') {
       if (!state.draft) throw Error('No proposal to review.')
+      if (state.frameReview && arg.action === 'keep') {
+        const source = subject(state.draft, state.frameReview.id)
+        source.passage = passage(arg.frame?.passage)
+        state.draft = check(state.draft)
+      }
       await finish(
         current(),
         arg.action === 'keep' ? 'Kept in draft.' : 'Discarded proposal.',
@@ -923,7 +1010,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       const { model, followUp, request, fact } = continueInterview(old, arg.result)
       state.followUp = followUp
       if (followUp.kind === 'ask') state.grill = { ids: followUp.questions }
-      if (model !== old) {
+      if (model !== old || followUp.kind === 'ask') {
         state.draft = model
         state.key = randomUUID()
         delete state.carryAnswers
@@ -1031,6 +1118,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
           )
             throw Error('Outdated revision. Review the latest design and send again.')
+          if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
           if (p.command === 'resume') {
             if (feedback.length !== 1 || !['retry', 'changed'].includes(state.followUp?.kind))
               throw Error('This review has moved on.')
@@ -1046,7 +1134,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
                 'Could not verify Figma. The last capture is unchanged. Check access and retry.'
               throw Error(state.figmaError)
             }
-            model = result.design
+            if (result.changes.length) model = result.design
             reason = result.reply
             verdict = result.changes.length ? 'Proposed' : 'Explained'
           } else if (p.command === 'idea') {
@@ -1077,16 +1165,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             reason = pollCommand(state, checked, p)
             model = checked
             verdict = 'Poll'
-            if (
-              p.action === 'close' &&
-              (state.followUp?.kind === 'poll' ||
-                challenge(
-                  state.polls.find((t) => t.id === p.poll),
-                  model,
-                )) &&
-              active(model).qs.every((q) => q.picked)
-            )
-              submission = { poll: p.poll }
+            if (p.action === 'close' && state.followUp?.kind === 'poll')
+              submission = { advance: true }
           } else if (['keep', 'discard'].includes(p.command)) {
             if (feedback.length !== 1 || !state.draft)
               throw Error('Send keep or discard separately for a pending proposal.')
@@ -1097,6 +1177,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             const updated = control(structuredClone(model), p)
             if (p.command === 'answers' && p.review === true && feedback.length === 1) {
               submission = {
+                advance: true,
                 reason: z
                   .string()
                   .max(600)
@@ -1117,16 +1198,63 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         outcomes.push({ uid, verdict, reason })
       } else {
         const [message, focus] = prompt.split('\n\nCanvas focus: ')
+        if (feedback.length === 1 && tag === 'message' && !attachments?.length &&
+            /^https:\/\/(?:www\.)?figma\.com\/(?:design|file)\/\S+$/i.test(message.trim())) {
+          try {
+            const context = focus && JSON.parse(focus)
+            model = await proposeFrame({
+              key: context ? context.revision : state.key,
+              passage: context?.passage,
+              url: message.trim(),
+            })
+            outcomes.push({ uid, verdict: 'Proposed', reason: frameReply })
+          } catch (e) {
+            outcomes.push({ uid, verdict: 'Deferred', reason: e.message.slice(0, 240) })
+          }
+          continue
+        }
+        if (state.frameReview) {
+          outcomes.push({ uid, verdict: 'Deferred', reason: 'Finish the Figma review in the brief first.' })
+          continue
+        }
         const lines = message.trim().split(/(?:\n|[,;])\s*(?=Q[1-9]\d*\s*:)/i)
         const batch = lines.length > 1 && /^Q[1-9]\d*\s*:/i.test(lines[0])
-        const changes =
-          feedback.length === 1 && tag === 'message' && !attachments?.length
-            ? (batch ? lines : [message]).map((line) => localChange(model, line))
-            : []
-        if (changes.length && (changes[0] || batch)) {
+        const single = feedback.length === 1 && tag === 'message' && !attachments?.length
+        let at
+        try {
+          at = focus && JSON.parse(focus)
+        } catch {
+          outcomes.push({ uid, verdict: 'Deferred', reason: 'Check the current question and resend.' })
+          continue
+        }
+        const view = single && displayRequest(message)
+        const visual = view && exampleAt(model, at)
+        if (visual?.kind && formats(visual).includes(view)) {
+          submission = { display: { id: at.focused, view, tab: at.tab } }
+          outcomes.push({ uid, verdict: 'Explained', reason: at.focused + ' · ' + view + '. Your answer stays unchanged.' })
+          continue
+        }
+        const advance = single && advanceIntent.test(message.trim())
+        const changes = single ? (batch ? lines : [message]).map(line => localChange(model, line, at?.focused)) : []
+        if (advance || (changes.length && changes.every(Boolean))) {
           try {
+            if (at && at.revision !== state.key)
+              throw Error('The question may have changed. Check the current choices and reply again.')
+            if (advance) {
+              if (at?.local && !at.draft) throw Error('Your local answers are still in this tab. Use Next round here.')
+              const proposed = at?.local
+                ? control(structuredClone(model), { ...at.draft, command: 'answers', pin: undefined })
+                : model
+              if (!beginReview(proposed)) throw Error('Some answers are still open. We can discuss them here.')
+              if (state.followUp && state.followUp.kind !== 'ask' && json(proposed) === json(model))
+                throw Error('Review is already underway or complete.')
+              model = proposed
+              submission = { advance: true }
+              outcomes.push({ uid, verdict: 'Proposed', reason: 'Reviewing this round.' })
+              continue
+            }
             const first = changes[0]
-            const deferred = changes.find((c) => c?.defer)
+            const deferred = changes.find(c => c.defer)
             if (deferred) throw Error(deferred.defer)
             let reply = first?.reply
             if (first?.lookup && !batch) {
@@ -1134,28 +1262,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
               continue
             }
             if (first?.pick || batch) {
-              if (focus && JSON.parse(focus).revision !== state.key)
-                throw Error('The question may have changed. Check the current choices and reply again.')
-              const next = structuredClone(model)
-              const available = new Map(ready(next).map((q) => [q.id, q]))
-              const ids = []
-              for (const change of changes) {
-                const q = available.get(change?.pick)
-                if (!q || ids.includes(q.id))
-                  throw Error('Use each ready question once, with a listed answer or Other.')
-                q.answer = change.other ? -1 : change.answer
-                q.other = change.other
-                q.picked = true
-                ids.push(q.id)
-              }
-              clearInactivePicks(next)
-              const remaining = ready(next)
-              if (ids.some((id) => !remaining.some((q) => q.id === id)))
-                throw Error('A changed answer closed another question. Review this round again.')
-              model = check(next)
-              submission = { textPicks: ids }
-              const open = remaining.filter((q) => !q.picked)
-              reply = changes.map((c) => c.reply).join('\n') + (open.length ? '\n\n' + roundText(open) : '')
+              model = recordAnswers(model, changes)
+              submission = { textPicks: changes.map(c => c.pick) }
+              reply = changes.map(c => c.reply).join('\n')
+              if (ready(model).every(q => q.picked)) reply += '\nWe can keep exploring or start the next round.'
             } else model = apply(model, first.batch)
             outcomes.push({ uid, verdict: 'Proposed', reason: reply })
             continue
@@ -1174,6 +1284,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     persist()
     return status()
   }
+  if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
   const response = answer.parse(typeof arg === 'string' ? parse(arg) : arg)
   if (status().key !== response.key) throw Error('Stale revision')
   const pending = state.pending
@@ -1187,6 +1298,46 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (pending?.feedback.some(illustrationTarget) && (response.changes.length || response.briefEdit))
     throw Error('Example annotations cannot edit the interview or brief.')
   let model = pending?.model || current()
+  if (response.chart || response.view) {
+    const item = pending?.feedback[0]
+    const focus = item?.focus && JSON.parse(item.focus)
+    if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
+        focus?.revision !== state.key || focus.focus !== 'Interview' || focus.question !== focus.focused ||
+        !ready(model).some(q => q.id === focus.question) || item.prompt.startsWith('Focused grill · ') ||
+        response.changes.length || response.answers || response.outcomes || response.briefEdit)
+      throw Error('Show a chart only for a focused question, separately from answers and edits.')
+    const visual = exampleAt(model, focus)
+    if (visual || response.view) {
+      const view = response.view ?? 'States'
+      const supported = visual?.kind && formats(visual).includes(view)
+      const reply = supported ? focus.question + ' · ' + view + '. Your answer stays unchanged.' :
+        'This example has no ' + view + ' view. You can request a different example.'
+      return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
+        undefined, supported ? { display: { id: focus.question, view, tab: focus.tab } } : undefined)
+    }
+    const reply = 'State chart added under ' + focus.question + '. ' + response.reply
+    return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
+      undefined, { chart: response.chart })
+  }
+  if (response.answers) {
+    const item = pending?.feedback[0]
+    if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
+        item.attachments?.length || illustrationTarget(item) || item.prompt.startsWith('Focused grill · ') ||
+        response.changes.length || response.briefEdit || response.outcomes)
+      throw Error('Record answers only from a conversation reply, separately from edits.')
+    if (item.focus && JSON.parse(item.focus).revision !== state.key) throw Error('Stale answer')
+    const changes = response.answers.map(({ id, quote, option }) => {
+      if (!item.prompt.includes(quote)) throw Error('Preserve the participant’s exact words.')
+      const q = ready(model).find(q => q.id === id)
+      return option ? { pick: id, answer: q?.options.indexOf(option) } : { pick: id, other: quote }
+    })
+    model = recordAnswers(model, changes)
+    const textPicks = changes.map(c => c.pick)
+    const summary = ready(model).filter(q => textPicks.includes(q.id))
+      .map(q => q.id + ' · ' + (q.other ?? choice(q))).join('\n')
+    return finish(model, summary + '\n' + response.reply, [...pending.outcomes,
+      { uid: item.uid, verdict: 'Proposed', reason: response.reply }], undefined, { textPicks })
+  }
   if (response.changes.length) model = apply(model, response.changes)
   if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
   if (cmd === 'preview') {

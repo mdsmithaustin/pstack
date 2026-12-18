@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+export const advanceIntent = /^(?:next round|let['’]s continue|start the next round)[.!]?$/i
+
 // Build a private editor distribution for in-place updates and direct pin sends.
 export function editor(dir) {
   const source = path.resolve('node_modules/lavish-axi'),
@@ -63,6 +65,7 @@ export function editor(dir) {
             res.set("Cache-Control","no-store");
             return res.json(await exchange(dir,req.body));
           }
+          if(req.body?.action==="frame" && (!req.headers.origin || !req.is("application/json") || allowAnyHostname))return res.sendStatus(403);
           const {run}=await import("../../session.mjs");
           // Wake the local long poll so the edit need not wait five seconds for its lock.
           events.emit("feedback",req.params.key);
@@ -209,15 +212,21 @@ function renderPresence(state) {`,
       src = src.replace(/\bLavish\b/g, 'Alignment Workshop')
       replace(
         'let agentPresence = "waiting";',
-        'let agentPresence = "waiting", workshopSeq = 0, focusBrief = "";',
+        'let agentPresence = "waiting", workshopSeq = 0, focusBrief = "", answerDraft;',
       )
       replace(
         '  if (msg.type === "lavish:queuePrompt") {',
-        '  if(msg.type==="alignment-focus") focusBrief=String(msg.focus||"");\n  if (msg.type === "lavish:queuePrompt") {',
+        '  if(msg.type==="alignment-focus") { focusBrief=String(msg.focus||""); answerDraft=msg.draft; }\n  if (msg.type === "lavish:queuePrompt") {',
       )
       replace(
         '  const clean = { ...prompt };\n  delete clean[internalQueueKeyField];',
-        '  const clean = { ...prompt };\n  if(focusBrief && !clean.prompt.startsWith("Workshop / ")) clean.prompt += "\\n\\nCanvas focus: " + focusBrief;\n  delete clean[internalQueueKeyField];',
+        String.raw`  const clean = { ...prompt };
+  if(focusBrief && !clean.prompt.startsWith("Workshop / ")) {
+    const focus = JSON.parse(focusBrief);
+    if(clean.tag === "message" && ${advanceIntent}.test(clean.prompt.trim())) focus.draft = answerDraft;
+    clean.prompt += "\n\nCanvas focus: " + JSON.stringify(focus);
+  }
+  delete clean[internalQueueKeyField];`,
       )
       replace(
         'userBubbleTextHtml(entry, entry.text)',

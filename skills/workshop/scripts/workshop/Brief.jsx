@@ -2,8 +2,9 @@ import { StartingPoint } from './StartingPoint.jsx'
 import { ReturnReview } from './ReturnReview.jsx'
 import { FocusedGrill } from './FocusedGrill.jsx'
 import React, { useState, useEffect, useRef } from 'react'
+import { FrameInput, FrameReview } from './FrameReview.jsx'
 import { Reference } from './Interview.jsx'
-import { subject, ready, choice, json, probeSummary, replay } from './model.mjs'
+import { subject, ready, choice, json, probeSummary, replay, revisionLabel } from './model.mjs'
 import { Writer } from './Writer.jsx'
 import { NativeExchange, changedParagraphs, words } from './NativeExchange.jsx'
 import { Exchange, downloadText } from './Exchange.jsx'
@@ -70,10 +71,10 @@ function useDraft(data, resume) {
       wait(false)
       pending.current = null
       fail('No receipt. Check the saved revision before retrying.')
-    }, 15000)
+    }, pending.current?.startsWith('frame-') ? 135000 : 15000)
     return () => clearTimeout(timer)
   }, [busy])
-  function write(action, finding, confirm) {
+  function write(action, payload, confirm) {
     if (busy) return
     onReceipt.current = () => {
       if (action === 'save') set(null)
@@ -81,7 +82,7 @@ function useDraft(data, resume) {
     }
     wait(true)
     fail('')
-    const id = (pending.current = crypto.randomUUID())
+    const id = (pending.current = action + '-' + crypto.randomUUID())
     parent.postMessage(
       {
         type: 'workshop-write',
@@ -94,7 +95,7 @@ function useDraft(data, resume) {
             section: draft.section,
             alternatives: draft.alternatives,
           }),
-          finding,
+          ...(action === 'focus' ? { finding: payload } : { frame: payload }),
           key: action === 'save' ? draft.key : data.key,
           action,
         },
@@ -340,7 +341,7 @@ function ProposedAnswers({ data }) {
   )
 }
 
-export function Brief({ artifact, resume, data, context: ctx, renderView, go, visible, initial, children }) {
+export function Brief({ selection, mark, artifact, resume, data, context: ctx, renderView, go, visible, initial, children }) {
   const { draft, dirty, busy, conflict, comparison, board, error, update, write, rebase, resolve, reset } =
     useDraft(data, resume)
   const { m, decision, focusQuestion, select, local } = ctx
@@ -355,8 +356,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
     [notice, say] = useState('')
   const [instruction, type] = useState(''),
     [passage, pin] = useState('')
-  const quote = useRef(''),
-    editor = useRef()
+  const editor = useRef()
   const { brief, notes } = draft
   const edit = data.briefEdit
   const blocked = busy || data.streaming
@@ -495,7 +495,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
   function launch(name) {
     include([])
     say('')
-    pin(quote.current.trim())
+    pin(selection.trim())
     open(name)
   }
   function ask(e, n) {
@@ -559,10 +559,21 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
     split(true)
   }
   const returnSteps = panel === 'handoff' ? pendingReturn() : []
+  const incoming = data.frameReview && subject(data.draft, data.frameReview)
+  const reviewing = panel === 'review' && !!incoming
+  const preview = reviewing ? incoming : panel === 'full' && q.reference?.snapshot ? q : null
+  useEffect(() => {
+    if (data.frameReview && visible && !local) {
+      focusQuestion(data.frameReview)
+      open('review')
+    }
+  }, [data.frameReview, visible])
   const titles = {
+    frame: 'Add a Figma frame',
+    full: 'Linked frame',
     notes: 'Sticky notes',
     handoff: data.returnReady && !returnSteps.length ? 'Brief in review' : 'Final brief',
-    review: proposal ? 'Review proposal' : 'Review changes',
+    review: reviewing ? 'Review Figma frame' : proposal ? 'Review proposal' : 'Review changes',
     agent: 'Ask the agent',
     figma: 'Figma exchange',
     files: 'Files and clipboard',
@@ -693,6 +704,8 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
         </strong>
         <span role="status">{dirty ? 'Unsaved edits' : data.label}</span>
         <div className="options">
+          <a href="walkthrough.html" target="_blank" rel="noopener noreferrer">Walkthrough ↗</a>
+          <button onClick={() => launch('frame')} disabled={blocked || dirty || local || !!proposal}>Add Figma frame</button>
           <button onClick={() => launch('figma')}>Figma exchange</button>
           <button onClick={() => launch('notes')}>Sticky notes · {notes.length}</button>
           {(proposal || dirty) && (
@@ -755,12 +768,12 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
             change={(brief) => update({ brief, section: undefined })}
             locked={blocked}
             api={editor}
-            quote={quote}
+            mark={mark}
           />
           <div className="options">
             <button onClick={() => launch('agent')}>Ask agent</button>
             <button onClick={() => launch('notes')}>+ Pin note</button>
-            <button onClick={() => grill(quote.current.trim())}>Grill selection</button>
+            <button onClick={() => grill(selection.trim())}>Grill selection</button>
           </div>
           {edit && (
             <button className="suggestion" onClick={() => launch('review')}>
@@ -820,6 +833,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
             <>
               <small>{answerStatus} · v{data.n}</small>
               <h2>{q.reference ? q.prompt : 'Explore the brief'}</h2>
+              {q.reference?.snapshot && <button onClick={() => launch('full')}>View full frame</button>}
               {q.reference && <Reference id={q.id} source={q.reference} context={ctx} />}
               {q.passage && <blockquote>{q.passage}
                 {brief.split(q.passage).length !== 2 && <b> · Recheck this passage</b>}
@@ -879,7 +893,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
               </details>
               {q.reference && (
                 <p>
-                  Evidence · {q.reference.label} · {q.reference.revision}
+                  Evidence · {q.reference.label} · {revisionLabel(q.reference.revision)}
                 </p>
               )}
               {notes
@@ -897,6 +911,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
       </div>
       <dialog
         ref={modal}
+        className={preview ? 'frame-dialog' : ''}
         aria-labelledby="brief-title"
         onCancel={(e) => {
           e.preventDefault()
@@ -926,6 +941,10 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
           </button>
         </div>
         {panel && !(panel === 'figma' && draft.via) && warnings()}
+        {panel === 'frame' && <FrameInput selection={brief.includes(passage) ? passage : ''} busy={busy} write={write} />}
+        {reviewing && dirty && <p role="status">Review against the saved brief. Your unsaved edits stay in this tab.</p>}
+        {preview && <FrameReview key={preview.id} source={preview} brief={data.brief}
+          review={reviewing} blocked={blocked || local} write={write} />}
         {panel === 'notes' && (
           <>
             {passage && <blockquote>{passage}</blockquote>}
@@ -1083,7 +1102,7 @@ export function Brief({ artifact, resume, data, context: ctx, renderView, go, vi
             revisit={(question, topic) => grill(topic, { open: true }, question)}
           />
         )}
-        {panel === 'review' && (
+        {panel === 'review' && !reviewing && (
           <>
             {proposal && (
               <>

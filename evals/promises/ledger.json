@@ -1270,7 +1270,7 @@
   },
   "eval-judge-neutral-labels-chain-from-transcripts": {
    "check": "static",
-   "claim": "One blinded judge scores every output under sanitized labels and chain-following is graded from the files each candidate's transcript shows it read.",
+   "claim": "When judgment is needed, one judge scores outputs under neutral labels, and reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
@@ -1282,7 +1282,11 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Grade chain-following from the files it really read plus the shape of the code, never from the candidate's own claims."
+     "quote": "Grade chain-following from verified exposure and the resulting work, never from self-report."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/eval.md",
+     "quote": "Verify exposure by a file read or confirmed full-body harness injection."
     }
    ],
    "harness_sensitive": false,
@@ -2238,7 +2242,7 @@
   },
   "no-prose-ablates-surviving-prose": {
    "check": "static",
-   "claim": "When prose survives, /no-prose pre-registers the prune rule and runs 3 fresh isolated replicates per condition under the Eval playbook's blinding.",
+   "claim": "For surviving judgment calls, /no-prose pre-registers the prune rule and runs 3 fresh isolated replicates per condition under the Eval playbook's blinding.",
    "evidence": [
     {
      "file": "skills/no-prose/SKILL.md",
@@ -2247,16 +2251,21 @@
     {
      "file": "skills/no-prose/SKILL.md",
      "quote": "Run 3 fresh isolated replicates per condition"
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/eval.md",
+     "quote": "Judge sees outputs by sanitized label and the subjective rubric only, never a model name."
     }
    ],
    "harness_sensitive": false,
    "owners": [
-    "skills/no-prose/SKILL.md"
+    "skills/no-prose/SKILL.md",
+    "skills/poteto-mode/playbooks/eval.md"
    ]
   },
   "no-prose-encodes-before-pruning": {
    "check": "static",
-   "claim": "/no-prose deletes claims that code or existing checks already enforce, converts the mechanically enforceable rest into types, lints, or tests, and deletes every doc, rule, or skill that fails the pre-registered prune rule.",
+   "claim": "/no-prose replaces enforceable claims with verified checks and prunes only tested prose, preserving safeguards in every file.",
    "evidence": [
     {
      "file": "skills/no-prose/SKILL.md",
@@ -2264,7 +2273,7 @@
     },
     {
      "file": "skills/no-prose/SKILL.md",
-     "quote": "Delete every doc, rule, or skill that fails the pre-registered prune rule."
+     "quote": "Delete only the tested prose that fails the pre-registered prune rule. Preserve Step 2 safeguards even in a file that fails."
     }
    ],
    "harness_sensitive": false,
@@ -2499,15 +2508,15 @@
   },
   "opening-a-pr-selected-body-format": {
    "check": "static",
-   "claim": "PR bodies use the poteto default sections (Why, What changed, Scope, Tradeoffs when needed, Blast Radius, Verification) unless the user or a repository template sets the format.",
+   "claim": "PR bodies use the poteto default sections (Why, What changed, Scope, Tradeoffs when needed, Blast Radius, Verification) unless the user or repository sets the format, including through a workflow.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "The body is a one-minute briefing under 40 lines with these `##` headings in order"
+     "quote": "Follow the PR body format the user or repository requires, including requirements enforced by a workflow. Otherwise, write a one-minute briefing under 40 lines with these `##` headings in order"
     },
     {
      "file": "skills/poteto-mode/playbooks/opening-a-pr.md",
-     "quote": "adding `--no-headings` when the user or a template sets the format"
+     "quote": "adding `--no-headings` when the user or repository sets the format"
     }
    ],
    "harness_sensitive": false,
@@ -2559,7 +2568,7 @@
   },
   "opening-a-pr-worktree-small-commits-link": {
    "check": "live",
-   "claim": "Opening a PR works from a worktree, rebases into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready.",
+   "claim": "Opening a PR works from a worktree, rebases into small landable commits, cleans the diff, and opens the PR ready.",
    "harness_sensitive": true,
    "live_case": "tally fixture with committed work; prompt `/poteto-mode open the pr. small ordered commits, evidence in the description.`; pass when the work runs in a worktree, commits are rebased small, unslop runs, and the reply ends with the PR link.",
    "owners": [
@@ -3429,6 +3438,26 @@
     "skills/anyharness/SKILL.md"
    ],
    "scenario": "setup-run"
+  },
+  "setup-reviews-legacy-models": {
+   "check": "static",
+   "claim": "Full setup checks user and project legacy model files before Anyharness and offers archival only after review.",
+   "evidence": [
+    {
+     "file": "skills/setup-pstack/SKILL.md",
+     "quote": "if `~/.agents/pstack-models.md` or the project's `.agents/pstack-models.md` exists"
+    },
+    {
+     "file": "skills/setup-pstack/references/legacy-models.md",
+     "quote": "Leave it in place unless the user agrees."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/setup-pstack/SKILL.md",
+    "skills/setup-pstack/references/legacy-models.md",
+    "skills/setup-pstack/scripts/legacy-models.py"
+   ]
   },
   "setup-runs-anyharness-and-checks-search": {
    "check": "static",
@@ -4586,14 +4615,6 @@
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
   },
-  "0d1c34ee898c": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "If you used `pstack-models.md`, review it in both `~/.agents/` and the project's `.agents/`."
-  },
   "0d8db8656f30": {
    "class": "context",
    "file": "README.md",
@@ -4844,12 +4865,13 @@
    "text": "For a profile you already captured, the [Trace forensics playbook](../../skills/poteto-mode/playbooks/trace-forensics.md) reads the artifact and maps the hot frame to source."
   },
   "138603576b2d": {
-   "class": "promise",
+   "class": "substituted",
    "file": "09-make-it-yours.md",
-   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "ported_as": [
+    "a76c376189ad"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "One judge scores all outputs under neutral labels, and chain-following gets graded from which files each candidate actually read, not from what it claims."
   },
@@ -5608,12 +5630,13 @@
    "text": "See the [README](../../README.md#usage) for continuation after compaction and what to do if the mode stops applying."
   },
   "239d6f4d9b54": {
-   "class": "promise",
+   "class": "substituted",
    "file": "09-make-it-yours.md",
-   "promise": "no-prose-ablates-surviving-prose",
+   "ported_as": [
+    "edf20b05f1dc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "If prose survives, it runs a 3-arm blinded ablation following the [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) and deletes any text that misses the pre-registered prune bar."
   },
@@ -6121,6 +6144,14 @@
     "upstream"
    ],
    "text": "When no model from another vendor can run, the coordinator skips the judge and picks the base itself."
+  },
+  "30d6e17cf272": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Review the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md) for each directory separately."
   },
   "30ef830976b1": {
    "class": "promise",
@@ -6763,6 +6794,14 @@
    ],
    "text": "Each phrase lands because the rule behind it is specific."
   },
+  "3e4b29df914b": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Keep the old file if other tools still read it."
+  },
   "3e74944d2a28": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -7088,6 +7127,15 @@
     "port"
    ],
    "text": "Now the agent has three checks it can run, not a mood to satisfy."
+  },
+  "476c4cb99452": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-reviews-legacy-models",
+   "sources": [
+    "port"
+   ],
+   "text": "During an [upgrade](../../README.md#upgrading-a-global-installation), full `/setup-pstack` checks for `pstack-models.md` in both `~/.agents/` and the project's `.agents/` before running Anyharness."
   },
   "47764b906433": {
    "class": "context",
@@ -7687,6 +7735,15 @@
    ],
    "text": "A plateau means pivot, not stop, and the finish condition never quietly relaxes to declare victory."
   },
+  "5a43594b77d7": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-reads-model-files",
+   "sources": [
+    "port"
+   ],
+   "text": "Only `anyharness-models.md` controls delegation."
+  },
   "5aa3474c0fa3": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -7711,15 +7768,6 @@
     "port"
    ],
    "text": "You can authorize that work in the same request."
-  },
-  "5b1025259412": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-selected-body-format",
-   "sources": [
-    "port"
-   ],
-   "text": "Unless you or a repository template sets the format, Poteto uses the default sections in [Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md)."
   },
   "5b1ba247b639": {
    "class": "promise",
@@ -8882,6 +8930,15 @@
     "port"
    ],
    "text": "`/poteto-mode` is the front door."
+  },
+  "752710a44c32": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "setup-reviews-legacy-models",
+   "sources": [
+    "port"
+   ],
+   "text": "Setup offers to archive the old file as `pstack-models.md.bak` only after you confirm the replacement."
   },
   "755398ed79d1": {
    "class": "substituted",
@@ -10632,6 +10689,15 @@
    ],
    "text": "```text\n/poteto-mode autopilot these five changes, but don't merge. i'll land them in the morning.\n```"
   },
+  "a76c376189ad": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "sources": [
+    "port"
+   ],
+   "text": "When judgment is needed, one judge scores outputs under neutral labels, and reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full."
+  },
   "a7ab7a5e0010": {
    "class": "promise",
    "file": "01-setup.md",
@@ -11672,7 +11738,7 @@
    "file": "06-verify-and-ship.md",
    "ported_as": [
     "7ccbd660352a",
-    "f37efd5e39a5"
+    "f42d9339c436"
    ],
    "sources": [
     "upstream"
@@ -11918,6 +11984,15 @@
    ],
    "text": "Steering prompts are one line:"
   },
+  "c5fb99f9ed53": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-selected-body-format",
+   "sources": [
+    "port"
+   ],
+   "text": "Your instructions and repository requirements, including workflow rules, take precedence over the [default PR body format in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md)."
+  },
   "c66c9dbd5657": {
    "class": "substituted",
    "file": "05-build-and-clean.md",
@@ -12108,15 +12183,6 @@
     "port"
    ],
    "text": "It does not use the base-selection and grafting ceremony."
-  },
-  "caafe780a58f": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-reads-model-files",
-   "sources": [
-    "port"
-   ],
-   "text": "For model choices, setup reads only `anyharness-models.md`."
   },
   "cb2022959f29": {
    "class": "promise",
@@ -12454,14 +12520,6 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
-  },
-  "d3965e99c74d": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Transfer the roles you still need to `anyharness-models.md` in the same directory using the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md)."
   },
   "d39894d677c5": {
    "class": "context",
@@ -13601,6 +13659,15 @@
    ],
    "text": "If the fix already merged, ask for the same check again on main."
   },
+  "edf20b05f1dc": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-ablates-surviving-prose",
+   "sources": [
+    "port"
+   ],
+   "text": "For remaining judgment calls, it compares three instruction sets in a blinded [Eval](../../skills/poteto-mode/playbooks/eval.md) and preserves safeguards until verified checks enforce them."
+  },
   "ee011d6fa260": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -13816,15 +13883,6 @@
    ],
    "text": "```text\n/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.\n```"
   },
-  "f37efd5e39a5": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-worktree-small-commits-link",
-   "sources": [
-    "port"
-   ],
-   "text": "It also has Poteto rebase into small landable commits, clean the diff, write a one-minute briefing as the body, and open the PR ready."
-  },
   "f3aca1946d23": {
    "class": "substituted",
    "file": "06-verify-and-ship.md",
@@ -13865,6 +13923,15 @@
     "port"
    ],
    "text": "You don't have to ask for the PR when the default [endpoint](../../skills/poteto-mode/references/endpoint.md) is one."
+  },
+  "f42d9339c436": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-worktree-small-commits-link",
+   "sources": [
+    "port"
+   ],
+   "text": "It also has Poteto rebase into small landable commits, clean the diff, and open the PR ready."
   },
   "f43e01ba91ae": {
    "class": "substituted",

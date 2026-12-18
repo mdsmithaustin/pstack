@@ -19,7 +19,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
 | Workshop | Exact npm versions, lockfile, Lavish editor changes, OpenUI renderer and license notices | First use or an explicit `workshop.mjs prepare` |
-| Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | Explicit preparation before activation or a disposable trial |
+| Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 ## Prepare Workshop before going offline
 
@@ -49,7 +49,7 @@ Installing the suite and preparing Workshop leave no-mistakes alone. Neither reg
 
 ## Check no-mistakes for one checkout
 
-Ask `/setup-pstack` to check no-mistakes readiness for this repository. Full setup offers the check inside a Git checkout and skips it by default. A request limited to this audit skips the rest of setup.
+Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness.
 
 For a direct check, run the following from a checkout with a project-local Codex installation. For other installations, replace `.agents/skills` with the installed skills directory.
 
@@ -57,7 +57,11 @@ For a direct check, run the following from a checkout with a project-local Codex
 python3 -IB .agents/skills/poteto-mode/scripts/no-mistakes.py readiness
 ```
 
-Read `status` and `reason`. Check `warnings` and `unchecked` when present. A nonzero exit means the check failed. Exit zero means inspection completed. An upstream registration with a missing CLI still blocks publication. The check reads local Git metadata and file information. It never invokes either no-mistakes executable, installs software, starts a service or contacts a remote. The result can contain local paths and model names. Keep it private.
+Outside Git, use the installed script's absolute path and replace `readiness` with `build-status`. This returns only `private_build` and `offer`. A nonzero exit from either command means the check failed. Never substitute `build-status` for a failed checkout check.
+
+When present, `private_build` gives the pinned `revision`, build `key` and cache status. `cached` requires an executable file. Neither the binary nor its immediate directory can be a symlink. A cached build says nothing about registration. See [wrapper offers](../skills/poteto-mode/references/wrapper-offers.md) for the choices and how to restore prompts. Muting offers leaves required gates in force.
+
+For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` when present. An upstream registration with a missing CLI still blocks publication. The script reads local Git metadata and file information without running either no-mistakes executable, installing software, starting a service or contacting a remote. Setup can separately run `no-mistakes --version` for a trusted upstream CLI. Keep results private because they can contain local paths and model names.
 
 | Status | What to do |
 | --- | --- |
@@ -71,37 +75,55 @@ Read `status` and `reason`. Check `warnings` and `unchecked` when present. A non
 
 Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
 
+For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
+
+If that check fails, `readiness` omits `publication` and offers neither activation nor transition. For `off` or `required`, setup can still offer to prepare a missing binary for the host. An existing managed registration reports `conflict`.
+
+`readiness` can show `publication` without offering activation or transition. Both require a checked-out branch with a commit and a locally cached `origin/HEAD` that resolves to a commit. Transition also requires `upstream_cli` to be true.
+
+Before preparing a gate, confirm that `publication.push` and `publication.pr` both name the intended `origin`. Other remotes, including `upstream`, can track other projects. With status `upstream`, these fields describe the proposed managed destinations. Check the existing gate's actual targets separately. If either destination is unclear or you push to a fork and open PRs against its parent, keep your existing workflow.
+
 For a model preview append `--harness codex --builder feature` for a Codex Feature task. Use the actual launching environment and builder role. Supply `--provider` for an ambiguous session and `--parent model@effort` for inheritance. Read `models.reviewer`, `models.builder` and `models.prose` for the planned model selections. Each role needs one Claude, Codex or Grok provider selection with explicit supported effort. A valid Anyharness choice can exceed these limits. Read `models.issue` even after exit zero. The preview leaves upstream settings unchanged. It cannot prove model access or independent sessions.
 
 ## Manage a private gate
 
-Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. Full setup defaults to skipping the gate. Installation and inspection never enroll a repository. Choose a trusted suite revision before building. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
+Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-Leave a working upstream installation in place. To try a private gate alongside it, use a separate clone with a different branch. Never run two gates against the same branch. An existing registration, a conflicting home or ambiguous remote settings must be resolved before activation. Setup never runs upstream eject.
+For an existing upstream gate, setup can offer a permanent transition in the same checkout. If shared policy needs to change, merge the policy PR through the existing gate first. A PR cannot change local registration. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to verify checkout eligibility before preparing a build for the transition. Setup never ejects upstream or overwrites a working registration. After the operator safely retires upstream, preview and confirm activation separately. Upstream history does not transfer to the new gate.
 
 ### Prepare and activate
 
-Use a POSIX host with a standard main checkout, a checked out branch, a single credential-free origin and a locally cached `origin/HEAD`. This version does not configure fork routing. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A new build needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it. A cache hit reuses the binary.
+To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision before building. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A new build needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it. A cache hit reuses the binary.
 
-For a project-local Codex installation, run these commands at the checkout root. Use the same installation path throughout.
+For a project-local Codex installation, run these commands at the checkout root. Stop on any nonzero exit.
 
 ```sh
 wrapper=.agents/skills/poteto-mode/scripts/no-mistakes.py
+python3 -IB "$wrapper" readiness &&
+python3 -IB "$wrapper" prepare &&
 python3 -IB "$wrapper" readiness
-python3 -IB "$wrapper" prepare
+```
+
+Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
+
+To preview activation, use a POSIX host with a standard main checkout. Check the [activation requirements](#check-no-mistakes-for-one-checkout) and confirm that `readiness` reports `off` or `required`.
+
+```sh
 python3 -IB "$wrapper" activate
 ```
 
-Read the preview. Check the checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
+In the activation or upgrade preview, compare both destinations with the ones you confirmed during readiness. Check the default branch, checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
 
 ```sh
 python3 -IB "$wrapper" activate --accept '<digest>'
 python3 -IB "$wrapper" readiness
 ```
 
-Confirm `managed` and the selected generation. Activation creates a private binary, database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
+Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
 
 ### Upgrade or roll back
+
+For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer.
 
 1. Finish the current work, return branch custody and stop the private daemon before switching. Set shell variables `binary` and `home` from the managed readiness fields `binary` and `environment.NM_HOME`. Check with `NM_HOME="$home" "$binary" daemon status`. Once idle, use `NM_HOME="$home" "$binary" daemon stop`. Never stop the stock daemon. If the gate reports pending work or a conflicting owner, hold the change.
 2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private, outside the checkout and short enough for a Unix socket.
@@ -120,7 +142,7 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 - For ordinary work, `plan --endpoint local` keeps pstack review. For a contemplated push or PR, use `plan --endpoint push` or `plan --endpoint pr`. In a registered upstream checkout, a supplied reviewer or resolved model preview can trigger CLI help and branch inventory probes. These probes are separate from the setup audit.
 - Upstream planning takes either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
-- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the selections before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. Confirm branch custody and endpoint authorization. Use the returned binary, command-local environment and arguments for the authorized new run. Reattach without new profile arguments. Never use `--yes`. A plan does not authorize publication.
+- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. Confirm branch custody and endpoint authorization. Use the returned binary, command-local environment and arguments for the authorized new run. Reattach without new profile arguments. Never use `--yes`. A plan does not authorize publication.
 - In a disposable private trial with the matching `NM_HOME`, use `plan --endpoint trial` with the Anyharness inputs. Existing trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
 
 ## Required build before distribution

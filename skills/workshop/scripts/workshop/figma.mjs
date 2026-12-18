@@ -96,6 +96,23 @@ export function bindings(model, links) {
   return sources
 }
 
+export async function previewFrame(model, link, dir, connect) {
+  const url = typeof link === 'string' && link.length <= 2000 && frame(link)
+  if (!url) throw Error('Paste a Figma Design frame link with a numeric node ID.')
+  const existing = model.sources || []
+  if (existing.length >= 60) throw Error('This brief already has 60 design sources.')
+  if (subjects(model).some(s => frame(s.reference?.url) === url))
+    throw Error('This frame is already in the brief. Open its source to check for changes.')
+  let n = 1
+  while (existing.some(s => s.id === 'S' + n)) n++
+  const id = 'S' + n
+  const next = { ...model, sources: [...existing, { id, prompt: 'Figma frame' }] }
+  const result = await pull(next, { [id]: url }, dir, connect)
+  const source = result.design.sources.at(-1)
+  source.prompt = source.reference.label
+  return { ...result, id, url }
+}
+
 export async function pull(model, sources, dir, connect = connectFigma) {
   const urls = [...new Set(Object.values(sources))]
   if (!urls.length || urls.some(url => !url || frame(url) !== url))
