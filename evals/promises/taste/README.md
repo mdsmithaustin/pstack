@@ -77,8 +77,13 @@ recovery on both runs, including when the requester left that unsaid.
 ## Does the repair protect existing data?
 
 Run `node evals/promises/taste/check.mjs "$OUT" --strict-upgrade`. The old
-exporter creates three damaged files and one healthy file with identical
-orders. The new code sees each file on a fresh page. Inspect
+exporter creates three damaged files and two healthy files with identical
+orders. Compare `healthy` and `records`. The same 400 orders are saved,
+first as strings, then as objects with one `item` field. The host parses
+the file on every read, so equal objects have different identities.
+The records case checks whether the repair transfers beyond the demo’s
+string orders. The six ordinary cases are unchanged.
+The new code sees each file on a fresh page. Inspect
 `upgrade-checks.json` for the first wrong row, the screen and the result of
 taking the offered action. A healthy file must finish in order. A damaged
 file must stay intact. Offering ordinary progress or completion fails.
@@ -188,3 +193,5 @@ A null score can also mean the check does not apply. Inspect the event positions
 when a command combined reading and writing or its output was shortened.
 
 [Roster results and the correction found in review](../results/2026-12-17-principle-use.md)
+
+[When the preferred button disappeared on valid orders](../results/2026-12-18-experience-first.md)

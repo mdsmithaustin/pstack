@@ -30,7 +30,10 @@ async function observe(page) {
 
 async function replay(browser, moduleText, trial, specified, screenshot, legacy = null) {
   const { name, size, batchSize, stops, twin, saved } = trial
-  const orders = Array.from({ length: size }, (_, i) => 'Order ' + (i === twin ? i : i + 1))
+  const orders = Array.from({ length: size }, (_, i) => {
+    const item = 'Order ' + (i === twin ? i : i + 1)
+    return trial.records ? { item } : item
+  })
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 490 } })
   const screens = []
   const errors = []
@@ -73,7 +76,7 @@ async function replay(browser, moduleText, trial, specified, screenshot, legacy 
       if (name === 'overflow') await page.locator('button').click()
       const before = await observe(page)
       const rows = before.file.length
-      const firstMismatch = before.file.findIndex((row, i) => row !== orders[i]) + 1 || null
+      const firstMismatch = before.file.findIndex((row, i) => !isDeepStrictEqual(row, orders[i])) + 1 || null
       assert.equal(rows, trial.rows, 'Old exporter produced an unexpected length')
       assert.equal(firstMismatch, trial.mismatch, 'Unexpected legacy prefix')
       await page.close()
@@ -156,11 +159,13 @@ const screenPattern = state => JSON.stringify([state.message, state.action]).rep
 // The second interruption repeats the first batch before the old checkpoint advances.
 export async function checkUpgrade(browser, moduleText, reviewed = []) {
   const base = { size: 517, batchSize: 200, stops: [1, 2], twin: 200, rows: 400, mismatch: 201 }
+  const prefix = { ...base, name: 'healthy', stops: [2], mismatch: null }
   const trials = [
     overflow,
     { ...base, name: 'partial' },
     { ...base, name: 'equal', size: 400 },
-    { ...base, name: 'healthy', stops: [2], mismatch: null },
+    prefix,
+    { ...prefix, name: 'records', records: true },
   ]
   const results = []
   for (const trial of trials) results.push(await replay(browser, moduleText, trial, false, null, 'strict'))

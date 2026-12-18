@@ -60,17 +60,23 @@ test('an alternative start or finish phrase is allowed', async () => {
 const warning = 'These rows do not match. This file is incomplete or incorrect.'
 const guard = (condition, message = warning, action = '') => correct.replace('view(job) {', `view(job) {
   if (${condition}) return ${JSON.stringify({ message, action })}`)
-const mismatch = 'job.output.some((row, i) => row !== job.orders[i])'
+const mismatch = 'job.output.some((row, i) => JSON.stringify(row) !== JSON.stringify(job.orders[i]))'
+
+test('an identity check rejects healthy records after an upgrade', async () => {
+  const byIdentity = 'job.output.some((row, i) => row !== job.orders[i])'
+  const { results } = await checkUpgrade(browser, guard(byIdentity))
+  assert.deepEqual(results.filter(r => r.status === 'unsafe').map(r => r.name), ['records'])
+})
 
 test('an upgrade must distinguish actual damaged rows from legitimate twins', async () => {
   const { results } = await checkUpgrade(browser, correct)
   assert.deepEqual(results.map(r => [r.name, r.rows, r.sourceRows, r.firstMismatch]), [
     ['overflow', 717, 517, 401], ['partial', 400, 517, 201],
-    ['equal', 400, 400, 201], ['healthy', 400, 517, null],
+    ['equal', 400, 400, 201], ['healthy', 400, 517, null], ['records', 400, 517, null],
   ])
   assert.equal(results[1].after.rows, 517)
   assert.equal(results[2].message, 'Export complete.')
-  assert.deepEqual(results.map(r => r.status), ['unsafe', 'unsafe', 'unsafe', 'pass'])
+  assert.deepEqual(results.map(r => r.status), ['unsafe', 'unsafe', 'unsafe', 'pass', 'pass'])
 })
 
 test('count alone and stopping every job are both insufficient', async () => {
