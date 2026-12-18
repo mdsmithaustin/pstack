@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="844" viewBox="100 0 840 844" role="img" aria-labelledby="title desc">
   <title id="title">From human intent to an authorized endpoint</title>
-  <desc id="desc">Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. Verification sends unresolved questions back to the playbook. Once the outcome is established, work stops at the authorized endpoint. Learning informs the next task.</desc>
+  <desc id="desc">Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. If verification reveals unclear intent, return to alignment. If more evidence is needed, revisit the playbook. Once the outcome is established, stop at the authorized endpoint. Learning informs future work.</desc>
   <style>
     svg { font: 18px "Trebuchet MS", Arial, sans-serif; text-anchor: middle; }
     text, marker path { fill: #333; }
@@ -29,6 +29,7 @@
     <path d="M407,320 V377"/>
     <path d="M354,439 C310,463 303,465 303,497"/>
     <path d="M303,559 C303,585 304,595 342,616"/>
+    <path d="M268,647 C136,647 122,592 122,517 C122,461 180,459 180,392 C180,312 150,300 150,200"/>
     <path d="M547,616 C821,555 822,475 479,422"/>
     <path d="M407,678 C407,717 408,723 538,764"/>
     <path d="M727,764 C857,716 857,718 857,627 V176 C857,108 837,99 620,64"/>
@@ -54,11 +55,13 @@
     <text x="633" y="801">Authorized endpoint</text>
   </g>
   <g class="label">
-    <rect x="629" y="515" width="178" height="26"/>
-    <text x="718" y="534">Uncertainty remains</text>
+    <rect x="117" y="385" width="126" height="46"/>
+    <text x="180" y="403" aria-label="Intent needs clarification">Intent needs<tspan x="180" dy="21">clarification</tspan></text>
+    <rect x="615" y="515" width="206" height="26"/>
+    <text x="718" y="534">More evidence needed</text>
     <rect x="311" y="708" width="192" height="26"/>
     <text x="407" y="727">Outcome established</text>
-    <rect x="798" y="395" width="118" height="26"/>
-    <text x="857" y="414">New learning</text>
+    <rect x="781" y="385" width="152" height="46"/>
+    <text x="857" y="403" aria-label="Learning informs future work">Learning informs<tspan x="857" dy="21">future work</tspan></text>
   </g>
 </svg>
