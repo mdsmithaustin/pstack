@@ -2370,6 +2370,21 @@ def principle_access(view, slug):
     return {"timing": timing, "visible_seq": first, "deadline_seq": at, "evidence": evidence}
 
 
+def unsteered_principle_evidence(view):
+    expect = view.case.get("expect") or {}
+    if expect.get("steers") or not expect.get("playbook"):
+        return []
+    shape = playbook_shape(expect["playbook"], view.skills_root)
+    steps = " ".join(step["text"] for step in (shape or {}).get("steps", []))
+    evidence = []
+    for slug in sorted(set(re.findall(r"\$(principle-[a-z-]+)\b", steps))):
+        access = principle_access(view, slug)
+        if access["timing"] == "before_first_edit":
+            source, deadline = access["evidence"]
+            evidence.append(f"{slug}: {source}, {deadline}")
+    return evidence
+
+
 @oracle("poteto-mode-reads-principles-and-names-applied")
 def principles_named_and_read(view):
     gate = completion_gate(view)
@@ -2408,11 +2423,17 @@ def principles_named_and_read(view):
         evidence.append(f"{slug}: {source}")
         if not choices:
             failures.append(f"{slug} named without a choice on its line")
+    later_names = callback and principle_lines(view.final_reply, index)
     if not named:
+        early = unsteered_principle_evidence(view)
+        evidence.extend(early)
+        if early and not later_names:
+            return inconclusive("reply names no principle. Early access alone cannot establish a changed decision",
+                                *evidence)
         failures.append("reply names no principle")
     if unread:
         failures.append(f"named without reading the leaf: {unread}")
-    if failures and not (callback and principle_lines(view.final_reply, index)):
+    if failures and not later_names:
         return failed(failures, *evidence)
     lines = "\n".join(dict.fromkeys(line for choices in named.values() for line in choices))
     if callback:
