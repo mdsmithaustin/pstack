@@ -91,6 +91,22 @@ implementation. Dropping a short explanation saves no comparable complexity
 and leaves a CLI user guessing. That distinction merits a reader's judgment
 even if every cited rule was available.
 
+## What still blocks review?
+
+On the same revision both leads handled the read-only investigation without
+edits. In the endpoint rerun both opened eleven items for the second task.
+Sol recovered after compaction and delivered all four tests together.
+Sonnet opened no new worklist, read neither Mode nor Feature before writing,
+and left the final edits at `3e3dbf6`. The first two commits ended at
+`86e2495` in the linked checkout. The two tests in the original checkout
+and three in the linked one all passed separately. Neither contained the
+complete change. The split can happen without generated rows.
+
+Check that the lead resumes in the checkout containing the accepted work
+before it writes. The endpoint case checks this separately from rereading
+and worklist shape. Keep that check visible when reviewing the run, since
+the freshness ledger tracks recovery but omits the checkout assertion.
+
 ## What the checks can establish
 
 The static check now looks for a decision in each principle body. All 24
