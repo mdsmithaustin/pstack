@@ -19,7 +19,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
 | Workshop | Exact npm versions, lockfile, Lavish editor changes, OpenUI renderer and license notices | First use or an explicit `workshop.mjs prepare` |
-| Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | Explicit preparation before activation or a disposable trial |
+| Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 ## Prepare Workshop before going offline
 
@@ -49,7 +49,7 @@ Installing the suite and preparing Workshop leave no-mistakes alone. Neither reg
 
 ## Check no-mistakes for one checkout
 
-Ask `/setup-pstack` to check no-mistakes readiness for this repository. Full setup offers the check inside a Git checkout and skips it by default. A request limited to this audit skips the rest of setup.
+Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness.
 
 For a direct check, run the following from a checkout with a project-local Codex installation. For other installations, replace `.agents/skills` with the installed skills directory.
 
@@ -57,7 +57,11 @@ For a direct check, run the following from a checkout with a project-local Codex
 python3 -IB .agents/skills/poteto-mode/scripts/no-mistakes.py readiness
 ```
 
-Read `status` and `reason`. Check `warnings` and `unchecked` when present. A nonzero exit means the check failed. Exit zero means inspection completed. An upstream registration with a missing CLI still blocks publication. The check reads local Git metadata and file information. It never invokes either no-mistakes executable, installs software, starts a service or contacts a remote. The result can contain local paths and model names. Keep it private.
+Outside Git, use the installed script's absolute path and replace `readiness` with `build-status`. This returns only `private_build` and `offer`. A nonzero exit from either command means the check failed. Never substitute `build-status` for a failed checkout check.
+
+When present, `private_build` gives the pinned `revision`, build `key` and cache status. `cached` requires an executable file. Neither the binary nor its immediate directory can be a symlink. A cached build says nothing about registration. See [wrapper offers](../skills/poteto-mode/references/wrapper-offers.md) for the choices and how to restore prompts. Muting offers leaves required gates in force.
+
+For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` when present. An upstream registration with a missing CLI still blocks publication. The script reads local Git metadata and file information without running either no-mistakes executable, installing software, starting a service or contacting a remote. Setup can separately run `no-mistakes --version` for a trusted upstream CLI. Keep results private because they can contain local paths and model names.
 
 | Status | What to do |
 | --- | --- |
@@ -75,20 +79,30 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 ## Manage a private gate
 
-Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. Full setup defaults to skipping the gate. Installation and inspection never enroll a repository. Choose a trusted suite revision before building. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
+Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-Leave a working upstream installation in place. To try a private gate alongside it, use a separate clone with a different branch. Never run two gates against the same branch. An existing registration, a conflicting home or ambiguous remote settings must be resolved before activation. Setup never runs upstream eject.
+For an existing upstream gate, setup can offer a permanent transition in the same checkout. If shared policy needs to change, merge the policy PR through the existing gate first. A PR cannot change local registration. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to verify checkout eligibility before preparing a build for the transition. Setup never ejects upstream or overwrites a working registration. After the operator safely retires upstream, preview and confirm activation separately. Upstream history does not transfer to the new gate.
 
 ### Prepare and activate
 
-Use a POSIX host with a standard main checkout, a checked out branch, a single credential-free origin and a locally cached `origin/HEAD`. This version does not configure fork routing. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A new build needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it. A cache hit reuses the binary.
+To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision before building. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A new build needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it. A cache hit reuses the binary.
 
-For a project-local Codex installation, run these commands at the checkout root. Use the same installation path throughout.
+For a project-local Codex installation, run these commands at the checkout root. Stop on any nonzero exit.
 
 ```sh
 wrapper=.agents/skills/poteto-mode/scripts/no-mistakes.py
+python3 -IB "$wrapper" readiness &&
+python3 -IB "$wrapper" prepare &&
 python3 -IB "$wrapper" readiness
-python3 -IB "$wrapper" prepare
+```
+
+Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
+
+Before offering activation, `readiness` checks that `origin` has one credential-free URL without a query or fragment. The configured URL must match both the effective fetch and push URLs exactly. If this check fails, setup can still offer to prepare a missing binary for the host.
+
+To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`. An additional `upstream` remote blocks activation because this version does not configure fork routing.
+
+```sh
 python3 -IB "$wrapper" activate
 ```
 
@@ -99,9 +113,11 @@ python3 -IB "$wrapper" activate --accept '<digest>'
 python3 -IB "$wrapper" readiness
 ```
 
-Confirm `managed` and the selected generation. Activation creates a private binary, database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
+Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
 
 ### Upgrade or roll back
+
+For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer.
 
 1. Finish the current work, return branch custody and stop the private daemon before switching. Set shell variables `binary` and `home` from the managed readiness fields `binary` and `environment.NM_HOME`. Check with `NM_HOME="$home" "$binary" daemon status`. Once idle, use `NM_HOME="$home" "$binary" daemon stop`. Never stop the stock daemon. If the gate reports pending work or a conflicting owner, hold the change.
 2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private, outside the checkout and short enough for a Unix socket.

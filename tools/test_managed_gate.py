@@ -119,6 +119,18 @@ db.commit()
         self.assertTrue(second.is_dir() and owned.is_dir())
         self.assertEqual(before, self.config.read_bytes())
 
+    def test_offer_tracks_patched_build_and_honors_decline(self):
+        first = self.change("activate")
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.next_build()
+        changed = self.call("readiness")
+        self.assertEqual(changed["offer"], "upgrade")
+        self.assertEqual(changed["generation"], first["generation"])
+        self.git("config", "--local", "pstack.noMistakesOffer", "false")
+        self.next_build()
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.assertEqual(self.call("upgrade")["status"], "preview")
+
     def test_preserve_foreign_remote_and_global_home(self):
         upstream = self.root / ".no-mistakes/repos/stock.git"
         self.git("init", "--bare", "-q", str(upstream))
@@ -131,6 +143,33 @@ db.commit()
             self.call(op, code=2)
         self.assertFalse(self.state.exists())
         self.assertEqual(before, self.config.read_bytes())
+
+    def test_transition_waits_for_operator_retirement_then_activates_in_place(self):
+        gate = self.root / ".no-mistakes/repos/original.git"
+        self.git("init", "--bare", "-q", str(gate))
+        for name in ("pre-receive", "post-receive"):
+            (gate / "hooks" / name).touch(mode=0o700)
+        self.git("remote", "add", "no-mistakes", str(gate))
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "no-mistakes").touch(mode=0o700)
+        self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
+        main = self.repo
+        self.git("worktree", "add", "-qb", "feature", str(self.root / "linked"))
+        self.repo = self.root / "linked"
+        self.assertEqual(self.call("readiness")["offer"], "transition")
+        self.call("activate", code=2)
+        self.assertEqual(self.git("remote", "get-url", "no-mistakes"), str(gate))
+        # Simulate completed operator retirement in the fixture.
+        self.git("remote", "remove", "no-mistakes")
+        self.assertEqual(self.call("readiness")["offer"], "activate")
+        result = self.change("activate")
+        self.assertEqual(result["status"], "managed")
+        self.repo = main
+        current = self.call("readiness")
+        self.assertEqual(current["generation"], result["generation"])
+        self.assertIsNone(current["offer"])
+        self.assertTrue(gate.is_dir())
 
     def test_stale_confirmation_and_git_lock_preserved(self):
         digest = self.call("activate")["digest"]
