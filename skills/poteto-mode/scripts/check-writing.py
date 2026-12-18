@@ -6,8 +6,8 @@
   check-writing.py prose <file>
 
 `title` checks the Conventional Commits form. `body` checks a PR body for the poteto default
-headings in order, then runs the prose checks. Pass --no-headings when the user or the
-repository's PR template sets the format. `prose` checks any reply, document, or commit body.
+headings in order, then runs the prose checks. Pass --no-headings to skip the heading checks
+when Opening a PR selects a custom format. `prose` checks any reply, document, or commit body.
 
 Text inside code fences and backticks is skipped. A `review` line is a place to look, not a
 failure. Exit 0: no failure. Exit 1: at least one failure. Exit 2: usage error.

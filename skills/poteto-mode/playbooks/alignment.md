@@ -1,6 +1,6 @@
 ### Alignment
 
-**You own agreement on what should happen.** The operator and the next owner should be able to walk through the same example and predict the same result.
+**Reach a common understanding with the operator about what they want.** The operator and the next owner should be able to walk through the same example and predict the same result.
 
 When another skill or playbook runs this, return the working brief, any workshop, agreed outcomes, supporting examples and unresolved questions. Leave dividing the work and starting the next task to the caller.
 
@@ -10,7 +10,7 @@ When a premise fails, return to the earliest affected choice. Preserve the evide
 
 When a Figma source or reviewer enters the interview, use [Figma in Alignment](../references/figma-alignment.md). Link permitted comps, component states and library evidence to the passage or decision they inform. Use `--figma` for a decision with a frame link. Poll only existing questions. Handle intake, check for changes on review and export the kept draft for the next harness. Compare returned edits with the shared and current revisions. Carry objections and affected examples to the task owner. Keep votes separate from acceptance.
 
-1. **Grounded.** Reopen the working brief for this request or start one alongside the original request. Link its sources. Keep accepted decisions whose premises still hold. Separate what happens today, what the sources require and what you infer. Show conflicts with an example. Keep proposed changes to a fixed spec separate.
+1. **Grounded.** Reopen the working brief or start one alongside the original request. Capture what the operator wants, what matters to them and which choices they delegate. Link its sources. Keep accepted decisions whose premises still hold. Separate what happens today, what the sources require and what you infer. Show conflicts with an example. Keep proposed changes to a fixed spec separate.
 2. **Choices settled.** Use $workshop on that brief in conversation or visually. Carry forward settled and delegated choices. Reopen only what changed. Use [Prototype](prototype.md) when a choice needs to be experienced.
    - When plausible designs change what the operator can rely on, use $architect for a design comparison only.
    - Show which answers shaped each design decision. Let the operator revisit an answer, see what changes and try the revised design.
