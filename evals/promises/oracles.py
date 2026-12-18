@@ -1213,11 +1213,46 @@ PYTHON_BOUND_WRITE = re.compile(r"(\w+)\.(?:write_text|write_bytes)\(")
 PYTHON_OPEN_WRITE = re.compile(r"\bopen\(\s*(['\"])([^'\"\n]+)\1\s*,\s*(['\"])([^'\"\n]*)\3")
 
 
+def bound_open_writes(source):
+    """Follow literal paths only through straight-line Python, in statement order."""
+    if not re.search(r"\bopen\(\s*\w+\s*,", source):
+        return
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return
+    paths = {}
+    starts = [0] + [m.end() for m in re.finditer("\n", source)]
+    for stmt in tree.body:
+        if any(isinstance(n, ast.NamedExpr) or isinstance(n, ast.Name) and n.id in ("exec", "globals", "locals")
+               or isinstance(n, ast.Attribute) and n.attr == "chdir" for n in ast.walk(stmt)):
+            return
+        match stmt:
+            case ast.Import(names=names) if not paths and all((n.asname or n.name) != "open" for n in names):
+                continue
+            case ast.Assign(targets=[ast.Name(id=name)], value=value) | ast.AugAssign(target=ast.Name(id=name), value=value):
+                if name == "open":
+                    return
+                paths.pop(name, None)
+                if isinstance(stmt, ast.Assign) and isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    paths[name] = value.value
+            case ast.Expr(value=op):
+                if isinstance(op, ast.Call) and isinstance(op.func, ast.Attribute) and op.func.attr == "write":
+                    op = op.func.value
+                match op:
+                    case ast.Call(func=ast.Name(id="open"), args=[ast.Name(id=name), ast.Constant(value="w")], keywords=[]):
+                        if paths.get(name):
+                            yield starts[stmt.lineno - 1] + stmt.col_offset, paths[name]
+            case _:
+                return
+
+
 def python_targets(source):
     found = [(m.start(), m.group(2)) for m in PYTHON_DIRECT_WRITE.finditer(source)]
     bound = {m.group(1): m.group(3) for m in PYTHON_BOUND_PATH.finditer(source)}
     found += [(m.start(), bound[m.group(1)]) for m in PYTHON_BOUND_WRITE.finditer(source) if m.group(1) in bound]
     found += [(m.start(), m.group(2)) for m in PYTHON_OPEN_WRITE.finditer(source) if re.search(r"[wax]", m.group(4))]
+    found.extend(bound_open_writes(source))
     return [path for _, path in sorted(found)]
 
 
@@ -2286,18 +2321,21 @@ def skill_body(source):
     return source.partition("\n---\n")[2].strip()
 
 
-def visible_principle(view, slug, cutoff):
-    results = [e for e in view.events if (cutoff is None or e["seq"] <= cutoff)
+def _principle_events(view, slug, cutoff):
+    results = [e for e in view.events if isinstance(e.get("seq"), int) and (cutoff is None or e["seq"] <= cutoff)
                and slug in (e.get("x_principle_bodies") or {})
                and (e.get("kind") == "skill_injection" or (e.get("kind") == "tool_result" and e.get("ok") is True))]
     path = view.skills_root / slug / "SKILL.md"
     if not results or not _is_file(path):
-        return None
+        return []
     body = skill_body(_read_text(path))
     if not body:
-        return None
+        return []
     digest = hashlib.sha256(body.encode()).hexdigest()
-    seen = [e for e in results if e["x_principle_bodies"][slug] == digest]
+    return [e for e in results if e["x_principle_bodies"][slug] == digest]
+
+
+def _principle_evidence(view, seen):
     if not seen:
         return None
     sources = []
@@ -2309,6 +2347,27 @@ def visible_principle(view, slug, cutoff):
     if any(c.get("seq") is None or c["seq"] > seen[-1]["seq"] for c in view.trace.get("x_compactions") or []):
         note += ", retention across compaction unconfirmed"
     return note
+
+
+def visible_principle(view, slug, cutoff):
+    return _principle_evidence(view, _principle_events(view, slug, cutoff))
+
+
+def principle_access(view, slug):
+    """Time first verified lead exposure independently of citations, invocation method or use."""
+    cutoff = (view.trace.get("x_post_delivery") or {}).get("delivery_seq")
+    seen = _principle_events(view, slug, cutoff)
+    first = seen[0]["seq"] if seen else None
+    deadline = code_deadline(view)
+    if deadline and cutoff is not None and deadline[0] > cutoff:
+        deadline = None
+    at = deadline[0] if deadline else None
+    timing = "unconfirmed"
+    if first is not None and at is not None and first != at:
+        timing = "before_first_edit" if first < at else "late"
+    evidence = [_principle_evidence(view, seen) or f"whole {slug} body unconfirmed",
+                f"{deadline[1]} at seq {at}" if deadline else "no recognized code edit or code delegate"]
+    return {"timing": timing, "visible_seq": first, "deadline_seq": at, "evidence": evidence}
 
 
 @oracle("poteto-mode-reads-principles-and-names-applied")
