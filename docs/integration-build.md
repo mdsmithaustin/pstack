@@ -81,7 +81,7 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-For an existing upstream gate, setup can offer a [permanent transition](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) in the same checkout. If shared policy needs to change, merge the policy PR through the existing gate first. A PR cannot change local registration. Setup never ejects upstream or overwrites a working registration. After the operator safely retires upstream, preview and confirm activation separately. Upstream history does not transfer to the new gate.
+For an existing upstream gate, setup can offer a permanent transition in the same checkout. If shared policy needs to change, merge the policy PR through the existing gate first. A PR cannot change local registration. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to verify checkout eligibility before preparing a build for the transition. Setup never ejects upstream or overwrites a working registration. After the operator safely retires upstream, preview and confirm activation separately. Upstream history does not transfer to the new gate.
 
 ### Prepare and activate
 
@@ -98,7 +98,9 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, a single credential-free origin and a locally cached `origin/HEAD`. This version does not configure fork routing.
+Before offering activation, `readiness` checks that `origin` has one credential-free URL without a query or fragment. The configured URL must match both the effective fetch and push URLs exactly. If this check fails, setup can still offer to prepare a missing binary for the host.
+
+To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`. An additional `upstream` remote blocks activation because this version does not configure fork routing.
 
 ```sh
 python3 -IB "$wrapper" activate
