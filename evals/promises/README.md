@@ -5,9 +5,17 @@ guide promises to intended outcomes. This ledger tracks documented claims and
 their checks. A static quote establishes an instruction, not runtime compliance;
 passing a procedure check does not establish improvement over a baseline.
 
-The ledger tracks [guide](../../docs/guide/README.md) changes at each upstream sync. [Anyharness](../../skills/anyharness/SKILL.md) supports six harnesses. `live.py` has adapters for Claude Code, Codex, Hermes and Grok Build. Only [Claude Code and Codex](results/2026-12-17-anyharness.md) have live results for this design.
+The ledger tracks [guide](../../docs/guide/README.md) changes at each upstream sync. The same runner and oracles also evaluate playbooks independently of external benchmarks. Those cases don’t need a guide claim in `ledger.json`.
 
-This suite also runs general live playbook evals independently of any external benchmark. These cases use the same runner and oracles, but their outcome checks do not need a guide claim in `ledger.json`. The ledger records guide promises. Passing cases do not guarantee model behavior on other tasks.
+## Harness coverage
+
+[Anyharness](../../skills/anyharness/SKILL.md) supports six harnesses. Each ran at least one live task during development. The [evidence applies to the tasks and revisions tested](../framework.md#evaluation-policy).
+
+- **Workshop** ([`1bea44481`](https://github.com/mdsmithaustin/pstack/commit/1bea444819cdff21fd3c52a50caeefdfa6b99518)). Claude Code, Codex, fx, Hermes and pi each handled a request to rename a step in both a diagram and a written proposal.
+- **Command-line benchmark** ([`6b1880d67`](https://github.com/mdsmithaustin/pstack/commit/6b1880d67d212f847e4a6591298d4c28fa547177)). Codex, Grok Build and fx built and extended the same tool from a brief or a spec.
+- **[December 17 evaluation](results/2026-12-17-anyharness.md)** ([`cf6b4c56e`](https://github.com/mdsmithaustin/pstack/commit/cf6b4c56e40a93d27066a9b69d5fe120de1aba72)). Claude Code and Codex ran investigation, implementation, delegation and follow-up tasks.
+
+The Workshop and benchmark logs aren’t part of this repository. The `live.py` runner used for the December 17 evaluation has adapters for Claude Code, Codex, Hermes and Grok Build.
 
 ## What the ledger holds
 

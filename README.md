@@ -1,10 +1,49 @@
 # pstack
 
-Start with an idea, an issue or a spec you already have. Tell PStack exactly how the result should feel, or give it a goal and room to cook. Either way, the aim is a result you recognize your taste in. In [one small trial](./evals/promises/results/2026-12-17-taste.md) the delegated wording followed the screen the requester named. [A follow-up](./evals/promises/results/2026-12-17-taste-transfer.md) on two products changed no skill text. Neither compares against an agent without PStack.
+[Poteto Mode](./skills/poteto-mode/SKILL.md) brings skills and agents together to take one task from your intent to an [agreed endpoint](./skills/poteto-mode/references/endpoint.md). That might be an answer backed by evidence, a local fix or a pull request ready for review.
 
-You choose how much to settle up front and where the work should stop. [`/poteto-mode` coordinates the loop](./docs/guide/README.md#how-pstack-earns-trust). Rigor protects your intent through design, implementation and verification. Trust comes from seeing which choices your taste shaped and how the agent checked the result.
+Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture the outcome you want and the choices you’re leaving to the agent. You don’t need a technical spec to get started.
 
-This independent community port adapts [Poteto's Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) for [six harnesses](#what-this-port-adds), two of them tested live on this design, and installs with [`npx skills`](https://skills.sh). We aim to stay in sync with upstream. Poteto is unaffiliated with this port and does not maintain or endorse it. See [what changed](./PORTING.md) and [how we evaluate the work](./evals/framework.md).
+## How PStack earns trust
+
+One task is the smallest loop. When loops run in parallel or inside a larger task, the agent checks the combined result against your original intent.
+
+```mermaid
+flowchart TD
+    accTitle: How PStack earns trust
+    accDescr: Mode keeps the work aligned with human intent. You decide what to settle and what to delegate. Principles carry your taste into those decisions. A playbook sets the minimum rigor. Skills and agents help Mode check the work against your intent at the agreed endpoint.
+    P["Principles<br/>Your taste in practice"] --- M
+    H(["Your intent<br/>Limits and open choices"]) <--> M("/poteto-mode<br/>Keep the work aligned")
+    B["Playbook<br/>Minimum rigor"] --- M
+    M <--> S["Skills and agents<br/>Design, build and verify"]
+    M --> E{"Does the work reflect<br/>your intent and taste?"}
+    E -->|Not yet| M
+    E -->|Evidence confirms it| A(["Agreed endpoint<br/>What you can trust"])
+    classDef mode fill:#193655,color:#ffffff,stroke:#6386ac,stroke-width:2px
+    classDef human fill:#d7f4e9,color:#123e37,stroke:#358879
+    classDef guide fill:#fff0d6,color:#553407,stroke:#bd863f
+    class M mode
+    class H,A human
+    class P,B guide
+```
+
+- **[Principles](./docs/guide/08-principles.md)** guide how the agent applies your taste and respects your constraints across tasks. Taste is craft, attention to detail and care for how the work makes someone feel. Sometimes that means knowing what to leave out.
+- **[Playbooks](./docs/guide/02-poteto-mode.md)** set the minimum rigor for a task. Their steps keep design, implementation and verification aligned with your intent. The agent can go further within the limits you set.
+
+Suppose an export stops after 400 orders. You can specify “Resume at row 401” or ask the agent to follow the style of your import screen. Either way, the agent chooses how to recover and [shows that the finished file contains each order exactly once](./docs/guide/README.md#how-pstack-earns-trust).
+
+<details>
+<summary>What did the agent actually do?</summary>
+
+In the [export trial](./evals/promises/results/2026-12-17-taste.md), changing which import screen the requester named moved the next order number from the button to the status line. In all four runs that named a screen, the agent explained which example it followed. It never named a principle that changed its decision.
+
+The [follow-up](./evals/promises/results/2026-12-17-taste-transfer.md) found that a repair could pass tests on new exports and still report a damaged file as complete. Neither trial compared agents with and without PStack.
+
+</details>
+
+## About this port
+
+This independent community port adapts [Poteto's Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) for [six harnesses](#what-this-port-adds) and installs with [`npx skills`](https://skills.sh). We aim to stay in sync with upstream. Poteto is unaffiliated with this port and does not maintain or endorse it. See [what changed](./PORTING.md) and [how we evaluate the work](./evals/framework.md).
 
 This README mixes Poteto’s original writing with our edits. We wrote some of the first-person lines below, including parts of the introduction.
 
@@ -24,7 +63,7 @@ fork it. improve it. make it yours. PRs are welcome!
 
 Upstream pstack is a Cursor plugin. This port keeps Poteto's workflows and goes further in six places. [PORTING.md](./PORTING.md) records every change.
 
-- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) keeps one models file and one [adapter](./skills/anyharness/references/harness-adapter.md) for Claude Code, Codex, Grok Build, fx, Hermes and pi. Live cases on this design have run only on [Claude Code and Codex](./evals/promises/results/2026-12-17-anyharness.md). The other four rest on the adapter text, and the [evaluation policy](./evals/framework.md#evaluation-policy) counts them as unverified until they have runs of their own.
+- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) keeps one models file and one [adapter](./skills/anyharness/references/harness-adapter.md) for Claude Code, Codex, Grok Build, fx, Hermes and pi. We’ve exercised all six in [live trials](./evals/promises/README.md#harness-coverage), with different tasks and revisions.
 - **Other additions.** [`/deslop`](./skills/deslop/SKILL.md), [`/pr-recap`](./skills/pr-recap/SKILL.md), [`/documentation-impact`](./skills/documentation-impact/SKILL.md), [`/verify-commands`](./skills/verify-commands/SKILL.md), [`/spec-probes`](./skills/spec-probes/SKILL.md), and [`/runtime-probes`](./skills/runtime-probes/SKILL.md).
 - **Additional playbooks.** [Alignment](./skills/poteto-mode/playbooks/alignment.md) turns open questions into a working brief. [Research](./skills/poteto-mode/playbooks/research.md) gathers outside evidence for a decision. [Code review](./skills/poteto-mode/playbooks/code-review.md) reviews someone else's branch without editing it.
 - **[Workshop](./skills/workshop/SKILL.md)** lets you compare outcomes, record disagreements and bring a draft back to Alignment for review.
@@ -120,7 +159,7 @@ when invoked it:
 3. follows the playbook steps and records why it skipped any step.
 4. leads with what changed for you and follows the mode's [writing rules](./skills/poteto-mode/SKILL.md#writing-the-reply).
 
-[`/poteto-mode`](./skills/poteto-mode/SKILL.md) stays on for the conversation until you opt out. each deliverable is a task with its own playbook and worklist. a request that comes after a task's reply starts a new task, even a short follow-up, and the lead opens the new worklist before it reads code. implementation goes to a delegate by default. the [spawn rule](./skills/poteto-mode/references/delegation.md#delegate-a-playbook-unit) lists the three cases the lead keeps. the mode is designed for a mid-tier model in the lead at medium effort, a design goal that no evaluation here has verified yet, as the [evaluation contract](./evals/framework.md#lead-model-floor-and-subtraction) records.
+[`/poteto-mode`](./skills/poteto-mode/SKILL.md) stays on for the conversation until you opt out. each deliverable is a task with its own playbook and worklist. a request that comes after a task's reply starts a new task, even a short follow-up, and the lead opens the new worklist before it reads code. implementation goes to a delegate by default. the [spawn rule](./skills/poteto-mode/references/delegation.md#delegate-a-playbook-unit) lists the three cases the lead keeps. the [design target](./evals/framework.md#lead-model-floor-and-subtraction) is for a mid-tier model at medium effort to lead every playbook. no evaluation here has established that yet.
 
 after compaction or truncation, the mode's [recovery procedure](./skills/poteto-mode/references/recovery.md) tells the agent to find its place in the worklist and reload the mode and the current playbook before it acts. leads do not always do this. in the [live follow-up runs](./evals/promises/results/2026-12-17-feature-followups.md), the Codex lead reopened the playbook and worklist on each task, and the Sonnet lead on Claude Code skipped the playbook read on the second task and opened no new worklist after compaction. if the mode stops applying, type `/poteto-mode` again.
 
