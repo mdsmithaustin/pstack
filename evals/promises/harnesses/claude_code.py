@@ -696,7 +696,7 @@ def tag_turns(rows):
     return tagged
 
 
-def lead_events(rows, boundaries=None, matcher=None):
+def lead_events(rows, boundaries=None, matcher=None, *, texts=None):
     events = []
     names, inputs = {}, {}
 
@@ -721,7 +721,7 @@ def lead_events(rows, boundaries=None, matcher=None):
             elif block.get("type") == "tool_result":
                 name, output = names.get(block.get("tool_use_id"), "?"), result_text(block)
                 add(turn, {"kind": "tool_result", "name": name, "ok": not block.get("is_error", False), "output_head": output[:400],
-                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output),
+                           **shell_output_fields(name, inputs.get(block.get("tool_use_id")), output, texts=texts),
                            **(matcher.fields(output, name) if matcher else {}), "id": block.get("tool_use_id")})
             elif block.get("type") == "text" and kind == "assistant" and block.get("text", "").strip():
                 add(turn, {"kind": "text", "text": block["text"]})
@@ -932,7 +932,7 @@ def harvest(run):
     results = [next((e for e in reversed(s) if e.get("type") == "result"), {}) for s in streams]
     boundaries = []
     receipts = plan_receipts.collect_run(prepared.paths.root if prepared else run.root)
-    events = lead_events(rows, boundaries, plan_receipts.matcher(receipts))
+    events = lead_events(rows, boundaries, plan_receipts.matcher(receipts), texts=getattr(run, "skill_texts", None))
     reads_by = {"lead": files_read(rows, cwd)}
     child_skills, edits_by = {}, {}
     for path in delegates:

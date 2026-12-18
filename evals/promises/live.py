@@ -65,6 +65,7 @@ class Run:
     skills_at: str
     timeout_s: int
     turns: list = field(default_factory=list)
+    skill_texts: dict = field(default_factory=dict, init=False, repr=False)
     baseline: list = field(default_factory=list)
     hermes_retain_out: Path | None = None
     model: str | None = None
@@ -422,6 +423,9 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
     install_tree(run.skills_at, run.project / module.SKILLS_DIR)
     apply_overlays(case, run.project / module.SKILLS_DIR)
     run.implicit_off = gated_skills(run.project / module.SKILLS_DIR)
+    if harness in ("codex", "claude-code"):
+        from oracles import skill_texts
+        run.skill_texts = skill_texts(run.project / module.SKILLS_DIR)
     private = [*module.PRIVATE_DIRS, *([seed_models_config(run.project, run.project / module.SKILLS_DIR)] if workspace_models else [])]
     exclude = run.project / ".git" / "info" / "exclude"
     exclude.write_text(exclude.read_text() + "".join(f"{d}\n" for d in private))

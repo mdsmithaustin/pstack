@@ -475,7 +475,7 @@ def js_update_plan_calls(code):
     return calls
 
 
-def harvest_rollout(data, prompts=None, matcher=None):
+def harvest_rollout(data, prompts=None, matcher=None, *, texts=None):
     events, files, worklist, spawns = [], [], [], []
     final, injected, context, usage, compacted, listed = "", [], {}, None, [], None
     meta = session_meta(data)
@@ -576,7 +576,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 ok = not re.search(r"^(Script failed|Error|error:)", body or "", re.M)
                 name = names.get(payload.get("call_id"))
                 add({"kind": "tool_result", "name": name, "ok": ok, "output_head": (body or "")[:400],
-                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or ""),
+                     **shell_output_fields(name, inputs.get(payload.get("call_id")), body or "", texts=texts),
                      **(matcher.fields(output if isinstance(output, str) else json.dumps(output), name) if matcher else {}),
                      "id": payload.get("call_id")})
                 if payload.get("call_id") in spawn_by_call:
@@ -592,7 +592,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": call_id})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output, internal=True),
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output, internal=True, texts=texts),
                      **(matcher.fields(output, "exec_command") if call_id in fallback_shell_calls else {}), "id": call_id})
                 fallback_shell_calls.discard(call_id)
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
@@ -728,7 +728,7 @@ def harvest(run):
         )
     prompts = [t["argv"][-1] for t in run.turns if t.get("argv")]
     receipts = plan_receipts.collect_run(run.root)
-    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts)) if leads else {
+    lead = harvest_rollout(next(iter(leads.values())), prompts, plan_receipts.matcher(receipts), texts=getattr(run, "skill_texts", None)) if leads else {
         "meta": {}, "context": {}, "events": [], "files_read": [], "worklist": [], "plan_calls": [], "spawns": [],
         "final_reply": "", "injected": [], "usage": None, "compactions": [], "listed": None}
     merge_stream_plans(lead, (streams.get(t.get("stream"), b"") for t in run.turns))

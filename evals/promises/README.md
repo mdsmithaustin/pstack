@@ -124,7 +124,9 @@ Live runs spend model budget. Codex and Hermes draw on the same ChatGPT plan whe
 
 ### Principle attribution
 
-`poteto-mode-reads-principles-and-names-applied` recognizes skill titles and slugs. For each named principle, it looks for a choice on the same line and reports what the lead actually loaded. A name alone fails. A file list or a delegate's read cannot establish that the lead read the whole rule. The judge gets the cited lines and checks which decision changed against the delivered work.
+The [Feature comparisons](results/2026-12-17-feature-followups.md) tested direct principle links and generated worklist rows independently on both leads.
+
+`poteto-mode-reads-principles-and-names-applied` recognizes skill titles and slugs. For each named principle, it looks for a choice on the same line and reports what the lead actually loaded. A name alone fails. A file list or a delegate's read cannot establish that the lead read the whole rule. On Codex and Claude Code the harness matches complete bodies against the installed text before shortening tool output. The judge can see the result positions even for a shell loop that never spells out a filename. Check that the body was available before the cited choice, then compare the choice with the delivered work. Earlier traces without these digests can leave visibility unconfirmed.
 
 ### Feature handoffs
 

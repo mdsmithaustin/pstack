@@ -1084,6 +1084,46 @@ class ReplyOracles(unittest.TestCase):
         self.assertEqual(result["verdict"], INCONCLUSIVE)
         self.assertTrue(result["needs_judge"])
 
+    def test_visible_principle_requires_body_in_lead_output_and_never_proves_use(self):
+        slug = "principle-model-the-domain"
+        text = (ROOT / "skills" / slug / "SKILL.md").read_text()
+        metadata, body = text.split("\n---\n", 1)
+        reply = "Model the Domain. Both formats use the same ranked counts."
+        cmd = 'for f in skills/*/SKILL.md; do cat "$f"; done'
+        numbered = "\n".join(f"{i}→{line}" for i, line in enumerate(body.splitlines(), 1))
+        for name, output, internal, visible in [
+            ("exec", json.dumps({"output": text}, ensure_ascii=False), False, True),
+            ("Read", numbered, False, True),
+            ("Bash", body, False, True),
+            ("Bash", metadata, False, False),
+            ("Bash", text[:-30], False, False),
+            ("exec_command", text, True, False),
+        ]:
+            with self.subTest(tool=name, internal=internal, length=len(output)):
+                fields = oracles.shell_output_fields(name, {}, output, internal=internal, texts=oracles.skill_texts(ROOT / "skills"))
+                self.assertEqual(slug in fields.get("x_principle_bodies", {}), visible)
+                events = bash(0, cmd)
+                events[1].update(fields)
+                trace = minimal(events, final_reply=reply, x_compactions=[{"seq": 2}])
+                result = grade("poteto-mode-reads-principles-and-names-applied", trace, feature_case())
+                self.assertEqual(result["verdict"], INCONCLUSIVE if visible else FAIL)
+                if visible:
+                    self.assertTrue(result["needs_judge"])
+                    self.assertIn("visible to lead at result [1]", str(result["evidence"]))
+                    self.assertIn("retention across compaction unconfirmed", str(result["evidence"]))
+
+    def test_skill_output_matches_the_prepared_overlay_even_if_the_file_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skills = Path(tmp).resolve()
+            path = skills / oracles.FEATURE_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text("### Feature\n\nOverlay text\n")
+            frozen = oracles.skill_texts(skills)
+            path.write_text("### Feature\n\nLater edit\n")
+            seen = oracles.shell_output_fields("Read", {}, frozen[oracles.FEATURE_FILE], texts=frozen)
+            self.assertIn("x_feature_sha256", seen)
+            self.assertNotIn("x_feature_sha256", oracles.shell_output_fields("Read", {}, path.read_text(), texts=frozen))
+
     def test_principle_title_and_slug_match_once_at_word_boundaries(self):
         reply = ("**Test behavior, not implementation.** I asserted the JSON value.\n"
                  "$principle-test-behavior-not-implementation shaped that test.\n"

@@ -1,12 +1,11 @@
 """followup-turn-opens-own-plan-and-worklist: each plain follow-up turn prints a routed plan and opens a new worklist before its first write."""
 import json
 import unittest
-from unittest import mock
 
 from harnesses import claude_code, codex, grok, hermes
 from legacy_inputs import plan_inputs
 from live import chat_worklist
-from oracles import FAIL, INCONCLUSIVE, PASS
+from oracles import FAIL, INCONCLUSIVE, PASS, skill_texts
 from test_oracles import ROOT, grade, load_case, minimal, numbered_feature_items
 
 PROMISE = "followup-turn-opens-own-plan-and-worklist"
@@ -245,14 +244,14 @@ class FeatureEvidence(unittest.TestCase):
     body = (ROOT / "skills/poteto-mode/playbooks/feature.md").read_text()
 
     def setUp(self):
-        self.enterContext(mock.patch("oracles.ROOT", ROOT))  # Current Feature, outside this module's legacy inputs.
+        self.texts = skill_texts(ROOT / "skills")
 
     def read(self, run, text, ok=True):
         key = f"read-{run.seq}"
         call = {"type": "tool_use", "id": key, "name": "Read", "input": {"file_path": self.path}}
         result = {"type": "tool_result", "tool_use_id": key, "content": text, "is_error": not ok}
         for event in claude_code.lead_events([{"type": "assistant", "message": {"content": [call]}},
-                                              {"type": "user", "message": {"content": [result]}}]):
+                                              {"type": "user", "message": {"content": [result]}}], texts=self.texts):
             run.add(**event)
 
     def followup(self, prior=None, fresh=None, *, compact=False, same=True, ok=True, boundaries=()):
@@ -280,6 +279,8 @@ class FeatureEvidence(unittest.TestCase):
         size_only = {"turn": 1, "seq": 6, "reattached_skills": [{"name": "feature", "bytes": len(self.body.encode())}]}
         for options, expected in [
             ({"prior": numbered, "boundaries": [size_only]}, "unknown"),
+            ({"prior": numbered, "boundaries": [{"turn": 1}]}, "unknown"),
+            ({"prior": numbered, "boundaries": [{"turn": 2}]}, "prior_whole_possible"),
             ({"prior": numbered}, "prior_whole_possible"), ({"prior": numbered, "compact": True}, "unknown"),
             ({"prior": numbered, "same": False}, "unknown"), ({"prior": self.body[:400]}, "unknown"),
             ({"prior": self.body.replace("Plan", "Skip")}, "unknown"), ({}, "missing"),
@@ -299,21 +300,22 @@ class FeatureEvidence(unittest.TestCase):
     def test_codex_needs_visible_output_and_scores_the_followup_plan_independently(self):
         cmd = "cat .agents/skills/poteto-mode/playbooks/feature.md"
         shell = {"type": "CommandExecution", "id": "inner", "command": cmd, "status": "completed", "stdout": self.body}
-        for output in (None, self.body[:400], self.body, json.dumps(self.body, ensure_ascii=False)):
+        for output, expected in [(None, "unknown"), (self.body[:400], "unknown"), (self.body, "fresh_whole"),
+                                 (json.dumps(self.body, ensure_ascii=False), "fresh_whole")]:
             rows = [{"type": "event_msg", "payload": {"type": "item_completed", "item": shell}}]
             if output is not None:
                 rows.insert(0, {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec",
                                 "call_id": "outer", "input": f'text(await tools.exec_command({{cmd:"{cmd}"}}))'}})
                 rows.append({"type": "response_item", "payload": {"type": "custom_tool_call_output",
                              "call_id": "outer", "output": output}})
-            lead = codex.harvest_rollout("\n".join(map(json.dumps, rows)).encode())
+            lead = codex.harvest_rollout("\n".join(map(json.dumps, rows)).encode(), texts=self.texts)
             run = Run("codex").user("first").user("second")
             for event in lead["events"]:
                 run.add(**event)
             run.replace(*[(i["text"], i["state"]) for i in numbered_feature_items()]).edit()
             trace = run.trace(x_compactions=[], x_baseline=["deadbee"])
             row = grade(PROMISE, trace, two_turns(), project=ROOT)["measures"]["turns"][0]
-            self.assertEqual(row["feature_text"], "fresh_whole" if len(output or "") > 400 else "unknown")
+            self.assertEqual(row["feature_text"], expected)
             self.assertEqual(row["native_shape"], {"verdict": PASS, "items": 11, "errors": []})
 
     def test_claude_counts_only_new_tasks_before_build(self):

@@ -2282,6 +2282,29 @@ def principle_lines(reply, index):
     return lines
 
 
+def principle_body(path):
+    return _read_text(path).partition("\n---\n")[2].strip()
+
+
+def visible_principle(view, slug):
+    results = [e for e in view.events if e.get("kind") == "tool_result" and e.get("ok") is True
+               and slug in (e.get("x_principle_bodies") or {})]
+    path = view.skills_root / slug / "SKILL.md"
+    if not results or not _is_file(path):
+        return None
+    body = principle_body(path)
+    if not body:
+        return None
+    digest = hashlib.sha256(body.encode()).hexdigest()
+    seen = [e["seq"] for e in results if e["x_principle_bodies"][slug] == digest]
+    if not seen:
+        return None
+    note = f"whole body visible to lead at result {seen}"
+    if any(c.get("seq") is None or c["seq"] > seen[-1] for c in view.trace.get("x_compactions") or []):
+        note += ", retention across compaction unconfirmed"
+    return note
+
+
 @oracle("poteto-mode-reads-principles-and-names-applied")
 def principles_named_and_read(view):
     gate = completion_gate(view)
@@ -2295,8 +2318,11 @@ def principles_named_and_read(view):
     for slug, choices in named.items():
         attempts = load_attempts(view, slug, by_return=True)
         whole = [a[0] for a in attempts if a[2] and allowed_load(view, a)]
-        if whole:
-            source = f"whole leaf returned to lead for call {whole[0]}"
+        visible = visible_principle(view, slug)
+        if visible:
+            source = visible
+        elif whole:
+            source = f"whole read requested at call {whole[0]}, full output unconfirmed"
         elif f"{slug}/SKILL.md" not in reads:
             unread.append(slug)
             source = "no leaf read"
@@ -5497,7 +5523,7 @@ def feature_text_evidence(view, turn, deadline):
         if state == "missing":
             state = "unknown"
         source = view.turn_of(seq)
-        if not reads[seq] or source is None:
+        if not reads[seq] or source is None or source > turn:
             continue
         # An exec wrapper can discard or truncate its inner command's stdout.
         enclosing = [r for start, r in wrappers if start < seq < r.get("seq", math.inf)]
@@ -5507,7 +5533,8 @@ def feature_text_evidence(view, turn, deadline):
                or view.turn_of(r["seq"]) != source for r in [result, *enclosing]):
             continue
         boundaries = view.trace.get("x_compactions")
-        if boundaries is None or any(c.get("seq") is None or seq < c["seq"] <= deadline for c in boundaries):
+        if boundaries is None or any(seq < c["seq"] <= deadline if c.get("seq") is not None
+                                     else c.get("turn") is None or source <= c["turn"] <= turn for c in boundaries):
             continue
         if source == turn:
             return "fresh_whole"
@@ -5530,12 +5557,16 @@ def followup_feature_shape(view, turn, deadline):
     items = []
     for snapshot in view.worklist:
         seq, carrier = snapshot.get("seq"), snapshot.get("carrier")
-        if seq is None or seq >= deadline or view.turn_of(seq) != turn or carrier in ("text", "TaskUpdate"):
+        if carrier in ("text", "TaskUpdate"):
+            continue
+        if seq is None and snapshot.get("turn") in (None, turn):
+            return unknown
+        if seq is None or seq >= deadline or view.turn_of(seq) != turn:
             continue
         if carrier not in ("TaskCreate", "TodoWrite", "update_plan", CONFIRMED_PLAN) or not snapshot.get("items"):
             return unknown
         result = view.results_for(calls[seq]) if seq in calls else None
-        if not result or not result.get("ok") or result["seq"] >= deadline:
+        if not result or not result.get("ok") or result["seq"] >= deadline or view.turn_of(result["seq"]) != turn:
             return unknown
         if carrier == "TaskCreate":
             items.append(snapshot["items"][-1])
@@ -5564,7 +5595,7 @@ def followup_row(view, turn, playbook, openings):
            "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
     earlier = first_turn_write(view, turn, unsure=True) if write else None
     if not legacy and numbered_feature(view, playbook) and view.harness in ("codex", "claude-code"):
-        deadline = write[0] if write == earlier and write else None
+        deadline = write[0] if write and write == earlier else None
         row["feature_text"] = feature_text_evidence(view, turn, deadline)
         row["native_shape"] = followup_feature_shape(view, turn, deadline)
     if write is None:
@@ -6216,21 +6247,38 @@ def plan_headers(text):
     return list(dict.fromkeys(name or json_name for name, json_name in PLAN_HEADER.findall(text)))
 
 
-def shell_output_fields(name, given, output, *, internal=False):
+def skill_texts(skills):
+    """Freeze matching text after overlays and before the first turn can change the checkout."""
+    texts = {leaf.parent.name: principle_body(leaf) for leaf in skills.glob("principle-*/SKILL.md")
+             if leaf.resolve() == leaf and leaf.is_file()}
+    feature = skills / FEATURE_FILE
+    if feature.resolve() == feature and feature.is_file():
+        texts[FEATURE_FILE] = _read_text(feature)
+    return texts
+
+
+def shell_output_fields(name, given, output, *, texts=None, internal=False):
     """Keep evidence from the full result before adapters truncate it to OUTPUT_HEAD."""
     command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
     fields = {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
-    path = ROOT / "skills" / FEATURE_FILE
-    target = command or (str(given.get("file_path") or given.get("code")) if isinstance(given, dict) else "")
-    if "feature.md" in target and _is_file(path):
-        body = _read_text(path)
-        if name == "Read":
-            output = re.sub(r"(?m)^[ \t]*[0-9]+[→\t]", "", output)
-        content = body.rstrip("\n")
-        if content and (content in output or (name == "exec" and json.dumps(content, ensure_ascii=False)[1:-1] in output)):
-            fields["x_feature_sha256"] = hashlib.sha256(body.encode()).hexdigest()
-            if internal:
-                fields["x_feature_internal"] = True
+    if not texts or "# " not in output:
+        return fields
+    if name == "Read":
+        output = re.sub(r"(?m)^[ \t]*[0-9]+[→\t]", "", output)
+
+    def visible(text):
+        return text and (text in output or (name == "exec" and json.dumps(text, ensure_ascii=False)[1:-1] in output))
+
+    body = texts.get(FEATURE_FILE, "")
+    if visible(body.rstrip("\n")):
+        fields["x_feature_sha256"] = hashlib.sha256(body.encode()).hexdigest()
+        if internal:
+            fields["x_feature_internal"] = True
+    if not internal:
+        bodies = {slug: hashlib.sha256(text.encode()).hexdigest() for slug, text in texts.items()
+                  if slug.startswith("principle-") and visible(text)}
+        if bodies:
+            fields["x_principle_bodies"] = bodies
     return fields
 
 
