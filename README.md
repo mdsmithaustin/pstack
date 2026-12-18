@@ -39,6 +39,26 @@ npx skills add mdsmithaustin/pstack
 
 pick the targets you use at the prompt, including `hermes-agent` for hermes. `-g` installs user-level instead of per-project.
 
+### upgrading a global installation
+
+use discovery to install new skills while updating the ones you already have.
+
+```sh
+npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
+```
+
+plain `update -g` misses `anyharness` and `workshop`. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
+
+check that your agents can open both new skills beside `setup-pstack`. if links are missing, add the two skills for the agents you use. this example targets Claude Code, Codex and Grok Build.
+
+```sh
+npx skills@1.11.0 add mdsmithaustin/pstack -g -s anyharness workshop -a claude-code codex grok --symlink
+```
+
+start a fresh session and run `/setup-pstack` to review old model choices and refresh registered agents.
+
+### tools
+
 check the tools you need for your workflow:
 
 - **python3.** runs agent registration, delegate briefs and the code search check. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
