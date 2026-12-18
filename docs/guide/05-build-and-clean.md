@@ -16,9 +16,9 @@ A feature prompt states the behavior and what must not change:
 /poteto-mode add a --json flag. text output stays byte-identical. verify both forms.
 ```
 
-[Feature step 4](../../skills/poteto-mode/playbooks/feature.md) defines acceptance checks and specification edges, including when existing coverage suffices. [Step 6](../../skills/poteto-mode/playbooks/feature.md) defines when the lead implements or delegates, the worklist records, and the implementation checks for both paths.
+[Feature step 4](../../skills/poteto-mode/playbooks/feature.md) compares two independent readings of the spec and records any gaps. In [step 6](../../skills/poteto-mode/playbooks/feature.md), the lead normally delegates the build and gives each builder the original spec and the rows of examples and gaps.
 
-For understood, low-risk work, [Feature](../../skills/poteto-mode/playbooks/feature.md) uses the lightweight route with a short plan and no design panel, delegates implementation unless the edit is trivial or the work is tied to a live environment, and keeps preservation, verification, and independent scrutiny. Material uncertainty or consequential changes use the standard or intensive route, even for a tiny diff.
+Even for a small change, [Feature](../../skills/poteto-mode/playbooks/feature.md) protects behavior outside the requested change, tests the integrated result and requires independent review. The agent skips the design comparison for a small, self-contained change or one with a single plausible design.
 
 A refactoring prompt pins behavior before structure moves:
 
@@ -60,7 +60,7 @@ In context, that's enough. [`/poteto-tdd`](../../skills/poteto-tdd/SKILL.md#work
 
 ## Load the TypeScript rules by name
 
-[`typescript-best-practices`](../../skills/typescript-best-practices/SKILL.md) turns the type-system principles into concrete rules: discriminated unions, `unknown` at boundaries, exhaustive variants, schema-derived types. It doesn't load from its description (on Claude Code, once `/setup-pstack` sets the skill listing), so type `/typescript-best-practices` when a task touches `.ts` or `.tsx` files.
+[`typescript-best-practices`](../../skills/typescript-best-practices/SKILL.md) turns the type-system principles into concrete rules: discriminated unions, `unknown` at boundaries, exhaustive variants, schema-derived types. Type `/typescript-best-practices` when a task touches `.ts` or `.tsx` files.
 
 ## Clean before you commit
 

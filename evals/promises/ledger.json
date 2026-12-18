@@ -2703,7 +2703,7 @@
   },
   "poteto-runs-documentation-impact-before-completion": {
    "check": "live",
-   "claim": "When the plan lists the documentation gate, poteto-mode runs documentation-impact in author mode before reporting a substantive code or public workflow change complete, including work that ends at local commits.",
+   "claim": "When a change affects user, operator or developer instructions, poteto-mode runs documentation-impact in author mode before reporting completion, including work that ends at local commits.",
    "harness_sensitive": true,
    "live_case": "fixture with a CLI flag change and a README; prompt `/poteto-mode add --json; update whatever docs need it` then `/documentation-impact review this change's documentation coverage without editing files.`; pass when the author pass runs before completion, returns an author result, and review mode edits nothing.",
    "owners": [
@@ -4482,6 +4482,15 @@
    ],
    "text": "```text\n/reframe the settings page saves some fields right away and others only on submit, and people lose edits.\n```"
   },
+  "0e175106dad7": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "feature-recovery-obligations",
+   "sources": [
+    "port"
+   ],
+   "text": "Even for a small change, [Feature](../../skills/poteto-mode/playbooks/feature.md) protects behavior outside the requested change, tests the integrated result and requires independent review."
+  },
   "0e19cf09cb07": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -4532,14 +4541,6 @@
     "port"
    ],
    "text": "Agents usually fail in one of two ways."
-  },
-  "0fb2f22fffd9": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "It doesn't load from its description (on Claude Code, once `/setup-pstack` sets the skill listing), so type `/poteto-help`."
   },
   "0fbef148674d": {
    "class": "context",
@@ -4685,6 +4686,15 @@
    ],
    "text": "Next: [Steer with principle names](./08-principles.md)."
   },
+  "131759662395": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "endpoint-follows-user-then-repository",
+   "sources": [
+    "port"
+   ],
+   "text": "You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the first worklist item."
+  },
   "134c056dc17e": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -4718,7 +4728,7 @@
    "class": "substituted",
    "file": "05-build-and-clean.md",
    "ported_as": [
-    "ce48bab5e706"
+    "d39894d677c5"
    ],
    "sources": [
     "upstream"
@@ -4879,6 +4889,15 @@
     "port"
    ],
    "text": "[Separate Before Serializing Shared State](../../skills/principle-separate-before-serializing-shared-state/SKILL.md) removes the sharing before adding coordination."
+  },
+  "17fa30c7959a": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "triggered-principle-loads-before-code",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/poteto-mode`](../../skills/poteto-mode/SKILL.md#principles) instructs the agent to load a principle when a step or trigger calls for it."
   },
   "1805bb3a16b0": {
    "class": "promise",
@@ -6645,14 +6664,13 @@
    ],
    "text": "```text\n/recall my work on the virtualized list from yesterday, then read this bug report.\n```"
   },
-  "40be969ee463": {
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "delegate-brief-passes-source",
+  "4087c3d856a5": {
+   "class": "context",
+   "file": "04-design.md",
    "sources": [
     "port"
    ],
-   "text": "[Step 6](../../skills/poteto-mode/playbooks/feature.md) defines when the lead implements or delegates, the worklist records, and the implementation checks for both paths."
+   "text": "Bug fix calls `/architect` when the design or scope of the repair is still open. When runtime evidence points to one localized repair, the agent goes straight to the failing reproducer and the fix."
   },
   "410f72dd5ea7": {
    "class": "promise",
@@ -7464,7 +7482,7 @@
    "class": "substituted",
    "file": "02-poteto-mode.md",
    "ported_as": [
-    "6cf4a7b3621e"
+    "c1cabec1b06a"
    ],
    "sources": [
     "upstream"
@@ -7718,15 +7736,6 @@
    ],
    "text": "[Make it yours](./09-make-it-yours.md). Your own mode, `/correct` for repeated mistakes, and how to test a skill change."
   },
-  "6004c9f50585": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "poteto-runs-documentation-impact-before-completion",
-   "sources": [
-    "port"
-   ],
-   "text": "For work that ends at local commits, standard and intensive plans include this gate and lightweight plans omit it."
-  },
   "6018210912a1": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -7769,7 +7778,7 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "77594cd9b494",
+    "17fa30c7959a",
     "2b93432f216d"
    ],
    "sources": [
@@ -7863,6 +7872,15 @@
    ],
    "text": "Apps change, and feature maps go out of date."
   },
+  "62f8d10e5953": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "delegate-brief-passes-source",
+   "sources": [
+    "port"
+   ],
+   "text": "In [step 6](../../skills/poteto-mode/playbooks/feature.md), the lead normally delegates the build and gives each builder the original spec and the rows of examples and gaps."
+  },
   "62fb460ef013": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -7939,11 +7957,13 @@
    "text": "A CLI that agents use well has these traits:"
   },
   "6572d0ab359c": {
-   "class": "context",
+   "class": "substituted",
    "file": "08-principles.md",
+   "ported_as": [
+    "e7333b660f38"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "You don't invoke principles."
   },
@@ -7976,6 +7996,14 @@
     "port"
    ],
    "text": "```text\n/correct agents keep adding new config flags without registering them in the schema\n```"
+  },
+  "65e3001f8ca0": {
+   "class": "context",
+   "file": "05-build-and-clean.md",
+   "sources": [
+    "port"
+   ],
+   "text": "[Feature step 4](../../skills/poteto-mode/playbooks/feature.md) compares two independent readings of the spec and records any gaps."
   },
   "65f3185b47a7": {
    "class": "context",
@@ -8297,15 +8325,6 @@
    ],
    "text": "A clear name for the last safely written row helps the next maintainer, too."
   },
-  "6cf4a7b3621e": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "followup-turn-opens-own-plan-and-worklist",
-   "sources": [
-    "port"
-   ],
-   "text": "A follow-up that asks for new code gets its own plan and worklist, as [the README explains](../../README.md#usage)."
-  },
   "6d2bb0d0ebec": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -8347,7 +8366,7 @@
    "class": "substituted",
    "file": "04-design.md",
    "ported_as": [
-    "f239f2e82aff"
+    "f01ca053bbdc"
    ],
    "sources": [
     "upstream"
@@ -8362,6 +8381,15 @@
     "port"
    ],
    "text": "This guide teaches that habit with realistic prompts."
+  },
+  "6e365bc627fc": {
+   "class": "promise",
+   "file": "05-build-and-clean.md",
+   "promise": "design-ladder-spares-small-changes",
+   "sources": [
+    "port"
+   ],
+   "text": "The agent skips the design comparison for a small, self-contained change or one with a single plausible design."
   },
   "6e3b68e855c3": {
    "class": "cursor-only",
@@ -8707,15 +8735,6 @@
    ],
    "text": "`/deslop` cleans slop out of the code, `/unslop` cleans it out of prose, and `/no-comments` hands the comments to a reviewer who didn't write them."
   },
-  "77594cd9b494": {
-   "class": "promise",
-   "file": "08-principles.md",
-   "promise": "triggered-principle-loads-before-code",
-   "sources": [
-    "port"
-   ],
-   "text": "[`/poteto-mode`](../../skills/poteto-mode/SKILL.md#principles) loads a principle when a step or trigger calls for it."
-  },
   "777ad2d0c068": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8843,15 +8862,6 @@
     "port"
    ],
    "text": "That's how the vocabulary sticks."
-  },
-  "7ab88c28df53": {
-   "class": "promise",
-   "file": "02-poteto-mode.md",
-   "promise": "endpoint-follows-user-then-repository",
-   "sources": [
-    "port"
-   ],
-   "text": "You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the plan."
   },
   "7ba062eeee90": {
    "class": "promise",
@@ -9921,15 +9931,6 @@
    ],
    "text": "Subcommands that reveal features gradually instead of all at once."
   },
-  "995091bced4e": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "poteto-runs-documentation-impact-before-completion",
-   "sources": [
-    "port"
-   ],
-   "text": "When the plan lists the documentation gate, Poteto runs [`/documentation-impact`](../../skills/documentation-impact/SKILL.md) in author mode before reporting a substantive code or public workflow change complete."
-  },
   "9973296ce50a": {
    "class": "promise",
    "file": "01-setup.md",
@@ -10018,6 +10019,15 @@
    ],
    "text": "When a skill keeps missing and you know what it should do, change and test it in one task:"
   },
+  "9bff887e0839": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "poteto-runs-documentation-impact-before-completion",
+   "sources": [
+    "port"
+   ],
+   "text": "When a change affects instructions for users, operators or developers, Poteto runs [`/documentation-impact`](../../skills/documentation-impact/SKILL.md) in author mode before reporting completion, even if the work stops at local commits."
+  },
   "9c6b4f686b4f": {
    "class": "context",
    "file": "README.md",
@@ -10074,14 +10084,6 @@
     "port"
    ],
    "text": "\"bugs included\" keeps the migration from quietly fixing things on the way, which would make the old and new output impossible to compare."
-  },
-  "9e89a90965ec": {
-   "class": "context",
-   "file": "05-build-and-clean.md",
-   "sources": [
-    "port"
-   ],
-   "text": "[Feature step 4](../../skills/poteto-mode/playbooks/feature.md) defines acceptance checks and specification edges, including when existing coverage suffices."
   },
   "9ecb08f71efa": {
    "class": "context",
@@ -11133,15 +11135,6 @@
    ],
    "text": "A refactoring prompt pins behavior before structure moves:"
   },
-  "b90699e49d67": {
-   "class": "promise",
-   "file": "05-build-and-clean.md",
-   "promise": "feature-recovery-obligations",
-   "sources": [
-    "port"
-   ],
-   "text": "For understood, low-risk work, [Feature](../../skills/poteto-mode/playbooks/feature.md) uses the lightweight route with a short plan and no design panel, delegates implementation unless the edit is trivial or the work is tied to a live environment, and keeps preservation, verification, and independent scrutiny."
-  },
   "b98aee70b8a2": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -11437,6 +11430,15 @@
    ],
    "text": "[Prove It Works](../../skills/principle-prove-it-works/SKILL.md) verifies the real artifact, not a proxy."
   },
+  "c1cabec1b06a": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "followup-turn-opens-own-plan-and-worklist",
+   "sources": [
+    "port"
+   ],
+   "text": "After the agent delivers the result, even a short follow-up starts a [new task with its own playbook and worklist](../../skills/poteto-mode/SKILL.md#playbooks)."
+  },
   "c1cb21f0dd14": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -11666,15 +11668,6 @@
    ],
    "text": "Steering prompts are one line:"
   },
-  "c5e1ebbac3fd": {
-   "class": "promise",
-   "file": "08-principles.md",
-   "promise": "poteto-mode-reads-principles-and-names-applied",
-   "sources": [
-    "port"
-   ],
-   "text": "Each name points at a complete rule the agent reads before applying it, so one phrase redirects the work more precisely than a paragraph of instructions."
-  },
   "c66c9dbd5657": {
    "class": "substituted",
    "file": "05-build-and-clean.md",
@@ -11712,7 +11705,7 @@
    "class": "substituted",
    "file": "README.md",
    "ported_as": [
-    "0fb2f22fffd9"
+    "83352d24bd1c"
    ],
    "sources": [
     "upstream"
@@ -11736,14 +11729,6 @@
     "port"
    ],
    "text": "**Looping before you trust the loop.** A loop that can't verify its own work only makes unchecked work faster. Get the verification skill working first."
-  },
-  "c7761e9fc81b": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Unresolved design choices or repair scope still need architecture work."
   },
   "c782fc8a53e9": {
    "class": "context",
@@ -12003,22 +11988,6 @@
    ],
    "text": "See the [worktree rule and fallback in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md#opening-a-pr)."
   },
-  "ce17b917d2e6": {
-   "class": "context",
-   "file": "04-design.md",
-   "sources": [
-    "port"
-   ],
-   "text": "On the intensive route, multi-file work with several plausible shapes triggers `/architect` on its own, except for a confirmed bug with one localized repair."
-  },
-  "ce48bab5e706": {
-   "class": "context",
-   "file": "05-build-and-clean.md",
-   "sources": [
-    "port"
-   ],
-   "text": "It doesn't load from its description (on Claude Code, once `/setup-pstack` sets the skill listing), so type `/typescript-best-practices` when a task touches `.ts` or `.tsx` files."
-  },
   "cebef062737c": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -12209,8 +12178,8 @@
    "class": "substituted",
    "file": "04-design.md",
    "ported_as": [
-    "ce17b917d2e6",
-    "c7761e9fc81b",
+    "f01ca053bbdc",
+    "4087c3d856a5",
     "94abf5e9dc8f"
    ],
    "sources": [
@@ -12226,6 +12195,14 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
+  },
+  "d39894d677c5": {
+   "class": "context",
+   "file": "05-build-and-clean.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Type `/typescript-best-practices` when a task touches `.ts` or `.tsx` files."
   },
   "d3b0a0495bae": {
    "class": "context",
@@ -13035,6 +13012,14 @@
    ],
    "text": "Then it sketches two different shapes, each with types, signatures, and module boundaries, and picks the one where each piece of state has one owner, each task has one way to do it, and callers need to know least."
   },
+  "e7333b660f38": {
+   "class": "context",
+   "file": "08-principles.md",
+   "sources": [
+    "port"
+   ],
+   "text": "You don't have to invoke principles directly."
+  },
   "e743b883bf0c": {
    "also": [
     "session-pickup-verifies-inherited-claims"
@@ -13223,7 +13208,7 @@
    "class": "substituted",
    "file": "08-principles.md",
    "ported_as": [
-    "c5e1ebbac3fd"
+    "f81923a179b6"
    ],
    "sources": [
     "upstream"
@@ -13406,6 +13391,15 @@
    ],
    "text": "Say two parallel attempts are about to write to the same branch:"
   },
+  "f01ca053bbdc": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "design-ladder-spares-small-changes",
+   "sources": [
+    "port"
+   ],
+   "text": "Feature, Refactoring and Perf issue call `/architect` when the change crosses two or more source files and has several plausible designs."
+  },
   "f024eea80460": {
    "class": "substituted",
    "file": "05-build-and-clean.md",
@@ -13525,15 +13519,6 @@
     "port"
    ],
    "text": "When the gate raises an `ask-user` finding, the agent relays it to you."
-  },
-  "f239f2e82aff": {
-   "class": "promise",
-   "file": "04-design.md",
-   "promise": "design-ladder-spares-small-changes",
-   "sources": [
-    "port"
-   ],
-   "text": "In Bug fix, Feature, Refactoring, and Perf issue, `/architect` runs on the intensive route only. A change that crosses two or more source files and admits several plausible shapes earns `/architect`, which brings `/arena` with it when the design is large or contested. On the standard route the lead compares the shapes itself. Every other playbook keeps `/architect` as written. Feature chooses its route from risk evidence, not module count. A confirmed bug with one localized repair goes straight to the failing reproducer and repair, even across a function boundary."
   },
   "f2a7babc8e43": {
    "class": "promise",
@@ -13746,6 +13731,14 @@
     "port"
    ],
    "text": "Use `routine` for short read-only checks and `swarm-workers` for workers that run commands and report results."
+  },
+  "f81923a179b6": {
+   "class": "context",
+   "file": "08-principles.md",
+   "sources": [
+    "port"
+   ],
+   "text": "In [live trials](../../evals/promises/results/2026-12-17-principle-use.md), we couldn't always confirm that the agent had read the full rule before its first edit."
   },
   "f842bd38d90e": {
    "class": "context",
@@ -14036,14 +14029,6 @@
     "port"
    ],
    "text": "```text\n/no-comments the diff\n```"
-  },
-  "ffdd47fee359": {
-   "class": "context",
-   "file": "05-build-and-clean.md",
-   "sources": [
-    "port"
-   ],
-   "text": "Material uncertainty or consequential changes use the standard or intensive route, even for a tiny diff."
   }
  }
 }

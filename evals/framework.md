@@ -67,34 +67,28 @@ where they are until a demonstrated failure justifies a move.
 
 ### Lead model floor and subtraction
 
-The router and every default route must work when the lead is a mid-tier model
+Mode and every playbook must work when the lead is a mid-tier model
 at medium reasoning effort. On 2026-11-10 that means Claude Sonnet 5.5, GPT-6.1
 Sol, or Grok 4.7, each at medium. A stronger lead is an upgrade, never a
-requirement. No default route may depend on the lead holding hundreds of
+requirement. No playbook may depend on the lead holding hundreds of
 standing instructions, choosing among dozens of similar skills, or tracking
 evidence freshness from memory.
 
 Design for the floor with one structure, not a branch per model tier.
 
-- **Scripts carry what is deterministic.** Route selection from recorded facts,
-  worklist creation, skill and gate lists, role resolution, brief assembly,
-  evidence freshness, and format checks belong in small scripts that print the
-  next action. Instructions carry judgment only. A script gives the same answer
-  on every model and harness.
-- **The lead decides little, and decides it early.** The lead supplies facts
-  and judgment. It does not derive policy. Identification of a skill, a
-  subagent role, an effort level, and a risk route must each be a short lookup,
-  not a reading of the whole suite.
+- **Scripts carry what is deterministic.** Use small scripts for brief assembly,
+  evidence freshness and format checks. Keep judgment in the instructions.
+- **The lead decides little, and decides it early.** The lead matches the task
+  to a playbook and builds the worklist from its steps. Finding the skill,
+  role and effort for a step must take a short lookup.
 - **Less is more, and more so over time.** Models keep improving. An
   instruction that compensates for a model weakness is temporary. Record why it
   exists so it can be removed when the floor model no longer needs it.
-- **Subtraction is a supported operation.** Subtraction means a route loads
-  less. Taking a skill, gate, or rule out of what a route loads must be one
-  small change. A structure that only makes addition cheap fails this
-  principle.
+- **Subtraction is a supported operation.** Removing a skill, gate or rule
+  from what a playbook loads must take one small change.
 
 This floor is a design target. No evaluation in this repository establishes
-that the current router meets it. Structural choices made toward it rest on
+that Mode meets it. Structural choices made toward it rest on
 published research, vendor guidance, and this repository's prior results, as
 the [suite alignment assessment](suite-alignment-audit.md#reassessment-on-2026-11-10)
 records. Report the floor as unverified until targeted evidence exists.
@@ -110,7 +104,7 @@ Keep the suite as small as possible while protecting promises and demonstrated
 benefits. Size includes instruction volume, overlapping skills, runtime context,
 repeated reviews, and maintenance burden.
 
-Size is what a route places in the lead's context. We limit it for two reasons:
+Size is what a task places in the lead's context. We limit it for two reasons:
 to protect the context window, and to avoid instructing a model where it already
 works well. An instruction needs evidence that the floor model fails without it.
 Moving text so that it loads only when needed reduces size. A skill that nothing
@@ -118,7 +112,7 @@ loads is waste, which is a separate cleanup concern.
 
 Three measures follow, and they are not interchangeable.
 
-- **Context** is the skill and reference Markdown a route makes the lead read,
+- **Context** is the skill and reference Markdown a task makes the lead read,
   plus any script output it receives. The [entry budget](../tools/check-mode-entry-size.py)
   measures only the mode entry. Use saved traces to measure what the lead loaded.
 - **Need** is whether the floor model fails without an instruction. Bytes do
@@ -139,12 +133,10 @@ Prefer assertions that survive behavior-preserving refactors. Complexity needs
 a current requirement or demonstrated constraint. Preserve justified complexity
 and useful tests even when deleting them would improve a size metric.
 
-Orchestration should fit the task's risk and uncertainty. Use a lightweight,
-standard, or intensive approach with an explicit reason for extra agents,
-repeated attempts, or deeper review. These are route names in
-`skills/poteto-mode/references/routes.md` for Bug fix, Feature, Refactoring,
-and Perf issue. Other playbooks have one procedure. Set a task-specific effort budget and escalation
-rule. If effort grows without useful evidence or progress, change the approach.
+Orchestration should fit the task's risk and uncertainty. Give a reason for
+extra agents, repeated attempts or deeper review. Set a task-specific effort
+budget and escalation rule. If effort grows without useful evidence or
+progress, change the approach.
 Ask the user when the next step changes agreed scope, cost limits, or authority.
 
 Every code change needs independent scrutiny. Its scope and method depend on

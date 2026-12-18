@@ -31,7 +31,7 @@ flowchart TD
 
 For an unsettled issue, idea or spec, [Alignment](../../skills/poteto-mode/playbooks/alignment.md) helps you test choices against examples and return a brief to the original playbook. See the [playbook directory](../../skills/poteto-mode/playbooks/) for all routes.
 
-You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the plan.
+You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the first worklist item.
 
 ## Say the goal, not the ceremony
 
@@ -114,7 +114,7 @@ To switch subjects while a playbook is still in progress, say so:
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. A follow-up that asks for new code gets its own plan and worklist, as [the README explains](../../README.md#usage).
+"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. After the agent delivers the result, even a short follow-up starts a [new task with its own playbook and worklist](../../skills/poteto-mode/SKILL.md#playbooks).
 
 ## Give parallel work its own worktree
 
