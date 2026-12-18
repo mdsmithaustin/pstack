@@ -184,6 +184,11 @@ For plan compliance, the grader finds the `route:` line in the `output_head` blo
 
 The [changed-endpoint experiment](results/2026-12-17-recovery.md) checks whether the lead leaves the final edits unstaged after two local commits and compaction. The Git check inspects linked worktrees and history, including commits still visible in the reflog.
 
+On Codex and Claude Code, each numbered Feature follow-up reports two measures before the first project write or code delegation. The strict verdict still checks for a new playbook read and a new worklist.
+
+- `feature_text` distinguishes a complete response this turn (`fresh_whole`) from an earlier complete response in the same uninterrupted session (`prior_whole_possible`). The latter cannot prove retention. Compaction, a session change, or incomplete evidence leaves reuse `unknown`. With no observed attempt the value is `missing`. The harness matches the full Feature text before shortening the recorded output. A hidden command result alone cannot establish delivery.
+- `native_shape` checks this turn’s header, nine ordered steps and reply independently. Older tasks and later repairs cannot fill gaps. An unconfirmed opening stays inconclusive. Check the actual starting commit and endpoint against Git and the user’s latest request.
+
 The Claude Code adapter stores the task subject and description separately. Step matching uses the subject. For a compact Feature opening, the grader looks for the playbook path and starting point across both fields of the first item in the selected opening snapshot. A description-only `TaskUpdate` is recorded in subsequent snapshots. The adapter and grader treat a non-text description as empty. A `TaskUpdate` with a non-text description clears the stored description. The adapter skips tool calls with non-object input, including `TaskCreate`, `TaskUpdate`, and `TodoWrite`, and keeps the existing worklist.
 
 For `skipped-step-stays-in-worklist`, a skipped state records a skip. An item that has left the pending state can also record one with `skipped:` followed by a reason anywhere in its description. The grader ignores backticked text in descriptions and the literal `<reason>` placeholder.

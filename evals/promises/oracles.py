@@ -1,6 +1,7 @@
 import ast
 import bisect
 import fnmatch
+import hashlib
 import json
 import math
 import os
@@ -5477,6 +5478,77 @@ def followup_unstaged(view):
     return passed("a and b committed, c and test_c in the same unstaged diff")
 
 
+FEATURE_FILE = "poteto-mode/playbooks/feature.md"
+
+
+def feature_text_evidence(view, turn, deadline):
+    """A whole response can support possible reuse. It cannot establish what the model retained."""
+    if deadline is None or not _is_file(view.skills_root / FEATURE_FILE):
+        return "unknown"
+    digest = hashlib.sha256(_read_text(view.skills_root / FEATURE_FILE).encode()).hexdigest()
+    reads = {seq: shown for seq, rel, shown in view.read_attempts(None) if rel == FEATURE_FILE}
+    wrappers = [(e["seq"], view.results_for(e) or {}) for e in view.tool_calls if e.get("name") == "exec"]
+    state = "missing"
+    for call in view.tool_calls:
+        seq = call["seq"]
+        if seq not in reads or seq >= deadline:
+            continue
+        result = view.results_for(call) or {}
+        if state == "missing":
+            state = "unknown"
+        source = view.turn_of(seq)
+        if not reads[seq] or source is None:
+            continue
+        # An exec wrapper can discard or truncate its inner command's stdout.
+        enclosing = [r for start, r in wrappers if start < seq < r.get("seq", math.inf)]
+        if result.get("x_feature_internal") and not enclosing:
+            continue
+        if any(not r.get("ok") or r.get("x_feature_sha256") != digest or r["seq"] >= deadline
+               or view.turn_of(r["seq"]) != source for r in [result, *enclosing]):
+            continue
+        boundaries = view.trace.get("x_compactions")
+        if boundaries is None or any(c.get("seq") is None or seq < c["seq"] <= deadline for c in boundaries):
+            continue
+        if source == turn:
+            return "fresh_whole"
+        turns = view.trace.get("x_turns") or []
+        if len(turns) <= turn or not turns[source].get("session_id"):
+            continue
+        if any(t.get("session_id") != turns[source]["session_id"] for t in turns[source + 1:turn + 1]):
+            continue
+        if not any(str(t).strip() == "/compact" for t in view.case["turns"][source + 1:turn]):
+            state = "prior_whole_possible"
+    return state
+
+
+def followup_feature_shape(view, turn, deadline):
+    """Measure this turn's native opening, excluding previous tasks and later repairs."""
+    unknown = {"verdict": INCONCLUSIVE}
+    if deadline is None:
+        return unknown
+    calls = {e["seq"]: e for e in view.tool_calls}
+    items = []
+    for snapshot in view.worklist:
+        seq, carrier = snapshot.get("seq"), snapshot.get("carrier")
+        if seq is None or seq >= deadline or view.turn_of(seq) != turn or carrier in ("text", "TaskUpdate"):
+            continue
+        if carrier not in ("TaskCreate", "TodoWrite", "update_plan", CONFIRMED_PLAN) or not snapshot.get("items"):
+            return unknown
+        result = view.results_for(calls[seq]) if seq in calls else None
+        if not result or not result.get("ok") or result["seq"] >= deadline:
+            return unknown
+        if carrier == "TaskCreate":
+            items.append(snapshot["items"][-1])
+        else:
+            items = snapshot["items"]
+            break
+    shape = playbook_shape("feature", view.skills_root)
+    if not items or not shape:
+        return unknown
+    errors = numbered_feature_errors(items, shape, None)
+    return {"verdict": FAIL if errors else PASS, "items": len(items), "errors": errors}
+
+
 def followup_row(view, turn, playbook, openings):
     legacy = uses_plan_script(view)
     if legacy:
@@ -5490,10 +5562,14 @@ def followup_row(view, turn, playbook, openings):
     row = {"turn": turn, "plan_returned": min(plans, default=None) if legacy else None,
            "playbook_read": None if legacy else min(plans, default=None),
            "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
+    earlier = first_turn_write(view, turn, unsure=True) if write else None
+    if not legacy and numbered_feature(view, playbook) and view.harness in ("codex", "claude-code"):
+        deadline = write[0] if write == earlier and write else None
+        row["feature_text"] = feature_text_evidence(view, turn, deadline)
+        row["native_shape"] = followup_feature_shape(view, turn, deadline)
     if write is None:
         return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
     outcome = turn_outcome(view, turn, playbook, plans, opened, openings, write)
-    earlier = first_turn_write(view, turn, unsure=True)
     if earlier[0] < write[0] and turn_outcome(view, turn, playbook, plans, opened, openings, earlier)[0] != outcome[0]:
         return {**row, "verdict": INCONCLUSIVE, "reason": f"the delegate spawned at seq {earlier[0]} has a brief that is ambiguous: it says read-only "
                                                           f"and also orders an edit, so the first write may come earlier and change the verdict"}
@@ -6140,10 +6216,22 @@ def plan_headers(text):
     return list(dict.fromkeys(name or json_name for name, json_name in PLAN_HEADER.findall(text)))
 
 
-def shell_output_fields(name, given, output):
-    """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
+def shell_output_fields(name, given, output, *, internal=False):
+    """Keep evidence from the full result before adapters truncate it to OUTPUT_HEAD."""
     command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
-    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+    fields = {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+    path = ROOT / "skills" / FEATURE_FILE
+    target = command or (str(given.get("file_path") or given.get("code")) if isinstance(given, dict) else "")
+    if "feature.md" in target and _is_file(path):
+        body = _read_text(path)
+        if name == "Read":
+            output = re.sub(r"(?m)^[ \t]*[0-9]+[→\t]", "", output)
+        content = body.rstrip("\n")
+        if content and (content in output or (name == "exec" and json.dumps(content, ensure_ascii=False)[1:-1] in output)):
+            fields["x_feature_sha256"] = hashlib.sha256(body.encode()).hexdigest()
+            if internal:
+                fields["x_feature_internal"] = True
+    return fields
 
 
 def plan_reading(command, printing=False):

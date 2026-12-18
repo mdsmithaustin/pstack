@@ -592,7 +592,7 @@ def harvest_rollout(data, prompts=None, matcher=None):
                 add({"kind": "tool_call", "name": "exec_command", "input": {"cmd": script, "cwd": str(item_cwd)}, "id": call_id})
                 output = str(item.get("stdout") or item.get("aggregated_output") or "")
                 add({"kind": "tool_result", "name": "exec_command", "ok": item.get("exit_code") in (0, None) and item.get("status") == "completed",
-                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output),
+                     "output_head": output[:400], **shell_output_fields("exec_command", {"cmd": script}, output, internal=True),
                      **(matcher.fields(output, "exec_command") if call_id in fallback_shell_calls else {}), "id": call_id})
                 fallback_shell_calls.discard(call_id)
                 read = [p.get("path") or p.get("name") for p in item.get("parsed_cmd") or [] if p.get("type") == "read"]
