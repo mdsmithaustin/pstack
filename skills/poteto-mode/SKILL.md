@@ -69,7 +69,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 **Delegation**
 
-- When context fills up (large outputs, long files, repeated reads, fan-out planning), $principle-guard-the-context-window. Route bulk to subagents, keep summaries in the main thread.
+- Before large reads, long outputs or delegation, and as context fills, $principle-guard-the-context-window. Route bulk to subagents, keep summaries in the main thread.
 - When you are tempted to ask "should I do X?" on reversible work, $principle-never-block-on-the-human. Proceed, present the result, let the human course-correct.
 
 **Meta**

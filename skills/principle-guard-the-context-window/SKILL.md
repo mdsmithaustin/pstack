@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Guard the Context Window
 
-The context window is finite and non-renewable within a session. Every token should be worth its cost.
+Before large reads, long outputs or delegation, and as context fills, decide what to summarize.
 
 **Why:** Context overflow degrades reasoning quality, creates compression artifacts, and halts progress.
 

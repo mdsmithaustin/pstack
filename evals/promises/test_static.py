@@ -13,30 +13,30 @@ SKILLS = ROOT / "skills"
 POTETO = SKILLS / "poteto-mode" / "SKILL.md"
 PLAYBOOKS = SKILLS / "poteto-mode" / "playbooks"
 PRINCIPLE_RULES = {
-    "principle-laziness-protocol": "Bias toward deletion and the smallest change that solves the problem.",
-    "principle-explain-the-number": "Find what limits it, and rule out that it measured something other than the work you think.",
-    "principle-foundational-thinking": "choosing core types and data structures",
-    "principle-redesign-from-first-principles": "foundational assumption from the start",
-    "principle-attack-the-premise": "test it directly",
-    "principle-subtract-before-you-add": "then build on the simpler base",
-    "principle-minimize-reader-load": "collapse one-caller wrappers",
+    "principle-laziness-protocol": "removes demonstrated complexity, even if the diff grows",
+    "principle-explain-the-number": "rule out each one with evidence",
+    "principle-foundational-thinking": "choose structures that match the dominant paths",
+    "principle-redesign-from-first-principles": "Redesign as if the requirement had been a foundational assumption from the start",
+    "principle-attack-the-premise": "Find an observation that would come out differently if the premise were false",
+    "principle-subtract-before-you-add": "Sequence removal before construction",
+    "principle-minimize-reader-load": "Collapse layers that only forward",
     "principle-outcome-oriented-execution": "Converge on the target architecture",
-    "principle-experience-first": "Choose user delight over implementation convenience",
-    "principle-exhaust-the-design-space": "Build 2-3 competing prototypes",
-    "principle-build-the-lever": "The tool is the artifact a reviewer can rerun.",
+    "principle-experience-first": "When implementation convenience conflicts with user delight, choose delight.",
+    "principle-exhaust-the-design-space": "build 2-3 competing prototypes or sketches",
+    "principle-build-the-lever": "prove it by rerunning it on that unit",
     "principle-model-the-domain": "Encode the real domain in a data structure instead of scattering it across conditionals.",
-    "principle-boundary-discipline": "trust internal types",
-    "principle-type-system-discipline": "Make illegal states unrepresentable",
-    "principle-make-operations-idempotent": "Converge to the same end state",
-    "principle-migrate-callers-then-delete-legacy-apis": "delete the old API in the same wave",
-    "principle-separate-before-serializing-shared-state": "Eliminate the sharing first",
-    "principle-prove-it-works": "Verify against the real artifact",
-    "principle-fix-root-causes": "Trace each symptom back to the first place the system went wrong",
-    "principle-sequence-verifiable-units": "check each before the next",
-    "principle-test-behavior-not-implementation": "Assert what the code's users can observe",
-    "principle-guard-the-context-window": "Route bulk to subagents",
-    "principle-never-block-on-the-human": "Proceed, then present.",
-    "principle-encode-lessons-in-structure": "Encode the rule as a lint, metadata flag, runtime check, or script",
+    "principle-boundary-discipline": "Validate, narrow types, and handle errors where data crosses a system boundary",
+    "principle-type-system-discipline": "Make the compiler reject impossible states, mismatched primitives, and unhandled variants",
+    "principle-make-operations-idempotent": "however many times it runs and wherever the previous run stopped",
+    "principle-migrate-callers-then-delete-legacy-apis": "remove the old API in the same refactor wave",
+    "principle-separate-before-serializing-shared-state": "Default to giving each actor its own file, key, branch, or state directory",
+    "principle-prove-it-works": "Verify every output by checking the real thing directly",
+    "principle-fix-root-causes": "the first place the system did something it should not do",
+    "principle-sequence-verifiable-units": "do not advance until the current one is green",
+    "principle-test-behavior-not-implementation": "Keep a test that catches the first edit and survives the second",
+    "principle-guard-the-context-window": "Route verbose outputs, screenshots, and large documents to subagents",
+    "principle-never-block-on-the-human": "Make reasonable decisions, proceed, and let the human course-correct after the fact",
+    "principle-encode-lessons-in-structure": "Encode recurring fixes in mechanisms (tools, code, metadata, automation)",
 }
 
 GUIDE_SLASH_SKILLS = {
@@ -161,7 +161,14 @@ class TestStaticPromises(unittest.TestCase):
         for name, rule in PRINCIPLE_RULES.items():
             leaf = SKILLS / name / "SKILL.md"
             self.assertTrue(leaf.is_file(), name)
-            self.assertIn(rule, normalize(read(leaf)), name)
+            body = read(leaf).partition("\n---\n")[2]
+            self.assertIn(rule, normalize(body), name)
+
+    def test_context_guard_applies_before_bulk_enters_the_thread(self):
+        trigger = "Before large reads, long outputs or delegation, and as context fills,"
+        self.assertIn(f"{trigger} $principle-guard-the-context-window", read(POTETO))
+        guard = read(SKILLS / "principle-guard-the-context-window" / "SKILL.md")
+        self.assertIn(trigger, guard.partition("\n---\n")[2])
 
     def test_principle_promise_owners_are_the_pinned_leaves(self):
         pid = "principle-leaf-summaries-match"
