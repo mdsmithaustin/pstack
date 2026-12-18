@@ -1,71 +1,50 @@
 # pstack
 
-You should be able to hand an agent a task and trust it to solve the right problem, meet your standards for quality and stop where you agreed.
+PStack is a set of skills for coding agents. You should be able to hand an agent a task and trust it to solve the right problem, meet your standards for quality and stop where you agreed.
 
-Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture what matters to you and what you’re leaving to the agent. You don’t need to write a technical spec.
+This independent community port of [Poteto’s Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) supports Claude Code, Codex, Grok Build, fx, Hermes and pi. [Install PStack](#install) or [try a first task](#get-started).
 
 ## How PStack earns trust
 
-[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the skills and agents that do the work. The [smallest loop](./docs/guide/README.md#how-pstack-earns-trust) takes one task from your intent to an [agreed endpoint](./skills/poteto-mode/references/endpoint.md). That might be an answer backed by evidence, a local fix or a pull request ready for review. When loops run in parallel or inside a larger task, the agent still has to check the combined result.
+Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture what matters to you and which decisions you’re leaving to the agent. You don’t need to write a technical spec.
+
+[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply.
 
 ```mermaid
 flowchart TD
-    accTitle: How PStack earns trust
-    accDescr: You set the goal, the limits and where to stop. Poteto Mode brings principles, a playbook, skills and agents together to check the result against your intent and standards before stopping at the agreed endpoint.
-    P["Principles<br/>Your taste in practice"] --- M
-    H(["Your intent<br/>Goal, limits and endpoint"]) <--> M("/poteto-mode<br/>Keep the work aligned")
-    B["Playbook<br/>Minimum rigor"] --- M
-    M <--> S["Skills and agents<br/>Design, build and verify"]
-    M --> E{"Does the work meet<br/>your goal and standards?"}
-    E -->|Not yet| M
-    E -->|Evidence confirms it| A(["Agreed endpoint<br/>Result and evidence"])
-    classDef mode fill:#193655,color:#ffffff,stroke:#6386ac,stroke-width:2px
-    classDef human fill:#d7f4e9,color:#123e37,stroke:#358879
-    classDef guide fill:#fff0d6,color:#553407,stroke:#bd863f
-    class M mode
-    class H,A human
-    class P,B guide
+    accTitle: How Poteto Mode takes a task from human intent to an authorized endpoint
+    accDescr: You decide what matters and what to authorize within project rules and permissions. Principles guide Poteto Mode and decisions throughout the playbook. Skills and agents do the work. Uncertainty sends the work back to the playbook. Once the outcome is established, work stops at the authorized endpoint. Learning informs the next task.
+    A[Human intent] --> B[Alignment]
+    A --> G[Constraints and authority]
+    P[Principles] --> D[Playbook]
+    B --> C[Poteto Mode]
+    P --> C
+    G --> C
+    C --> D
+    D --> E[Specialist skills and agents]
+    E --> F[Evidence and verification]
+    F -->|Uncertainty remains| D
+    F -->|Outcome established| H[Authorized endpoint]
+    H -->|New learning| A
 ```
 
-- **[Principles](./docs/guide/08-principles.md)** guide judgment across tasks. They give the agent a way to apply your taste within your constraints. Taste is craft, attention to detail and care for how the work makes someone feel. Sometimes that means leaving out an unnecessary step.
-- **[Playbooks](./docs/guide/02-poteto-mode.md)** set the minimum rigor for a task. Their steps protect your intent through design, implementation and verification. The agent can go further within the limits you set.
+**[Principles](./docs/guide/08-principles.md) express taste.** Mode asks the agent to apply them as relevant choices arise throughout a playbook. When two solutions both work, the difference can come down to craft, attention to detail and care for how someone feels using the result. Sometimes that means knowing what to leave out.
 
-When a principle shapes a decision, the agent should [explain the choice](./skills/poteto-mode/SKILL.md#writing-the-reply) and show how it checked the result. Consider this request.
+**[Playbooks](./docs/guide/02-poteto-mode.md) set the minimum rigor.** Their steps protect your intent through design, implementation and verification. If a check fails, the agent revisits the work. If new evidence reopens a choice you reserved for yourself, the agent brings it back to you.
 
-> When I open **More** on a second row, the first menu stays open. Fix it locally so I can try it before we push.
-
-Making you close the first menu yourself would satisfy a “one menu at a time” rule and still get in your way. Applying [Experience First](./skills/principle-experience-first/SKILL.md) here means letting you switch rows in one action and keeping keyboard focus on the row you chose.
-
-The [bug fix playbook](./skills/poteto-mode/playbooks/bug-fix.md) calls for reproducing the problem and verifying the fix where it happened. Here the agent should show the same two-row sequence before and after the fix, using both mouse and keyboard, then leave the commits local for you to try.
+**Giving the agent more room to decide doesn’t lower the standard of proof.** Even when several agents share the work, you should be able to see how the result fits your priorities, check that it works as a whole and understand its limits.
 
 ## About this port
 
-This independent community port adapts [Poteto's Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) for [six harnesses](#what-this-port-adds) and installs with [`npx skills`](https://skills.sh). We aim to stay in sync with upstream. Poteto is unaffiliated with this port and does not maintain or endorse it. See [what changed](./PORTING.md) and [how we evaluate the work](./evals/framework.md).
-
-This README mixes Poteto’s original writing with our edits. We wrote some of the first-person lines below, including parts of the introduction.
-
-i'm [poteto](https://x.com/poteto). i'm not a president or ceo, but i've worked with millions of lines of code at Meta, Netflix, and Cursor. i'm also on the react core team where i help build and maintain react compiler.
-
-there's a growing sense that ai writes too much slop code. i agree. i don't want to ship like a team of twenty slop artists. throughput without quality is not a goal i aspire to. if you want to go fast, go deep first. 
-
-**pstack is my answer.** these are the same skills i use every day to ship high quality code. this turns your coding agent into a real engineering team. the goal is not to maximize loc, in fact it's the opposite. pstack helps you write less, but higher quality code.
-
-**pstack gives you fearless parallelism.** when you can go deep on one agent and trust it to write good, verifiable code, you can truly parallelize with confidence. start multiple agents up with `poteto-mode` and trust that they'll apply rigorous engineering principles to their work.
-
-**every frontier model has its strengths and weaknesses.** use any model with pstack. in fact, many of my skills use multi-model workflows to take advantage of each model's unique strengths (a fresh install runs every role on your session's model. assign other models to roles in [make it yours](#make-it-yours). until you do, arena skips its cross-judge and interrogate counts its adversaries as one model).
-
-fork it. improve it. make it yours. PRs are welcome! 
+[Poteto](https://x.com/poteto) created the original PStack. Poteto does not maintain or endorse this port. [PORTING.md](./PORTING.md) explains how we adapt the original workflows.
 
 ## what this port adds
 
-Upstream pstack is a Cursor plugin. This port keeps Poteto's workflows and goes further in six places. [PORTING.md](./PORTING.md) records every change.
-
-- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) keeps one models file and one [adapter](./skills/anyharness/references/harness-adapter.md) for Claude Code, Codex, Grok Build, fx, Hermes and pi. Our [live trials](./evals/promises/README.md#harness-coverage) span all six, from a single Workshop request to multi-step coding tasks.
+- **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) uses one models file and a shared [adapter](./skills/anyharness/references/harness-adapter.md). Our [live trials](./evals/promises/README.md#harness-coverage) span all six, from a single Workshop request to multi-step coding tasks.
 - **Other additions.** [`/deslop`](./skills/deslop/SKILL.md), [`/pr-recap`](./skills/pr-recap/SKILL.md), [`/documentation-impact`](./skills/documentation-impact/SKILL.md), [`/verify-commands`](./skills/verify-commands/SKILL.md), [`/spec-probes`](./skills/spec-probes/SKILL.md), and [`/runtime-probes`](./skills/runtime-probes/SKILL.md).
 - **Additional playbooks.** [Alignment](./skills/poteto-mode/playbooks/alignment.md) turns open questions into a working brief. [Research](./skills/poteto-mode/playbooks/research.md) gathers outside evidence for a decision. [Code review](./skills/poteto-mode/playbooks/code-review.md) reviews someone else's branch without editing it.
 - **[Workshop](./skills/workshop/SKILL.md)** lets you compare outcomes, record disagreements and bring a draft back to Alignment for review.
-- **Shipping.** [Babysit](./skills/poteto-mode/playbooks/babysit.md) follows review feedback and checks. [Shipping](./skills/poteto-mode/playbooks/shipping.md) verifies a stack before landing it. Set the [endpoint](./skills/poteto-mode/references/endpoint.md) to tell the agent where to stop.
-- **Promises that are tracked.** Each sentence in the [guide](./docs/guide/README.md) that promises a behavior is tracked in a [ledger](./evals/promises/README.md), and each tracked claim names a static, script, install, or live check. A named check is not a passing run. Most live checks have [no current run recorded](./evals/promises/README.md#keep-live-evidence-aligned-with-changes), and the [evaluation contract](./evals/framework.md) says what is still unmeasured.
+- **Evidence for the guide.** The [ledger](./evals/promises/README.md) links each behavior promised in the [guide](./docs/guide/README.md) to a check. Most live checks have [no current run recorded](./evals/promises/README.md#keep-live-evidence-aligned-with-changes). The [evaluation framework](./evals/framework.md) explains what remains unmeasured.
 
 ## install
 
@@ -109,31 +88,23 @@ notes by CLI. confirm discovery in your installed version:
 
 ## get started
 
-two steps:
+1. Run [`/setup-pstack`](./skills/setup-pstack/SKILL.md). It checks your harness settings and code search, creates a models file if needed and registers agents at user scope for installed copies of Claude Code and Codex. [Run setup again after updates](./docs/guide/01-setup.md#pick-your-models) to refresh the agents.
+2. Give [`/poteto-mode`](./skills/poteto-mode/SKILL.md) a task and tell it where to stop. “Keep it local” stops at commits. For code changes in a repository with a github.com remote, Mode [defaults to a reviewable PR](./skills/poteto-mode/references/endpoint.md). Without a PR tool, it can still push a branch if permitted. Merging always needs your authorization.
 
-1. run [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it creates the models file if you have none, checks your harness settings, registers agents for Claude Code and Codex, and checks local code search. it also offers to prepare Workshop for offline use and to check a no-mistakes gate for the checkout.
-2. use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) whenever you're doing anything that requires rigor.
+```text
+/poteto-mode Find out why the list scrolls while idle. Show me how to reproduce it and stop before editing.
+```
 
 new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs. stuck, or unsure which skill fits? ask [`/poteto-help`](./skills/poteto-help/SKILL.md).
 
-a fresh install runs every role on your session's model. to choose a different model for a particular role, see [make it yours](#make-it-yours).
+By default, roles inherit your session’s model. You can [choose a different model for a role](#make-it-yours).
 
 ## usage
 
-use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) at the start of a task. it reads your request, picks from a set of playbooks, and runs the other skills as the steps need them.
+Poteto Mode picks from twenty-five playbooks and calls other skills as needed. You can decide how far to take the same task.
 
-### just use [`/poteto-mode`](./skills/poteto-mode/SKILL.md)
-
-this skill is the main shortcut. i use it whenever i need the agent to do rigorous engineering work. it comes with twenty-five playbooks:
-
-```
-/poteto-mode this pr has a subtle bug where the scroll drifts every 750ms even when idle. repro
-first, then fix and verify.
-```
-
-```
-/poteto-mode i'm going to bed. land the stack even if ci flakes. i want everything merged by
-morning.
+```text
+/poteto-mode Fix the scroll drift. Show me the same idle list before and after. Keep the commits local.
 ```
 
 <details>
@@ -143,7 +114,7 @@ morning.
 |---|---|
 | [investigation](./skills/poteto-mode/playbooks/investigation.md) | a read-only question about current code or its history. how does x work, why was y built this way, are we sure. |
 | [research](./skills/poteto-mode/playbooks/research.md) (port addition) | external, domain, or dependency evidence for a decision, with sources and explicit gaps. |
-| [alignment](./skills/poteto-mode/playbooks/alignment.md) | settle open questions with examples and return the brief to the calling playbook. |
+| [alignment](./skills/poteto-mode/playbooks/alignment.md) (port addition) | settle open questions with examples and return the brief to the calling playbook. |
 | [code review](./skills/poteto-mode/playbooks/code-review.md) (port addition) | review someone else's pr, branch, or diff for design and correctness before it merges, with the review lens and no edits to their branch. |
 | [bug fix](./skills/poteto-mode/playbooks/bug-fix.md) | reproduce a defect, root-cause it, and fix with runtime evidence. |
 | [perf](./skills/poteto-mode/playbooks/perf-issue.md) | trace a measured slowness and improve it against a baseline. |
@@ -169,18 +140,13 @@ morning.
 
 </details>
 
-when invoked it:
-
-1. matches your task to a [playbook](./skills/poteto-mode/playbooks/) and tracks progress under the mode's [worklist and completion rules](./skills/poteto-mode/SKILL.md#playbooks).
-2. shows where work will stop. you can ask for a plan, local commits, a pushed branch or a pull request. the [endpoint rules](./skills/poteto-mode/references/endpoint.md) cover the defaults.
-3. follows the playbook steps and records why it skipped any step.
-4. leads with what changed for you and follows the mode's [writing rules](./skills/poteto-mode/SKILL.md#writing-the-reply).
+Mode records the endpoint in its [worklist](./skills/poteto-mode/SKILL.md#playbooks), tracks the steps of the [playbook](./skills/poteto-mode/playbooks/) and explains any skipped steps. The [reply](./skills/poteto-mode/SKILL.md#writing-the-reply) leads with what changed for you.
 
 [`/poteto-mode`](./skills/poteto-mode/SKILL.md) stays on for the conversation until you opt out. each deliverable is a task with its own playbook and worklist. a request that comes after a task's reply starts a new task, even a short follow-up, and the lead opens the new worklist before it reads code. implementation goes to a delegate by default. the [spawn rule](./skills/poteto-mode/references/delegation.md#delegate-a-playbook-unit) lists the three cases the lead keeps. the [design target](./evals/framework.md#lead-model-floor-and-subtraction) is for a mid-tier model at medium effort to lead every playbook. no evaluation here has established that yet.
 
 after compaction or truncation, the mode's [recovery procedure](./skills/poteto-mode/references/recovery.md) tells the agent to find its place in the worklist and reload the mode and the current playbook before it acts. leads do not always do this. in the [live follow-up runs](./evals/promises/results/2026-12-17-feature-followups.md), the Codex lead reopened the playbook and worklist on each task, and the Sonnet lead on Claude Code skipped the playbook read on the second task and opened no new worklist after compaction. if the mode stops applying, type `/poteto-mode` again.
 
-[`/poteto-mode`](./skills/poteto-mode/SKILL.md) works extremely well with a loop mechanism (claude code's `/loop`, or any re-invoking heartbeat). you can make your agent work for many hours without sacrificing rigor.
+Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-trust-before-the-loop), watch the agent verify a similar change. Give it a way to check the result and tell it when to stop.
 
 ## skills
 
@@ -216,8 +182,8 @@ after compaction or truncation, the mode's [recovery procedure](./skills/poteto-
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want adversaries to try to break it, on different models once you assign them, keeping only findings a run proves. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | create the models file, check your harness settings, register agents and check code search. optionally prepare Workshop for offline use or check a no-mistakes gate. |
-| [`/anyharness`](./skills/anyharness/SKILL.md) | check each harness’s tools and the model assigned to each role. |
-| [`/workshop`](./skills/workshop/SKILL.md) | compare options for an idea or spec and record decisions in a brief. |
+| [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. |
+| [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |
 | [`/poteto-teach`](./skills/poteto-teach/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
@@ -246,7 +212,7 @@ after compaction or truncation, the mode's [recovery procedure](./skills/poteto-
 
 ### examples
 
-mostly i type [`/poteto-mode`](./skills/poteto-mode/SKILL.md) at the start of a task and let it route to a playbook. the other skills fire as the steps need them. a few i reach for directly.
+You can start with `/poteto-mode` or call a skill directly.
 
 <details>
 <summary>all the examples</summary>
@@ -261,8 +227,8 @@ prototype:         /poteto-mode build two prototypes of the markdown renderer so
                    spawn an agent for each.
 multi-phase:       /poteto-mode open source these skills as a plugin. nothing internal leaks, work
                    in a temp dir, show me the dependency graph first.
-overnight run:     /poteto-mode i'm going to bed. land the stack even if ci flakes. i want
-                   everything merged by morning.
+overnight run:     /poteto-mode get this stack ready for review by morning. investigate any
+                   failing checks and report what’s still blocked. leave merging to me.
 babysit:           /poteto-mode check on pr 123. anything outstanding?
 visual parity:     /poteto-mode the row spacing is too tall when this flag is on. the second image
                    is correct. repro and fix until it matches.
@@ -304,7 +270,7 @@ pstack ships three named agents.
 
 ## principles
 
-twenty-four short skills, one principle each. [poteto-mode](./skills/poteto-mode/SKILL.md#principles) lists the conditions that call for them. see the [principles guide](./docs/guide/08-principles.md) for examples.
+PStack includes twenty-four principles, each with its own skill. [Poteto Mode](./skills/poteto-mode/SKILL.md#principles) lists the conditions that call for them. When a principle shapes a decision, the agent should [name the choice it changed](./skills/poteto-mode/SKILL.md#writing-the-reply). In our [naming trials](./evals/promises/results/2026-12-17-principle-use.md), agents also chose the expected name without invoking Mode. We couldn’t tell whether the principle influenced that choice.
 
 <details>
 <summary>all twenty-four principles</summary>
@@ -327,7 +293,7 @@ twenty-four short skills, one principle each. [poteto-mode](./skills/poteto-mode
 | [make-operations-idempotent](./skills/principle-make-operations-idempotent/SKILL.md) | architecture | Converge to the same end state regardless of partial prior runs. |
 | [migrate-callers-then-delete-legacy-apis](./skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md) | architecture | Migrate callers and delete the old API in the same wave instead of preserving compatibility layers. |
 | [separate-before-serializing-shared-state](./skills/principle-separate-before-serializing-shared-state/SKILL.md) | architecture | Eliminate the sharing first; serialize structurally only when one shared writer is a real invariant. |
-| [prove-it-works](./skills/principle-prove-it-works/SKILL.md) | verification | Apply after completing a task, before declaring done. Verify against the real artifact (run the feature, read the actual value, inspect the diff), not a proxy, self-report, or 'it compiles.'. |
+| [prove-it-works](./skills/principle-prove-it-works/SKILL.md) | verification | Apply after completing a task, before declaring done. Check the result directly. Run the feature, read the actual value or inspect the diff. |
 | [fix-root-causes](./skills/principle-fix-root-causes/SKILL.md) | verification | Trace each symptom back to the first place the system went wrong and fix it there. A guard is a fix only when the state it handles is legitimate. |
 | [sequence-verifiable-units](./skills/principle-sequence-verifiable-units/SKILL.md) | verification | Apply to multi-step work (sweeps, migrations, runs of similar edits) and to how you stack commits and PRs. Break work into small units that each end in a verifiable state, check each before the next, and order delivery so the sequence proves itself to a reviewer. |
 | [test-behavior-not-implementation](./skills/principle-test-behavior-not-implementation/SKILL.md) | verification | Apply when you write, change, or keep a test. Assert what the code's users can observe, so the test fails when that behavior breaks and keeps passing when only the internals change. |
@@ -349,28 +315,24 @@ upstream leans on cursor-only pieces. this port swaps them for self-contained eq
 
 [PORTING.md](./PORTING.md) has the full substitution map.
 
-## why are there no planning skills?
-
-your CLI already has a plan mode which works great with pstack. but personally, i don't believe in planning. the best spec is code. if you do want to make a plan, [`/poteto-mode`](./skills/poteto-mode/SKILL.md) covers it, but it's not a default. 
-
 ## make it yours
 
-`poteto-mode` is my style. you may not want exactly that.
+If you want to review a plan first, ask `/poteto-mode` to [plan a multi-phase change](./skills/poteto-mode/playbooks/multi-phase-plan.md) and stop before implementation.
 
-type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
+[`/automate-me`](./skills/automate-me/SKILL.md) reviews recent conversations in this workspace and asks which habits to keep. It drafts a personal `<your-name>-mode` skill alongside `poteto-mode`.
 
-upgrading from `pstack-models.md`? [transfer your custom roles](./docs/guide/01-setup.md#model-settings) before running a task.
+If you used `pstack-models.md`, run `/setup-pstack` to [review your existing roles](./docs/guide/01-setup.md#model-settings).
 
-run [`/anyharness`](./skills/anyharness/SKILL.md) to check your settings. if you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. every role inherits the session's model and effort. until you assign different models, arena skips the cross-judge and the lead picks the base.
+Run [`/anyharness`](./skills/anyharness/SKILL.md) to check your settings. If you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. Arena skips the independent judge when every available judge uses the lead’s model.
 
-to override a role in one project, edit `.agents/anyharness-models.md` there. for example, to use Sonnet for routine work in Claude Code:
+To use Sonnet for short, read-only checks in Claude Code on one project, add the following to that project’s `.agents/anyharness-models.md`.
 
 ```md
 ## claude-code
 routine: sonnet@medium
 ```
 
-the adapter looks in the project file before the user file. see the [role lookup rules](./skills/anyharness/references/harness-adapter.md#2-find-the-roles-line) and [example settings](./skills/anyharness/examples/anyharness-models.md).
+The adapter checks the project file before the user file. See the [role lookup rules](./skills/anyharness/references/harness-adapter.md#2-find-the-roles-line) and [example settings](./skills/anyharness/examples/anyharness-models.md).
 
 ## automations
 
@@ -380,7 +342,7 @@ to set it up, point your agent at [`FOR_AGENTS.md`](./automations/benny/FOR_AGEN
 
 ## contributor checks
 
-PRs are welcome. [CONTRIBUTING.md](./CONTRIBUTING.md#contributor-checks) covers the local gate (`tools/gate-check.sh lint` and `tools/gate-check.sh test`), the git hooks, and how they relate to CI.
+Only collaborators can open pull requests in this repository. You can fork PStack to adapt it for your own use. [CONTRIBUTING.md](./CONTRIBUTING.md#contributor-checks) covers local checks, Git hooks and CI.
 
 ## license
 
