@@ -445,9 +445,13 @@ function App({ resume }) {
     focusQuestion(id)
     const next = {
       ...m,
-      questions: m.questions.map((q) =>
-        q.id === id ? { ...q, answer: i, other, picked: i !== -1 || !!other?.trim() } : { ...q },
-      ),
+      questions: m.questions.map((q) => {
+        if (q.id !== id) return { ...q }
+        const picked = i !== -1 || !!other?.trim()
+        if (!picked && q.recommendation)
+          return { ...q, answer: q.options.indexOf(q.recommendation), other: undefined, picked: false }
+        return { ...q, answer: i, other, picked }
+      }),
     }
     clearInactivePicks(next)
     const diff = impact(m, next).changed

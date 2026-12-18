@@ -62,7 +62,8 @@ export function project(scene, state) {
     const source = input(0, scene.value)
     const same = source === scene.other
     const use = same ? 'source' : path.use
-    const text = same ? source : path.template.replaceAll('{value}', () => use === 'other' ? scene.other : source)
+    const text = use === 'hold' ? 'Paused until the sources agree' :
+      path.template.replaceAll('{value}', () => use === 'other' ? scene.other : source)
     return { same, rows: [row(scene.source, source), row('Recorded answer', scene.other), row(scene.target, text)],
       message: same ? 'Sources match' : use === 'hold' ? 'Mismatch · paused' :
         'Mismatch · using ' + (use === 'source' ? scene.source : 'the recorded answer') }
