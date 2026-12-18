@@ -288,19 +288,13 @@ def wrapper_offer(build, info=None):
     preparation = None if build["cached"] else "prepare"
     if not info:
         return preparation
-    if info["status"] == "upstream":
-        return "transition" if info["upstream_cli"] else None
     if info["status"] == "managed":
         return "upgrade" if info["build"] != build["key"] else None
+    eligible = info.get("publication") and info["branch"] and info["head"] and info["policy"]["default_commit"]
+    if info["status"] == "upstream":
+        return "transition" if eligible and info["upstream_cli"] else None
     if info["status"] in ("off", "required"):
-        if (info["main"] and info["branch"] and info["head"] and info["policy"]["default_commit"]
-                and "upstream" not in git("remote").splitlines()):
-            try:
-                managed().origin_hash(git)
-            except (ValueError, subprocess.CalledProcessError):
-                return preparation
-            return "activate"
-        return preparation
+        return "activate" if eligible else preparation
     return None
 
 
@@ -310,9 +304,14 @@ def readiness(args):
         return info
     info["private_build"] = build_status()
     info["upstream_cli"] = bool(upstream_binary(info))
+    warnings = []
+    if info["status"] in ("off", "required", "upstream") and info["origin"] and info["main"]:
+        try:
+            info["publication"] = managed().publication(info, git)
+        except (ValueError, subprocess.CalledProcessError):
+            warnings.append("Cannot verify a single credential-free origin for both pushes and PRs.")
     info["offer"] = wrapper_offer(info["private_build"], info)
     info["models"] = model_preview(info, args)
-    warnings = []
     if not info["origin"]:
         warnings.append("No origin remote.")
     if not info["branch"] or not info["head"]:
@@ -406,6 +405,7 @@ def private_plan(args, info, models):
                   digest=digest, prepared=binary.is_file())
     if active:
         result.update(endpoint=args.endpoint, generation=info["generation"], policy=info["policy"],
+                      publication=info["publication"],
                       same_model=models["same_model"])
     if restrictions:
         result.update(coordination=COORDINATION, combined_sha256=context[-1])

@@ -100,7 +100,7 @@ Outside Git, use `build-status` for both checks. Confirm `private_build.cached` 
 
 Before offering activation, `readiness` checks that `origin` has one credential-free URL without a query or fragment. The configured URL must match both the effective fetch and push URLs exactly. If this check fails, setup can still offer to prepare a missing binary for the host.
 
-To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`. An additional `upstream` remote blocks activation because this version does not configure fork routing.
+To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`. Additional remotes, including `upstream`, can track other projects. The wrapper uses `origin` for both pushes and pull requests. Confirm the repository shown in `publication.push` and `publication.pr` during readiness and again in the activation or upgrade preview. A managed run plan also shows both destinations. If the intended PR targets a different repository, keep the existing publishing workflow. The wrapper does not support split fork and parent routing.
 
 ```sh
 python3 -IB "$wrapper" activate

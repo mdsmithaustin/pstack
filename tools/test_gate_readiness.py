@@ -86,7 +86,12 @@ class Readiness(unittest.TestCase):
 
     def test_decline_shared_across_worktrees_without_changing_registration(self):
         gate = self.gate()
-        self.assertEqual(self.call("readiness")["offer"], "transition")
+        self.git("remote", "add", "upstream", "https://github.com/cursor/plugins.git")
+        origin = "https://github.com/mdsmithaustin/pstack.git"
+        self.git("remote", "set-url", "origin", origin)
+        proposal = self.call("readiness")
+        self.assertEqual(proposal["publication"], {"push": origin, "pr": origin})
+        self.assertEqual(proposal["offer"], "transition")
         self.git("config", "--local", "pstack.noMistakesOffer", "false")
         linked = self.home / "linked"
         self.git("worktree", "add", "-qb", "feature", str(linked))
@@ -111,6 +116,21 @@ class Readiness(unittest.TestCase):
         self.git("remote", "set-url", "--push", "origin", "https://example.invalid/elsewhere.git")
         self.assertEqual(self.call("readiness")["offer"], "prepare")
         self.assertFalse((self.home / "cache").exists())
+
+    def test_transition_never_displays_or_offers_ambiguous_origin(self):
+        self.gate()
+        self.git("remote", "add", "upstream", "https://example.invalid/parent.git")
+        for url in ("https://secret@example.invalid/project.git", "https://example.invalid/project.git?secret"):
+            self.git("remote", "set-url", "origin", url)
+            result = self.call("readiness")
+            self.assertEqual(result["status"], "upstream")
+            self.assertIsNone(result["offer"])
+            self.assertIsNone(result.get("publication"))
+        self.git("remote", "set-url", "origin", "git@localhost:org/project.git")
+        self.assertEqual(self.call("readiness")["offer"], "transition")
+        self.git("remote", "set-url", "--add", "origin", "https://example.invalid/extra.git")
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.assertFalse(self.marker.exists())
 
     def test_offers_never_override_a_hold(self):
         self.git("remote", "set-url", "origin", "https://example.invalid/project.git")
