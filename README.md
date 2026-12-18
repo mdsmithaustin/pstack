@@ -47,7 +47,7 @@ use discovery to install new skills while updating the ones you already have.
 npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
 ```
 
-then rerun [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it checks tool versions against the installed recommendations, offers mise when available and checks the Workshop and private no-mistakes caches. tool updates, preparing a wrapped binary and switching a checkout’s gate are separate choices. [declining a wrapper offer](./skills/poteto-mode/references/wrapper-offers.md) silences it across linked worktrees. you can still request setup directly.
+then rerun [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it checks tool versions against the installed recommendations, offers mise when available and checks the Workshop and private no-mistakes caches. tool updates, preparing a wrapped binary and switching a checkout’s gate are separate choices. for an existing upstream gate, setup offers a [permanent transition in the same checkout](./skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream). [declining a wrapper offer](./skills/poteto-mode/references/wrapper-offers.md) silences it across linked worktrees. you can still request setup directly.
 
 plain `update -g` misses `anyharness` and `workshop`. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
 

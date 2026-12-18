@@ -79,7 +79,7 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. Full setup checks readiness and offers changes only when applicable. Installation and inspection never enroll a repository. Choose a trusted suite revision before building. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-Leave a working upstream installation in place. To try a private gate alongside it, use a worktree of a separate clone with a different branch. Linked worktrees of the original clone can preview models but share the original gate. Never run two gates against the same branch. An existing registration, a conflicting home or ambiguous remote settings must be resolved before activation. Setup never runs upstream eject.
+For an existing upstream gate, setup offers a [permanent transition](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) in the same checkout. Any shared policy changes go through the existing gate first. Registration is local to each clone. Setup never ejects upstream or overwrites a working registration. After the operator safely retires upstream, preview and confirm activation separately. Upstream history does not transfer to the new gate.
 
 ### Prepare and activate
 

@@ -289,7 +289,7 @@ def wrapper_offer(build, info=None):
     if not info:
         return preparation
     if info["status"] == "upstream":
-        return "separate-worktree" if info["upstream_cli"] else None
+        return "transition" if info["upstream_cli"] else None
     if info["status"] == "managed":
         return "upgrade" if info["build"] != build["key"] else None
     if info["status"] in ("off", "required"):

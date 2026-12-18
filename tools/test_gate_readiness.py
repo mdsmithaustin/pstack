@@ -85,7 +85,7 @@ class Readiness(unittest.TestCase):
 
     def test_decline_shared_across_worktrees_without_changing_registration(self):
         gate = self.gate()
-        self.assertEqual(self.call("readiness")["offer"], "separate-worktree")
+        self.assertEqual(self.call("readiness")["offer"], "transition")
         self.git("config", "--local", "pstack.noMistakesOffer", "false")
         linked = self.home / "linked"
         self.git("worktree", "add", "-qb", "feature", str(linked))
@@ -100,7 +100,7 @@ class Readiness(unittest.TestCase):
         binary.touch(mode=0o700)
         self.assertIsNone(self.call("readiness")["offer"])
         self.git("config", "--local", "--unset", "pstack.noMistakesOffer")
-        self.assertEqual(self.call("readiness")["offer"], "separate-worktree")
+        self.assertEqual(self.call("readiness")["offer"], "transition")
         self.assertFalse(self.marker.exists())
 
     def test_offers_never_override_a_hold(self):
