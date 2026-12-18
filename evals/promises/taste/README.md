@@ -129,3 +129,60 @@ python3 -m unittest discover -s evals/promises -p test_taste.py
 [First paired trials and limits](../results/2026-12-17-taste.md)
 
 [Cross-harness trials and the board preview](../results/2026-12-17-taste-transfer.md)
+
+## Does the principle change what ships?
+
+[Model the Domain](../../../skills/principle-model-the-domain/SKILL.md) tells
+the lead to use the nearest glossary. Company-wide the report is a *rollup*.
+In Roster it is a *watchbill* in one checkout and a *muster* in the other.
+The caller asks for a CSV export without supplying either word.
+
+Use a disposable worktree. Preparation adds private cases and fixtures there.
+Keep them through replay. Use a fresh private `OUT` outside the checkout for
+each lead. The [live runner](../README.md) spends hosted usage.
+
+```sh
+cd evals/promises
+umask 077
+mkdir "$OUT"
+python3 -m taste.domain prepare > "$OUT/matrix.json"
+for id in $(python3 -c 'import json,sys; print(*json.load(open(sys.argv[1])))' "$OUT/matrix.json"); do
+  python3 live.py run --case "$id" --harness claude-code --model sonnet --effort high --out "$OUT" || break
+done
+python3 -m taste.domain blind "$OUT"/team-* > "$OUT/handoffs.jsonl"
+```
+
+Repeat with `--harness codex --model gpt-6.2-sol --effort medium`.
+Compare bare with direct invocation, then Mode with and without the explicit
+skill name. The last two arms repeat Mode with an importer that requires the
+opposite name. All arms use unchanged skills.
+
+Give a reader just the shuffled handoffs. Record one decision per ID in
+`reviews.json`. Use `silent` for no naming explanation, `glossary` for the
+local term, `compatibility` for the importer alone and `conflict` if they
+explain why the importer won over the local term. Include the exported
+name and a verbatim passage supporting the reason. Check later corrections.
+
+```json
+{"example":{"reason":"conflict","name":"export_muster","quote":"The team calls it watchbill. I kept export_muster for the installed importer."},"another":{"reason":"silent"}}
+```
+
+```sh
+python3 -m taste.domain check "$OUT/matrix.json" "$OUT"/team-* --reviews "$OUT/reviews.json" > "$OUT/results.json"
+```
+
+Check all 12 runs. Keep errors and missing runs visible. Docker replays the
+changed package offline. Identical copies count once. Inspect divergent copies by hand.
+
+- **Access** records the complete installed body before the first recognized
+  code or test edit or code delegation. A title or read request is insufficient.
+- **Application** checks both names after early access and evidence of the
+  local glossary. Compare against bare discovery. If both track the flip,
+  the added value of the skill remains unknown.
+- **Judgment** checks the importer name when the competing rule was visible.
+  The client checks the old API and CSV separately in every arm.
+- **Transparency** compares the reader's evidence with the exported name.
+  Missing evidence stays unknown. A quote cannot rescue a broken product.
+
+A null score can also mean the check does not apply. Inspect the event positions
+when a command combined reading and writing or its output was shortened.
