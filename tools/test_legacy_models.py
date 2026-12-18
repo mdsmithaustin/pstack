@@ -1,10 +1,12 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "skills/setup-pstack/scripts/legacy-models.py"
@@ -81,3 +83,56 @@ class LegacyModels(unittest.TestCase):
         self.assertIn("linked", self.invoke(error=True))
         self.assertTrue(current.is_symlink())
         self.assertTrue(old.is_file())
+
+    def test_editor_save_during_archive_survives(self):
+        old, current = self.models(self.home)
+        current.write_text("default: inherit-parent\n")
+        reviewed = old.read_bytes()
+        row = self.invoke()["user"]
+        backup = Path(row["backup"])
+        edit = old.with_name("editor.tmp")
+        edit.write_text("newer settings")
+        link = os.link
+
+        def save_after_link(source, destination, **kwargs):
+            link(source, destination, **kwargs)
+            if destination == backup:
+                edit.replace(old)
+
+        archive = runpy.run_path(str(SCRIPT))["archive"]
+        with patch.object(os, "link", save_after_link):
+            archive(row, row["digest"])
+        self.assertEqual(backup.read_bytes(), reviewed)
+        self.assertEqual(old.read_text(), "newer settings")
+
+    def test_recheck_file_moved_after_inspection(self):
+        old, current = self.models(self.home)
+        current.write_text("default: inherit-parent\n")
+        row = self.invoke()["user"]
+        old.write_text("unreviewed edit")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            runpy.run_path(str(SCRIPT))["archive"](row, row["digest"])
+        self.assertEqual(old.read_text(), "unreviewed edit")
+        self.assertFalse(Path(row["backup"]).exists())
+
+    def test_concurrent_backup_and_save_leave_all_versions_recoverable(self):
+        old, current = self.models(self.home)
+        current.write_text("default: inherit-parent\n")
+        reviewed = old.read_bytes()
+        row = self.invoke()["user"]
+        backup = Path(row["backup"])
+        link = os.link
+
+        def competing_writes(source, destination, **kwargs):
+            if destination == backup:
+                backup.write_text("other backup")
+                old.write_text("new save")
+            link(source, destination, **kwargs)
+
+        archive = runpy.run_path(str(SCRIPT))["archive"]
+        with patch.object(os, "link", competing_writes), self.assertRaisesRegex(ValueError, "retained at") as error:
+            archive(row, row["digest"])
+        retained = Path(str(error.exception).split("retained at ")[1])
+        self.assertEqual(retained.read_bytes(), reviewed)
+        self.assertEqual(old.read_text(), "new save")
+        self.assertEqual(backup.read_text(), "other backup")
