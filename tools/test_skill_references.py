@@ -32,6 +32,15 @@ class SkillReferenceSpelling(unittest.TestCase):
     def test_skill_and_spawn_tokens_resolve(self):
         self.assertEqual(skill_references.unresolved_tokens(), [])
 
+    def test_typed_language_principle_does_not_load_typescript(self):
+        def invokes(name):
+            body = (ROOT / "skills" / name / "SKILL.md").read_text()
+            return {m["skill"] for _, line in skill_references.body_lines(body)
+                    for m in skill_references.REFERENCE.finditer(line) if m["skill"]}
+
+        self.assertIn("principle-type-system-discipline", invokes("typescript-best-practices"))
+        self.assertNotIn("typescript-best-practices", invokes("principle-type-system-discipline"))
+
     def test_tokens_resolve_only_in_prose(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
