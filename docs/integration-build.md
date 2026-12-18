@@ -75,9 +75,11 @@ For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` wh
 
 Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
 
-For managed publication, `readiness` checks for one credential-free `origin` URL without a query or fragment. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
+For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
 
 If that check fails, `readiness` omits `publication` and offers neither activation nor transition. For `off` or `required`, setup can still offer to prepare a missing binary for the host. An existing managed registration reports `conflict`.
+
+`readiness` can show `publication` without offering activation or transition. Both require a checked-out branch with a commit and a locally cached `origin/HEAD` that resolves to a commit. Transition also requires `upstream_cli` to be true.
 
 Before preparing a gate, confirm that `publication.push` and `publication.pr` both name the intended `origin`. Other remotes, including `upstream`, can track other projects. With status `upstream`, these fields describe the proposed managed destinations. Check the existing gate's actual targets separately. If either destination is unclear or you push to a fork and open PRs against its parent, keep your existing workflow.
 
@@ -104,13 +106,13 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-To preview activation, first confirm that `readiness` reports `off` or `required`. Use a POSIX host with a standard main checkout, a branch with a commit, and a locally cached `origin/HEAD`.
+To preview activation, use a POSIX host with a standard main checkout. Check the [activation requirements](#check-no-mistakes-for-one-checkout) and confirm that `readiness` reports `off` or `required`.
 
 ```sh
 python3 -IB "$wrapper" activate
 ```
 
-In the activation or upgrade preview, compare both destinations with the ones you confirmed during [readiness](#check-no-mistakes-for-one-checkout). Check the default branch, checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
+In the activation or upgrade preview, compare both destinations with the ones you confirmed during readiness. Check the default branch, checkout, intended version, state location and effect. To apply exactly that change, replace the quoted placeholder with the returned digest.
 
 ```sh
 python3 -IB "$wrapper" activate --accept '<digest>'
