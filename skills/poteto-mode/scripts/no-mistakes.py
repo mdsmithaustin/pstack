@@ -295,6 +295,10 @@ def wrapper_offer(build, info=None):
     if info["status"] in ("off", "required"):
         if (info["main"] and info["branch"] and info["head"] and info["policy"]["default_commit"]
                 and "upstream" not in git("remote").splitlines()):
+            try:
+                managed().origin_hash(git)
+            except (ValueError, subprocess.CalledProcessError):
+                return preparation
             return "activate"
         return preparation
     return None

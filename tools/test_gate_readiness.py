@@ -18,7 +18,8 @@ class Readiness(unittest.TestCase):
         self.repo.mkdir()
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
         self.env.update(HOME=str(self.home), XDG_CACHE_HOME=str(self.home / "cache"),
-                        GIT_CONFIG_NOSYSTEM="1", PATH=str(self.home) + os.pathsep + self.env["PATH"])
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / "gitconfig"),
+                        PATH=str(self.home) + os.pathsep + self.env["PATH"])
         self.marker = self.home / "invoked"
         self.stock = self.home / "no-mistakes"
         self.stock.write_text('#!/bin/sh\ntouch "$HOME/invoked"\nexit 1\n')
@@ -103,8 +104,16 @@ class Readiness(unittest.TestCase):
         self.assertEqual(self.call("readiness")["offer"], "transition")
         self.assertFalse(self.marker.exists())
 
-    def test_offers_never_override_a_hold(self):
+    def test_activation_offer_requires_a_supported_origin(self):
+        self.assertEqual(self.call("readiness")["offer"], "prepare")
+        self.git("remote", "set-url", "origin", "https://example.invalid/project.git")
         self.assertEqual(self.call("readiness")["offer"], "activate")
+        self.git("remote", "set-url", "--push", "origin", "https://example.invalid/elsewhere.git")
+        self.assertEqual(self.call("readiness")["offer"], "prepare")
+        self.assertFalse((self.home / "cache").exists())
+
+    def test_offers_never_override_a_hold(self):
+        self.git("remote", "set-url", "origin", "https://example.invalid/project.git")
         self.git("config", "--global", "pstack.noMistakesOffer", "false")
         result = self.call("readiness", "--brief-gated")
         self.assertIsNone(result["offer"])
