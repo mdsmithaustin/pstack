@@ -2,16 +2,18 @@
 """Fail on unexempted skill sigils, legacy sibling-skill loads, or undefined skill names in model-facing text.
 
 The scan covers tracked markdown under skills/ that is still present on disk, so deleted
-files, an installed node_modules, or another untracked file never fail it. Root agents/*.md
-is out of scope because PORTING.md keeps it as upstream text, including Comment Sicko's
-/why and poteto-agent's /poteto-mode.
+files, an installed node_modules, or another untracked file never fail it. Only the
+advisory scan includes root agent bodies that load the harness adapter.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import posixpath
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -21,15 +23,9 @@ USER_FACING_SKILLS = frozenset({"poteto-help"})
 USER_FACING = {
     "skills/create-formal-verification-skill/SKILL.md": ["Point the user at `/maintain-formal-verification-skill`"],
     "skills/create-verification-skill/SKILL.md": ["Point the user at `/maintain-verification-skill`"],
-    "skills/deslop/SKILL.md": ["and on `/deslop`,"],
-    "skills/ketchup/SKILL.md": ["the last message they wrote before `/ketchup`"],
-    "skills/ketchup-video/SKILL.md": ["the last message the user wrote before `/ketchup-video`, not before any earlier `/ketchup`"],
+    "skills/deslop/SKILL.md": ["Use it on `/deslop`,"],
     "skills/maintain-formal-verification-skill/SKILL.md": ["point at `/create-formal-verification-skill`"],
     "skills/maintain-verification-skill/SKILL.md": ["point at `/create-verification-skill`"],
-    "skills/pstack-harness/references/roles.md": ["Run `/setup-pstack` to register it.\""],
-    "skills/setup-pstack/SKILL.md": ["4 of 4 `/poteto-mode` runs",
-                                     "I can generate one with /create-verification-skill.\"",
-                                     "I can generate one with /create-formal-verification-skill.\""],
 }
 
 
@@ -45,10 +41,14 @@ def skill_names(root: Path) -> list[str]:
     return sorted(p.parent.name for p in (root / "skills").glob("*/SKILL.md"))
 
 
-def model_facing_files(root: Path) -> list[Path]:
-    tracked = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", "skills/*.md"],
+def tracked_markdown(root: Path, *patterns: str) -> list[Path]:
+    tracked = subprocess.run(["git", "-C", str(root), "ls-files", "-z", "--", *patterns],
                              check=True, capture_output=True, text=True).stdout
     return sorted(root / rel for rel in tracked.split("\0") if rel and (root / rel).is_file())
+
+
+def model_facing_files(root: Path) -> list[Path]:
+    return tracked_markdown(root, "skills/*.md")
 
 
 def sigil_pattern(name: str) -> re.Pattern[str]:
@@ -97,7 +97,7 @@ def exempt(hit: Sigil) -> bool:
 
 
 def violations(root: Path = ROOT) -> list[str]:
-    return [f"{hit.file}:{hit.line}: {hit.spelling}" for hit in sigils(root) if not exempt(hit)]
+    return [f"{hit.file}:{hit.line}: {hit.spelling}" for hit in sigils(root) if hit.spelling.startswith("/") and not exempt(hit)]
 
 
 def stale_exemptions(root: Path = ROOT) -> list[str]:
@@ -123,12 +123,7 @@ BOLD_SKILL = re.compile(r"\*\*([a-z0-9][a-z0-9-]*)\*\*(?=(?:\s+[a-z-]+){0,2}\s+s
 BOLD_PRINCIPLE_SHORTHAND = re.compile(r"\*\*([a-z0-9]+(?:-[a-z0-9]+)+)\*\*")
 
 
-NOT_LOADS = {
-    "skills/figure-it-out/SKILL.md": ["read the Principles section of the **poteto-mode** skill"],
-    "skills/poteto-mode/playbooks/autopilot-full.md": ["self-proof on the real artifact (the **principle-prove-it-works** skill)",
-                                                       "a comment review with the **no-comments** skill"],
-    "skills/poteto-mode/playbooks/autopilot-stack.md": ["a comment review with the **no-comments** skill"],
-}
+NOT_LOADS = {}
 
 
 def not_a_load(text: str, rel: str, start: int, end: int) -> bool:
@@ -167,23 +162,188 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             named = set(BOLD_SKILL.findall(line))
             named |= {name for name in BOLD_PRINCIPLE_SHORTHAND.findall(line) if f"principle-{name}" in names}
+            if rel == "skills/poteto-help/SKILL.md":
+                named.discard("pstack-harness")
             rows += [f"{rel}:{number}: **{name}**" for name in sorted(named - names)]
             rows += [f"{rel}:{number}: `{name}`" for name in sorted(set(SKILL_TOOL_NAME.findall(line)) - names)]
     return rows
 
 
+TOKEN = re.compile(r"(?<![\w$@])(?:\$(?P<skill>[a-zA-Z][\w-]*)|@(?:(?P<provider>[\w-]+):)?(?P<agent>[\w-]+)@[\w-]+)")
+
+
+def unresolved_tokens(root: Path = ROOT) -> list[str]:
+    names = set(skill_names(root))
+    agents = {p.stem for p in (root / "agents").glob("*.md")} | {"default"}
+    rows = []
+    for path in model_facing_files(root):
+        fence = None
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if fence:
+                if re.fullmatch(r"\s*" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
+                    fence = None
+                continue
+            if start := re.match(r"\s*(`{3,}|~{3,})", line):
+                fence = start[1]
+                continue
+            plain = re.sub(r"(`+).*?\1", "", line)
+            for token in TOKEN.finditer(plain):
+                if token["skill"] in names or token["agent"] in agents:
+                    continue
+                rows.append(f"{path.relative_to(root)}:{number}: {token[0]}")
+    return rows
+
+
+ADAPTER = "skills/anyharness/references/harness-adapter.md"
+HARNESS_ONLY = {"fx", "hermes", "pi"}
+TOOL_DEFINITION = re.compile(r"^ {0,3}[-*+]\s+`%([a-zA-Z][\w-]*)`(?=\s|[.:,]|$)")
+READ = re.compile(r"\b(?:read|open|follow|consult|apply|per|refer to|(?:rules|instructions|rubric) in)\s+$", re.I)
+# Match literal spans and links before looking for tokens in the surrounding prose.
+REFERENCE = re.compile(
+    r"\\[\\%@$`\[]|https?://[^\s<>]+"
+    r"|(?P<ticks>`+)(?!`)(?P<literal>.*?)(?<!`)(?P=ticks)(?!`)"
+    r"|(?P<image>!)?\[[^\]\n]*\]\(\s*<?(?P<href>[^\s)>]+)>?(?:\s+[\"'][^)]*[\"'])?\s*\)"
+    r"|(?<![\w%/])%(?P<tool>[a-zA-Z][\w-]*)(?![\w%-])"
+    r"|" + TOKEN.pattern
+)
+
+
+def body_lines(text: str) -> Iterator[tuple[int, str]]:
+    """Yield numbered Markdown lines outside frontmatter and code blocks."""
+    fence = None
+    frontmatter = text.startswith("---\n")
+    for number, line in enumerate(text.splitlines(), 1):
+        if frontmatter:
+            if number > 1 and line.strip() == "---":
+                frontmatter = False
+        elif fence:
+            if re.fullmatch(r"\s*" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
+                fence = None
+        elif start := re.match(r" {0,3}(`{3,}|~{3,})", line):
+            fence = start[1]
+        elif not line.startswith(("    ", "\t")):
+            yield number, line
+
+
+def adapter_tools(lines: list[tuple[int, str]]) -> set[str]:
+    tools = set()
+    in_tools = False
+    for _, line in lines:
+        if heading := re.match(r"^#{1,6}\s+(.+)", line):
+            in_tools = heading[1].strip() == "Tool references"
+        elif in_tools and re.match(r"^ {0,3}[-*+]\s+`?%[a-zA-Z]", line):
+            match = TOOL_DEFINITION.match(line)
+            if not match:
+                return set()
+            tools.add(match[1])
+    return tools
+
+
+def local_target(source: str, target: str) -> str:
+    return posixpath.normpath(posixpath.join(posixpath.dirname(source), target.partition("#")[0]))
+
+
+def documents(root: Path):
+    docs = {}
+    for path in tracked_markdown(root, "skills/*.md", "agents/*.md"):
+        rel = path.relative_to(root)
+        if rel.parts[1] in USER_FACING_SKILLS or "examples" in rel.parts or rel.name == "CREDITS.md":
+            continue
+        docs[rel.as_posix()] = list(body_lines(path.read_text(encoding="utf-8")))
+
+    return docs
+
+
+def advisories(root: Path = ROOT, *, docs=None) -> list[str]:
+    docs = documents(root) if docs is None else docs
+    tools = adapter_tools(docs.get(ADAPTER, []))
+    agents = {Path(name).stem for name in docs if name.startswith("agents/")} | {"default"}
+    skills = {f"skills/{name}/SKILL.md": name for name in skill_names(root)}
+    rows = []
+    if not tools:
+        rows.append(f"{ADAPTER}:1: [A4] cannot read tool definitions under Tool references, skipping tool checks")
+    for rel, lines in docs.items():
+        agent = rel.startswith("agents/")
+        matches = [(number, match) for number, line in lines for match in REFERENCE.finditer(line)]
+        if agent and not any(m["href"] and not m["image"] and local_target(rel, m["href"]) == ADAPTER
+                             for _, m in matches):
+            continue
+        for number, match in matches:
+            at = f"{rel}:{number}"
+            if match["tool"] and tools and match["tool"] not in tools:
+                rows.append(f"{at}: [A4] unknown tool {match[0]}, check {ADAPTER}")
+            elif match["provider"] in HARNESS_ONLY:
+                rows.append(f"{at}: [A5] {match[0]} pins a harness, choose a provider or omit the pin")
+            elif match["skill"] and f"skills/{match['skill']}/SKILL.md" not in skills:
+                rows.append(f"{at}: [A2] unknown skill {match[0]}")
+            elif match["agent"] and match["agent"] not in agents:
+                rows.append(f"{at}: [A5] unknown agent {match[0]}")
+            elif not match["image"] and (target := match["href"] or match["literal"]):
+                if match["literal"] and not READ.search(match.string, 0, match.start()):
+                    continue
+                dest = local_target(rel, target)
+                if dest not in docs:
+                    continue
+                if dest in skills and not rel.startswith(f"skills/{skills[dest]}/"):
+                    rows.append(f"{at}: [A3] {target} points to another skill entry, consider ${skills[dest]}")
+                elif match["literal"]:
+                    rows.append(f"{at}: [A3] {target} is literal text, verify the caller supplies it or use a Markdown link")
+    return rows
+
+
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
+    import skill_advisories as review
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--advisory-only", action="store_true", help="Report reference warnings without running blocking checks")
+    parser.add_argument("--review-prompt", nargs="+", metavar="FILE", help="Print a review request for the named instructions and exit")
+    parser.add_argument("--review-results", type=Path, help="Check a review against the same --review-prompt files")
+    parser.add_argument("--rules", action="store_true", help="Show review criteria and exit")
+    args = parser.parse_args()
+    if args.rules:
+        for code, criterion in review.RULES.items():
+            print(f"{code} {criterion}")
+        return 0
+    if args.review_prompt and not args.review_results:
+        print(json.dumps(review.review_packet(ROOT, args.review_prompt), ensure_ascii=False))
+        return 0
+    docs = documents(ROOT)
+    warnings = advisories(docs=docs)
+    warnings.extend(review.model_warnings(ROOT, body_lines))
+    warnings.extend(review.instruction_warnings(ROOT, docs, REFERENCE, local_target))
+    try:
+        warnings.extend(review.promise_warnings(ROOT))
+    except (ImportError, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        warnings.append(f"[G9] cannot check promise evidence ({type(exc).__name__})")
+    if args.review_results:
+        try:
+            if not args.review_prompt:
+                raise ValueError("repeat the original --review-prompt paths to scope the review")
+            sources = review.review_packet(ROOT, args.review_prompt)["sources"]
+            results = json.loads(args.review_results.read_text(encoding="utf-8"))
+            warnings.extend(review.review_warnings(sources, results))
+            if isinstance(results, dict):
+                unknown = sum(results.get(code) == "unknown" for code in review.RULES)
+                print(f"Review criteria marked unknown: {unknown}")
+        except (ValueError, OSError) as exc:
+            warnings.append(f"[G9] cannot verify review: {exc}")
+    for row in warnings:
+        print(f"warning: {row}")
+    if args.advisory_only:
+        if not args.review_results:
+            print(f"Offline checks for {len(review.RULES)} criteria. Model review and live trials were not run.")
+        print(f"Skill reference advisories: {len(warnings)}")
+        return 0
     found = violations()
     stale = stale_exemptions()
     legacy = legacy_loads()
-    unresolved = unresolved_names()
+    unresolved = unresolved_names() + unresolved_tokens()
     for row in found + legacy:
-        print(f"{row}: write \"Call the Skill tool with `name`.\" as its own sentence or step")
+        print(f"{row}: use a $name skill token")
     for row in stale:
         print(f"{row}: stale exemption, remove it")
     for row in unresolved:
-        print(f"{row}: no skill has this name; write the full name, such as **principle-prove-it-works**")
+        print(f"{row}: unknown skill or agent name")
     return 1 if found or legacy or stale or unresolved else 0
 
 

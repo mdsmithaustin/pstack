@@ -1,0 +1,6 @@
+rules:
+  - id: lookup
+    message: Found the invoice lookup
+    languages: [python]
+    severity: INFO
+    pattern: read_invoice(42)

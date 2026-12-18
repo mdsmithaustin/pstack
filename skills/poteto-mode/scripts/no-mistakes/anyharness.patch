@@ -1,0 +1,1149 @@
+diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+index 80ff1a7..29f35ac 100644
+--- a/cmd/no-mistakes/main.go
++++ b/cmd/no-mistakes/main.go
+@@ -9,0 +10 @@ import (
++	"path/filepath"
+@@ -14,0 +16,2 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/gate"
++	"github.com/kunchenguid/no-mistakes/internal/ipc"
+@@ -26,0 +30,60 @@ func main() {
++	if len(os.Args) == 3 && os.Args[1] == "pstack-check" {
++		if err := cli.CheckPstack(os.Args[2]); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
++	root := os.Getenv("NM_HOME")
++	exe, err := os.Executable()
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(2)
++	}
++	if home := filepath.Dir(exe); filepath.Base(home) == "pstack-nm" {
++		if root != "" && home != root {
++			fmt.Fprintln(os.Stderr, "managed binary and home disagree")
++			os.Exit(2)
++		}
++		root = home
++		if err := os.Setenv("NM_HOME", home); err != nil {
++			panic(err)
++		}
++		stamp, err := os.ReadFile(filepath.Join(home, "build"))
++		if err != nil || ipc.PstackBuild == "" || string(stamp) != ipc.PstackBuild {
++			fmt.Fprintln(os.Stderr, "wrong managed build")
++			os.Exit(2)
++		}
++		p := paths.WithRoot(home)
++		if len(os.Args) == 3 && os.Args[1] == "pstack-stage" {
++			if err := gate.StagePstack(context.Background(), p, os.Args[2]); err != nil {
++				fmt.Fprintln(os.Stderr, err)
++				os.Exit(2)
++			}
++			return
++		}
++		if len(os.Args) > 1 && os.Args[1] == "export" {
++			os.Exit(run())
++		}
++		if err := gate.CheckPstackOwner(context.Background(), p); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		if !managedCommand(os.Args[1:]) {
++			fmt.Fprintln(os.Stderr, "use the pstack wrapper to manage this gate")
++			os.Exit(2)
++		}
++	} else if filepath.Base(root) != "pstack-nm-trial" {
++		fmt.Fprintln(os.Stderr, "expected a private trial or managed binary")
++		os.Exit(2)
++	}
++	if err := paths.CheckTrialRoot(root); err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(2)
++	}
++	if len(os.Args) < 2 || os.Args[1] != "export" {
++		if err := checkTrial(root); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++	}
+@@ -29,0 +93,30 @@ func main() {
++func checkTrial(root string) error {
++	if err := paths.CheckTrialRoot(root); err != nil {
++		return err
++	}
++	if ipc.PstackBuild == "" {
++		return nil
++	}
++	socket := paths.WithRoot(root).Socket()
++	info, err := os.Lstat(socket)
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil || info.Mode()&os.ModeSymlink != 0 {
++		return fmt.Errorf("invalid trial socket")
++	}
++	client, err := ipc.Dial(socket)
++	if err != nil {
++		return fmt.Errorf("trial socket unavailable: %w", err)
++	}
++	defer client.Close()
++	var result ipc.HealthResult
++	if err := client.CallWithTimeout(ipc.MethodHealth, &ipc.HealthParams{}, &result, ipc.DefaultDialTimeout); err != nil {
++		return err
++	}
++	if result.Status != "ok" || result.TrialBuild != ipc.PstackBuild || paths.CheckTrialRoot(result.TrialRoot) != nil {
++		return fmt.Errorf("daemon does not match this pstack trial build and home")
++	}
++	return nil
++}
++
+@@ -49,0 +143,4 @@ func run() int {
++		if err := paths.CheckTrialRoot(root); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			return 1
++		}
+@@ -64,0 +162,4 @@ func run() int {
++			if err := paths.CheckTrialRoot(root); err != nil {
++				fmt.Fprintln(os.Stderr, err)
++				return 1
++			}
+@@ -92 +193 @@ func run() int {
+-	update.MaybeNotifyAndCheck(os.Args[1:], os.Stderr)
++	// This trial stays on its pinned source.
+@@ -169,0 +271,18 @@ func cliLogWriter() io.Writer {
++
++func managedCommand(args []string) bool {
++	if len(args) == 0 {
++		return false
++	}
++	switch args[0] {
++	case "axi", "doctor", "rerun":
++		return true
++	case "daemon":
++		if len(args) > 1 {
++			switch args[1] {
++			case "run", "stop", "status", "admit-push", "notify-push", "log-sink":
++				return true
++			}
++		}
++	}
++	return false
++}
+diff --git a/cmd/no-mistakes/main_test.go b/cmd/no-mistakes/main_test.go
+index 9e5f654..205a75b 100644
+--- a/cmd/no-mistakes/main_test.go
++++ b/cmd/no-mistakes/main_test.go
+@@ -3,0 +4,2 @@ import (
++	"context"
++	"encoding/json"
+@@ -4,0 +7 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/ipc"
+@@ -379,0 +383,54 @@ func TestDaemonRunRootFromArgs_EnvDoesNotForceDaemonModeForProbes(t *testing.T)
++
++func TestPstackTrialHome(t *testing.T) {
++	dir, err := os.MkdirTemp("", "p-")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer os.RemoveAll(dir)
++	root := filepath.Join(dir, "pstack-nm-trial")
++	if err := os.Mkdir(root, 0700); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("NM_HOME", root)
++	old := ipc.PstackBuild
++	defer func() { ipc.PstackBuild = old }()
++	ipc.PstackBuild = "fixture"
++	if err := checkTrial(root); err != nil {
++		t.Fatal(err)
++	}
++	if checkTrial(dir) == nil {
++		t.Fatal("root override accepted")
++	}
++	for _, reply := range []ipc.HealthResult{{Status: "ok"}, {Status: "ok", TrialBuild: "other", TrialRoot: root}, {Status: "ok", TrialBuild: "fixture", TrialRoot: dir}, {Status: "ok", TrialBuild: "fixture", TrialRoot: root}} {
++		srv := ipc.NewServer()
++		srv.Handle(ipc.MethodHealth, func(context.Context, json.RawMessage) (interface{}, error) { return &reply, nil })
++		if err := srv.Listen(filepath.Join(root, "socket")); err != nil {
++			t.Fatal(err)
++		}
++		go srv.ServeReady()
++		err := checkTrial(root)
++		srv.CloseListener()
++		srv.Close()
++		if (err == nil) != (reply.TrialBuild == "fixture" && reply.TrialRoot == root) {
++			t.Fatalf("wrong daemon decision: %+v: %v", reply, err)
++		}
++	}
++}
++
++func TestPstackManagedCommands(t *testing.T) {
++	for _, command := range []string{"init", "eject", "update", "daemon", "install"} {
++		if managedCommand([]string{command}) {
++			t.Fatal(command)
++		}
++	}
++	for _, command := range []string{"start", "restart", "install", "uninstall"} {
++		if managedCommand([]string{"daemon", command}) {
++			t.Fatal(command)
++		}
++	}
++	for _, command := range []string{"run", "stop", "status", "admit-push", "notify-push", "log-sink"} {
++		if !managedCommand([]string{"daemon", command}) {
++			t.Fatal(command)
++		}
++	}
++}
+diff --git a/internal/agent/review_roles.go b/internal/agent/review_roles.go
+index 4d95082..ee0034c 100644
+--- a/internal/agent/review_roles.go
++++ b/internal/agent/review_roles.go
+@@ -71,0 +72,4 @@ func WithReviewRoles(primary Agent, roles ReviewRoles) Agent {
++func WithPstackAgents(builder, reviewer, prose Agent) Agent {
++	return &reviewAgents{primary: builder, reviewer: RoundedRole{Agent: reviewer}, prose: prose}
++}
++
+@@ -72,0 +77 @@ type reviewAgents struct {
++	prose    Agent
+@@ -116 +121,5 @@ func (a *reviewAgents) all() []Agent {
+-	return append([]Agent{a.primary}, append(a.reviewer.agents(), a.fixer.agents()...)...)
++	all := append([]Agent{a.primary}, append(a.reviewer.agents(), a.fixer.agents()...)...)
++	if a.prose != nil {
++		all = append(all, a.prose)
++	}
++	return all
+@@ -136,0 +146,5 @@ func (a *reviewAgents) Run(ctx context.Context, opts RunOpts) (*Result, error) {
++	case "document", "pr-draft":
++		if a.prose != nil {
++			selected = a.prose
++			opts.Session = nil
++		}
+diff --git a/internal/agent/review_roles_test.go b/internal/agent/review_roles_test.go
+index 4f498e3..f30f9c1 100644
+--- a/internal/agent/review_roles_test.go
++++ b/internal/agent/review_roles_test.go
+@@ -178,0 +179,21 @@ func TestReviewRolesWithoutOverlaysIgnoreRounds(t *testing.T) {
++
++func TestPstackSessions(t *testing.T) {
++	builder, reviewer, prose := &roleRecorder{name: "codex"}, &roleRecorder{name: "claude"}, &roleRecorder{name: "grok"}
++	ag := WithPstackAgents(builder, reviewer, prose)
++	for _, purpose := range []string{"review", "review-coverage", "document", "pr-draft", "review-fix"} {
++		if _, err := ag.Run(context.Background(), RunOpts{Purpose: purpose, Session: &SessionRef{ID: "writer"}}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	for _, a := range []*roleRecorder{reviewer, prose} {
++		if len(a.calls) != 2 || a.calls[0].Session != nil || a.calls[1].Session != nil {
++			t.Fatal("shared builder session")
++		}
++	}
++	if len(builder.calls) != 1 || builder.calls[0].Session == nil {
++		t.Fatal("lost fix session")
++	}
++	if err := ag.Close(); err != nil || builder.closed != 1 || reviewer.closed != 1 || prose.closed != 1 {
++		t.Fatal("incorrect agent cleanup")
++	}
++}
+diff --git a/internal/agentcfg/run_selection.go b/internal/agentcfg/run_selection.go
+index 8026ec7..152a5c5 100644
+--- a/internal/agentcfg/run_selection.go
++++ b/internal/agentcfg/run_selection.go
+@@ -38 +38,19 @@ func ReviewerProfileInherited(profiles []RunSelection) bool {
+-// ReviewerProfile pins the reviewer only. A request may inherit tuning from
++// PstackProfiles travel in the immutable reviewer selection, including on retry.
++type PstackProfiles struct {
++	DocsSHA256 string    `json:"docs_sha256,omitempty"`
++	Repo       string    `json:"repo"`
++	Builder    PstackArm `json:"builder"`
++	Prose      PstackArm `json:"prose"`
++}
++
++type PstackArm struct {
++	Agent  types.AgentName `json:"agent"`
++	Model  string          `json:"model"`
++	Effort Effort          `json:"effort"`
++}
++
++func (a PstackArm) pin() *ReviewerProfile {
++	return &ReviewerProfile{Agent: a.Agent, Model: a.Model, Effort: a.Effort}
++}
++
++// ReviewerProfile pins the reviewer. A request may inherit tuning from
+@@ -40,0 +59 @@ type ReviewerProfile struct {
++	Pstack *PstackProfiles `json:"pstack,omitempty"`
+@@ -49,0 +69,10 @@ func (p *ReviewerProfile) ValidateRequest() error {
++	if x := p.Pstack; x != nil {
++		if x.Repo == "" || len(x.Repo) > 128 || p.Model == "" || p.Effort == "" {
++			return fmt.Errorf("incomplete pstack selection")
++		}
++		for _, arm := range []PstackArm{x.Builder, x.Prose} {
++			if err := arm.pin().Validate(); err != nil {
++				return fmt.Errorf("invalid pstack arm: %w", err)
++			}
++		}
++	}
+@@ -95 +124,10 @@ func (p *ReviewerProfile) Matches(request *ReviewerProfile) bool {
+-	return request == nil || p != nil && p.Agent == request.Agent && (request.Model == "" || p.Model == request.Model) && (request.Effort == "" || p.Effort == request.Effort)
++	if request == nil {
++		return true
++	}
++	if p == nil || (p.Pstack == nil) != (request.Pstack == nil) {
++		return false
++	}
++	if p.Pstack != nil && *p.Pstack != *request.Pstack {
++		return false
++	}
++	return p.Agent == request.Agent && (request.Model == "" || p.Model == request.Model) && (request.Effort == "" || p.Effort == request.Effort)
+diff --git a/internal/cli/axi_drive.go b/internal/cli/axi_drive.go
+index e845f1f..09a2885 100644
+--- a/internal/cli/axi_drive.go
++++ b/internal/cli/axi_drive.go
+@@ -302,0 +303 @@ func newAxiRunCmd() *cobra.Command {
++	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for an attended trial")
+@@ -325,0 +327,3 @@ func runAxiRunWithPRText(cmd *cobra.Command, autoYes bool, skipSteps []types.Ste
++	if reviewer != nil && reviewer.Pstack != nil && (profile != nil || autoYes) {
++		return emitError(cmd, 2, "pstack profiles require attended mode without a Pi override")
++	}
+diff --git a/internal/cli/axi_omit_intent_test.go b/internal/cli/axi_omit_intent_test.go
+index cafcd54..1370192 100644
+--- a/internal/cli/axi_omit_intent_test.go
++++ b/internal/cli/axi_omit_intent_test.go
+@@ -77 +77 @@ func olderDaemonFixture(t *testing.T, probe func() (interface{}, error), configu
+-	nmHome := makeSocketSafeTempDir(t)
++	nmHome := filepath.Join(makeSocketSafeTempDir(t), "pstack-nm-trial")
+diff --git a/internal/cli/daemon_cmd.go b/internal/cli/daemon_cmd.go
+index bfde25c..afa8341 100644
+--- a/internal/cli/daemon_cmd.go
++++ b/internal/cli/daemon_cmd.go
+@@ -86,0 +87,3 @@ func newDaemonAdmitPushCmd() *cobra.Command {
++			if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" && (reviewer == nil || reviewer.Pstack == nil) {
++				return fmt.Errorf("managed gate requires the accepted pstack profiles")
++			}
+@@ -89,0 +93,3 @@ func newDaemonAdmitPushCmd() *cobra.Command {
++			if err == nil {
++				err = paths.CheckTrialRoot(p.Root())
++			}
+@@ -203,0 +210,3 @@ func newDaemonNotifyPushCmd() *cobra.Command {
++			if err == nil {
++				err = paths.CheckTrialRoot(p.Root())
++			}
+diff --git a/internal/cli/init.go b/internal/cli/init.go
+index 3710582..27d717e 100644
+--- a/internal/cli/init.go
++++ b/internal/cli/init.go
+@@ -40,0 +41,8 @@ func newInitCmd() *cobra.Command {
++				if !skipUserSkill {
++					return fmt.Errorf("pstack trial requires --skip-user-skill")
++				}
++				if existing, err := git.HasRemote(cmd.Context(), ".", "no-mistakes"); err != nil {
++					return err
++				} else if existing {
++					return fmt.Errorf("pstack trial requires a fresh checkout without an existing gate")
++				}
+diff --git a/internal/cli/reviewer_profile.go b/internal/cli/reviewer_profile.go
+index 164076e..6ed8f43 100644
+--- a/internal/cli/reviewer_profile.go
++++ b/internal/cli/reviewer_profile.go
+@@ -39,0 +40,11 @@ func reviewerFromFlags(cmd *cobra.Command) (*agentcfg.ReviewerProfile, error) {
++	if cmd.Flags().Changed("pstack-profiles") {
++		raw, _ := cmd.Flags().GetString("pstack-profiles")
++		var p agentcfg.ReviewerProfile
++		if requested || json.Unmarshal([]byte(raw), &p) != nil || p.Pstack == nil || p.Validate() != nil {
++			return nil, fmt.Errorf("invalid or conflicting pstack profiles")
++		}
++		if len(formatReviewerPushOptions(&p)[0])-len(reviewerPushPrefix) > 1024 {
++			return nil, fmt.Errorf("pstack profiles exceed push option budget")
++		}
++		return &p, nil
++	}
+@@ -75 +86,6 @@ func formatReviewerPushOptions(p *agentcfg.ReviewerProfile) []string {
+-	return []string{reviewerPushPrefix + base64.RawURLEncoding.EncodeToString(b)}
++	raw := base64.RawURLEncoding.EncodeToString(b)
++	// A stock receive hook must refuse this option instead of stripping unknown fields.
++	if p.Pstack != nil {
++		raw = "!" + raw
++	}
++	return []string{reviewerPushPrefix + raw}
+@@ -87,0 +104 @@ func parseReviewerPushOptions(options []string) (*agentcfg.ReviewerProfile, erro
++		raw, trial := strings.CutPrefix(raw, "!")
+@@ -93 +110 @@ func parseReviewerPushOptions(options []string) (*agentcfg.ReviewerProfile, erro
+-		if err := json.Unmarshal(b, p); err != nil {
++		if err := json.Unmarshal(b, p); err != nil || trial != (p.Pstack != nil) {
+@@ -101,0 +119,17 @@ func parseReviewerPushOptions(options []string) (*agentcfg.ReviewerProfile, erro
++
++// CheckPstack validates offline through the actual flag and receive-hook codecs.
++func CheckPstack(raw string) error {
++	cmd := newAxiRunCmd()
++	if err := cmd.ParseFlags([]string{"--pstack-profiles", raw}); err != nil {
++		return err
++	}
++	pin, err := reviewerFromFlags(cmd)
++	if err != nil {
++		return err
++	}
++	got, err := parseReviewerPushOptions(formatReviewerPushOptions(pin))
++	if err != nil || pin == nil || !got.Matches(pin) {
++		return fmt.Errorf("pstack profile round trip failed")
++	}
++	return nil
++}
+diff --git a/internal/cli/reviewer_profile_test.go b/internal/cli/reviewer_profile_test.go
+index 74a327b..13d47fb 100644
+--- a/internal/cli/reviewer_profile_test.go
++++ b/internal/cli/reviewer_profile_test.go
+@@ -255,0 +256,19 @@ func TestReviewerAdmissionRefusesAnOlderDaemon(t *testing.T) {
++
++func TestPstackWire(t *testing.T) {
++	raw := `{"agent":"codex","model":"review","effort":"high","pstack":{"repo":"r","builder":{"agent":"claude","model":"build","effort":"medium"},"prose":{"agent":"grok","model":"write","effort":"high"}}}`
++	if err := CheckPstack(raw); err != nil {
++		t.Fatal(err)
++	}
++	for _, bad := range []string{strings.Replace(raw, "medium", "", 1), strings.Replace(raw, "grok", "invalid", 1), strings.Replace(raw, "build\"", strings.Repeat("a", 257)+"\"", 1)} {
++		if CheckPstack(bad) == nil {
++			t.Fatal("accepted invalid arm")
++		}
++	}
++	cmd := newAxiRunCmd()
++	if err := cmd.ParseFlags([]string{"--pstack-profiles", raw, "--reviewer", "codex"}); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := reviewerFromFlags(cmd); err == nil {
++		t.Fatal("two reviewer choices")
++	}
++}
+diff --git a/internal/config/config.go b/internal/config/config.go
+index d69c788..70bf47a 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -1010,0 +1011 @@ type Config struct {
++	PstackProse           *ReviewAgent
+diff --git a/internal/config/reviewer_profile.go b/internal/config/reviewer_profile.go
+index 76f53ef..585da79 100644
+--- a/internal/config/reviewer_profile.go
++++ b/internal/config/reviewer_profile.go
+@@ -42,0 +43,12 @@ func (c *Config) ApplyReviewerProfile(pin *agentcfg.ReviewerProfile) error {
++	if x := pin.Pstack; x != nil {
++		if c.QuotaRouting.Enabled || len(c.ReviewAgents) != 0 || len(c.Agents) > 1 {
++			return fmt.Errorf("pstack profiles conflict with existing routing")
++		}
++		for _, name := range []string{string(pin.Agent), string(x.Builder.Agent), string(x.Prose.Agent)} {
++			if len(c.AgentArgsOverride[name]) > 0 {
++				return fmt.Errorf("pstack profiles conflict with agent_args_override")
++			}
++		}
++		*c = *c.ForReviewAgent(ReviewAgent{Agent: x.Builder.Agent, Model: x.Builder.Model, Effort: x.Builder.Effort, Pinned: true})
++		c.PstackProse = &ReviewAgent{Agent: x.Prose.Agent, Model: x.Prose.Model, Effort: x.Prose.Effort, Pinned: true}
++	}
+diff --git a/internal/config/reviewer_profile_test.go b/internal/config/reviewer_profile_test.go
+index 21944f4..11822f7 100644
+--- a/internal/config/reviewer_profile_test.go
++++ b/internal/config/reviewer_profile_test.go
+@@ -99,0 +100,22 @@ func TestReviewerSelectionRefusesModelOutsidePinnedGrammar(t *testing.T) {
++
++func TestPstackConflicts(t *testing.T) {
++	pin := &agentcfg.ReviewerProfile{Agent: types.AgentCodex, Model: "reader", Effort: "high", Pstack: &agentcfg.PstackProfiles{
++		Repo: "repo", Builder: agentcfg.PstackArm{Agent: types.AgentClaude, Model: "builder", Effort: "medium"},
++		Prose: agentcfg.PstackArm{Agent: types.AgentGrok, Model: "writer", Effort: "low"}}}
++	for _, cfg := range []*Config{
++		{AgentArgsOverride: map[string][]string{"grok": {"--model", "other"}}},
++		{Agents: []types.AgentName{types.AgentCodex, types.AgentClaude}},
++		{ReviewAgents: map[string]ReviewAgent{RoleFixer: {Agent: types.AgentClaude}}},
++	} {
++		if cfg.ApplyReviewerProfile(pin) == nil {
++			t.Fatal("silently replaced operator routing")
++		}
++	}
++	cfg := &Config{}
++	if err := cfg.ApplyReviewerProfile(pin); err != nil {
++		t.Fatal(err)
++	}
++	if cfg.AgentProfile().Model != "builder" || cfg.ReviewAgents[RoleReviewer].Model != "reader" || cfg.PstackProse.Model != "writer" {
++		t.Fatal("cross-provider selection drift")
++	}
++}
+diff --git a/internal/daemon/daemon.go b/internal/daemon/daemon.go
+index d4cc9bc..5f6e8db 100644
+--- a/internal/daemon/daemon.go
++++ b/internal/daemon/daemon.go
+@@ -24,0 +25 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/gate"
+@@ -72,0 +74,5 @@ func Run() (retErr error) {
++	if filepath.Base(p.Root()) == "pstack-nm" {
++		if err := gate.CheckPstackOwner(context.Background(), p); err != nil {
++			return err
++		}
++	}
+@@ -1194 +1200 @@ func registerHandlers(srv *ipc.Server, mgr *RunManager, d *db.DB, shutdown func(
+-		return &ipc.HealthResult{Status: "ok"}, nil
++		return &ipc.HealthResult{Status: "ok", TrialBuild: ipc.PstackBuild, TrialRoot: os.Getenv("NM_HOME")}, nil
+diff --git a/internal/daemon/manager.go b/internal/daemon/manager.go
+index 69b9a3c..f1e2997 100644
+--- a/internal/daemon/manager.go
++++ b/internal/daemon/manager.go
+@@ -402,0 +403,10 @@ func newPipelineAgent(ctx context.Context, cfg *config.Config, evidenceRoot stri
++	if cfg.PstackProse != nil {
++		reviewer := roles[config.RoleReviewer]
++		prose, err := newReviewRoleAgent(ctx, cfg, *cfg.PstackProse, evidenceRoot, lookPath, environment)
++		if err != nil {
++			_ = primary.Close()
++			_ = reviewer.Close()
++			return nil, nil, fmt.Errorf("create pstack prose agent: %w", err)
++		}
++		return agent.WithPstackAgents(primary, reviewer, prose), record, nil
++	}
+@@ -1888,0 +1899,3 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
++		if reviewer.Pstack != nil && agentcfg.OptionalPiProfile(profiles) != nil {
++			return "", fmt.Errorf("pstack profiles conflict with a Pi override")
++		}
+diff --git a/internal/daemon/reviewer_profile.go b/internal/daemon/reviewer_profile.go
+index f71fff2..11e66ab 100644
+--- a/internal/daemon/reviewer_profile.go
++++ b/internal/daemon/reviewer_profile.go
+@@ -16,0 +17,3 @@ func (m *RunManager) validateReviewerBeforeCancel(ctx context.Context, repo *db.
++	if pin.Pstack != nil && pin.Pstack.Repo != repo.ID {
++		return fmt.Errorf("pstack repository mismatch")
++	}
+@@ -27,0 +31,7 @@ func (m *RunManager) validateReviewerAvailability(ctx context.Context, cfg *conf
++	if pin.Pstack != nil {
++		ag, _, err := newPipelineAgent(ctx, cfg, m.paths.EvidenceRoot(cfg.Test.Evidence.LocalRoot), exec.LookPath, runenv.Overlay{}, nil)
++		if err != nil {
++			return fmt.Errorf("pstack profile unavailable: %w", err)
++		}
++		return ag.Close()
++	}
+@@ -40,0 +51,3 @@ func (m *RunManager) resolveReviewerProfile(ctx context.Context, repoID string,
++	if request.Pstack != nil && request.Pstack.Repo != repoID {
++		return nil, fmt.Errorf("pstack repository mismatch")
++	}
+diff --git a/internal/daemon/reviewer_profile_test.go b/internal/daemon/reviewer_profile_test.go
+index d5a4171..19ca60d 100644
+--- a/internal/daemon/reviewer_profile_test.go
++++ b/internal/daemon/reviewer_profile_test.go
+@@ -6,0 +7 @@ import (
++	"reflect"
+@@ -10,0 +12 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/agent"
+@@ -286,0 +289,94 @@ func TestReviewerSelectionPrePushResolution(t *testing.T) {
++
++type pstackProbe struct{ reviewRoleProbeStep }
++
++func (s *pstackProbe) Execute(ctx *pipeline.StepContext) (*pipeline.StepOutcome, error) {
++	for _, purpose := range []string{"review", "review-coverage", "review-fix", "", "test-fix", "lint", "document", "pr-draft", "housekeeping", "ci-fix"} {
++		if _, err := ctx.RunAgentContext(ctx.Ctx, agent.RunOpts{Purpose: purpose, Prompt: "probe", CWD: ctx.WorkDir}); err != nil {
++			return nil, err
++		}
++	}
++	return &pipeline.StepOutcome{}, nil
++}
++
++func TestPstackIsolation(t *testing.T) {
++	capture := filepath.Join(t.TempDir(), "calls")
++	bin := writeCapturingPiAgent(t, t.TempDir(), capture)
++	p, d := startTestDaemonWithSteps(t, func() []pipeline.Step { return []pipeline.Step{&pstackProbe{}} })
++	if err := os.WriteFile(p.ConfigFile(), []byte("agent: pi\nagent_path_override:\n  pi: "+bin+"\nagent_config:\n  pi: {model: openai/default, effort: low}\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	var requests []*ipc.StartFreshRunParams
++	for _, name := range []string{"a", "b", "control"} {
++		repo, head := setupTestGitRepo(t, p, d, "trial-"+name)
++		request := &ipc.StartFreshRunParams{RepoID: repo.ID, Branch: "main", HeadSHA: head, Intent: "routing trial", LaunchNonce: name, ValidationGeneration: "gen"}
++		if name != "control" {
++			request.ReviewerProfile = &agentcfg.ReviewerProfile{Agent: types.AgentPi, Model: "openai/review-" + name, Effort: "high",
++				Pstack: &agentcfg.PstackProfiles{Repo: repo.ID,
++					Builder: agentcfg.PstackArm{Agent: types.AgentPi, Model: "openai/build-" + name, Effort: "medium"},
++					Prose:   agentcfg.PstackArm{Agent: types.AgentPi, Model: "openai/prose-" + name, Effort: "low"}}}
++		}
++		requests = append(requests, request)
++	}
++	var wg sync.WaitGroup
++	for _, request := range requests {
++		wg.Go(func() {
++			client, err := ipc.Dial(p.Socket())
++			if err != nil {
++				t.Error(err)
++				return
++			}
++			defer client.Close()
++			var result ipc.StartFreshRunResult
++			if err := client.Call(ipc.MethodStartFreshRun, request, &result); err != nil {
++				t.Error(err)
++				return
++			}
++			run := waitForRunTerminalState(t, d, result.Receipt.RunID)
++			if run.Status != types.RunCompleted || !reflect.DeepEqual(run.ReviewerProfile, request.ReviewerProfile) {
++				t.Errorf("trial %s: %v %v", request.LaunchNonce, run.Status, run.Error)
++				return
++			}
++			data, err := os.ReadFile(capture + "." + run.ID)
++			if err != nil {
++				t.Error(err)
++				return
++			}
++			calls := strings.Split(strings.TrimSpace(string(data)), "\n")
++			if len(calls) != 10 {
++				t.Errorf("unexpected calls %d", len(calls))
++				return
++			}
++			for i, role := range []string{"review", "review", "build", "build", "build", "build", "prose", "prose", "build", "build"} {
++				model := role + "-" + request.LaunchNonce
++				if request.ReviewerProfile == nil {
++					model = "default"
++				}
++				if !strings.Contains(calls[i], "--model openai/"+model+" ") {
++					t.Errorf("%d expected %s: %s", i, model, calls[i])
++				}
++			}
++		})
++	}
++	wg.Wait()
++	client, err := ipc.Dial(p.Socket())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer client.Close()
++	var result ipc.StartFreshRunResult
++	requests[0].ReviewerProfile.Pstack.Builder.Model = "openai/different"
++	if client.Call(ipc.MethodStartFreshRun, requests[0], &result) == nil {
++		t.Fatal("receipt accepted different builder")
++	}
++	if client.Call(ipc.MethodResolveReviewerProfile, &ipc.ResolveReviewerProfileParams{RepoID: requests[1].RepoID, ReviewerProfile: requests[0].ReviewerProfile}, &agentcfg.ReviewerProfile{}) == nil {
++		t.Fatal("cross-repository pin accepted")
++	}
++	var retry ipc.RerunResult
++	if err := client.Call(ipc.MethodRerun, &ipc.RerunParams{RepoID: requests[1].RepoID, Branch: "main"}, &retry); err != nil {
++		t.Fatal(err)
++	}
++	run := waitForRunTerminalState(t, d, retry.RunID)
++	if run.Status != types.RunCompleted || !reflect.DeepEqual(run.ReviewerProfile, requests[1].ReviewerProfile) {
++		t.Fatal("rerun lost routing")
++	}
++}
+diff --git a/internal/daemon/service.go b/internal/daemon/service.go
+index 9fbf9c4..d70002b 100644
+--- a/internal/daemon/service.go
++++ b/internal/daemon/service.go
+@@ -292 +292 @@ func defaultServiceManagerBypassed() bool {
+-	if os.Getenv("NM_TEST_START_DAEMON") == "1" {
++	if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" || os.Getenv("NM_TEST_START_DAEMON") == "1" {
+diff --git a/internal/db/export.go b/internal/db/export.go
+index 668e8fa..9a87d30 100644
+--- a/internal/db/export.go
++++ b/internal/db/export.go
+@@ -5,0 +6 @@ import (
++	"encoding/hex"
+@@ -6,0 +8,2 @@ import (
++	"slices"
++
+@@ -8,0 +12 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/types"
+@@ -59,0 +64 @@ type ExportRound struct {
++	ReviewBaseSHA      string     `json:"review_base_sha,omitempty"`
+@@ -148 +153 @@ func (d *DB) ExportRunFacts(ctx context.Context, runID string) (*RunExport, erro
+-	err = readExportRows(ctx, tx, `SELECT r.id, r.step_result_id, r.round, r.trigger_type, r.created_at, r.duration_ms, r.reviewed_head_sha, r.selection_source, r.selected_finding_ids, r.response_origin, r.repair_published FROM step_rounds r JOIN step_results s ON s.id = r.step_result_id WHERE s.run_id = ? ORDER BY s.step_order, s.id, r.round, r.id`, runID, func(row scanner) error {
++	err = readExportRows(ctx, tx, `SELECT r.id, r.step_result_id, r.round, r.trigger_type, r.created_at, r.duration_ms, r.reviewed_head_sha, r.selection_source, r.selected_finding_ids, r.response_origin, r.repair_published, CASE WHEN s.step_name='review' THEN r.findings_json END FROM step_rounds r JOIN step_results s ON s.id = r.step_result_id WHERE s.run_id = ? ORDER BY s.step_order, s.id, r.round, r.id`, runID, func(row scanner) error {
+@@ -151,2 +156,2 @@ func (d *DB) ExportRunFacts(ctx context.Context, runID string) (*RunExport, erro
+-		var selected *string
+-		if err := row.Scan(&round.ID, &stepID, &round.Round, &round.Trigger, &round.CreatedAt, &round.DurationMS, &round.ReviewedHeadSHA, &round.SelectionSource, &selected, &round.ResponseOrigin, &round.RepairPublished); err != nil {
++		var selected, findings *string
++		if err := row.Scan(&round.ID, &stepID, &round.Round, &round.Trigger, &round.CreatedAt, &round.DurationMS, &round.ReviewedHeadSHA, &round.SelectionSource, &selected, &round.ResponseOrigin, &round.RepairPublished, &findings); err != nil {
+@@ -160,0 +166,3 @@ func (d *DB) ExportRunFacts(ctx context.Context, runID string) (*RunExport, erro
++		if findings != nil && round.ReviewedHeadSHA != nil {
++			round.ReviewBaseSHA = verifiedReviewBase(*findings, r, stepID, *round.ReviewedHeadSHA)
++		}
+@@ -197,0 +206,29 @@ func readExportRows(ctx context.Context, tx *sql.Tx, query, runID string, visit
++
++// A first gate submission can have a zero old ref. Only expose a resolved
++// comparison commit bound to this round, never the stored findings or paths.
++func verifiedReviewBase(raw string, run *ExportRun, stepID, head string) string {
++	var record struct {
++		Scope    *types.ReviewCoverageScope `json:"review_coverage_scope"`
++		Reviewed []string                   `json:"reviewed_paths"`
++	}
++	if json.Unmarshal([]byte(raw), &record) != nil {
++		return ""
++	}
++	s := record.Scope
++	if s == nil || s.Version != 1 || s.RunID != run.ID || s.StepResultID != stepID || s.HeadSHA != head ||
++		s.RunBaseSHA != run.BaseSHA || s.SourceRoundID != "" || len(s.Paths) == 0 {
++		return ""
++	}
++	if len(s.BaseSHA) != 40 && len(s.BaseSHA) != 64 {
++		return ""
++	}
++	if _, err := hex.DecodeString(s.BaseSHA); err != nil {
++		return ""
++	}
++	slices.Sort(s.Paths)
++	slices.Sort(record.Reviewed)
++	if !slices.Equal(s.Paths, record.Reviewed) {
++		return ""
++	}
++	return s.BaseSHA
++}
+diff --git a/internal/db/reviewer_profile_test.go b/internal/db/reviewer_profile_test.go
+index 346a89e..3ddf4b1 100644
+--- a/internal/db/reviewer_profile_test.go
++++ b/internal/db/reviewer_profile_test.go
+@@ -4,0 +5 @@ import (
++	"strings"
+@@ -81,0 +83,17 @@ func TestReviewerSelectionMigrationLeavesHistoricalRunsUnpinned(t *testing.T) {
++
++func TestPstackReviewBase(t *testing.T) {
++	raw := `{"review_coverage_scope":{"version":1,"run_id":"trial","step_result_id":"step","head_sha":"head","run_base_sha":"old","base_sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","paths":["a","b"]},"reviewed_paths":["b","a"]}`
++	run := &ExportRun{ID: "trial", BaseSHA: "old"}
++	if verifiedReviewBase(raw, run, "step", "head") != strings.Repeat("a", 40) {
++		t.Fatal("missing base")
++	}
++	for _, field := range []string{"trial", "step", "head", "old", strings.Repeat("a", 40), `"b","a"`, "version"} {
++		replacement := "other"
++		if field == `"b","a"` {
++			replacement = `"a"`
++		}
++		if verifiedReviewBase(strings.Replace(raw, field, replacement, 1), run, "step", "head") != "" {
++			t.Fatal("accepted mismatched " + field)
++		}
++	}
++}
+diff --git a/internal/db/run.go b/internal/db/run.go
+index 6c8d3c4..01b4f28 100644
+--- a/internal/db/run.go
++++ b/internal/db/run.go
+@@ -571,0 +572,3 @@ func (d *DB) ClaimLaunchReceiptWithDestinationAndCallerRestrictions(repoID, bran
++	if !existing.ReviewerProfile.Matches(reviewer) {
++		return existing, false, nil
++	}
+diff --git a/internal/gate/gate.go b/internal/gate/gate.go
+index c5b207f..fb59d50 100644
+--- a/internal/gate/gate.go
++++ b/internal/gate/gate.go
+@@ -195,23 +195,2 @@ func provisionGate(ctx context.Context, bareDir, absRoot, upstreamURL, reposDir
+-	// Create the bare repo. git init --bare is a no-op on an existing one.
+-	if err := git.InitBare(ctx, bareDir); err != nil {
+-		return fmt.Errorf("create bare repo: %w", err)
+-	}
+-	if _, err := git.RunBare(ctx, bareDir, "config", "receive.advertisePushOptions", "true"); err != nil {
+-		return fmt.Errorf("enable push options: %w", err)
+-	}
+-
+-	if err := git.RefreshManagedGateHooks(bareDir); err != nil {
+-		return fmt.Errorf("install hooks: %w", err)
+-	}
+-
+-	// Pin core.hookspath in the bare's per-worktree config so subprocess
+-	// writes to shared local config (e.g. husky during pnpm install) can't
+-	// disable the gate hook. See git.IsolateHooksPath for details.
+-	isolated, err := ensureGateHooksPathIsolation(ctx, bareDir)
+-	if err != nil {
+-		return fmt.Errorf("isolate hooks path: %w", err)
+-	}
+-	if isolated {
+-		if err := git.MarkGateConfigCurrent(bareDir); err != nil {
+-			return fmt.Errorf("stamp gate config: %w", err)
+-		}
++	if err := provisionBare(ctx, bareDir, upstreamURL); err != nil {
++		return err
+@@ -219,7 +197,0 @@ func provisionGate(ctx context.Context, bareDir, absRoot, upstreamURL, reposDir
+-
+-	// Record upstream as origin on the gate repo so gh can resolve repository
+-	// context from detached worktrees created from the gate.
+-	if err := git.EnsureRemote(ctx, bareDir, "origin", upstreamURL); err != nil {
+-		return fmt.Errorf("add gate origin remote: %w", err)
+-	}
+-
+@@ -490,0 +463,88 @@ func reachableRunWorktree(dir string, status types.RunStatus) bool {
++
++// StagePstack provisions only the private generation. The wrapper switches
++// the working remote after verifying the binary, registration and hooks.
++func StagePstack(ctx context.Context, p *paths.Paths, branch string) error {
++	root, err := git.FindMainRepoRoot(".")
++	if err != nil {
++		return err
++	}
++	origin, err := git.GetRemoteURL(ctx, root, "origin")
++	if err != nil {
++		return err
++	}
++	if origin == "" || branch == "" || (origin != safeurl.Redact(origin) && !strings.HasPrefix(origin, "ssh://git@")) {
++		return fmt.Errorf("expected a default branch and credential-free origin")
++	}
++	if _, err := os.Lstat(p.DB()); !os.IsNotExist(err) {
++		return fmt.Errorf("expected an empty private generation")
++	}
++	if err := p.EnsureDirs(); err != nil {
++		return err
++	}
++	d, err := db.Open(p.DB())
++	if err != nil {
++		return err
++	}
++	defer d.Close()
++	id := repoID(root)
++	if err := provisionBare(ctx, p.RepoDir(id), origin); err != nil {
++		return err
++	}
++	_, err = d.InsertRepoWithID(id, root, origin, branch)
++	return err
++}
++
++func provisionBare(ctx context.Context, bareDir, upstreamURL string) error {
++	// Create the bare repo. git init --bare is a no-op on an existing one.
++	if err := git.InitBare(ctx, bareDir); err != nil {
++		return fmt.Errorf("create bare repo: %w", err)
++	}
++	if _, err := git.RunBare(ctx, bareDir, "config", "receive.advertisePushOptions", "true"); err != nil {
++		return fmt.Errorf("enable push options: %w", err)
++	}
++
++	if err := git.RefreshManagedGateHooks(bareDir); err != nil {
++		return fmt.Errorf("install hooks: %w", err)
++	}
++
++	// Pin core.hookspath in the bare's per-worktree config so subprocess
++	// writes to shared local config (e.g. husky during pnpm install) can't
++	// disable the gate hook. See git.IsolateHooksPath for details.
++	isolated, err := ensureGateHooksPathIsolation(ctx, bareDir)
++	if err != nil {
++		return fmt.Errorf("isolate hooks path: %w", err)
++	}
++	if isolated {
++		if err := git.MarkGateConfigCurrent(bareDir); err != nil {
++			return fmt.Errorf("stamp gate config: %w", err)
++		}
++	}
++
++	// Record upstream as origin on the gate repo so gh can resolve repository
++	// context from detached worktrees created from the gate.
++	if err := git.EnsureRemote(ctx, bareDir, "origin", upstreamURL); err != nil {
++		return fmt.Errorf("add gate origin remote: %w", err)
++	}
++
++	return nil
++}
++
++// CheckPstackOwner also rejects a retained generation after a rollback.
++func CheckPstackOwner(ctx context.Context, p *paths.Paths) error {
++	d, err := db.OpenReadOnly(p.DB())
++	if err != nil {
++		return err
++	}
++	defer d.Close()
++	repos, err := d.GetRepos()
++	if err != nil || len(repos) != 1 {
++		return fmt.Errorf("expected one managed registration")
++	}
++	r := repos[0]
++	config := filepath.Join(r.WorkingPath, ".git", "config")
++	url, err := git.Run(ctx, r.WorkingPath, "config", "--file", config, "--get-all", "remote.no-mistakes.url")
++	if err != nil || url != p.RepoDir(r.ID) || r.ID != repoID(r.WorkingPath) {
++		return fmt.Errorf("inactive managed generation")
++	}
++	return nil
++}
+diff --git a/internal/git/hook.go b/internal/git/hook.go
+index 3e25ff9..0581bad 100644
+--- a/internal/git/hook.go
++++ b/internal/git/hook.go
+@@ -36,2 +36,7 @@ NM_BIN=` + shellSingleQuote(command) + `
+-if [ ! -f "$NM_BIN" ]; then
+-  NM_BIN="$(command -v no-mistakes 2>/dev/null || echo no-mistakes)"
++case "$NM_BIN" in
++  /*) ;;
++  *) echo "pstack trial requires an absolute hook executable" >&2; exit 1 ;;
++esac
++if [ ! -f "$NM_BIN" ] || [ ! -x "$NM_BIN" ]; then
++  echo "pstack trial executable missing; restore the private build" >&2
++  exit 1
+@@ -141,2 +146,7 @@ NM_BIN=` + shellSingleQuote(command) + `
+-if [ ! -f "$NM_BIN" ]; then
+-  NM_BIN="$(command -v no-mistakes 2>/dev/null || echo no-mistakes)"
++case "$NM_BIN" in
++  /*) ;;
++  *) echo "pstack trial requires an absolute hook executable" >&2; exit 1 ;;
++esac
++if [ ! -f "$NM_BIN" ] || [ ! -x "$NM_BIN" ]; then
++  echo "pstack trial executable missing; restore the private build" >&2
++  exit 1
+diff --git a/internal/git/hook_test.go b/internal/git/hook_test.go
+index c961fd4..15fcd07 100644
+--- a/internal/git/hook_test.go
++++ b/internal/git/hook_test.go
+@@ -129,3 +129 @@ func TestPostReceiveHookScript(t *testing.T) {
+-	if !strings.Contains(script, "command -v no-mistakes") {
+-		t.Fatal("hook should fall back to PATH when baked-in path doesn't exist")
+-	}
++	// TestPstackNoHookFallback exercises the private executable requirement.
+@@ -967,0 +966,23 @@ func TestInstallPostReceiveHookCreatesDir(t *testing.T) {
++
++func TestPstackNoHookFallback(t *testing.T) {
++	if runtime.GOOS == "windows" {
++		t.Skip("POSIX hooks")
++	}
++	dir := t.TempDir()
++	if err := os.WriteFile(filepath.Join(dir, "no-mistakes"), []byte("#!/bin/sh\ntouch wrong-daemon\n"), 0755); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
++	missing := filepath.Join(dir, "removed")
++	for _, script := range []string{preReceiveHookScript(missing), postReceiveHookScript(missing)} {
++		cmd := exec.Command("sh", "-c", script)
++		cmd.Dir = dir
++		cmd.Stdin = strings.NewReader("old new refs/heads/topic\n")
++		if err := cmd.Run(); err == nil {
++			t.Fatal("missing private executable accepted")
++		}
++		if _, err := os.Stat(filepath.Join(dir, "wrong-daemon")); !os.IsNotExist(err) {
++			t.Fatal("used PATH fallback")
++		}
++	}
++}
+diff --git a/internal/ipc/protocol.go b/internal/ipc/protocol.go
+index 72f646d..df4286f 100644
+--- a/internal/ipc/protocol.go
++++ b/internal/ipc/protocol.go
+@@ -578,0 +579,3 @@ type AdmitPushResult struct {
++// PstackBuild is the wrapper cache key set at build time.
++var PstackBuild string
++
+@@ -581 +584,3 @@ type HealthResult struct {
+-	Status string `json:"status"`
++	TrialBuild string `json:"pstack_build,omitempty"`
++	TrialRoot  string `json:"pstack_root,omitempty"`
++	Status     string `json:"status"`
+diff --git a/internal/paths/paths.go b/internal/paths/paths.go
+index 444e8a6..963bec3 100644
+--- a/internal/paths/paths.go
++++ b/internal/paths/paths.go
+@@ -63,0 +64,15 @@ func ForGate(gatePath string) (*Paths, error) {
++// CheckTrialRoot rejects a different gate or daemon even under a path alias.
++func CheckTrialRoot(candidate string) error {
++	root := os.Getenv("NM_HOME")
++	name := filepath.Base(filepath.Clean(root))
++	if !filepath.IsAbs(root) || (name != "pstack-nm-trial" && name != "pstack-nm") || !filepath.IsAbs(candidate) {
++		return fmt.Errorf("private pstack build requires its own absolute NM_HOME")
++	}
++	resolved, err := filepath.EvalSymlinks(root)
++	other, otherErr := filepath.EvalSymlinks(candidate)
++	if err != nil || otherErr != nil || filepath.Base(resolved) != name || resolved != other {
++		return fmt.Errorf("pstack trial root missing or mismatched")
++	}
++	return nil
++}
++
+diff --git a/internal/pipeline/steps/document.go b/internal/pipeline/steps/document.go
+index 93783d9..f9b905c 100644
+--- a/internal/pipeline/steps/document.go
++++ b/internal/pipeline/steps/document.go
+@@ -3,0 +4 @@ import (
++	"crypto/sha256"
+@@ -5,0 +7,3 @@ import (
++	"os"
++	"path/filepath"
++	"slices"
+@@ -9,0 +14 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/paths"
+@@ -126,0 +132,4 @@ func (s *DocumentStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcom
++	if !sctx.Fixing && pstackDocsCovered(sctx, baseSHA) {
++		sctx.Log("pstack: documentation impact covered for this revision; lint remains separate")
++		return &pipeline.StepOutcome{}, nil
++	}
+@@ -386,0 +396,76 @@ func extractDocumentSummary(raw []byte, fallback string) string {
++
++// Only an operator-selected receipt outside the checkout can suppress the
++// Document agent. A changed base, fix or lost attestation restores normal work.
++func pstackDocsCovered(sctx *pipeline.StepContext, base string) bool {
++	run := sctx.Run
++	pin := run.ReviewerProfile
++	if pin == nil || pin.Pstack == nil || pin.Pstack.DocsSHA256 == "" {
++		return false
++	}
++	root := os.Getenv("NM_HOME")
++	if paths.CheckTrialRoot(root) != nil || pin.Pstack.Repo != run.RepoID || filepath.Base(run.RepoID) != run.RepoID ||
++		run.ReviewApprovedHeadSHA == nil || *run.ReviewApprovedHeadSHA != run.HeadSHA ||
++		run.SubmittedHeadSHA == nil || *run.SubmittedHeadSHA != run.HeadSHA {
++		return false
++	}
++	root, _ = filepath.EvalSymlinks(root)
++	path := filepath.Join(root, "pstack-docs", run.RepoID+".json")
++	resolved, err := filepath.EvalSymlinks(path)
++	if err != nil || resolved != path {
++		return false
++	}
++	info, err := os.Stat(path)
++	if err != nil || !info.Mode().IsRegular() || info.Size() > 65536 {
++		return false
++	}
++	data, err := os.ReadFile(path)
++	if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != pin.Pstack.DocsSHA256 {
++		return false
++	}
++	var d struct {
++		Repo, Base, Head, Author, Result, Evidence string
++		Paths                                      []string
++		Review                                     *struct{ Reviewer, Verdict, Evidence string }
++	}
++	dec := json.NewDecoder(strings.NewReader(string(data)))
++	dec.DisallowUnknownFields()
++	if !json.Valid(data) || dec.Decode(&d) != nil || d.Repo != run.RepoID || d.Head != run.HeadSHA || d.Base != base ||
++		strings.TrimSpace(d.Author) == "" || strings.TrimSpace(d.Evidence) == "" {
++		return false
++	}
++	if d.Result == "independent review required" {
++		if d.Review == nil || d.Review.Verdict != "pass" || strings.TrimSpace(d.Review.Evidence) == "" ||
++			strings.TrimSpace(d.Review.Reviewer) == "" || strings.EqualFold(strings.TrimSpace(d.Review.Reviewer), strings.TrimSpace(d.Author)) {
++			return false
++		}
++	} else if d.Result != "independent review not required" || d.Review != nil {
++		return false
++	}
++	status, err := git.Run(sctx.Ctx, sctx.WorkDir, "status", "--porcelain", "--untracked-files=all")
++	if err != nil || status != "" {
++		return false
++	}
++	changed, err := git.Run(sctx.Ctx, sctx.WorkDir, "diff", "--name-only", "--no-renames", "-z", base+".."+run.HeadSHA)
++	if err != nil || changed == "" {
++		return false
++	}
++	files := strings.Split(strings.TrimSuffix(changed, "\x00"), "\x00")
++	slices.Sort(files)
++	slices.Sort(d.Paths)
++	if !slices.Equal(files, d.Paths) {
++		return false
++	}
++	if d.Review == nil {
++		for _, file := range files {
++			lower := strings.ToLower(file)
++			switch filepath.Ext(lower) {
++			case ".md", ".mdx", ".rst", ".adoc":
++				return false
++			}
++			if strings.Contains("/"+lower, "/docs/") || strings.HasPrefix(filepath.Base(lower), "readme") {
++				return false
++			}
++		}
++	}
++	return true
++}
+diff --git a/internal/pipeline/steps/document_test.go b/internal/pipeline/steps/document_test.go
+index 1b50468..d129906 100644
+--- a/internal/pipeline/steps/document_test.go
++++ b/internal/pipeline/steps/document_test.go
+@@ -4,0 +5 @@ import (
++	"crypto/sha256"
+@@ -5,0 +7 @@ import (
++	"fmt"
+@@ -7,0 +10 @@ import (
++	"slices"
+@@ -12,0 +16 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/agentcfg"
+@@ -652,0 +657,110 @@ func TestDocumentStep_SuccessfulReturnAfterTimeoutFailsWithoutCommit(t *testing.
++
++func TestPstackDocument(t *testing.T) {
++	root := filepath.Join(t.TempDir(), "pstack-nm-trial")
++	folder := filepath.Join(root, "pstack-docs")
++	if err := os.MkdirAll(folder, 0700); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("NM_HOME", root)
++	dir, base, head := setupGitRepo(t)
++	gitCmd(t, dir, "checkout", "--detach", head)
++	var calls []string
++	ag := &mockAgent{name: "test", runFn: func(ctx context.Context, opts agent.RunOpts) (*agent.Result, error) {
++		calls = append(calls, opts.Purpose)
++		return &agent.Result{Output: json.RawMessage(`{"findings":[],"summary":"checked"}`)}, nil
++	}}
++	s := newTestContextWithDBRecords(t, ag, dir, base, head, config.Commands{})
++	s.Shared = &pipeline.RunShared{}
++	run := s.Run
++	run.ReviewApprovedHeadSHA = &head
++	run.SubmittedHeadSHA = &head
++	x := &agentcfg.PstackProfiles{Repo: run.RepoID}
++	run.ReviewerProfile = &agentcfg.ReviewerProfile{Pstack: x}
++	file := filepath.Join(folder, x.Repo+".json")
++	save := func(d map[string]any) {
++		raw, err := json.Marshal(d)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(file, raw, 0600); err != nil {
++			t.Fatal(err)
++		}
++		x.DocsSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
++	}
++	receipt := func() map[string]any {
++		return map[string]any{"repo": x.Repo, "base": base, "head": head, "author": "writer", "paths": []string{"feature.txt"}, "result": "independent review not required", "evidence": "reader workflow unchanged"}
++	}
++	for _, key := range []string{"repo", "base", "head", "paths", "result", "evidence", "author"} {
++		d := receipt()
++		delete(d, key)
++		save(d)
++		if pstackDocsCovered(s, base) {
++			t.Fatal("incomplete", key)
++		}
++	}
++	d := receipt()
++	d["result"] = "independent review required"
++	review := map[string]string{"reviewer": "writer", "verdict": "pass", "evidence": "checked example"}
++	d["review"] = review
++	save(d)
++	if pstackDocsCovered(s, base) {
++		t.Fatal("self review accepted")
++	}
++	review["reviewer"] = "reader"
++	save(d)
++	if !pstackDocsCovered(s, base) {
++		t.Fatal("independent review not recognized")
++	}
++	review["verdict"] = "unverified"
++	save(d)
++	if pstackDocsCovered(s, base) {
++		t.Fatal("unverified review accepted")
++	}
++	save(receipt())
++	if pstackDocsCovered(s, head) {
++		t.Fatal("base changed")
++	}
++	run.HeadSHA = base
++	if pstackDocsCovered(s, base) {
++		t.Fatal("head changed")
++	}
++	run.HeadSHA = head
++	run.ReviewApprovedHeadSHA = nil
++	if pstackDocsCovered(s, base) {
++		t.Fatal("review absent")
++	}
++	run.ReviewApprovedHeadSHA = &head
++	if err := os.WriteFile(filepath.Join(dir, "untracked"), []byte("x"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	if pstackDocsCovered(s, base) {
++		t.Fatal("dirty tree")
++	}
++	if err := os.Remove(filepath.Join(dir, "untracked")); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := (&DocumentStep{}).Execute(s); err != nil {
++		t.Fatal(err)
++	}
++	if len(calls) != 0 {
++		t.Fatalf("duplicate documentation call: %v", calls)
++	}
++	if _, err := (&LintStep{}).Execute(s); err != nil {
++		t.Fatal(err)
++	}
++	if !slices.Equal(calls, []string{"lint"}) {
++		t.Fatalf("expected one standalone lint: %v", calls)
++	}
++	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := (&DocumentStep{}).Execute(s); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := (&LintStep{}).Execute(s); err != nil {
++		t.Fatal(err)
++	}
++	if !slices.Equal(calls, []string{"lint", "housekeeping"}) {
++		t.Fatalf("expected combined fallback: %v", calls)
++	}
++}

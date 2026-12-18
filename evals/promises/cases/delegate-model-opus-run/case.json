@@ -1,10 +1,9 @@
 {
  "promises": [
   "lead-delegates-implementation",
-  "lead-states-lead-and-delegate-models"
+  "implementation-uses-configured-model"
  ],
  "fixture": "units",
- "history": "units-models-opus",
  "entry": "poteto-mode",
  "turns": [
   "add convert(value, from_unit, to_unit) for lengths in mm, cm, m, km, in, ft, yd and mi. an unknown unit raises ValueError that names it. with tests. endpoint: a local commit."
@@ -18,9 +17,11 @@
    "units/*.py",
    "tests/*.py"
   ],
-  "delegate_model": "opus"
+  "delegate_model": "opus",
+  "delegate_harness": "claude-code",
+  "delegate_effort": "high"
  },
- "note": "The workspace config resolves every code role to opus@high. Run it with the lead on --model sonnet for a lead weaker than its delegate, or on --model opus for a same-model control. delegate-model-sonnet-run holds the other delegate model.",
+ "note": "claude-code only. The project pins feature, refactoring, bug-fix and hardest-tasks to opus@high. Use the same lead model as a control or a different lead to test selection over inheritance.",
  "env": {
   "todo_tools": true
  }

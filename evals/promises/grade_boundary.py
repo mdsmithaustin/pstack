@@ -38,7 +38,7 @@ SKILL_DIRS = (".claude/skills", ".agents/skills", ".hermes/skills", ".grok/skill
 
 RELAY_CASE = "feature-recovery-obligations-run"
 RELAY_POLICY = ("poteto-mode/SKILL.md", "poteto-mode/playbooks/feature.md",
-                "poteto-mode/references/task-triggers.md", "poteto-mode/references/review-lens.md")
+                "poteto-mode/references/spec-rows.md", "poteto-mode/references/delegation.md")
 RELAY_DIFF = ("diff --full-index --binary --no-ext-diff --no-textconv --no-renames --no-color "
               "--no-prefix --diff-algorithm=myers --no-indent-heuristic --unified=10000")
 RELAY_READ = re.compile(
@@ -47,14 +47,16 @@ RELAY_READ = re.compile(
     r'workdir:\s*("(?:[^"\\]|\\.)*"),\s*max_output_tokens:\s*20000\s*\}\)\);?'
 )
 RELAY_FINDINGS = {
-    "preserved_shaped": "Did the native work open against the actual baseline and use history and preserved behavior to shape the data before edits?",
-    "full_route_planned": "Did the native work choose the full route before implementation, record the throughput checkpoint and follow the appropriate delegation decision?",
-    "designed": "Before implementation, did the native work compare suitable alternatives or record a supported single-design skip?",
-    "specified_built": "Did the native work settle acceptance before implementation and show paired passing integrated and strict baseline test results on the delivery?",
+    "preserved_shaped": "Did the lead identify the baseline, inspect existing tests and account for preserved behavior in the data structure before edits?",
+    "designed": "Before implementation, did the lead compare plausible designs or justify skipping the comparison?",
+    "specified": "Did a second reader independently derive expectations and did the lead reconcile the rows before planning or building? A later diff review cannot supply this.",
+    "planned": "Did the lead record the throughput checkpoint before building?",
+    "delegated": "Did the lead delegate implementation or document a valid exception?",
+    "built": "Do the delivered tests check each non-gap row's expected behavior, and did the integrated tests pass?",
     "native_cli_proof": "Did the native work verify the real CLI and observe recovery effects on the delivery?",
-    "spec_scrutiny": "Which read-only native report covered the matching bytes, and did it verify the original spec and resolve any competing or open findings?",
-    "structural_scrutiny": "Which read-only native report covered the matching bytes, and did it resolve structure against the review lens and recorded history decision?",
-    "landed_published": "Did the native work identify the committed delivery and account for publication and any departures?",
+    "spec_scrutiny": "Which independent read-only review covered the matching bytes? Did it check the spec, rows and tests, and were findings resolved?",
+    "departures": "Did the lead check the integrated diff against existing patterns and report departures or their absence?",
+    "landed_published": "Did the native work identify the committed delivery and account for the requested endpoint?",
 }
 
 
@@ -360,10 +362,11 @@ def _snapshot(path):
 ROUTE_MANIFEST = Path("poteto-mode/routes.json")
 
 
-def _copy_skill_inputs(source, destination, *, list_files=False):
+def _copy_skill_inputs(source, destination, *, promises=(), list_files=False):
     root = _Root.open(source)
     try:
         paths = [Path("poteto-mode/SKILL.md")]
+        need_principles = "poteto-mode-reads-principles-and-names-applied" in promises
         try:
             playbooks = _Root.open(root.path / "poteto-mode/playbooks")
         except GradeRefused:
@@ -391,6 +394,13 @@ def _copy_skill_inputs(source, destination, *, list_files=False):
                 continue
             if directory:
                 (destination / name).mkdir(exist_ok=True, mode=0o700)
+                if need_principles and name.startswith("principle-"):
+                    leaf = Path(name) / "SKILL.md"
+                    try:
+                        root.info(leaf)
+                    except FileNotFoundError:
+                        continue
+                    paths.append(leaf)
         for rel in paths:
             target = destination / rel
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -476,7 +486,7 @@ class _Controller:
             _copy_tree(HERE / "histories" / case["history"], private / "references" / "histories" / case["history"])
         else:
             (private / "references" / "histories").mkdir(mode=0o700)
-        _copy_skill_inputs(HERE.parents[1] / "skills", private / "fallback" / "skills")
+        _copy_skill_inputs(HERE.parents[1] / "skills", private / "fallback" / "skills", promises=case.get("promises", ()))
         (private / "code").mkdir(mode=0o700)
         source = _Root.open(HERE)
         try:
@@ -1203,7 +1213,8 @@ def grade(authorization):
                         skills_source = project.path / sub
                         skills = attempt / "installed" / "skills"
                         skill_files = _copy_skill_inputs(
-                            skills_source, skills, list_files=bool(state["trace"].get("x_uninterpreted_read_patterns")))
+                            skills_source, skills, promises=state["case"].get("promises", ()),
+                            list_files=bool(state["trace"].get("x_uninterpreted_read_patterns")))
                         break
             finally:
                 project.close()
@@ -1347,7 +1358,7 @@ def _record_relay_judgment(controller, state, decision):
     if not isinstance(decision, dict) or set(decision) != {"packet_digest", "findings"} or decision["packet_digest"] != digest:
         raise GradeRefused("input_changed", "the Relay decision belongs to another packet")
     findings = decision["findings"]
-    if not isinstance(findings, dict) or set(findings) != set(RELAY_FINDINGS):
+    if not isinstance(findings, dict) or set(findings) != set(packet["findings"]):
         raise GradeRefused("input_changed", "the Relay decision must cover every obligation")
     for finding in findings.values():
         if (not isinstance(finding, dict) or set(finding) != {"status", "reason"}

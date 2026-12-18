@@ -2,11 +2,13 @@ import json
 import unittest
 
 from harnesses import codex
+from legacy_inputs import plan_inputs
 from test_oracles import FAIL, PASS, feature_case, grade, minimal
 
 
 class CompactStart(unittest.TestCase):
     def test_normalized_start_wording_through_public_grading(self):
+        plan_inputs(self.enterContext)
         cases = (
             ("playbooks/feature.md starting at abc1234", PASS),
             ("playbooks/feature.md starting\tat\tabc1234", PASS),

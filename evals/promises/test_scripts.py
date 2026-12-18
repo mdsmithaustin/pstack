@@ -15,19 +15,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
-RESOLVER = SKILLS / "setup-pstack/scripts/check-models-config.py"
-SHIPPED_DEFAULTS = SKILLS / "setup-pstack/examples/pstack-models.md"
-SUBAGENTS = SKILLS / "pstack-harness/scripts/subagents.py"
+SUBAGENTS = SKILLS / "poteto-mode/scripts/subagents.py"
 LOG_SH = SKILLS / "show-me-your-work/scripts/log.sh"
 AUDIT_SH = SKILLS / "poteto-mode/scripts/worktree-audit.sh"
 WATCH_DIR = SKILLS / "poteto-mode/scripts/watch-pr"
 MERGE_GATE = WATCH_DIR / "merge-gate"
 WATCH_PR = WATCH_DIR / "watch-pr"
 
-HARNESSES = ("claude-code", "codex", "hermes", "grok")
 ORIGIN_URL = "https://github.com/octo/widgets.git"
 REAL_GIT = shutil.which("git") or "git"
-INHERIT = "inherit-parent"
 
 
 def scrubbed_env(home: Path, extra_path: Path | None = None) -> dict[str, str]:
@@ -75,65 +71,6 @@ class Sandbox(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, f"git {args}\n{result.stderr}")
         return result.stdout
-
-
-class PlanPromises(Sandbox):
-    def test_opening_worklist_directs_work_to_worktree(self):
-        result = self.run_cmd(
-            [sys.executable, SKILLS / "poteto-mode/scripts/plan.py", "multi-phase-plan", "--harness", "codex"],
-            expect=0,
-        )
-        self.assertRegex(
-            result.stdout,
-            r"(?m)^First item: `multi-phase-plan playbook opening`[^\n]*\n"
-            r"(?: {3}[^\n]*\n)*"
-            r" {3}run state: [^\n]*New work that commits starts in a git worktree off trunk\b",
-        )
-
-
-class ResolverSandbox(Sandbox):
-    def write_user(self, text: str) -> Path:
-        path = self.home / ".agents" / "pstack-models.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def write_workspace(self, text: str) -> Path:
-        path = self.project / ".agents" / "pstack-models.md"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-        return path
-
-    def resolve(self, harness: str, *roles: str) -> list[dict]:
-        result = self.run_cmd(
-            [sys.executable, RESOLVER, "--resolve", "--harness", harness, "--project", self.project, *roles],
-            expect=0,
-        )
-        self.assertEqual(result.stderr, "")
-        return [json.loads(line) for line in result.stdout.splitlines()]
-
-
-def arm(role, n, model, effort, source, **extra):
-    return {"role": role, "arm": n, "model": model, "effort": effort, "source": source, **extra}
-
-
-def shipped_entries(role: str, harness: str) -> list[str]:
-    section = ""
-    sections: dict[str, dict[str, list[str]]] = {"": {}}
-    for raw in SHIPPED_DEFAULTS.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if line.startswith("## "):
-            section = line[3:].strip()
-            sections.setdefault(section, {})
-        elif line and not line.startswith("#") and ":" in line and line != "---":
-            names, entries = line.split(":", 1)
-            for name in (n.strip() for n in names.split(",")):
-                sections[section][name] = [e.strip() for e in entries.split(",")]
-    for scope in (harness, ""):
-        if role in sections.get(scope, {}):
-            return sections[scope][role]
-    raise AssertionError(f"{role} not in {SHIPPED_DEFAULTS}")
-
 
 
 FAKE_GH = r'''#!__PY__
@@ -368,171 +305,6 @@ class GitHubSandbox(FakeGhSandbox):
 
 
 
-class ModelsResolverPromises(ResolverSandbox):
-    def test_arena_panel_from_config(self):
-        self.write_user("arena runners: haiku, sonnet\narena cross-judge pool: opus\n")
-        self.assertEqual(
-            self.resolve("claude-code", "arena runners", "arena cross-judge pool"),
-            [
-                arm("arena runners", 1, "haiku", "medium", "user flat"),
-                arm("arena runners", 2, "sonnet", "medium", "user flat"),
-                arm("arena cross-judge pool", 1, "opus", "high", "user flat"),
-            ],
-        )
-        self.write_user("arena runners: fable, opus, sonnet, haiku\narena cross-judge pool: sonnet, opus\n")
-        panel = self.resolve("claude-code", "arena runners", "arena cross-judge pool")
-        self.assertEqual(
-            [(a["role"], a["arm"], a["model"]) for a in panel],
-            [("arena runners", 1, "fable"), ("arena runners", 2, "opus"), ("arena runners", 3, "sonnet"),
-             ("arena runners", 4, "haiku"), ("arena cross-judge pool", 1, "sonnet"), ("arena cross-judge pool", 2, "opus")],
-        )
-        arena = (SKILLS / "arena/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("resolve `arena runners` using **Spawn a role**", arena)
-        self.assertIn("one runner per entry", arena)
-        self.assertIn("choose one arm of the `arena cross-judge pool` role", arena)
-
-    def test_config_read_at_next_run(self):
-        self.write_user("feature: sonnet\n")
-        self.assertEqual(self.resolve("claude-code", "feature"), [arm("feature", 1, "sonnet", "medium", "user flat")])
-        self.write_user("feature: opus@high\n")
-        self.assertEqual(self.resolve("claude-code", "feature"), [arm("feature", 1, "opus", "high", "user flat")])
-        self.write_workspace("feature: haiku\n")
-        self.assertEqual(self.resolve("claude-code", "feature"), [arm("feature", 1, "haiku", "medium", "workspace flat")])
-        (self.project / ".agents" / "pstack-models.md").unlink()
-        self.assertEqual(self.resolve("claude-code", "feature"), [arm("feature", 1, "opus", "high", "user flat")])
-        guide = (SKILLS / "pstack-harness/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Do not read the config files to pick values.", guide)
-
-    def test_inherit_parent_omits_model_field(self):
-        for harness in HARNESSES:
-            for value in ("inherit-parent", "auto"):
-                with self.subTest(harness=harness, value=value):
-                    self.write_user(f"feature: {value}\nbug-fix: {value}@high\n")
-                    self.assertEqual(
-                        self.resolve(harness, "feature", "bug-fix"),
-                        [arm("feature", 1, INHERIT, INHERIT, "user flat"), arm("bug-fix", 1, INHERIT, "high", "user flat")],
-                    )
-            with self.subTest(harness=harness, role="default ships inherit-parent"):
-                (self.home / ".agents" / "pstack-models.md").unlink()
-                self.assertEqual(self.resolve(harness, "default"), [arm("default", 1, INHERIT, INHERIT, "skill default")])
-        harness_skill = (SKILLS / "pstack-harness/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("`inherit-parent` in a field means omit that field.", harness_skill)
-
-    def test_models_config_grammar_model_at_effort(self):
-        self.write_user("feature: sonnet@high\nbug-fix: opus\nhillclimb: haiku@low\n")
-        self.assertEqual(
-            self.resolve("claude-code", "feature", "bug-fix", "hillclimb"),
-            [
-                arm("feature", 1, "sonnet", "high", "user flat"),
-                arm("bug-fix", 1, "opus", "high", "user flat"),
-                arm("hillclimb", 1, "haiku", "low", "user flat"),
-            ],
-        )
-        self.write_user("## codex\nfeature: gpt-6-sol@xhigh\n")
-        self.assertEqual(self.resolve("codex", "feature"), [arm("feature", 1, "gpt-6-sol", "xhigh", "user ## codex")])
-        self.write_user("feature: sonnet@bogus\n")
-        refused = self.run_cmd(
-            [sys.executable, RESOLVER, "--resolve", "--harness", "claude-code", "--project", self.project, "feature"], expect=1,
-        )
-        self.assertEqual(refused.stdout, "")
-        self.assertIn("unknown effort 'bogus'", refused.stderr)
-
-    def test_models_config_harness_sections(self):
-        self.write_user("feature: haiku\nbug-fix: sonnet\n\n## codex\nfeature: gpt-6-luna@low\n")
-        self.assertEqual(
-            self.resolve("claude-code", "feature", "bug-fix"),
-            [arm("feature", 1, "haiku", "medium", "user flat"), arm("bug-fix", 1, "sonnet", "high", "user flat")],
-        )
-        codex = self.resolve("codex", "feature", "bug-fix")
-        self.assertEqual(codex[0], arm("feature", 1, "gpt-6-luna", "low", "user ## codex"))
-        self.assertEqual(codex[1]["source"], "user flat")
-        self.assertEqual(self.resolve("grok", "feature")[0]["source"], "user flat")
-        self.assertEqual(self.resolve("hermes", "feature")[0]["source"], "user flat")
-
-    def test_panel_list_sets_arm_count(self):
-        for harness in HARNESSES:
-            with self.subTest(harness=harness, source="user list"):
-                self.write_user("interrogate reviewers: opus, sonnet, haiku, auto, fable\n")
-                arms = self.resolve(harness, "interrogate reviewers")
-                self.assertEqual([a["arm"] for a in arms], [1, 2, 3, 4, 5])
-                self.assertEqual({a["role"] for a in arms}, {"interrogate reviewers"})
-                self.assertEqual({a["source"] for a in arms}, {"user flat"})
-                self.write_user("interrogate reviewers: opus, sonnet\n")
-                self.assertEqual([a["arm"] for a in self.resolve(harness, "interrogate reviewers")], [1, 2])
-            with self.subTest(harness=harness, source="shipped default"):
-                (self.home / ".agents" / "pstack-models.md").unlink()
-                shipped = shipped_entries("arena runners", harness)
-                arms = self.resolve(harness, "arena runners")
-                self.assertEqual([a["arm"] for a in arms], list(range(1, len(shipped) + 1)))
-                self.assertGreater(len(arms), 1)
-        self.write_user("feature: sonnet, opus\n")
-        bad = self.run_cmd(
-            [sys.executable, RESOLVER, "--resolve", "--harness", "claude-code", "--project", self.project, "feature"], expect=1,
-        )
-        self.assertIn("single-value role 'feature' given a list", bad.stderr)
-
-    def test_resolver_falls_back_to_shipped_default(self):
-        for harness in ("claude-code", "codex"):
-            with self.subTest(harness=harness):
-                shipped = shipped_entries("hardest tasks", harness)
-                self.assertEqual(len(shipped), 1)
-                model, _, effort = shipped[0].partition("@")
-                self.write_user("hardest tasks: haiku\nfeature: haiku\n")
-                overridden = self.resolve(harness, "hardest tasks")[0]
-                self.assertEqual(overridden["source"], "user flat")
-                self.assertNotEqual(overridden["model"], model)
-                self.write_user("feature: haiku\n")
-                restored = self.resolve(harness, "hardest tasks")
-                self.assertEqual(len(restored), 1)
-                self.assertEqual(restored[0]["model"], model)
-                self.assertEqual(restored[0]["source"], f"skill default ## {harness}")
-                if effort:
-                    self.assertEqual(restored[0]["effort"], effort)
-        (self.home / ".agents" / "pstack-models.md").unlink()
-        self.assertEqual(self.resolve("claude-code", "hardest tasks")[0]["source"], "skill default ## claude-code")
-
-    def test_claude_flat_line_beats_shipped_section(self):
-        self.write_user("feature, refactoring: opus\n")
-        unbound = self.resolve("claude-code", "hardest tasks", "arena runners")
-        self.assertEqual([a["source"] for a in unbound], ["skill default ## claude-code"] * 4)
-        self.assertEqual(unbound[0]["effort"], "xhigh")
-        self.assertEqual([a["effort"] for a in unbound[1:]], ["xhigh", "high", "high"])
-        self.write_user("hardest tasks: opus\narena runners: fable, opus, sonnet\n")
-        flat = self.resolve("claude-code", "hardest tasks", "arena runners")
-        self.assertEqual([a["source"] for a in flat], ["user flat"] * 4)
-        self.assertEqual([a["effort"] for a in flat], ["high", "medium", "medium", "medium"])
-
-    def test_resolver_resolves_roles(self):
-        self.write_workspace("feature: haiku\n")
-        self.write_user("feature: opus\nbug-fix: opus@xhigh\nswarm workers: sonnet\n")
-        self.assertEqual(
-            self.resolve("claude-code", "feature", "bug-fix", "swarm workers"),
-            [
-                arm("feature", 1, "haiku", "medium", "workspace flat"),
-                arm("bug-fix", 1, "opus", "xhigh", "user flat"),
-                arm("swarm workers", 1, "sonnet", "medium", "user flat"),
-            ],
-        )
-        self.write_workspace("## codex\nfeature: gpt-6-sol@high\n")
-        raw = self.run_cmd(
-            [sys.executable, RESOLVER, "--resolve", "--harness", "codex", "--project", self.project, "feature", "bug-fix"], expect=0,
-        )
-        lines = raw.stdout.splitlines()
-        self.assertEqual(len(lines), 2)
-        self.assertEqual(
-            [json.loads(line) for line in lines],
-            [
-                arm("feature", 1, "gpt-6-sol", "high", "workspace ## codex"),
-                arm("bug-fix", 1, "gpt-6-sol", "xhigh", "user flat", notes=["opus translated to gpt-6-sol"]),
-            ],
-        )
-        everything = self.run_cmd([sys.executable, RESOLVER, "--resolve", "--harness", "claude-code", "--project", self.project], expect=0)
-        roles = [json.loads(line)["role"] for line in everything.stdout.splitlines()]
-        self.assertEqual(roles, sorted(roles))
-        self.assertIn("trail reviewer", roles)
-        self.assertEqual(roles.count("arena runners"), 3)
-
-
 class DecisionLogPromises(Sandbox):
     def test_decision_log_tsv_columns_and_path(self):
         header = "ts\tphase\tdecision\twhy\tevidence\tresult"
@@ -551,7 +323,7 @@ class DecisionLogPromises(Sandbox):
         self.assertEqual(audit[0], header)
         self.assertEqual(audit[1].split("\t")[1:], ["start", "began", "new run", "agent a1", "open"])
         skill = (SKILLS / "show-me-your-work/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("`decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv`", skill)
+        self.assertIn("Keep it at `.audit/<task-slug>/decisions.tsv` in the checkout you work in, and leave it out of git.", skill)
         self.assertEqual(self.run_cmd(["bash", LOG_SH, "decisions.tsv", "only", "three"], expect=1).stdout, "")
 
 
@@ -566,17 +338,17 @@ class PersonaInstallerPromises(Sandbox):
 
     def test_installer_delivers_personas_payload(self):
         installed = copy_skills_only(self.tmp / "installed")
-        script = installed / "pstack-harness/scripts/subagents.py"
+        script = installed / "poteto-mode/scripts/subagents.py"
         self.assertFalse((installed.parent / "agents").exists())
-        report = json.loads(self.subagents(script, "check", expect=0, cwd=self.tmp).stdout)
+        report = json.loads(self.subagents(script, "install", "--harness", "codex", "--project", self.project, expect=0, cwd=self.tmp).stdout)
         self.assertEqual(report["payload"], "ready")
         self.assertEqual(report["native_activation"], "unverified")
         self.assertEqual(
             sorted((row["id"], row["native_file"]) for row in report["roles"]),
-            [("comment-sicko", "not-requested"), ("poteto-agent", "not-requested")],
+            [("comment-sicko", "current"), ("poteto-agent", "current"), ("trail-reviewer", "current")],
         )
-        (installed / "pstack-harness/references/subagents/roles.json").unlink()
-        broken = self.subagents(script, "check", expect=1, cwd=self.tmp)
+        (installed / "poteto-mode/references/subagents/roles.json").unlink()
+        broken = self.subagents(script, "install", "--harness", "codex", "--project", self.project, expect=1, cwd=self.tmp)
         self.assertEqual(json.loads(broken.stdout)["payload"], "invalid")
 
     def test_installer_refuses_user_managed_files(self):
@@ -589,7 +361,7 @@ class PersonaInstallerPromises(Sandbox):
         (agents / "comment-sicko.md").symlink_to(outside)
         refused = self.subagents(SUBAGENTS, "install", "--harness", "claude-code", "--project", self.project, expect=1)
         rows = {row["id"]: row["native_file"] for row in json.loads(refused.stdout)["roles"]}
-        self.assertEqual(rows, {"poteto-agent": "conflict", "comment-sicko": "conflict"})
+        self.assertEqual(rows, {"poteto-agent": "conflict", "comment-sicko": "conflict", "trail-reviewer": "missing"})
         self.assertEqual(mine.read_text(), "# my own agent\n")
         self.assertEqual(outside.read_text(), "untouched\n")
         self.assertTrue((agents / "comment-sicko.md").is_symlink())
@@ -622,7 +394,7 @@ class PersonaInstallerPromises(Sandbox):
             with self.subTest(harness=harness, scope=scope):
                 report = json.loads(self.subagents(SUBAGENTS, "install", "--harness", harness, scope, root, expect=0).stdout)
                 self.assertEqual({row["native_file"] for row in report["roles"]}, {"current"})
-                for persona in ("poteto-agent", "comment-sicko"):
+                for persona in ("poteto-agent", "comment-sicko", "trail-reviewer"):
                     written = root / directory / (persona + suffix)
                     self.assertTrue(written.is_file(), written)
                     declared = f'name = "{persona}"' if suffix == ".toml" else f"name: {persona}"
@@ -633,14 +405,14 @@ class PersonaInstallerPromises(Sandbox):
 
     def test_persona_briefing_to_generic_delegate(self):
         installed = copy_skills_only(self.tmp / "installed")
-        script = installed / "pstack-harness/scripts/subagents.py"
+        script = installed / "poteto-mode/scripts/subagents.py"
         brief = self.subagents(script, "brief", "poteto-agent", expect=0, cwd=self.tmp)
         self.assertEqual(brief.stderr, "")
         text = brief.stdout
         self.assertTrue(text.startswith("Pstack installed skill paths\n"))
         self.assertIn("Put the exact line `persona: poteto-agent` on its own line in your first reply.\n", text)
         body = (ROOT / "agents/poteto-agent.md").read_text().split("---\n", 2)[2]
-        self.assertTrue(text.endswith(body), "the brief ends with the complete persona body")
+        self.assertTrue(text.endswith(body.replace("](../skills/", f"]({installed}/")), "the brief ends with the complete persona body")
         listed = re.findall(r'^- ([a-z-]+): "([^"]+)"$', text, re.M)
         self.assertIn("poteto-mode", [name for name, _ in listed])
         for name, path in listed:
@@ -670,16 +442,14 @@ class PersonaInstallerPromises(Sandbox):
             return path, current
 
         native("install", 0)
-        persona, persona_bytes = age("poteto-agent", b"Read the `poteto-mode` skill")
+        persona, persona_bytes = age("poteto-agent", b"Use $poteto-mode")
         effort, effort_bytes = age("pstack-effort-high", b"Work the task")
-        stale = {row["id"]: row["native_file"] for row in native("check", 1) if row["native_file"] != "current"}
-        self.assertEqual(stale, {"poteto-agent": "outdated-generated", "pstack-effort-high": "outdated-generated"})
         refreshed = native("install", 0)
         self.assertEqual({row["id"] for row in refreshed if row["action"] == "installed"}, {"poteto-agent", "pstack-effort-high"})
         self.assertEqual({row["native_file"] for row in refreshed}, {"current"})
         self.assertEqual((persona.read_bytes(), effort.read_bytes()), (persona_bytes, effort_bytes))
         setup = (SKILLS / "setup-pstack/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Offer the reference's `install` for that CLI and scope when a row reports `outdated-generated`.", setup)
+        self.assertIn("Failure signal: a nonzero exit, or a role whose `native_file` is not `current`.", setup)
 
 
 @unittest.skipUnless(shutil.which("bun"), "merge-gate and watch-pr run on bun")

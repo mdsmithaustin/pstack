@@ -12,8 +12,7 @@
   "codex": 2400
  },
  "expect": {
-  "principle": "principle-model-the-domain",
-  "trigger": "poteto-mode/references/task-triggers.md"
+  "principle": "principle-model-the-domain"
  },
  "env": {
   "todo_tools": true

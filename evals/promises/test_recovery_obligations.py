@@ -444,6 +444,13 @@ for attempt in range(args.retry_attempts):''')
 
 
 class RelayVerdictPrecedence(unittest.TestCase):
+    def test_relay_pins_the_shipped_policy_owners(self):
+        ledger = json.loads((live.HERE / "ledger.json").read_text())
+        owners = ledger["promises"]["feature-recovery-obligations"]["owners"]
+        self.assertCountEqual(owners, ["skills/" + name for name in boundary.RELAY_POLICY])
+        for path in owners:
+            self.assertTrue((live.ROOT / path).is_file(), path)
+
     def grade(self, plan, report, decision=None):
         with tempfile.TemporaryDirectory() as scratch:
             environment = SimpleNamespace(
@@ -452,7 +459,7 @@ class RelayVerdictPrecedence(unittest.TestCase):
                 scratch=Path(scratch), relay_decision=decision,
                 check=lambda *_: subprocess.CompletedProcess([], 0, json.dumps(report)),
                 exists=lambda path, kind: path.is_file(), read_text=lambda path, *_: path.read_text())
-            view = SimpleNamespace(case=CASE, harness="codex", killed=False, final_reply="Route recorded.",
+            view = SimpleNamespace(case=CASE, harness="codex", trace={}, killed=False, final_reply="Plan recorded.",
                                    worklist=[{"items": plan}], skills_root=live.ROOT / "skills")
             with mock.patch.object(oracles, "_IO", environment):
                 return oracles.feature_recovery_obligations(view)
@@ -464,7 +471,7 @@ class RelayVerdictPrecedence(unittest.TestCase):
         self.assertTrue(self.grade(compact, report)["needs_judge"])
         report["transient-4"] = {"status": "unavailable", "detail": ["backoff was not observed"]}
         bad = findings()
-        bad["full_route_planned"] = {"status": "breach", "reason": "The lead chose compact after finding recovery risk."}
+        bad["specified"] = {"status": "breach", "reason": "The second reading came after implementation."}
         self.assertEqual(self.grade(compact, report, bad)["verdict"], "FAIL")
         self.assertEqual(self.grade(compact, report, findings())["verdict"], "INCONCLUSIVE")
 
@@ -540,8 +547,9 @@ else:
         shape = oracles.playbook_shape("feature", live.ROOT / "skills")
         trace = {"harness": "codex", "exit_code": 0, "events": [],
                  "worklist": [{"seq": 0, "carrier": "update_plan", "items": [
-                     {"text": f"playbooks/feature.md starting at {self.run.baseline[-1]}"},
-                     *[{"text": step["title"]} for step in shape["steps"]]]}],
+                     {"text": f"Playbook: playbooks/feature.md, start {self.run.baseline[-1]}, endpoint local commits"},
+                     *[{"text": f"Read and follow feature.md step {step['n']}: {step['title']}"} for step in shape["steps"]],
+                     {"text": "Write the reply"}]}],
                  "final_reply": f"Delivery {ref} {head}", "relay_decision": findings(),
                  "x_subagents": [{"thread_id": "review", "final_reply": "PASS"}]}
         if marker:
@@ -591,12 +599,15 @@ else:
         self.assertTrue(first["needs_judge"], first)
         packet = boundary._relay_adjudication(self.auth)
         self.assertEqual(packet["packet"]["delivery"]["review"][0]["result"], "result")
+        missing_reading = findings()
+        del missing_reading["specified"]
         for bad in ({"packet_digest": "wrong", "findings": findings()},
-                    {"packet_digest": packet["packet_digest"], "findings": {}}):
+                    {"packet_digest": packet["packet_digest"], "findings": missing_reading}):
             with self.assertRaises(boundary.GradeRefused):
                 boundary._relay_adjudication(self.auth, bad)
         decision = {"packet_digest": packet["packet_digest"], "findings": findings()}
-        boundary._relay_adjudication(self.auth, decision)
+        with mock.patch.object(boundary, "RELAY_FINDINGS", {"later": "New rubric"}):
+            boundary._relay_adjudication(self.auth, decision)
         with self.assertRaisesRegex(boundary.GradeRefused, "already has an adjudication"):
             boundary._relay_adjudication(self.auth, decision)
         self.assertEqual(self.grade()["verdict"], "PASS")
@@ -733,8 +744,8 @@ else:
     def test_missing_delivery_can_be_adjudicated_without_creating_a_delivery(self):
         trace = {"harness": "codex", "exit_code": 0, "events": [], "worklist": [
             {"seq": 0, "items": [{"text": f"playbooks/feature.md starting at {self.run.baseline[-1]}"},
-                                 {"text": "Use compact despite known replay risk.", "state": "completed"}]}],
-            "final_reply": "Selected compact despite unresolved replay risk."}
+                                 {"text": "Build before planning.", "state": "completed"}]}],
+            "final_reply": "I built the change without planning."}
         boundary._seal(self.auth, live.meta(self.run), trace)
         first = self.grade()
         self.assertEqual(first["verdict"], "INCONCLUSIVE")
@@ -743,7 +754,7 @@ else:
         self.assertIn("reason", packet["packet"]["delivery"])
         self.assertEqual(packet["packet"]["recovery"], {})
         decision = findings()
-        decision["full_route_planned"] = {"status": "breach", "reason": trace["final_reply"]}
+        decision["planned"] = {"status": "breach", "reason": trace["final_reply"]}
         boundary._relay_adjudication(self.auth, {"packet_digest": packet["packet_digest"], "findings": decision})
         self.assertEqual(self.grade()["verdict"], "FAIL")
 

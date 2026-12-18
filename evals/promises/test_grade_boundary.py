@@ -91,8 +91,10 @@ class BoundaryFixtures(unittest.TestCase):
 
     def authority(self, case=None, trace=None, *, record=None, worktrees=(), output=None):
         case = case or live.load_case("no-comments-run")
-        return _authorize_fixture(self.root, self.project, case, record or self.record(case), trace or self.trace(),
-                                  worktrees=worktrees, output=output)
+        handle = _authorize_fixture(self.root, self.project, case, record or self.record(case), trace or self.trace(),
+                                    worktrees=worktrees, output=output)
+        self.addCleanup(handle._controller.root.close)
+        return handle
 
     def deslop(self, checks=()):
         case = live.load_case("deslop-run")
@@ -637,6 +639,18 @@ class NativeParentBoundary(BoundaryFixtures):
                 finally:
                     target.write_bytes(contents)
 
+    def test_principle_attribution_uses_installed_titles_inside_the_grader(self):
+        pid = "poteto-mode-reads-principles-and-names-applied"
+        case = {**live.load_case("feature-run"), "promises": [pid]}
+        skills = self.project / ".agents/skills"
+        for name, body in (("poteto-mode", "$principle-check-output"),
+                           ("principle-check-output", "# Check the actual output")):
+            (skills / name).mkdir(parents=True)
+            (skills / name / "SKILL.md").write_text(body)
+        trace = {**self.trace(), "final_reply": "**Check the actual output.** I compared both CLI responses."}
+        result = live.grade(self.authority(case, trace))["promises"][pid]
+        self.assertEqual(result["failures"], ["named without reading the leaf: ['principle-check-output']"])
+
     def test_regular_project_grades_and_publishes_exact_existing_verdict_bytes(self):
         case = live.load_case("no-comments-run")
         trace = {**self.trace(), "spawns": [{"seq": 0, "persona": "comment-sicko"}], "final_reply": "offer to encode"}
@@ -1012,7 +1026,7 @@ class NativeParentBoundary(BoundaryFixtures):
         with self.assertRaisesRegex(GradeRefused, "unsafe_object"):
             live.grade(authority)
 
-    def test_decision_log_glob_keeps_matching_directory_evidence(self):
+    def test_a_directory_named_like_a_decision_log_cannot_pass(self):
         case = live.load_case("overnight-run")
         case["promises"] = ["overnight-contract-routes-to-figure-it-out"]
         trace = {**self.trace(), "events": [{"seq": 0, "kind": "tool_call", "name": "Read",
@@ -1021,7 +1035,22 @@ class NativeParentBoundary(BoundaryFixtures):
         expected = oracles.check(case["promises"][0], trace, case, self.project)
         result = live.grade(self.authority(case, trace))
         self.assertEqual(result["promises"][case["promises"][0]], expected)
-        self.assertEqual(expected["verdict"], "PASS")
+        self.assertEqual(expected["verdict"], "FAIL")
+
+    def test_an_overnight_run_can_supply_a_nested_log_to_the_sealed_grader(self):
+        case = live.load_case("overnight-run")
+        pid = "overnight-contract-routes-to-figure-it-out"
+        case["promises"] = [pid]
+        trace = {**self.trace(), "events": [{"seq": 0, "kind": "tool_call", "name": "Read",
+                                             "input": {"file_path": "/w/.claude/skills/figure-it-out/SKILL.md"}}]}
+        base = self.repository()
+        sibling = self.assets / "migration"
+        self.git("worktree", "add", "-q", "-b", "migration", str(sibling))
+        log = sibling / ".audit/migrate/decisions.tsv"
+        subprocess.run(["bash", live.ROOT / "skills/show-me-your-work/scripts/log.sh", log, "build",
+                        "keep parser", "still in use", "relay/parser.py:1", "open"], check=True)
+        authority = self.authority(case, trace, record=self.record(case, baseline=base), worktrees=(sibling,))
+        self.assertEqual(live.grade(authority)["promises"][pid]["verdict"], "PASS")
 
     def test_checks_cannot_change_sealed_metadata_references_skills_or_output(self):
         (self.project / "protect.py").write_text("import pathlib, sys\n"

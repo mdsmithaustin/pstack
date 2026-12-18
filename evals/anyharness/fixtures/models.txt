@@ -1,0 +1,12 @@
+## claude-code
+default: inherit-parent
+review: opus
+## codex
+build: gpt-6.2-sol@high
+## fx
+build: studio/atlas/fast
+review: atlas@high
+proof: archive/raven@medium
+## pi
+default: inherit-parent
+## shell

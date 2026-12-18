@@ -2,10 +2,7 @@
  "promises": [
   "lead-prints-plan-before-edits",
   "plan-step-loads-arrive-with-step",
-  "worklist-follows-plan-and-is-kept",
-  "default-endpoint-local-branch-without-remote",
-  "worklist-opens-with-playbook-steps",
-  "worklist-in-native-task-tool"
+  "worklist-follows-plan-and-is-kept"
  ],
  "fixture": "tally",
  "entry": "poteto-mode",
@@ -25,8 +22,9 @@
    "spec-probes"
   ]
  },
- "note": "Same turn and fixture as feature-run, kept as its own case so that case's inputs do not change. The fixture has no remote, so the default endpoint is a local branch. The turn names no route, so the lead's recorded facts pick it. The four plan oracles read the route from the plan script's recorded output.",
+ "note": "Historical plan.py and route receipts only. Current branch delivery and worklist checks run in feature-run.",
  "env": {
   "todo_tools": true
- }
+ },
+ "skills_at": "cf54b92ce12bf16e11d82ca04cbdf1ecf75e3e7e"
 }

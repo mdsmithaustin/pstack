@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +23,24 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export function acceptedUrl(url, host) {
   const m = new RegExp(`^https://([^/]+)/user-attachments/assets/${UUID}$`).exec(url);
   return m !== null && m[1].toLowerCase() === host.toLowerCase();
+}
+
+function fetchAttachment(url, host) {
+  if (!acceptedUrl(url, host)) throw new Error(`expected a ${host} attachment URL`);
+  const version = spawnSync('curl', ['-q', '--version'], { encoding: 'utf8' });
+  const match = version.stdout?.match(/\blibcurl\/(\d+)\.(\d+)/);
+  if (!match || +match[1] < 7 || (+match[1] === 7 && +match[2] < 83)) {
+    throw new Error('attachment redirects require libcurl 7.83.0 or later');
+  }
+  const auth = spawnSync('gh', ['auth', 'token', '--hostname', host], { encoding: 'utf8' });
+  const token = auth.stdout?.trim();
+  if (auth.status !== 0 || !token || /\s/.test(token)) throw new Error(`could not read a token for ${host}`);
+  const result = spawnSync('curl', [
+    '-q', '--proto', '=https', '-s', '-o', '/dev/null', '-w', '%{http_code} %{content_type}',
+    '-L', '-H', '@-', url,
+  ], { input: `Authorization: Bearer ${token}\n`, encoding: 'utf8' });
+  if (result.status !== 0) throw new Error(`attachment fetch failed (curl exit ${result.status})`);
+  return result.stdout;
 }
 
 export function imageUrls(text, host) {
@@ -72,12 +91,14 @@ function main(argv) {
     else args.push(rest[i]);
   }
   const fail = message => { console.error(message); process.exit(1); };
-  if (opts.host === undefined) fail('usage: attachment.mjs <url|reuse|stamp|check> --host <host> ...');
+  if (opts.host === undefined) fail('usage: attachment.mjs <url|reuse|stamp|check|fetch> --host <host> ...');
   try {
     if (command === 'url') {
       const url = pastedUrl(readText(args[0]), opts.host);
       if (url === undefined) fail(`no https://${opts.host}/user-attachments/assets/<uuid> URL found`);
       console.log(url);
+    } else if (command === 'fetch') {
+      console.log(fetchAttachment(args[0], opts.host));
     } else if (command === 'reuse') {
       const record = readRecord(readText(args[1]));
       if (record === undefined || record.sha256 !== sha256(readFileSync(args[0])) || !acceptedUrl(record.url, opts.host)) fail('no reusable attachment');

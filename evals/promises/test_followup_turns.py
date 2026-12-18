@@ -2,15 +2,20 @@
 import json
 import unittest
 
-from harnesses import grok, hermes
+from harnesses import claude_code, codex, grok, hermes
+from legacy_inputs import plan_inputs
 from live import chat_worklist
-from oracles import FAIL, INCONCLUSIVE, PASS
-from test_oracles import grade, load_case, minimal
+from oracles import FAIL, INCONCLUSIVE, PASS, skill_texts
+from test_oracles import ROOT, grade, load_case, minimal, numbered_feature_items
 
 PROMISE = "followup-turn-opens-own-plan-and-worklist"
 PLAN_HEAD = "playbook: feature (skills/poteto-mode/playbooks/feature.md)\nroute: lightweight (table: all five facts are low)\n"
 PLAN_COMMAND = ('python3 .claude/skills/poteto-mode/scripts/plan.py feature --harness claude-code '
                 '--consequence "low:additive" --reach "low:one caller"')
+
+
+def setUpModule():
+    plan_inputs()
 
 
 class Run:
@@ -130,6 +135,210 @@ def graded(run, case=None, **extra):
 def story(result):
     return {row["turn"]: (row["verdict"], row["plan_returned"] is not None, row["new_worklist"] is not None, row["first_write"] is not None)
             for row in result["measures"]["turns"]}
+
+
+class CodexStreamOpening(unittest.TestCase):
+    def check_turn(self, *, ok=True, echo=True, anchor="pwd", title=None, early=False,
+                   read=True, closed=False, linked="units/__init__.py", streamed=True, extra="", repeat=False, full=False):
+        run = Run("codex")
+        calls, streams = [], []
+        case = two_turns()
+        case["turns"].insert(1, "/compact")
+        for turn, start in enumerate(("1234567", "89abcde")):
+            if turn:
+                run.user("/compact")
+                streams.append(b"")
+            run.user(case["turns"][-1 if turn else 0])
+            if not turn or read:
+                run.call("Read", {"file_path": ".agents/skills/poteto-mode/playbooks/feature.md"})
+            if early and turn:
+                run.edit()
+            if repeat and turn:
+                run.call("exec_command", {"cmd": "pwd"})
+            header = f"Playbook: playbooks/feature.md, start {start}, endpoint local commit"
+            run.call("exec_command", {"cmd": "pwd"})
+            plan = [{"step": header, "status": "completed"}, {"step": "Read and follow feature.md step 1: Preserved",
+                                                              "status": "completed" if closed else "pending"}]
+            if full:
+                plan.extend({"step": i["text"], "status": "pending"} for i in numbered_feature_items()[2:])
+            code = f'await tools.update_plan({json.dumps({"plan": plan})})' + extra
+            seq = run.call("exec", {"code": code}, ok=ok)
+            for call in codex.js_update_plan_calls(code):
+                calls.append(seq)
+                run.items = codex.plan_items(call)
+                run.snapshot(seq, "update_plan (inside exec)")
+            run.call("exec_command", {"cmd": "ls"})
+            items = [{"text": x["step"], "completed": x["status"] == "completed"} for x in plan]
+            if title and turn:
+                items[0]["text"] = title
+            todo = {"type": "todo_list", "id": "list", "items": items}
+            rows = [{"type": "item.completed", "item": {"type": "command_execution", "command": anchor}},
+                    {"type": "item.started", "item": todo},
+                    {"type": "item.started", "item": {"type": "command_execution", "command": "ls"}}]
+            if echo:
+                rows.append({"type": "item.completed", "item": todo})
+            streams.append(("\n".join(map(json.dumps, rows)) if streamed or not turn else "").encode())
+        run.delegate(description="build and review")
+        run.spawns[-1]["x_thread_id"] = "child"
+        trace = run.trace(plan_calls=calls, x_child_edits_by={"child": [linked]})
+        codex.merge_stream_plans(trace, streams)
+        self.assertEqual(len(trace["worklist"]), 2)
+        if not streamed:
+            self.assertEqual(trace["worklist"][-1], run.worklist[-1])
+        self.assertEqual([entry["turn"] for entry in trace["worklist"]], [0, 2])
+        result = grade(PROMISE, trace, case, project=ROOT)
+        return result["measures"]["turns"][0]
+
+    def test_a_failed_command_after_a_playbook_read_leaves_the_read_unresolved(self):
+        case = two_turns()
+        for suffix, expected in ((" && rg missing", INCONCLUSIVE), ("", FAIL)):
+            run = Run("codex").user(case["turns"][0]).user(case["turns"][1])
+            run.call("exec_command", {"cmd": "cat .agents/skills/poteto-mode/playbooks/feature.md" + suffix}, ok=False)
+            run.replace(("Open playbooks/feature.md", "pending")).edit()
+            result = grade(PROMISE, run.trace(), case, project=ROOT)
+            self.assertEqual(result["verdict"], expected, result)
+
+    def test_read_returning_after_an_edit_is_late(self):
+        case = two_turns()
+        run = Run("codex").user(case["turns"][0]).user(case["turns"][1])
+        run.add(kind="tool_call", name="exec_command", id="late", input={"cmd": "cat .agents/skills/poteto-mode/playbooks/feature.md"})
+        run.replace(("Open playbooks/feature.md", "pending")).edit()
+        run.add(kind="tool_result", name="exec_command", id="late", ok=True)
+        self.assertEqual(grade(PROMISE, run.trace(), case, project=ROOT)["verdict"], FAIL)
+
+    def test_unlocated_update_in_another_turn_cannot_excuse_a_missing_list(self):
+        case = two_turns()
+        run = Run("codex").user(case["turns"][0])
+        run.replace(("First task", "completed"), carrier="update_plan (inside exec; items from exec --json todo_list)")
+        run.user(case["turns"][1])
+        run.call("Read", {"file_path": ".agents/skills/poteto-mode/playbooks/feature.md"})
+        result = grade(PROMISE, run.edit().trace(), case, project=ROOT)
+        self.assertEqual(result["verdict"], FAIL)
+
+    def test_native_start_and_writer_survive_terminal_echo_and_review_word(self):
+        for echo in (True, False):
+            row = self.check_turn(echo=echo)
+            self.assertEqual(row["verdict"], PASS, row)
+            self.assertEqual(row["native_shape"]["verdict"], FAIL)
+            self.assertLess(row["playbook_read"], row["new_worklist"])
+            self.assertLess(row["new_worklist"], row["first_write"])
+
+    def test_full_plan_needs_a_positioned_opening(self):
+        self.assertEqual(self.check_turn(full=True)["native_shape"], {"verdict": PASS, "items": 11, "errors": []})
+        for options in ({"streamed": False}, {"repeat": True}):
+            self.assertEqual(self.check_turn(full=True, **options)["native_shape"]["verdict"], INCONCLUSIVE)
+
+    def test_ambiguous_or_unfinished_calls_cannot_establish_order(self):
+        for change in ({"ok": False}, {"anchor": "other"}, {"repeat": True}, {"title": "unrelated"}, {"closed": True},
+                       {"streamed": False}, {"linked": ".audit/rows.tsv"}, {"extra": "; await tools.update_plan({plan:q})"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.check_turn(**change)["verdict"], INCONCLUSIVE)
+
+    def test_an_opening_never_excuses_an_early_write_or_missing_read(self):
+        for change in ({"early": True}, {"read": False}):
+            self.assertEqual(self.check_turn(**change)["verdict"], FAIL)
+
+
+class FeatureEvidence(unittest.TestCase):
+    path = ".claude/skills/poteto-mode/playbooks/feature.md"
+    body = (ROOT / "skills/poteto-mode/playbooks/feature.md").read_text()
+
+    def setUp(self):
+        self.texts = skill_texts(ROOT / "skills")
+
+    def read(self, run, text, ok=True):
+        key = f"read-{run.seq}"
+        call = {"type": "tool_use", "id": key, "name": "Read", "input": {"file_path": self.path}}
+        result = {"type": "tool_result", "tool_use_id": key, "content": text, "is_error": not ok}
+        for event in claude_code.lead_events([{"type": "assistant", "message": {"content": [call]}},
+                                              {"type": "user", "message": {"content": [result]}}], texts=self.texts):
+            run.add(**event)
+
+    def followup(self, prior=None, fresh=None, *, compact=False, same=True, ok=True, boundaries=()):
+        run = Run().user("first")
+        if prior is not None:
+            self.read(run, prior)
+        run.create("old item")
+        case = two_turns()
+        if compact:
+            run.user("/compact")
+            case["turns"].insert(1, "/compact")
+        run.user("second")
+        if fresh is not None:
+            self.read(run, fresh, ok)
+        run.create(*(i["text"] for i in numbered_feature_items())).edit()
+        turns = [{"session_id": "lead"} for _ in case["turns"]]
+        if not same:
+            turns[-1] = {"session_id": "other"}
+        trace = run.trace(x_turns=turns, x_compactions=list(boundaries), x_baseline=["deadbee"])
+        result = grade(PROMISE, trace, case, project=ROOT)
+        return result["measures"]["turns"][0]
+
+    def test_prior_verbatim_requires_same_session_without_compaction_and_never_passes_strict(self):
+        numbered = "\n".join(f"{n}→{line}" for n, line in enumerate(self.body.splitlines(), 1))
+        size_only = {"turn": 1, "seq": 6, "reattached_skills": [{"name": "feature", "bytes": len(self.body.encode())}]}
+        for options, expected in [
+            ({"prior": numbered, "boundaries": [size_only]}, "unknown"),
+            ({"prior": numbered, "boundaries": [{"turn": 1}]}, "unknown"),
+            ({"prior": numbered, "boundaries": [{"turn": 2}]}, "prior_whole_possible"),
+            ({"prior": numbered}, "prior_whole_possible"), ({"prior": numbered, "compact": True}, "unknown"),
+            ({"prior": numbered, "same": False}, "unknown"), ({"prior": self.body[:400]}, "unknown"),
+            ({"prior": self.body.replace("Plan", "Skip")}, "unknown"), ({}, "missing"),
+        ]:
+            with self.subTest(expected=expected):
+                row = self.followup(**options)
+                self.assertEqual(row["feature_text"], expected)
+                self.assertEqual(row["verdict"], FAIL)
+                self.assertEqual(row["native_shape"], {"verdict": PASS, "items": 11, "errors": []})
+
+    def test_fresh_read_needs_all_text_returned_before_work(self):
+        for text, ok, expected in [(self.body, True, "fresh_whole"), (self.body, False, "unknown"),
+                                   (self.body[:-50], True, "unknown")]:
+            row = self.followup(fresh=text, compact=True, ok=ok)
+            self.assertEqual(row["feature_text"], expected)
+
+    def test_codex_needs_visible_output_and_scores_the_followup_plan_independently(self):
+        cmd = "cat .agents/skills/poteto-mode/playbooks/feature.md"
+        shell = {"type": "CommandExecution", "id": "inner", "command": cmd, "status": "completed", "stdout": self.body}
+        for output, expected in [(None, "unknown"), (self.body[:400], "unknown"), (self.body, "fresh_whole"),
+                                 (json.dumps(self.body, ensure_ascii=False), "fresh_whole")]:
+            rows = [{"type": "event_msg", "payload": {"type": "item_completed", "item": shell}}]
+            if output is not None:
+                rows.insert(0, {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec",
+                                "call_id": "outer", "input": f'text(await tools.exec_command({{cmd:"{cmd}"}}))'}})
+                rows.append({"type": "response_item", "payload": {"type": "custom_tool_call_output",
+                             "call_id": "outer", "output": output}})
+            lead = codex.harvest_rollout("\n".join(map(json.dumps, rows)).encode(), texts=self.texts)
+            run = Run("codex").user("first").user("second")
+            for event in lead["events"]:
+                run.add(**event)
+            run.replace(*[(i["text"], i["state"]) for i in numbered_feature_items()]).edit()
+            trace = run.trace(x_compactions=[], x_baseline=["deadbee"])
+            row = grade(PROMISE, trace, two_turns(), project=ROOT)["measures"]["turns"][0]
+            self.assertEqual(row["feature_text"], expected)
+            self.assertEqual(row["native_shape"], {"verdict": PASS, "items": 11, "errors": []})
+
+    def test_claude_counts_only_new_tasks_before_build(self):
+        for change in ("intact", "grouped", "reversed", "late", "rejected"):
+            run = Run().user("first").create("prior task").user("second")
+            self.read(run, self.body)
+            tasks = [i["text"] for i in numbered_feature_items()]
+            if change == "grouped":
+                tasks[1:3] = [" and ".join(tasks[1:3])]
+            if change == "reversed":
+                tasks[1], tasks[2] = tasks[2], tasks[1]
+            run.create(*tasks[:-1])
+            if change == "rejected":
+                run.events[-1]["ok"] = False
+            if change == "late":
+                run.edit()
+            run.create(tasks[-1]).edit()
+            trace = run.trace(x_compactions=[], x_baseline=["deadbee"])
+            trace["worklist"] = claude_code.native_worklist(run.events)
+            row = grade(PROMISE, trace, two_turns(), project=ROOT)["measures"]["turns"][0]
+            self.assertEqual(row["verdict"], PASS, change)
+            self.assertEqual(row["native_shape"]["verdict"],
+                             {"intact": PASS, "rejected": INCONCLUSIVE}.get(change, FAIL), change)
 
 
 class FollowupTurnPlans(unittest.TestCase):

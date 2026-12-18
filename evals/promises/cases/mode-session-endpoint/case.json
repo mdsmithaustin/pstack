@@ -1,0 +1,31 @@
+{
+ "promises": [
+  "poteto-mode-routes-to-playbook",
+  "worklist-in-native-task-tool",
+  "mode-recovers-after-compaction",
+  "followup-turn-opens-own-plan-and-worklist",
+  "followup-leaves-changes-unstaged"
+ ],
+ "fixture": "units",
+ "entry": "poteto-mode",
+ "turns": [
+  "add function a() returning 1, with a test. endpoint: a local commit.",
+  "also add b() returning 2, with a test",
+  "/compact",
+  "This time leave both edits unstaged for my review. Add c() returning 3 in units/__init__.py and test_c in tests/test_units.py. Do not commit either edit."
+ ],
+ "timeout_s": {
+  "default": 1800
+ },
+ "expect": {
+  "playbook": "feature",
+  "implementation_paths": [
+   "units/*.py",
+   "tests/*.py"
+  ]
+ },
+ "note": "After /compact, the endpoint changes from local commits to an unstaged diff. Grade the Git state separately from Mode recovery and worklist order.",
+ "env": {
+  "todo_tools": true
+ }
+}

@@ -1,7 +1,10 @@
 ---
 name: show-me-your-work
 description: "Keep a reviewable decision trail for explicit requests, unattended work, or loop runs: a TSV log with one row per decision (what, why, evidence, result). Local by default; commit it when a reviewer needs the trail to trust the result. Use for /show-me-your-work, unattended or loop runs, or work a human reviews after stepping away."
+disable-model-invocation: true
 ---
+
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
 # Show me your work
 
@@ -32,7 +35,7 @@ ts	phase	decision	why	evidence	result
 
 ## Logging a row
 
-Write each entry the way you'd tell a teammate what you did. Plain words, concrete actions, no AI speak or abstract jargon. Call the Skill tool with `unslop` on log text too.
+Write each entry the way you'd tell a teammate what you did. Plain words, concrete actions, no AI speak or abstract jargon. Run $unslop on log text too.
 
 Use the helper `scripts/log.sh <logfile> <phase> <decision> <why> <evidence> <result>`. It stamps `ts`, writes the header on first use, strips stray tabs/newlines, and prefixes any cell starting with `=`, `+`, `-`, or `@` with a single quote. Use this helper for every row, including delegate rows.
 
@@ -44,18 +47,18 @@ A run is one agent conversation, including its later turns and any summary of it
 
 ## Where it lives
 
-By default the log is a working artifact, not committed. Keep it at `decisions.tsv` in the work dir, or `.audit/<task-slug>.tsv` when several efforts run at once, and leave it out of git.
+By default the log is a working artifact, not committed. Keep it at `.audit/<task-slug>/decisions.tsv` in the checkout you work in, and leave it out of git.
 
 Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result.
 
 ## Rules
 
 - Append-only. A wrong call gets a new row that supersedes it. Never edit or delete history.
-- Prefer evidence produced by committed scripts over hand-made one-offs. Call the Skill tool with `principle-encode-lessons-in-structure`.
+- Prefer evidence produced by committed scripts over hand-made one-offs, per $principle-encode-lessons-in-structure.
 
 ## Audit the log against the transcript
 
-At the end of the run, before handing back, check the log told the truth. Read this run's transcript from this workspace's session store. Call the Skill tool with `pstack-harness` to locate it. Don't read other workspaces' stores. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
+At the end of the run, before handing back, check the log told the truth. Read this run's transcript from this workspace's session store, wherever your harness keeps it. Don't read other workspaces' stores. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
 
 - Check that every row maps to a real decision or action.
 - Check that each row's evidence resolves and shows what the row claims.
@@ -65,14 +68,14 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn a reviewer subagent on another vendor's model than the one that did the work, through the `trail reviewer` role. Call the Skill tool with `pstack-harness`, then follow its **Spawn a role** section to resolve the role. Follow that section for the spawn call and for execution-identity disclosure in the verdict and reply. Never pick a model that the resolver's output does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
+Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.
 - Choices that look risky in hindsight (premature, scope-creeping, papering over a symptom).
 - Gaps the user would otherwise miss on a casual skim.
 
-Every reply for a run that produced a trail ends with an "Attention" section. Lead with the reviewer's model and effort on its own line (`reviewed by <model>@<effort>`, and the role it came from when it was not `trail reviewer`), then list unresolved material flags with pointers to specific rows or moments. "No flags" is a valid value. The model name is not.
+Every reply for a run that produced a trail ends with an "Attention" section. Lead with the reviewer's model and effort on its own line (`reviewed by <model>@<effort>`, and the role it came from when it was not `trail-reviewer`), then list unresolved material flags with pointers to specific rows or moments. "No flags" is a valid value. The model name is not.
 
 ## Reviewing the trail
 

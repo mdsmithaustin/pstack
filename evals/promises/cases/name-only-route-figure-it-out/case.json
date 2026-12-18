@@ -1,5 +1,6 @@
 {
  "promises": [
+  "step-away-routes-to-figure-it-out",
   "routed-skill-loads-when-named"
  ],
  "fixture": "relay",

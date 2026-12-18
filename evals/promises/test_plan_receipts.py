@@ -1,4 +1,4 @@
-"""Plan receipts: what plan.py leaves for the grader, and how the grader finds it in the lead's tool results."""
+"""Receipt matching and adapter coverage for historical plan traces."""
 import hashlib
 import json
 import os
@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +17,7 @@ from unittest import mock
 import live
 import oracles
 import plan_receipts
+from legacy_inputs import plan_inputs
 from harnesses import claude_code, codex, grok, hermes
 from oracles import FAIL, INCONCLUSIVE, PASS
 from test_adapter_verdicts import CWD, SKILLS, ClaudeSession, grade, hermes_terminal_trace
@@ -25,9 +25,13 @@ from test_hermes import HermesDatabase, tool_call
 from test_oracles import load_case, minimal, shell
 from test_hermes_evidence import _OwnerFixture
 
-ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "skills" / "poteto-mode" / "scripts" / "plan.py"
-MANIFEST = json.loads((PLAN.parents[1] / "routes.json").read_text(encoding="utf-8"))
+
+def setUpModule():
+    global PLAN, PLAN_COMMAND
+    PLAN = plan_inputs() / "poteto-mode/scripts/plan.py"
+    PLAN_COMMAND = f"python3 {PLAN} feature --harness claude-code"
+
+
 ENV = plan_receipts.ENV
 EVIDENCE = {"consequence": "text path untouched, read __main__.py", "reach": "one entry point, found by grep",
             "uncertainty": "the request states the flag and output", "complexity": "git log shows one commit on the file",
@@ -53,34 +57,12 @@ def first_step(playbook):
     return next((m.group(1) for m in re.finditer(r"^(\d+)\. ", text, re.M)), None)
 
 
-def printing_calls(project):
-    """One argv per kind of call that prints a plan or a step: every playbook and route, --json, pending, and --step."""
-    calls = []
-    for playbook, entry in sorted(MANIFEST["playbooks"].items()):
-        base, step = [playbook, "--project", str(project)], first_step(playbook)
-        if entry.get("tiered"):
-            for route in MANIFEST["routes"]:
-                calls += [[*base, "--harness", "claude-code", *facts(route)], [*base, "--json", *facts(route)],
-                          [playbook, "--step", step, "--route", route, "--harness", "codex"]]
-            calls += [[*base, "--harness", "hermes"], [*base, "--json"]]
-        else:
-            calls += [[*base, "--harness", "claude-code"], [*base, "--json"], *([[playbook, "--step", step]] if step else [])]
-    return calls
-
-
-USAGE_ERRORS = [["feature", "--consequence", "high"], ["feature", "--consequence", "low:x", "--consequence", "low:y"],
-                ["feature", "--route", "standard"], ["feature", "--step", "1", "--json"], ["no-such-playbook"],
-                ["feature", "--step", "1"], ["feature", "--step", "99", "--route", "standard"], ["feature", "--bogus"],
-                ["feature", *facts("standard"), "--raise-to", "lightweight", "--reason", "smaller"],
-                ["babysit", "--reach", "low:one caller found by grep"], []]
-
-
 def receipts_in(directory):
     return sorted(path for path in Path(directory).iterdir() if not path.name.startswith("."))
 
 
 def install_skills(skills, legacy=False):
-    """A skills tree as live.py installs it, linked to this checkout except for a copied plan.py. A legacy tree stands in
+    """A skills tree as live.py installs it, linked to the pre-port tree except for a copied plan.py. A legacy tree stands in
     for a --skills-at commit from before receipts: its plan.py never names the receipt variable, so it writes none."""
     skills.mkdir(parents=True)
     for source, target, own in ((PLAN.parents[2], skills, "poteto-mode"), (PLAN.parents[1], skills / "poteto-mode", "scripts"),
@@ -133,81 +115,6 @@ def prepare_grok(root, legacy=False):
             mock.patch.object(grok.subprocess, "run", side_effect=fake):
         grok.prepare(run)
     return run
-
-
-class PlanScriptLeavesReceipts(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.tmp = Path(temp.name).resolve()
-        self.project = self.tmp / "project"
-        self.project.mkdir()
-        self.receipts = self.tmp / "plan-receipts"
-        self.receipts.mkdir()
-
-    def test_the_variable_never_changes_what_a_call_prints_or_its_status(self):
-        for args in [*printing_calls(self.project), ["feature", "--help"], *USAGE_ERRORS]:
-            with self.subTest(args=args):
-                unset, receipted = run_plan(args), run_plan(args, self.receipts)
-                self.assertEqual((receipted.stdout, receipted.stderr, receipted.returncode),
-                                 (unset.stdout, unset.stderr, unset.returncode))
-
-    def test_each_printing_call_leaves_one_receipt_of_what_it_printed(self):
-        for args in printing_calls(self.project):
-            with self.subTest(args=args):
-                before = set(receipts_in(self.receipts))
-                done = run_plan(args, self.receipts)
-                self.assertIn(done.returncode, (0, 3), done.stderr)
-                [path] = set(receipts_in(self.receipts)) - before
-                receipt = json.loads(path.read_text(encoding="utf-8"))
-                step = int(args[args.index("--step") + 1]) if "--step" in args else None
-                plan = None if step else json.loads(run_plan([*args, "--json"] if "--json" not in args else args).stdout)
-                self.assertEqual(receipt, {
-                    "schema": 1, "id": path.stem, "wall_ns": receipt["wall_ns"], "pid": receipt["pid"],
-                    "kind": "step" if step else "plan", "playbook": args[0], "step": step,
-                    "route": args[args.index("--route") + 1] if "--route" in args else plan["route"] if plan else None,
-                    "json": "--json" in args, "exit": done.returncode, "stdout": done.stdout.removesuffix("\n"),
-                    "stdout_sha256": hashlib.sha256(done.stdout.removesuffix("\n").encode()).hexdigest()})
-                self.assertRegex(path.name, rf"^{receipt['wall_ns']:020d}-{receipt['pid']}-[0-9a-f]{{8}}\.json$")
-
-    def test_help_and_usage_errors_leave_no_receipt(self):
-        for args in [["feature", "--help"], ["-h"], *USAGE_ERRORS]:
-            with self.subTest(args=args):
-                self.assertFalse(run_plan(args, self.receipts).stdout.startswith(("playbook: ", "{")))
-                self.assertEqual(receipts_in(self.receipts), [])
-        self.assertEqual(list(self.receipts.iterdir()), [])
-
-    def test_an_unset_empty_or_missing_directory_writes_nothing_and_says_nothing(self):
-        args = ["feature", "--harness", "claude-code", "--project", str(self.project), *facts("standard")]
-        expected = run_plan(args)
-        for value in ("", str(self.tmp / "absent")):
-            with self.subTest(value=value):
-                done = run_plan(args, value)
-                self.assertEqual((done.stdout, done.stderr, done.returncode), (expected.stdout, expected.stderr, expected.returncode))
-        self.assertFalse((self.tmp / "absent").exists())
-        self.assertEqual(receipts_in(self.receipts), [])
-
-    def test_fifty_parallel_calls_leave_fifty_valid_receipts(self):
-        args = ["feature", "--harness", "claude-code", "--project", str(self.project), *facts("lightweight")]
-        with ThreadPoolExecutor(max_workers=50) as pool:
-            done = list(pool.map(lambda _: run_plan(args, self.receipts), range(50)))
-        self.assertEqual({d.returncode for d in done}, {0})
-        found = [json.loads(path.read_text(encoding="utf-8")) for path in receipts_in(self.receipts)]
-        self.assertEqual(len(found), 50)
-        self.assertEqual(len({r["id"] for r in found}), 50)
-        self.assertEqual({r["stdout"] + "\n" for r in found}, {d.stdout for d in done})
-        self.assertEqual(sorted(path.name for path in self.receipts.iterdir() if path.name.startswith(".")), [])
-
-    @unittest.skipIf(os.geteuid() == 0, "root writes through directory permissions")
-    def test_an_unwritable_directory_gives_one_notice_and_the_same_output_and_status(self):
-        args = ["feature", "--harness", "claude-code", "--project", str(self.project)]
-        expected = run_plan(args)
-        self.receipts.chmod(0o500)
-        self.addCleanup(self.receipts.chmod, 0o700)
-        done = run_plan(args, self.receipts)
-        self.assertEqual((done.stdout, done.returncode), (expected.stdout, expected.returncode))
-        self.assertEqual(done.stderr, expected.stderr + "plan.py: receipt not written: Permission denied\n")
-        self.assertEqual(list(self.receipts.iterdir()), [])
 
 
 def plan_args(project, playbook="feature", route="standard"):
@@ -371,9 +278,6 @@ class Collecting(Receipted):
         self.assertNotIn("lines", kept)
         self.assertEqual((kept["kind"], kept["route"]), ("plan", "standard"))
 
-
-
-PLAN_COMMAND = f"python3 {PLAN} feature --harness claude-code"
 
 
 class AdaptersCarryReceipts(Receipted):

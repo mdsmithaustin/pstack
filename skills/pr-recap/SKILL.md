@@ -3,6 +3,8 @@ name: pr-recap
 description: Write or refresh a visual recap of a GitHub pull request for its reviewers, posted as one PR comment between pstack-recap markers. The recap opens with two sentences on why the change exists and what it changes, then one hand-drawn sketch of the changed mechanism, attached as an image, then one line on what the PR does not prove. Risk, SHAs, reading order, and file areas sit in a collapsed block below. Use after you open a PR or push to one when the user or the repository's contributor instructions ask for PR recaps, or when asked to "recap this PR", "visual recap", "PR recap", "diagram this PR", or "summarize this PR for reviewers". Skip trivial PRs.
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # PR recap
 
 Write one recap of a pull request for the people who review it. A reviewer should understand from the first screen why the change exists, what it changes, and how. The recap points into the diff. It does not replace reading the diff.
@@ -49,13 +51,17 @@ Everything else goes in one collapsed `<details>` block after them: the risk lin
 
 Never copy a secret, token, or credential-looking value from the diff. Write `<redacted>` in its place.
 
-Call the Skill tool with `technical-writing` on the recap's sentences. Then call the Skill tool with `unslop`.
+Apply $technical-writing to the recap's sentences. Then run $unslop.
 
 ## Draw the sketch
 
 Use one writable work folder outside the skill for `scene.json`, `sketch.png`, `story.txt`, and `recap.md`. Run the render, reader, and posting commands from that folder. Replace `<skill>` with the absolute path to this skill's directory.
 
-Follow [the sketch](references/sketch.md). In short: pick one drawing from its catalog, write `scene.json` in the work folder, render it with `bun "<skill>/scripts/sketch/sketch.mjs" scene.json sketch.png`, fix every problem it reports, then look at the PNG yourself before you use it.
+Follow [the sketch](references/sketch.md). In short: pick one drawing from its catalog, write `scene.json` in the work folder, render it with the command below, fix every problem it reports, then look at the PNG yourself before you use it.
+
+```sh
+bun "<skill>/scripts/sketch/sketch.mjs" scene.json sketch.png
+```
 
 When your runtime has no Bun or only an older one, render through the `npx --allow-scripts=bun bun@1.4.0` route in [the sketch](references/sketch.md#setup). Skip the sketch when that route fails too, or when your runtime cannot show you an image. Post the story, the "Not covered" line, and the details block, and say in your reply that the sketch was skipped and why. Do not substitute a Mermaid diagram or a table.
 
@@ -132,8 +138,8 @@ me=$(gh api --hostname <host> user --jq .login)
 gh api --hostname <host> --paginate "repos/<owner>/<repo>/issues/<n>/comments" \
 	--jq ".[] | select(.user.login == \"$me\" and (.body | startswith(\"<!-- pstack-recap:start -->\"))) | .id" | grep -c .
 gh api --hostname <host> "repos/<owner>/<repo>/issues/comments/<keep>" --jq .body > saved.md
-bun "<skill>/scripts/attachment.mjs" check --host <host> --head <head SHA, 8 characters> saved.md
-curl -s -o /dev/null -w '%{http_code} %{content_type}' -L -H "Authorization: Bearer $(gh auth token --hostname <host>)" "<url that check printed>"
+url=$(bun "<skill>/scripts/attachment.mjs" check --host <host> --head <head SHA, 8 characters> saved.md) &&
+bun "<skill>/scripts/attachment.mjs" fetch --host <host> "$url"
 ```
 
 `check` confirms the start marker, the end marker, the head SHA, and an image on this host in either form. When a record is present, it checks that the recorded URL is an image URL in the body. It does not require a record or verify its hash. Read its error to identify which check failed. The count must print `1`. Any other number means step 4 failed, so run it again. The fetch must print `200 image/png`. A 404 means the asset is unavailable to this request. When a reused URL fails the fetch, treat the record as dead and upload again from step 3. A signed-out fetch can fail on a working upload, so it proves nothing. Without a sketch, run `check` with `--no-image`, which checks the markers and the head SHA only, and skip the fetch.

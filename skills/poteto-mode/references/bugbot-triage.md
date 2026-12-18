@@ -1,6 +1,6 @@
 # Bugbot triage
 
-Use this reference when the Babysit playbook (`../playbooks/babysit.md`) handles comments from any review bot: Cursor Bugbot, GitHub Copilot code review, GitHub Advanced Security, or another automated reviewer. The goal is not to ignore a bot by default. The goal is to stop treating every comment as a required code change.
+This page covers comments from any review bot: Cursor Bugbot, GitHub Copilot code review, GitHub Advanced Security, or another automated reviewer. The goal is not to ignore a bot by default. The goal is to stop treating every comment as a required code change.
 
 ## Decision rubric
 
@@ -8,9 +8,9 @@ Classify each bot thread before acting:
 
 - `fix`: The comment identifies a plausible correctness, security, privacy, data loss, auth, billing, migration, idempotency, race, or shipped-behavior issue. Fix it in the lowest owning PR, then reply with the commit SHA and resolve the thread.
 - `dismiss`: The comment matches a documented low-risk noisy pattern, and the current code/context proves the concern does not need a code change. Reply with a short reason and resolve the thread.
-- `ask`: The comment is novel, high-severity, security/privacy/data-related, or ambiguous. Ask the user instead of guessing.
+- `ask`: The comment is novel, high-severity, security/privacy/data-related, or ambiguous. %ask the user instead of guessing.
 
-A finding that lives only in a bot's review body, with no thread, takes the same rubric. Babysit step 5 says how to acknowledge it, since there is no thread to resolve.
+A finding that lives only in a bot's review body, with no thread, takes the same rubric. **Triage review bots skeptically** in Babysit says how to acknowledge it, since there is no thread to resolve.
 
 When in doubt, ask. Skipping a noisy code-quality comment is cheap; skipping a real data or security bug is not.
 

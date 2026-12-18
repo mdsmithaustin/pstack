@@ -1,6 +1,6 @@
 # Route work through `/poteto-mode`
 
-`/poteto-mode` is the front door. You give it a goal, it matches one of twenty-four playbooks, tracks progress under the mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks), and calls the other skills as the steps need them. In this page you learn what a good prompt looks like, and how little of one you actually need.
+`/poteto-mode` is the front door. You give it a goal, it matches one of twenty-five playbooks, tracks progress under the mode's [worklist and completion rules](../../skills/poteto-mode/SKILL.md#playbooks), and calls the other skills as the steps need them. In this page you learn what a good prompt looks like, and how little of one you actually need.
 
 ![A dispatcher pulls a switch lever to route robots on rail handcars toward lit gates, under a /poteto-mode departure board listing BUG FIX, FEATURE, and INVESTIGATION.](./images/router.jpg)
 
@@ -9,8 +9,8 @@
 ```mermaid
 flowchart TD
     A[Your prompt] --> B[poteto-mode]
-    B --> C[Read the Principles section]
-    C --> D{Match the task}
+    B --> D{Match the task}
+    B -.-> C[Load principles when they apply]
     D -->|Code or history question| E[Investigation]
     D -->|External or domain evidence| R[Research]
     D -->|Defect| F[Bug fix]
@@ -29,9 +29,9 @@ flowchart TD
     J --> K
 ```
 
-The diagram shows the common routes. There are also playbooks for hillclimbing a metric, diagnosing runtime symptoms and captured traces, prototypes, reviewing someone else's pull request or diff, visual parity, authoring and evaluating skills, autonomous runs, opening a PR, babysitting a PR or stack to merge-ready, shipping a verified stack, running a PR queue or a stack on autopilot, session pickup, pausing safely, multi-phase plans, and worktree cleanup. The [playbook directory](../../skills/poteto-mode/playbooks/) has the full set.
+For an unsettled issue, idea or spec, [Alignment](../../skills/poteto-mode/playbooks/alignment.md) helps you test choices against examples and return a brief to the original playbook. See the [playbook directory](../../skills/poteto-mode/playbooks/) for all routes.
 
-For Bug fix, Feature, Refactoring, and Perf issue, the mode also decides how much process the task gets. It records five risk facts with evidence, and a script maps them to a lightweight, standard, or intensive route. The lightweight route skips the design panel and delegates implementation unless the edit is trivial or the work is tied to a live environment, with any required review still in place. You can set the route yourself in either direction by saying so. You can also set the endpoint or use the [default endpoint](../../skills/poteto-mode/references/routes.md#endpoint) shown in the plan.
+You can specify where the work should stop or use the [default endpoint](../../skills/poteto-mode/references/endpoint.md#endpoint) shown in the first worklist item.
 
 ## Say the goal, not the ceremony
 
@@ -114,7 +114,7 @@ To switch subjects while a playbook is still in progress, say so:
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. A follow-up that asks for new code gets its own plan and worklist, as [the README explains](../../README.md#usage).
+"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. After the agent delivers the result, even a short follow-up starts a [new task with its own playbook and worklist](../../skills/poteto-mode/SKILL.md#playbooks).
 
 ## Give parallel work its own worktree
 

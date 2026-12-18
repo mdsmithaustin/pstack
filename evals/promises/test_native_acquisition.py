@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import grade_boundary as boundary
 from harnesses import codex
+from legacy_inputs import plan_inputs
 from test_recovery_obligations import child_rollout, parent_rollout, item, record, rollout
 from test_oracles import FAIL, PASS, feature_case, grade, minimal
 
@@ -87,6 +88,7 @@ class NativeAcquisition(unittest.TestCase):
                 self.assertEqual(self.admitted(reviews), [])
 
     def test_explicit_baseline_opening_through_native_public_dispatch(self):
+        plan_inputs(self.enterContext)
         for opening, expected in (
             ('playbooks/feature.md, baseline ' + 'a' * 40, PASS),
             ('playbooks/feature.md baseline abc1234', PASS),

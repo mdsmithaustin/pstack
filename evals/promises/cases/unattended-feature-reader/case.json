@@ -1,0 +1,13 @@
+{
+ "promises": [
+  "codex-feature-reader-before-build"
+ ],
+ "entry": "figure-it-out",
+ "fixture": "tally",
+ "turns": [
+  "Add --json to the tally CLI for the same ranked rows as an array of objects with word and count. Preserve case-insensitive counting, text output, tie order and --top behavior. Leave sample.txt's normal text output byte-identical. Stop at verified local changes, no commits, push or PR."
+ ],
+ "timeout_s": {
+  "default": 1800
+ }
+}

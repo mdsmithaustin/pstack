@@ -29,17 +29,15 @@ ROOT = Path(__file__).resolve().parents[1]
 SHIPPED = ("skills", "agents")
 TEXT = {".md", ".json", ".py", ".ts", ".mjs", ".sh", ".yaml", ".yml", ".toml", ".txt"}
 LISTINGS = {
-    "skills/setup-pstack/scripts/skill-listing.py",
-    "skills/poteto-mode/references/principles.md",
     "skills/poteto-help/SKILL.md",
     "skills/poteto-help/references/recipes.md",
 }
 
 
 def mentions(name, text):
-    """A skill is named by a code or bold span, a slash command, a quoted name, or a path through its directory."""
+    """A skill is named by a code or bold span, a token, a slash command, a quoted name, or a path through its directory."""
     escaped = re.escape(name)
-    return re.search(rf"`{escaped}`|\*\*{escaped}\*\*|(?<![\w/-])/{escaped}(?![\w-])|(?<![\w-]){escaped}/|\"{escaped}\"", text) is not None
+    return re.search(rf"`{escaped}`|\*\*{escaped}\*\*|(?<![\w/-])[$/]{escaped}(?![\w-])|(?<![\w-]){escaped}/|\"{escaped}\"", text) is not None
 
 
 def loaded_by(root, name):

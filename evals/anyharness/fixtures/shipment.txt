@@ -1,0 +1,6 @@
+Shipment F27 is local, is sealed and has two parcels. Start with 19 units.
+If the shipment is local, $withdraw
+For an export, $bond
+The example below is literal.
+`$bond`
+When there are two parcels, $withdraw

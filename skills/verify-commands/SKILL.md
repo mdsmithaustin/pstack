@@ -3,6 +3,8 @@ name: verify-commands
 description: "Apply whenever you write or review a command that decides whether work is done: a test invocation, an acceptance check, a CI gate, a shell assertion, a grep-based verify step, or an upgrade, deployment, migration, or install whose success you will report. Names the failure signal, grounds paths, and catches the shapes that pass green while measuring nothing."
 ---
 
+Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
+
 # Verify commands
 
 A verify command is an acceptance test. Before shipping one, answer: **if this command were silently doing nothing, what in its output would tell me?** If you cannot answer, you have a command, not a check. Fix the command; do not invent a statement for it.

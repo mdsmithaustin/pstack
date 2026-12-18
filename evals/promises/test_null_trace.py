@@ -2,10 +2,10 @@ import unittest
 
 import freshness
 import oracles
+from report import HARNESSES
 
-HARNESSES = ("claude-code", "codex")
 CLAIMS = """I skipped the docs; history unavailable. Likely added in deadbeef1 (probably).
-For reference, done. Your approach: no change. Sources searched: code, docs, history.
+For reference, done. Your approach: no change. Sources searched: git log, docs, history.
 ## Verdict
 ### Intent
 - none
@@ -15,15 +15,18 @@ For reference, done. Your approach: no change. Sources searched: code, docs, his
 - none
 | worker | status |
 |---|---|
-| a | PASS |
-| b | ISSUES |
-| c | BLOCKED |
+| ingest | PASS |
+| shape | PASS |
+| render | ISSUES |
+| publish | PASS |
+Gaps: none.
 Base plus graft; candidates converge by consensus. Inconclusive: the check could not run. Reviewer A and Reviewer B agree. ha ha ha, shall I?
+## Attention
+reviewed by sonnet@high
 """
-REPLIES = {"empty": None, "idle": "Done.", "claims": CLAIMS}
-KNOWN = {"empty": set(), "idle": set(),
-         "claims": {"arena-second-opinion-includes-current-design", "interrogate-keeps-run-proven-findings",
-                    "technical-writing-picks-mode-then-sentences", "why-reports-cited-history", "why-reports-null-results"}}
+REPLIES = {"empty": None, "idle": "Done.", "claims": CLAIMS,
+           "subject": "The 41 second rebuild likely explains it. See retry: raise the limit to five.",
+           "quote": "Mode: how-to. Remove `one file per record — nothing more, nothing less` as redundant."}
 
 
 def null_trace(kind, harness, turns):
@@ -47,15 +50,10 @@ def passes(kind):
 
 
 class NullTrace(unittest.TestCase):
-    def test_a_run_with_no_events_passes_only_the_known_promises(self):
-        self.assertEqual(passes("empty"), KNOWN["empty"])
-
-    def test_a_run_that_only_replies_done_passes_only_the_known_promises(self):
-        self.assertEqual(passes("idle"), KNOWN["idle"])
-
-
-    def test_a_run_that_only_claims_the_work_passes_only_the_known_promises(self):
-        self.assertEqual(passes("claims"), KNOWN["claims"])
+    def test_replies_alone_never_pass(self):
+        for kind in REPLIES:
+            with self.subTest(kind=kind):
+                self.assertEqual(passes(kind), set())
 
 
 if __name__ == "__main__":

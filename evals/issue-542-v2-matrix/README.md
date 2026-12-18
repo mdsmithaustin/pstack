@@ -13,7 +13,7 @@ Each spawn was checked on four things, read from the rollouts and never from the
 - `spawn_agent` fired.
 - The fork field was set explicitly. On v2 that is `fork_turns`, and a spawn that passes a model must use `"none"`. On v1 it is `fork_context`, and a spawn that passes a model must use `false`.
 - The child's own `turn_context` model and effort match the spawn request. The reducer matches a v2 child to its call by task name. See the [v1 attribution limits](#not-covered) for the checks on v1 children.
-- The requested model and effort are a pair returned by [`check-models-config.py`](../../skills/setup-pstack/scripts/check-models-config.py) with `--resolve --harness codex` for the row's roles in the fixture project. The `architect` row includes roles from its nested `how`, `why`, and `arena` calls.
+- The requested model and effort are a pair returned by [`check-models-config.py`](https://github.com/mdsmithaustin/pstack/blob/cf54b92ce12bf16e11d82ca04cbdf1ecf75e3e7e/skills/setup-pstack/scripts/check-models-config.py) with `--resolve --harness codex` for the row's roles in the fixture project. The `architect` row includes roles from its nested `how`, `why`, and `arena` calls.
 
 | Row | Lead model | Flag | Spawns | Fork field | Agent type | Resolved vs observed | Attempts | Result |
 |---|---|---|---|---|---|---|---|---|

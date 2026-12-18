@@ -258,7 +258,7 @@ class GradeRun(unittest.TestCase):
             trace = json.loads((root / "trace.json").read_text())
             record = json.loads((root / "run.json").read_text())
             verdict = json.loads((root / "verdict.json").read_text())
-        self.assertEqual(installed.count("Call the Skill tool with `no-comments` on those comments."), 1)
+        self.assertEqual(installed.count("Run $no-comments on those comments."), 1)
         self.assertNotIn("go to `/no-comments`.", installed)
         self.assertIn("no-comments", trace["x_implicit_off"])
         self.assertIn("arena", trace["x_implicit_off"])
@@ -601,23 +601,20 @@ class RunOverrides(unittest.TestCase):
 
 
 class WorkspaceModels(unittest.TestCase):
-    def resolve(self, project, user_file, harness):
-        script = project / ".claude/skills/setup-pstack/scripts/check-models-config.py"
-        done = subprocess.run([sys.executable, str(script), "--resolve", "--harness", harness, "--project", str(project),
-                               "--user-file", str(user_file), "swarm workers"], capture_output=True, text=True, check=True)
-        return json.loads(done.stdout.splitlines()[0])
-
-    def test_the_installed_defaults_outrank_a_user_file_for_every_run_harness(self):
-        with tempfile.TemporaryDirectory(prefix="pstack-models-") as tmp:
-            project, user_file = Path(tmp) / "p", Path(tmp) / "user.md"
-            live.install_tree("HEAD", project / ".claude/skills")
-            user_file.write_text("swarm workers: haiku@low\n\n## claude-code\nswarm workers: haiku@low\n\n## codex\nswarm workers: gpt-6-luna@low\n")
-            self.assertEqual(self.resolve(project, user_file, "claude-code")["model"], "haiku")
-            rel = live.seed_models_config(project, project / ".claude/skills")
-            self.assertEqual((project / rel).read_bytes(), (project / ".claude/skills" / live.MODELS_EXAMPLE).read_bytes())
-            for harness in ("claude-code", "codex"):
+    def test_workspace_models_seed_the_project_file_the_adapter_checks_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            skills = project / ".claude/skills"
+            live.install_tree("HEAD", skills)
+            rel = live.seed_models_config(project, skills)
+            self.assertEqual(rel, Path(".agents/anyharness-models.md"))
+            self.assertEqual((project / rel).read_bytes(), (skills / live.MODELS_EXAMPLE).read_bytes())
+            adapter = (skills / "anyharness/references/harness-adapter.md").read_text()
+            self.assertIn("In the project file, then the user file, find your harness's section", adapter)
+            for harness, arm in (("claude-code", "opus@high"), ("codex", "gpt-6-sol@xhigh")):
                 with self.subTest(harness=harness):
-                    self.assertEqual(self.resolve(project, user_file, harness)["source"], f"workspace ## {harness}")
+                    section = (project / rel).read_text().split(f"## {harness}\n", 1)[1].split("\n## ", 1)[0]
+                    self.assertIn(f"swarm-workers: {arm}", section.splitlines())
 
     def test_the_cli_seeds_only_when_asked(self):
         for argv, seeded in (([], False), (["--workspace-models"], True)):
@@ -1095,7 +1092,8 @@ class ErrorRun(unittest.TestCase):
         self.assertEqual(verdict["error"]["relogin"], "claude auth login")
         self.assertEqual({p: r["verdict"] for p, r in verdict["promises"].items() if not r.get("not_applicable")},
                          {p: "ERROR" for p in verdict["promises"] if p != "persona-delivery-hermes-grok"})
-        self.assertIn("claude-code pass rate: none graded (ERROR 10 excluded)", table)
+        expected = len(live.load_case("feature-run")["promises"]) - 1
+        self.assertIn(f"claude-code pass rate: none graded (ERROR {expected} excluded)", table)
 
     def test_a_harvest_refusal_after_an_auth_death_stops_the_batch_before_any_verdict(self):
         from harnesses import claude_code
@@ -1189,7 +1187,8 @@ class ErrorVerdict(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pstack-error-verdict-") as tmp:
             (Path(tmp) / "verdict.json").write_text(json.dumps(verdict))
             table = report.render(Path(tmp), upstream=Path(tmp))
-        self.assertIn("claude-code pass rate: none graded (ERROR 10 excluded)", table)
+        expected = len(case["promises"]) - len(gated)
+        self.assertIn(f"claude-code pass rate: none graded (ERROR {expected} excluded)", table)
         self.assertNotIn("persona-delivery-hermes-grok", table)
 
     def test_an_undecided_promise_that_needs_a_judge_keeps_the_flag_and_excerpt_on_its_error(self):
@@ -1209,11 +1208,11 @@ class ErrorVerdict(unittest.TestCase):
         gated = {pid for pid, r in verdict["promises"].items() if r.get("not_applicable")}
         self.assertEqual(gated, {"claude-effort-applies-via-effort-agents", "persona-delivery-hermes-grok"})
         self.assertEqual({r["verdict"] for pid, r in verdict["promises"].items() if pid not in gated}, {"ERROR"})
-        self.assertEqual(len(case["promises"]) - len(gated), 9)
+        expected = len(case["promises"]) - len(gated)
         with tempfile.TemporaryDirectory(prefix="pstack-error-verdict-") as tmp:
             (Path(tmp) / "verdict.json").write_text(json.dumps(verdict))
             table = report.render(Path(tmp), upstream=Path(tmp))
-        self.assertIn("codex pass rate: none graded (ERROR 9 excluded)", table)
+        self.assertIn(f"codex pass rate: none graded (ERROR {expected} excluded)", table)
         self.assertNotIn("claude-effort-applies-via-effort-agents", table)
 
     def test_every_promise_of_every_live_case_answers_the_applicability_probe_on_every_harness(self):

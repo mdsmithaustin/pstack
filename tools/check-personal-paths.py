@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 
+TILDE_PREFIX = re.compile(r"""(?:^|[\s`'"(=])~(?:/[^/\s`'"<>(),;:]+)*$""")
 HOME_PATH = re.compile(
     r"/(?P<kind>Users|home)/(?![$<])"
     r"(?P<account>[^/\s`'\"<>]+(?: [^/\s`'\"<>]+)*)"
@@ -104,6 +105,8 @@ def scan(root, files, validate_exceptions=True):
         checked += 1
         for line, text in enumerate(content.decode("utf-8", errors="replace").splitlines(), 1):
             for match in HOME_PATH.finditer(text):
+                if TILDE_PREFIX.search(text, 0, match.start()):
+                    continue
                 exception = (name, match["kind"], match["account"])
                 if exception in EXCEPTIONS:
                     used.add(exception)

@@ -1,0 +1,372 @@
+"""Private, versioned no-mistakes registrations. Git's local remote selects the active version."""
+from contextlib import ExitStack, closing, contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import sqlite3
+import subprocess
+import tempfile
+
+# Review custody rules against each new upstream schema before permitting a switch.
+CUSTODY_SCHEMAS = {
+    "a409f1eb5702f7a714c64d5e323349fdfbc24fd7": "af3183f367596a014b33bcb9cfd8e856fcb8bcdeb7915b8f36b80fd002957f5e",
+    "91d52d7b96068808cfc2f49c872b81957028a3fc": "af3183f367596a014b33bcb9cfd8e856fcb8bcdeb7915b8f36b80fd002957f5e",
+}
+REMOTE = "remote.no-mistakes.url"
+CONFIG = "intent:\n  publish_intent: false\ntest:\n  evidence:\n    store_in_repo: false\n    attach_media: false\n"
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_hash(path):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Expected a regular file: " + path.name)
+    with path.open("rb") as stream:
+        h = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def location(info):
+    base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    if not base.is_absolute() or not info["main"]:
+        raise ValueError("Expected an absolute state path and a standard main checkout")
+    common = Path(info["main"]).resolve() / ".git"
+    return base.resolve() / "pstack/nm" / digest(os.fsencode(common))[:16]
+
+
+def generation(state, name):
+    if not isinstance(name, str) or not re.fullmatch("[a-z0-9_]{8}", name):
+        raise ValueError("Invalid managed generation")
+    return state / name / "pstack-nm"
+
+
+def gate_path(home, main):
+    return home / "repos" / (digest(os.fsencode(main))[:12] + ".git")
+
+
+def private(path):
+    if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+        raise ValueError("Expected a private, operator-owned directory: " + str(path))
+
+
+def publication(info, git):
+    literal = git("config", "--null", "--get-all", "remote.origin.url").removesuffix("\0")
+    if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
+            or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
+        raise ValueError("Expected one credential-free origin")
+    for root in {info["root"], info["main"]}:
+        if (git("-C", root, "config", "--null", "--get-all", "remote.origin.url") != literal + "\0"
+                or git("-C", root, "remote", "get-url", "--all", "origin") != literal
+                or git("-C", root, "remote", "get-url", "--push", "--all", "origin") != literal):
+            raise ValueError("Expected matching origin fetch and push URLs across worktrees")
+    return dict(push=literal, pr=literal)
+
+
+def remote_config(git, info, target):
+    expected = REMOTE + " " + str(target) if target else ""
+    for root in {info["root"], info["main"]}:
+        for scope in ((), ("--file", str(Path(info["main"]) / ".git/config"))):
+            try:
+                keys = git("-C", root, "config", *scope, "--get-regexp", r"^remote\.no-mistakes\.")
+            except subprocess.CalledProcessError as error:
+                if error.returncode != 1:
+                    raise
+                keys = ""
+            if keys != expected:
+                raise ValueError("Foreign, additional or inherited gate settings. Leave this checkout unchanged.")
+
+
+def verify_files(home, main):
+    gate = gate_path(home, main)
+    checks = ("build", "config.yaml", "no-mistakes", "LICENSE", "repos/" + gate.name + "/hooks/pre-receive",
+              "repos/" + gate.name + "/hooks/post-receive")
+    if not (gate / "objects").is_dir() or not (gate / "HEAD").is_file():
+        raise ValueError("Incomplete managed bare repository")
+    for name in checks:
+        path = home / name
+        if path.resolve() != path or (name.endswith(("receive", "no-mistakes")) and not os.access(path, os.X_OK)):
+            raise ValueError("Linked or unusable managed file: " + name)
+    return {name: file_hash(home / name) for name in checks}
+
+
+def verify(info, home, git):
+    state = location(info)
+    if home != generation(state, home.parent.name) or home.resolve() != home:
+        raise ValueError("Gate belongs to another checkout or state directory")
+    for path in (state, home.parent, home):
+        private(path)
+    record = home.parent / "manifest.json"
+    if record.is_symlink() or not record.is_file() or record.stat().st_size > 16384:
+        raise ValueError("Missing or invalid generation manifest")
+    manifest = json.loads(record.read_text())
+    target = publication(info, git)
+    if (not isinstance(manifest, dict) or manifest.get("schema") != 1 or manifest.get("main") != info["main"]
+            or manifest.get("origin") != digest(target["push"].encode()) or manifest.get("generation") != home.parent.name
+            or manifest.get("files") != verify_files(home, info["main"])
+            or manifest.get("build") != (home / "build").read_text()):
+        raise ValueError("Managed registration, origin or installed files changed")
+    gate = gate_path(home, info["main"])
+    bare = "--git-dir=" + str(gate)
+    if (git(bare, "config", "--get", "core.hooksPath") != str(gate / "hooks")
+            or git(bare, "config", "--bool", "--get", "receive.advertisePushOptions") != "true"
+            or git(bare, "rev-parse", "--is-bare-repository") != "true"
+            or any(digest(git(bare, "remote", "get-url", *flags, "--all", "origin").encode()) != manifest["origin"]
+                   for flags in ((), ("--push",)))):
+        raise ValueError("Unexpected managed gate settings or push destination")
+    db = home / "state.sqlite"
+    if db.is_symlink() or not db.is_file():
+        raise ValueError("Missing managed database")
+    return dict(manifest, publication=target)
+
+
+def identify(info, gate, git):
+    home = gate.parent.parent
+    try:
+        if not info["main"] or gate != gate_path(home, info["main"]):
+            raise ValueError("Managed gate path does not match the main checkout")
+        remote_config(git, info, gate)
+        record = verify(info, home, git)
+        return dict(info, status="managed", gate=str(gate), binary=str(home / "no-mistakes"),
+                    publication=record["publication"],
+                    environment={"NM_HOME": str(home)}, build=record["build"], generation=record["generation"],
+                    previous=record["previous"], revision=record["revision"], reason="Use the pinned pstack gate.")
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return dict(info, status="conflict", reason="Check the managed registration: " + str(error))
+
+
+@contextmanager
+def idle(home, info):
+    import fcntl
+    lock = home / "daemon.lock"
+    if lock.is_symlink() or not lock.is_file():
+        raise ValueError("Invalid daemon lock")
+    with lock.open("rb") as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("The managed daemon is running. Finish its work and stop it before switching.") from None
+        for name in ("socket", "daemon.pid", "held-pushes.jsonl", "state.sqlite-wal", "state.sqlite-journal"):
+            path = home / name
+            if path.is_symlink() or (path.exists() and (name in ("socket", "daemon.pid") or path.stat().st_size)):
+                raise ValueError("Check pending gate state before switching: " + name)
+        try:
+            uri = (home / "state.sqlite").as_uri() + "?mode=ro&immutable=1"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                revision = json.loads((home.parent / "manifest.json").read_text())["revision"]
+                tables = db.execute("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
+                if digest(json.dumps(tables).encode()) != CUSTODY_SCHEMAS.get(revision):
+                    raise ValueError("Unrecognized gate database schema. Verify custody rules before switching.")
+                rows = db.execute("SELECT id, working_path, upstream_url FROM repos").fetchall()
+                if (len(rows) != 1 or rows[0][:2] != (gate_path(home, info["main"]).stem, info["main"])
+                        or digest(rows[0][2].encode()) != info["origin_hash"]):
+                    raise ValueError("Database registration does not match this checkout")
+                # Match branchsync.unpublishedPipelineHead as well as active monitors and pushes.
+                pending = db.execute("""SELECT id, branch FROM runs WHERE status NOT IN
+                    ('completed','failed','cancelled','checks_passed','handed_off')
+                    OR push_active != 0 OR (custody_returned_at IS NULL AND submitted_head_sha IS NOT NULL AND
+                        (head_sha != COALESCE(last_pushed_sha, submitted_head_sha)
+                         OR (last_pushed_sha IS NULL AND terminal_head_verified_at IS NULL))) LIMIT 1""").fetchone()
+                if pending:
+                    raise ValueError(f"Resolve custody for run {pending[0]!r} on {pending[1]!r} before switching.")
+        except sqlite3.Error as error:
+            raise ValueError("Cannot verify managed gate state") from error
+        yield
+
+
+def stage(home, info, binary, preview):
+    home.mkdir(mode=0o700)
+    exe = home / "no-mistakes"
+    shutil.copyfile(binary, exe)
+    exe.chmod(0o700)
+    if file_hash(exe) != preview["binary_sha256"]:
+        raise ValueError("Prepared build changed during staging")
+    shutil.copyfile(binary.with_name("LICENSE"), home / "LICENSE")
+    (home / "build").write_text(preview["build"])
+    (home / "config.yaml").write_text(CONFIG)
+    (home / "daemon.lock").touch(mode=0o600)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(NM_HOME=str(home), GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_TEMPLATE_DIR="",
+               NO_MISTAKES_TELEMETRY="0")
+    subprocess.run([exe, "pstack-stage", preview["branch"]], env=env, cwd=info["main"], timeout=45, check=True)
+    record = dict(schema=1, main=info["main"], generation=home.parent.name, previous=info.get("generation"),
+                  build=preview["build"], revision=preview["revision"], origin=info["origin_hash"],
+                  files=verify_files(home, info["main"]))
+    (home.parent / "manifest.json").write_text(json.dumps(record, sort_keys=True))
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def sync_generation(folder):
+    # Persist the full new gate before the Git remote can reference it.
+    for path in folder.iterdir():
+        if path.is_symlink():
+            raise ValueError("Unexpected link in staged gate")
+        if path.is_dir():
+            sync_generation(path)
+        else:
+            with path.open("rb") as stream:
+                os.fsync(stream.fileno())
+    sync_directory(folder)
+
+
+def proposal(action, info, git, binary, revision):
+    if os.name != "posix" or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
+        raise ValueError("Run lifecycle operations from the host's POSIX checkout")
+    status = info["status"]
+    if status not in ("off", "required", "managed"):
+        raise ValueError("Leave the existing installation unchanged: " + info["reason"])
+    if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
+        raise ValueError("Expected a main checkout, origin and a branch with a commit")
+    state = location(info)
+    if state.resolve() != state or any(Path(p).resolve() in state.parents for p in (info["root"], info["main"])):
+        raise ValueError("Keep managed state outside the checkout and off linked paths")
+    if len(os.fsencode(state / "00000000/pstack-nm/socket")) >= (104 if os.uname().sysname == "Darwin" else 108):
+        raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")
+    config = Path(info["main"]) / ".git/config"
+    remote_config(git, info, info.get("gate"))
+    destination = publication(info, git)
+    info["origin_hash"] = digest(destination["push"].encode())
+    current = Path(info["gate"]).parent.parent if status == "managed" else None
+    if action == "activate" and current:
+        return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
+    if not current and action != "activate":
+        raise ValueError("No pstack-managed registration to change")
+    preview = dict(action=action, publication=destination, main=info["main"], state=str(state), origin_sha256=info["origin_hash"],
+                   config_sha256=file_hash(config), head=info["head"], policy=info["policy"],
+                   current=info.get("generation"), previous=info.get("previous"), status="preview")
+    if current:
+        preview["current_manifest"] = file_hash(current.parent / "manifest.json")
+        with idle(current, info):
+            pass
+    if action in ("activate", "upgrade"):
+        if current and info["build"] == binary.parent.name:
+            return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
+        if revision not in CUSTODY_SCHEMAS:
+            raise ValueError("Review the target revision and database custody rules before staging.")
+        if not info["policy"]["default_commit"]:
+            raise ValueError("Resolve the local origin/HEAD before activating or upgrading.")
+        branch = git("symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
+        if not binary.is_file() or binary.parent.is_symlink() or not os.access(binary, os.X_OK):
+            raise ValueError("Prepare the pinned build first, then preview the operation again.")
+        preview.update(branch=branch, revision=revision, build=binary.parent.name, binary_sha256=file_hash(binary),
+                       config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
+    elif action == "rollback" and info["previous"]:
+        previous = generation(state, info["previous"])
+        saved = verify(info, previous, git)
+        with idle(previous, info):
+            pass
+        preview.update(target_manifest=file_hash(previous.parent / "manifest.json"), build=saved["build"],
+                       revision=saved["revision"], effect="Restore the previous build and its own history.")
+    else:
+        preview["target"] = "deactivated"
+        preview["effect"] = "Remove only the managed remote. Keep private data and any team requirement."
+    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())
+    return preview
+
+
+@contextmanager
+def config_lock(config):
+    lock = config.with_name("config.lock")
+    def interrupt(signum, frame):
+        raise InterruptedError("Interrupted while changing the managed registration")
+
+    with lock.open("xb") as stream:
+        handlers = {}
+        try:
+            for sig in (signal.SIGTERM, signal.SIGHUP):
+                handlers[sig] = signal.signal(sig, interrupt)
+            yield lock
+        finally:
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+            if lock.exists() and os.path.samestat(os.fstat(stream.fileno()), lock.stat()):
+                lock.unlink()
+
+
+def switch(action, accepted, repo, git, binary, revision):
+    info = repo()
+    plan = proposal(action, info, git, binary, revision)
+    if accepted is None or plan["status"] == "unchanged":
+        return plan
+    if plan["digest"] != accepted:
+        raise ValueError("Approval is stale. Review the current lifecycle preview.")
+    with ExitStack() as staging:
+        return apply_switch(action, repo, git, binary, revision, info, plan, staging)
+
+
+def apply_switch(action, repo, git, binary, revision, info, plan, staging):
+    state = location(info)
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private(state)
+    config = Path(info["main"]) / ".git/config"
+    current = Path(info["gate"]).parent.parent if info.get("gate") else None
+    target = None
+    if action in ("activate", "upgrade"):
+        target = generation(state, secrets.token_hex(4))
+        target.parent.mkdir(mode=0o700)
+        staging.callback(shutil.rmtree, target.parent)
+        stage(target, info, binary, plan)
+        verify(info, target, git)
+        sync_generation(target.parent)
+        for folder in (state, state.parent, state.parent.parent, state.parent.parent.parent):
+            sync_directory(folder)
+    elif action == "rollback" and info["previous"]:
+        target = generation(state, info["previous"])
+    with config_lock(config) as lock, ExitStack() as stack:
+        if proposal(action, repo(), git, binary, revision) != plan:
+            raise ValueError("Gate changed while waiting for the Git lock")
+        if current:
+            stack.enter_context(idle(current, info))
+        if target:
+            verify(info, target, git)
+            stack.enter_context(idle(target, info))
+        if file_hash(config) != plan["config_sha256"] or publication(info, git) != plan["publication"]:
+            raise ValueError("Git settings changed during staging")
+        remote_config(git, info, info.get("gate"))
+        with tempfile.TemporaryDirectory(dir=state) as tmp:
+            copy = Path(tmp) / "config"
+            shutil.copyfile(config, copy)
+            if target:
+                url = str(gate_path(target, info["main"]))
+                git("config", "--file", str(copy), REMOTE, url)
+                if git("ls-remote", "--get-url", url) != url:
+                    raise ValueError("Git would rewrite the managed URL")
+            else:
+                git("config", "--file", str(copy), "--unset", REMOTE)
+            shutil.copyfile(copy, lock)
+        lock.chmod(config.stat().st_mode & 0o777)
+        with lock.open("rb") as pending:
+            os.fsync(pending.fileno())
+        marker = state / "registered"
+        if marker.is_symlink():
+            raise ValueError("Unexpected registration marker")
+        if not target:
+            marker.unlink(missing_ok=True)
+        # Once replacement starts, even an interrupt must leave the target intact.
+        staging.pop_all()
+        os.replace(lock, config)
+        sync_directory(config.parent)
+        if target:
+            marker.touch(exist_ok=True)
+        sync_directory(state)
+        result = repo()
+        if (target and (result["status"] != "managed" or result.get("gate") != url)
+                or (not target and result["status"] not in ("off", "required"))):
+            raise ValueError("Check the managed remote after the switch. Do not publish.")
+    return dict(action=action, status=result["status"], generation=result.get("generation"),
+                build=result.get("build"), reason=result["reason"])

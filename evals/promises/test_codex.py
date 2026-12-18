@@ -1,4 +1,5 @@
 import json
+import shutil
 import tempfile
 import tomllib
 import unittest
@@ -8,6 +9,28 @@ from unittest import mock
 
 from grade_boundary import GradeRefused
 from harnesses import codex
+
+
+class Registration(unittest.TestCase):
+    def test_prepare_installs_the_shipped_codex_agents(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            project = root / "project"
+            skills = project / codex.SKILLS_DIR
+            source = Path(__file__).resolve().parents[2] / "skills"
+            for entry in source.glob("*/SKILL.md"):
+                (skills / entry.parent.name).mkdir(parents=True)
+                shutil.copy(entry, skills / entry.parent.name)
+            script = Path("poteto-mode/scripts/subagents.py")
+            (skills / script).parent.mkdir()
+            shutil.copy(source / script, skills / script)
+            bundle = Path("poteto-mode/references/subagents")
+            shutil.copytree(source / bundle, skills / bundle)
+            with mock.patch.object(codex, "host_auth", return_value=Path(__file__)), \
+                    mock.patch.object(codex, "resolve_binary", return_value={}):
+                codex.prepare(SimpleNamespace(root=root, project=project))
+            agents = {p.stem for p in (project / ".codex/agents").glob("*.toml")}
+            self.assertEqual(agents, {"poteto-agent", "trail-reviewer", "comment-sicko"})
 
 
 class CallIds(unittest.TestCase):
@@ -20,6 +43,13 @@ class CallIds(unittest.TestCase):
         path = self.tmp / name
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
         return path
+
+    def test_harvest_expands_long_brace_lists_before_checking_paths(self):
+        names = [f"principle-test-{n}" for n in range(20)]
+        command = "cat .agents/skills/{" + ",".join(names) + "}/SKILL.md"
+        self.assertEqual(codex.paths_read(command, self.tmp),
+                         [str(self.tmp / ".agents/skills" / name / "SKILL.md") for name in names])
+        self.assertEqual(codex.paths_read("cat " + "x" * 300, self.tmp), [])
 
     def test_codex_tool_events_carry_the_call_id(self):
         def item(payload):
@@ -235,6 +265,37 @@ class HarvestCopies(unittest.TestCase):
 
         spawn, = codex.harvest(self.run_)["spawns"]
         self.assertEqual((spawn["persona"], spawn["x_persona_source"]), ("comment-sicko", "child first reply"))
+
+    def test_builder_selection_uses_the_linked_rollout_and_only_completed_source_changes(self):
+        import live
+        import oracles
+
+        case = live.load_case("delegate-model-sol-run")
+        args = {"agent_type": "poteto-agent", "model": "gpt-6.2-sol", "reasoning_effort": "high", "fork_turns": "none"}
+
+        def append(thread, kind, **payload):
+            with self.rollouts[thread].open("a") as stream:
+                print(json.dumps({"type": kind, "payload": payload}), file=stream)
+
+        def grade(status="completed", models=("gpt-6.2-sol",), **overrides):
+            self.write("native")
+            append("lead", "response_item", type="function_call", name="spawn_agent", call_id="spawn",
+                   arguments=json.dumps({**args, **overrides}))
+            append("lead", "event_msg", type="item_completed",
+                   item={"type": "SubAgentActivity", "kind": "started", "id": "spawn", "agent_thread_id": "kid"})
+            for model in models:
+                append("kid", "turn_context", model=model, effort="high")
+            append("kid", "event_msg", type="item_completed",
+                   item={"type": "FileChange", "id": "edit", "status": status, "changes": {"units/convert.py": {}}})
+            trace = codex.harvest(self.run_)
+            return oracles.check("implementation-uses-configured-model", trace, case, None)["verdict"]
+
+        self.assertEqual(grade(), oracles.PASS)
+        self.assertEqual(grade(status="failed"), oracles.INCONCLUSIVE)
+        self.assertEqual(grade(models=()), oracles.INCONCLUSIVE)
+        self.assertEqual(grade(models=("gpt-6.2-sol", "gpt-6.2-astra")), oracles.FAIL)
+        self.assertEqual(grade(fork_turns="all"), oracles.FAIL)
+        self.assertEqual(grade(reasoning_effort="low"), oracles.FAIL)
 
     def test_harvest_refuses_a_linked_or_vanished_turn_stream(self):
         outside = self.run_.root / "outside.jsonl"

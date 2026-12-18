@@ -1,0 +1,4 @@
+Append start.
+When the route is north, [collect](collect.txt)
+When the route is south, [detour](detour.txt)
+Append finish.

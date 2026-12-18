@@ -6,6 +6,11 @@ run = "tools/gate-check.sh lint"
 description = "Run the manual test-tier checks"
 run = "tools/gate-check.sh test"
 
+[tasks.workshop-models]
+description = "Check Workshop TLA+ models and replay their traces"
+dir = "tests/workshop"
+run = "bash journeys/gate.sh"
+
 [tasks.skill-check]
 run = "skill-ci check"
 

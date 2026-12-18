@@ -575,7 +575,23 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
 
         (self.tmp / "bin" / "gh").unlink()
         (self.tmp / "bin" / "gh").symlink_to(real_gh)
-        with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy) as proxy:
+        try:
+            proxy = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Proxy)
+        except PermissionError:
+            # In a sandbox without bind permission, capture the request before transport.
+            gh = self.tmp / "bin" / "gh"
+            gh.unlink()
+            gh.write_text('#!/bin/sh\nexec "$REAL_GH" "$@" 2>"$GH_TRACE"\n')
+            gh.chmod(0o755)
+            trace = self.tmp / "gh-debug"
+            self.env.update(REAL_GH=real_gh, GH_TRACE=str(trace), GH_DEBUG="api", GH_TOKEN="test",
+                            GH_ENTERPRISE_TOKEN="test", GH_CONFIG_DIR=str(self.tmp),
+                            HTTPS_PROXY="http://127.0.0.1:1", NO_PROXY="", no_proxy="")
+            result = self.audit("-b", "main")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(re.findall(r"Request to (https://\S+)", trace.read_text()), ["https://api.github.com/graphql"])
+            return
+        with proxy:
             worker = threading.Thread(target=proxy.serve_forever, daemon=True)
             worker.start()
             self.env.update(

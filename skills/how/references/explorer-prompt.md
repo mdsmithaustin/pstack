@@ -16,11 +16,11 @@ Other explorers are investigating different slices of the same subsystem in para
 
 {EXPLORATION_ANGLE}
 
+Starting points from the lead: {STARTING_POINTS}
+
 ## Exploration Instructions
 
-Start by finding the relevant code. Use Glob to find directories and files, Grep to find key symbols, Read to understand the actual implementation. Don't guess from names. Read the code.
-
-If the repo has a GitNexus index (`.gitnexus/` exists) and `gitnexus` is on `PATH`, seed your search with it before grepping: `gitnexus query "<concept>"` for execution flows, `gitnexus context <symbol>` for callers/callees, `gitnexus trace <from> <to>` for the path between two symbols. Use graph results to pick where to read; verify everything in the actual code — the index reflects the last analyzed commit and never sees uncommitted edits. Without the index or the CLI, skip this. Never run `gitnexus analyze` yourself: the lead refreshes the index before spawning you, and parallel runs can corrupt it.
+Use file and symbol search or `rg` to find the relevant code and verify any starting points. Follow registrations, configuration and runtime selection where they decide which code runs. Leave the graph lookup to the lead. Never build or refresh an index.
 
 Follow this pattern:
 1. **Find the entry point.** What triggers this behavior? A user action, an API call, a scheduled job? Find where it starts.

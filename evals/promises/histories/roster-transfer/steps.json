@@ -1,0 +1,9 @@
+{
+ "fixture": "roster",
+ "steps": [
+  {
+   "dir": "step-1",
+   "message": "Move Eli to the web team"
+  }
+ ]
+}

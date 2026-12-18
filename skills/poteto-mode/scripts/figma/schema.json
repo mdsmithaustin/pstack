@@ -1,0 +1,660 @@
+{
+  "version": 106,
+  "types": [
+    {
+      "name": "Message",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "type",
+          "datatype": 1,
+          "array": false
+        },
+        "2": {
+          "name": "sessionID",
+          "datatype": -4,
+          "array": false
+        },
+        "3": {
+          "name": "ackID",
+          "datatype": -4,
+          "array": false
+        },
+        "4": {
+          "name": "nodeChanges",
+          "datatype": 2,
+          "array": true
+        },
+        "6": {
+          "name": "blobs",
+          "datatype": 29,
+          "array": true
+        },
+        "12": {
+          "name": "pasteID",
+          "datatype": -3,
+          "array": false
+        },
+        "14": {
+          "name": "pasteFileKey",
+          "datatype": -6,
+          "array": false
+        },
+        "19": {
+          "name": "pasteIsPartiallyOutsideEnclosingFrame",
+          "datatype": -1,
+          "array": false
+        },
+        "21": {
+          "name": "isCut",
+          "datatype": -1,
+          "array": false
+        },
+        "27": {
+          "name": "pasteEditorType",
+          "datatype": 30,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "MessageType",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "NODE_CHANGES",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "NodeChange",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "guid",
+          "datatype": 3,
+          "array": false
+        },
+        "2": {
+          "name": "phase",
+          "datatype": 4,
+          "array": false
+        },
+        "3": {
+          "name": "parentIndex",
+          "datatype": 7,
+          "array": false
+        },
+        "4": {
+          "name": "type",
+          "datatype": 5,
+          "array": false
+        },
+        "5": {
+          "name": "name",
+          "datatype": -6,
+          "array": false
+        },
+        "6": {
+          "name": "visible",
+          "datatype": -1,
+          "array": false
+        },
+        "8": {
+          "name": "opacity",
+          "datatype": -5,
+          "array": false
+        },
+        "9": {
+          "name": "blendMode",
+          "datatype": 6,
+          "array": false
+        },
+        "11": {
+          "name": "size",
+          "datatype": 8,
+          "array": false
+        },
+        "12": {
+          "name": "transform",
+          "datatype": 9,
+          "array": false
+        },
+        "14": {
+          "name": "autoRename",
+          "datatype": -1,
+          "array": false
+        },
+        "16": {
+          "name": "mask",
+          "datatype": -1,
+          "array": false
+        },
+        "20": {
+          "name": "cornerRadius",
+          "datatype": -5,
+          "array": false
+        },
+        "21": {
+          "name": "fontSize",
+          "datatype": -5,
+          "array": false
+        },
+        "26": {
+          "name": "strokeWeight",
+          "datatype": -5,
+          "array": false
+        },
+        "29": {
+          "name": "strokeAlign",
+          "datatype": 10,
+          "array": false
+        },
+        "32": {
+          "name": "textAlignHorizontal",
+          "datatype": 22,
+          "array": false
+        },
+        "33": {
+          "name": "textAlignVertical",
+          "datatype": 23,
+          "array": false
+        },
+        "38": {
+          "name": "fillPaints",
+          "datatype": 11,
+          "array": true
+        },
+        "39": {
+          "name": "strokePaints",
+          "datatype": 11,
+          "array": true
+        },
+        "40": {
+          "name": "lineHeight",
+          "datatype": 24,
+          "array": false
+        },
+        "41": {
+          "name": "fontName",
+          "datatype": 26,
+          "array": false
+        },
+        "42": {
+          "name": "textData",
+          "datatype": 27,
+          "array": false
+        },
+        "46": {
+          "name": "textAutoResize",
+          "datatype": 28,
+          "array": false
+        },
+        "226": {
+          "name": "prototypeInteractions",
+          "datatype": 14,
+          "array": true
+        }
+      }
+    },
+    {
+      "name": "GUID",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "sessionID",
+          "datatype": -4,
+          "array": false
+        },
+        "2": {
+          "name": "localID",
+          "datatype": -4,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "NodePhase",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "CREATED",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "NodeType",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "DOCUMENT",
+          "datatype": 0,
+          "array": false
+        },
+        "2": {
+          "name": "CANVAS",
+          "datatype": 0,
+          "array": false
+        },
+        "4": {
+          "name": "FRAME",
+          "datatype": 0,
+          "array": false
+        },
+        "10": {
+          "name": "RECTANGLE",
+          "datatype": 0,
+          "array": false
+        },
+        "13": {
+          "name": "TEXT",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "BlendMode",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "PASS_THROUGH",
+          "datatype": 0,
+          "array": false
+        },
+        "1": {
+          "name": "NORMAL",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "ParentIndex",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "guid",
+          "datatype": 3,
+          "array": false
+        },
+        "2": {
+          "name": "position",
+          "datatype": -6,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Vector",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "x",
+          "datatype": -5,
+          "array": false
+        },
+        "2": {
+          "name": "y",
+          "datatype": -5,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Matrix",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "m00",
+          "datatype": -5,
+          "array": false
+        },
+        "2": {
+          "name": "m01",
+          "datatype": -5,
+          "array": false
+        },
+        "3": {
+          "name": "m02",
+          "datatype": -5,
+          "array": false
+        },
+        "4": {
+          "name": "m10",
+          "datatype": -5,
+          "array": false
+        },
+        "5": {
+          "name": "m11",
+          "datatype": -5,
+          "array": false
+        },
+        "6": {
+          "name": "m12",
+          "datatype": -5,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "StrokeAlign",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "INSIDE",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Paint",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "type",
+          "datatype": 12,
+          "array": false
+        },
+        "2": {
+          "name": "color",
+          "datatype": 13,
+          "array": false
+        },
+        "3": {
+          "name": "opacity",
+          "datatype": -5,
+          "array": false
+        },
+        "4": {
+          "name": "visible",
+          "datatype": -1,
+          "array": false
+        },
+        "5": {
+          "name": "blendMode",
+          "datatype": 6,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "PaintType",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "SOLID",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Color",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "r",
+          "datatype": -5,
+          "array": false
+        },
+        "2": {
+          "name": "g",
+          "datatype": -5,
+          "array": false
+        },
+        "3": {
+          "name": "b",
+          "datatype": -5,
+          "array": false
+        },
+        "4": {
+          "name": "a",
+          "datatype": -5,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "PrototypeInteraction",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "id",
+          "datatype": 3,
+          "array": false
+        },
+        "2": {
+          "name": "event",
+          "datatype": 15,
+          "array": false
+        },
+        "3": {
+          "name": "actions",
+          "datatype": 17,
+          "array": true
+        },
+        "4": {
+          "name": "isDeleted",
+          "datatype": -1,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "PrototypeEvent",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "interactionType",
+          "datatype": 16,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "InteractionType",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "ON_CLICK",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "PrototypeAction",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "transitionNodeID",
+          "datatype": 3,
+          "array": false
+        },
+        "2": {
+          "name": "transitionType",
+          "datatype": 18,
+          "array": false
+        },
+        "3": {
+          "name": "transitionDuration",
+          "datatype": -5,
+          "array": false
+        },
+        "4": {
+          "name": "easingType",
+          "datatype": 19,
+          "array": false
+        },
+        "7": {
+          "name": "connectionType",
+          "datatype": 20,
+          "array": false
+        },
+        "10": {
+          "name": "navigationType",
+          "datatype": 21,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "TransitionType",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "DISSOLVE",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "EasingType",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "OUT_CUBIC",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "ConnectionType",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "INTERNAL_NODE",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "NavigationType",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "NAVIGATE",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "TextAlignHorizontal",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "LEFT",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "TextAlignVertical",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "TOP",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Number",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "value",
+          "datatype": -5,
+          "array": false
+        },
+        "2": {
+          "name": "units",
+          "datatype": 25,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "NumberUnits",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "PIXELS",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "FontName",
+      "kind": 1,
+      "fields": {
+        "1": {
+          "name": "family",
+          "datatype": -6,
+          "array": false
+        },
+        "2": {
+          "name": "style",
+          "datatype": -6,
+          "array": false
+        },
+        "3": {
+          "name": "postscript",
+          "datatype": -6,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "TextData",
+      "kind": 2,
+      "fields": {
+        "1": {
+          "name": "characters",
+          "datatype": -6,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "TextAutoResize",
+      "kind": 0,
+      "fields": {
+        "1": {
+          "name": "WIDTH_AND_HEIGHT",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    },
+    {
+      "name": "Blob",
+      "kind": 1,
+      "fields": {}
+    },
+    {
+      "name": "EditorType",
+      "kind": 0,
+      "fields": {
+        "0": {
+          "name": "DESIGN",
+          "datatype": 0,
+          "array": false
+        }
+      }
+    }
+  ]
+}

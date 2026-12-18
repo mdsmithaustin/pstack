@@ -1,0 +1,310 @@
+"""Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/poteto-mode/scripts/no-mistakes.py"
+
+
+@unittest.skipUnless(os.name == "posix", "Local registration uses the POSIX daemon lock")
+class ManagedGate(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.repo = self.root / "test project"
+        self.repo.mkdir()
+        self.state = self.root / "s"
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
+        self.env.update(HOME=str(self.root), XDG_STATE_HOME=str(self.state), XDG_CACHE_HOME=str(self.root / "cache"),
+                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
+        self.git("init", "-qb", "main")
+        self.git("-c", "user.name=test", "-c", "user.email=fixture", "commit", "--allow-empty", "-qm", "base")
+        self.git("remote", "add", "origin", str(self.root / "target.git"))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.config = self.repo / ".git/config"
+        self.wrapper = self.root / SCRIPT.name
+        shutil.copy(SCRIPT, self.wrapper)
+        shutil.copytree(SCRIPT.with_suffix(""), self.wrapper.with_suffix(""))
+        # The offline stand-in has only the two tables used by the custody query.
+        module = self.wrapper.with_suffix("") / "managed.py"
+        schemas = runpy.run_path(str(module))["CUSTODY_SCHEMAS"]
+        revision = runpy.run_path(str(self.wrapper))["REV"]
+        module.write_text(module.read_text().replace(
+            schemas[revision], "c35413732383693e78ba8fd2016e32a2869bb02facb5d2606d367cfa1e402ef6"))
+        self.install()
+
+    def git(self, *cmd):
+        return subprocess.check_output(["git", *cmd], cwd=self.repo, env=self.env, text=True).strip()
+
+    def install(self):
+        with patch.dict(os.environ, self.env):
+            binary = runpy.run_path(str(self.wrapper))["runtime"]() / "no-mistakes"
+        binary.parent.mkdir(parents=True)
+        binary.with_name("LICENSE").write_text("fixture")
+        binary.write_text("#!" + sys.executable + "\n" + """import hashlib, os, pathlib, sqlite3, subprocess, sys
+if sys.argv[1] == 'pstack-check':
+    sys.exit(0)
+assert sys.argv[1] == 'pstack-stage'
+home = pathlib.Path(os.environ['NM_HOME'])
+main = os.getcwd()
+repo = hashlib.sha256(main.encode()).hexdigest()[:12]
+bare = home/'repos'/(repo+'.git')
+subprocess.run(['git','init','-q','--bare',bare],check=True)
+for key,value in [('receive.advertisePushOptions','true'),('core.hooksPath',str(bare/'hooks'))]:
+    subprocess.run(['git','--git-dir',bare,'config',key,value],check=True)
+(bare/'hooks').mkdir(exist_ok=True)
+for name in ('hooks/pre-receive','hooks/post-receive'):
+    (bare/name).touch(mode=0o700)
+db = sqlite3.connect(home/'state.sqlite')
+db.execute('CREATE TABLE repos(id,working_path,upstream_url)')
+db.execute('CREATE TABLE runs(id,branch,status,push_active,custody_returned_at,submitted_head_sha,head_sha,last_pushed_sha,terminal_head_verified_at)')
+origin = subprocess.check_output(['git','remote','get-url','origin'],text=True).strip()
+subprocess.run(['git','--git-dir',bare,'remote','add','origin',origin],check=True)
+db.execute('INSERT INTO repos VALUES (?,?,?)',(repo,main,origin))
+db.commit()
+""")
+        binary.chmod(0o700)
+        self.binary = binary
+
+    def call(self, *args, code=0):
+        p = subprocess.run([sys.executable, "-IB", self.wrapper, *args], cwd=self.repo, env=self.env,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, code, (p.stdout, p.stderr))
+        return json.loads(p.stdout)
+
+    def change(self, action):
+        preview = self.call(action)
+        self.assertEqual(preview["status"], "preview")
+        return self.call(action, "--accept", preview["digest"])
+
+    def owner(self):
+        return Path(self.git("remote", "get-url", "no-mistakes")).parents[1]
+
+    def next_build(self):
+        with (self.wrapper.with_suffix("") / "anyharness.patch").open("a") as f:
+            f.write("\n")
+        self.install()
+
+    def test_upgrade_rollback_and_deactivate_across_linked_worktrees(self):
+        before = self.config.read_bytes()
+        self.assertEqual(self.call("activate")["status"], "preview")
+        self.assertFalse(self.state.exists())
+        self.assertEqual(before, self.config.read_bytes())
+        first = self.change("activate")
+        owned = self.owner()
+        self.assertEqual(self.call("activate")["status"], "unchanged")
+        self.assertEqual(self.call("upgrade")["status"], "unchanged")
+        self.binary.unlink()
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "feature", str(linked))
+        self.repo = linked
+        self.assertEqual(self.call("readiness")["generation"], first["generation"])
+        self.next_build()
+        self.change("upgrade")
+        second = self.owner()
+        self.assertNotEqual(owned, second)
+        self.assertEqual(self.change("rollback")["generation"], first["generation"])
+        self.assertEqual(self.owner(), owned)
+        self.assertEqual(self.change("deactivate")["status"], "off")
+        self.assertTrue(second.is_dir() and owned.is_dir())
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_offer_tracks_patched_build_and_honors_decline(self):
+        first = self.change("activate")
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.next_build()
+        changed = self.call("readiness")
+        self.assertEqual(changed["offer"], "upgrade")
+        self.assertEqual(changed["generation"], first["generation"])
+        self.git("config", "--local", "pstack.noMistakesOffer", "false")
+        self.next_build()
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.assertEqual(self.call("upgrade")["status"], "preview")
+
+    def test_origin_and_tracking_upstream_across_the_managed_lifecycle(self):
+        origin = "https://github.com/mdsmithaustin/pstack.git"
+        upstream = "https://github.com/cursor/plugins.git"
+        self.git("remote", "set-url", "origin", origin)
+        self.git("remote", "add", "upstream", upstream)
+        self.git("remote", "add", "mirror", "https://example.invalid/mirror.git")
+        before = self.config.read_bytes()
+        target = {"push": origin, "pr": origin}
+        self.assertEqual(self.call("readiness")["offer"], "activate")
+        for action in ("activate", "upgrade"):
+            if action == "upgrade":
+                self.next_build()
+                self.assertEqual(self.call("readiness")["offer"], "upgrade")
+            preview = self.call(action)
+            self.assertEqual(preview["publication"], target)
+            self.assertEqual(preview["branch"], "main")
+            self.call(action, "--accept", preview["digest"])
+            info = self.call("readiness")
+            self.assertEqual(info["publication"], target)
+            self.assertEqual(self.git("--git-dir", info["gate"], "remote", "get-url", "--push", "origin"), origin)
+            with closing(sqlite3.connect(self.owner() / "state.sqlite")) as db:
+                self.assertEqual(db.execute("SELECT upstream_url FROM repos").fetchall(), [(origin,)])
+            plan = self.call("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature",
+                             "--parent", "test@high")
+            self.assertEqual(plan["publication"], target)
+            self.assertEqual(self.git("remote", "get-url", "upstream"), upstream)
+        self.change("rollback")
+        self.change("deactivate")
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_split_or_changed_origin_with_tracking_remote_never_switches(self):
+        self.git("remote", "add", "upstream", "https://example.invalid/parent.git")
+        preview = self.call("activate")
+        self.git("remote", "set-url", "--push", "origin", "https://example.invalid/push.git")
+        self.call("activate", "--accept", preview["digest"], code=2)
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.git("config", "--unset", "remote.origin.pushurl")
+        self.git("remote", "set-url", "origin", "https://example.invalid/changed.git")
+        self.call("activate", "--accept", preview["digest"], code=2)
+        self.assertNotIn("no-mistakes", self.git("remote").splitlines())
+        self.assertFalse(self.state.exists())
+
+    def test_conflicting_main_worktree_push_url_blocks_linked_activation(self):
+        self.git("config", "extensions.worktreeConfig", "true")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "feature", str(linked))
+        self.git("config", "--worktree", "remote.origin.pushurl", "https://example.invalid/other.git")
+        self.repo = linked
+        self.assertEqual(self.git("remote", "get-url", "--push", "origin"), str(self.root / "target.git"))
+        self.assertIsNone(self.call("readiness")["offer"])
+        self.call("activate", code=2)
+        self.assertFalse(self.state.exists())
+
+    def test_preserve_foreign_remote_and_global_home(self):
+        upstream = self.root / ".no-mistakes/repos/stock.git"
+        self.git("init", "--bare", "-q", str(upstream))
+        for name in ("pre-receive", "post-receive"):
+            (upstream / "hooks" / name).touch(mode=0o700)
+        self.git("remote", "add", "no-mistakes", str(upstream))
+        self.assertEqual(self.call("readiness")["status"], "upstream")
+        before = self.config.read_bytes()
+        for op in ("activate", "upgrade", "rollback", "deactivate"):
+            self.call(op, code=2)
+        self.assertFalse(self.state.exists())
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_transition_waits_for_operator_retirement_then_activates_in_place(self):
+        gate = self.root / ".no-mistakes/repos/original.git"
+        self.git("init", "--bare", "-q", str(gate))
+        for name in ("pre-receive", "post-receive"):
+            (gate / "hooks" / name).touch(mode=0o700)
+        self.git("remote", "add", "no-mistakes", str(gate))
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "no-mistakes").touch(mode=0o700)
+        self.env["PATH"] = str(bin_dir) + os.pathsep + self.env["PATH"]
+        main = self.repo
+        self.git("worktree", "add", "-qb", "feature", str(self.root / "linked"))
+        self.repo = self.root / "linked"
+        self.assertEqual(self.call("readiness")["offer"], "transition")
+        self.call("activate", code=2)
+        self.assertEqual(self.git("remote", "get-url", "no-mistakes"), str(gate))
+        # Simulate completed operator retirement in the fixture.
+        self.git("remote", "remove", "no-mistakes")
+        self.assertEqual(self.call("readiness")["offer"], "activate")
+        result = self.change("activate")
+        self.assertEqual(result["status"], "managed")
+        self.repo = main
+        current = self.call("readiness")
+        self.assertEqual(current["generation"], result["generation"])
+        self.assertIsNone(current["offer"])
+        self.assertTrue(gate.is_dir())
+
+    def test_stale_confirmation_and_git_lock_preserved(self):
+        digest = self.call("activate")["digest"]
+        self.git("config", "test.keep", "mine")
+        self.call("activate", "--accept", digest, code=2)
+        before = self.config.read_bytes()
+        lock = self.config.with_suffix(".lock")
+        lock.write_text("other")
+        self.call("activate", "--accept", self.call("activate")["digest"], code=2)
+        self.assertEqual(lock.read_text(), "other")
+        self.assertFalse(list(self.state.rglob("pstack-nm")))
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_managed_plan_uses_active_pin_and_held_custody_blocks_switch(self):
+        self.change("activate")
+        self.env["NM_HOME"] = str(self.root / ".no-mistakes")
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature", "--parent", "test@high")
+        plan = self.call(*args)
+        self.assertNotIn("arguments", plan)
+        accepted = self.call(*args, "--accept", plan["digest"])
+        self.assertEqual(accepted["environment"], {"NM_HOME": str(self.owner())})
+        self.assertIn("--pstack-profiles", accepted["arguments"])
+        self.assertNotIn("--reviewer", accepted["arguments"])
+        self.call(*args, "--reviewer", "codex/test@low", code=2)
+        before = self.config.read_bytes()
+        import fcntl
+        with (self.owner() / "daemon.lock").open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.call("rollback", code=2)
+        db = sqlite3.connect(self.owner() / "state.sqlite")
+        self.addCleanup(db.close)
+        for state in (("running", 0, 1), ("completed", 1, 1), ("completed", 0, None), ("parked", 0, None)):
+            db.execute("DELETE FROM runs")
+            db.execute("INSERT INTO runs VALUES (1,'topic',?,?,?,'start','edit',NULL,NULL)", state)
+            db.commit()
+            self.call("deactivate", code=2)
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_older_unresolved_run_identified_and_unknown_schema_held(self):
+        self.change("activate")
+        db = sqlite3.connect(self.owner() / "state.sqlite")
+        self.addCleanup(db.close)
+        db.execute("INSERT INTO runs VALUES (7,'topic','failed',0,NULL,'start','edit',NULL,NULL)")
+        db.execute("INSERT INTO runs VALUES (8,'topic','completed',0,NULL,'start','end','end',1)")
+        db.commit()
+        self.assertIn("run 7 on 'topic'", self.call("rollback", code=2)["reason"])
+        db.execute("UPDATE runs SET custody_returned_at=1 WHERE id=7")
+        db.commit()
+        preview = self.call("rollback")
+        db.execute("CREATE TABLE pending_work(id)")
+        db.commit()
+        result = self.call("rollback", "--accept", preview["digest"], code=2)
+        self.assertIn("schema", result["reason"])
+        self.assertTrue(self.owner().exists())
+
+    def test_returned_and_published_work_is_not_held(self):
+        self.change("activate")
+        db = sqlite3.connect(self.owner() / "state.sqlite")
+        db.execute("INSERT INTO runs VALUES (1,'topic','completed',0,NULL,'start','end','end',1)")
+        db.execute("INSERT INTO runs VALUES (1,'topic','failed',0,NULL,'start','start',NULL,1)")
+        db.execute("INSERT INTO runs VALUES (1,'topic','cancelled',0,NULL,NULL,'start',NULL,NULL)")
+        db.commit()
+        db.close()
+        gate = self.git("remote", "get-url", "no-mistakes")
+        self.git("--git-dir", gate, "config", "branch.topic.merge", "refs/heads/main")
+        self.assertEqual(self.change("rollback")["status"], "off")
+
+    def test_broken_registration_never_routes_to_host(self):
+        self.change("activate")
+        gate = Path(self.git("remote", "get-url", "no-mistakes"))
+        (gate / "hooks/pre-receive").write_text("changed")
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+        self.call("plan", "--endpoint", "pr", code=2)
+        self.git("remote", "remove", "no-mistakes")
+        self.assertEqual(self.call("readiness")["status"], "conflict")
+
+    def test_failed_stage_preserves_prior_gate(self):
+        self.change("activate")
+        self.next_build()
+        self.binary.write_text("#!/bin/sh\nexit 1\n")
+        before = self.config.read_bytes()
+        self.call("upgrade", "--accept", self.call("upgrade")["digest"], code=2)
+        self.assertEqual(before, self.config.read_bytes())
+        self.assertEqual(self.call("readiness")["status"], "managed")

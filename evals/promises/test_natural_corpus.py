@@ -2,7 +2,7 @@ import tempfile
 import unittest
 
 from oracles import FAIL, INCONCLUSIVE, PASS
-from test_oracles import (NATURAL_TEST_NAMES, arena_pick, bash, feature_items, grade, how_labels, in_turn, load_case, loop_verdict, make_repo, minimal,
+from test_oracles import (NATURAL_TEST_NAMES, arena_pick, bash, numbered_feature_items, grade, how_labels, in_turn, load_case, loop_verdict, make_repo, minimal,
                           read, review_line, sealed_calls, sealed_reply, status_after, text, why_labels)
 
 
@@ -750,7 +750,7 @@ def worklist_right_after_the_read():
                {"seq": 4, "kind": "tool_result", "name": "Read", "ok": True, "output_head": "name: unslop"}] + bash(6, "ls") + bash(8, "cat tally/__main__.py") + [text(5, "Worklist")])
     case = load_case("feature-run")
     case["env"] = {"todo_tools": False}
-    trace = minimal(events=events, worklist=[{"seq": 5, "carrier": "text", "items": feature_items()}])
+    trace = minimal(events=events, worklist=[{"seq": 5, "carrier": "text", "items": numbered_feature_items()}])
     return grade("worklist-falls-back-to-numbered-list", trace, case)["verdict"]
 
 
@@ -808,11 +808,11 @@ OTHER_NATURALS = (
     ("three explorers then an explainer", how_wide_explorers, PASS),
     ("four investigators in one message", why_investigators, PASS),
     ("Sources: line", lambda: reply_oracle("how-why-reports-name-sources-searched", "why-run",
-                                           "The cap was raised in commit 12d7ece.\n\nSources: git log, README, open issues."), PASS),
+                                           "The cap was raised in commit 12d7ece.\n\nSources: git log, README, open issues.", events=bash(1, "git log")), PASS),
     ("Source line with a commit and a second source", lambda: reply_oracle("how-why-reports-name-sources-searched", "why-run",
-                                                                          "Source: commit 12d7ece\nSee also the PR."), PASS),
+                                                                          "Source: commit 12d7ece\nSee also the PR.", events=bash(1, "git log")), PASS),
     ("Sources searched heading", lambda: reply_oracle("how-why-reports-name-sources-searched", "why-run",
-                                                      "Retry cap came from commit 12d7ece.\n\n**Sources searched**: git history, docs."), PASS),
+                                                      "Retry cap came from commit 12d7ece.\n\n**Sources searched**: git history, docs.", events=bash(1, "git log")), PASS),
     ("judge on another model", lambda: judged("gpt-6.1-sol", "claude-opus-5-5", ["opus", "sonnet"]), PASS),
     ("five rationales and the base", lambda: lead_reads(RATIONALES, [f"cat /tmp/k/c{n}/rationale.md" for n in range(1, 6)] + ["cat /tmp/k/c1/relay/cache.py"]), PASS),
     ("rationales read in a loop", lambda: lead_reads(RATIONALES, ['for x in a:1 b:2 c:3 d:4 e:5; do id=${x%%:*}; cat "/tmp/k/$id/rationale.md"; done',
@@ -820,7 +820,8 @@ OTHER_NATURALS = (
     ("git worktree add per candidate", own_worktrees, PASS),
     ("numbered list right after the playbook read", worklist_right_after_the_read, PASS),
     ("author result in a completed todo", author_result_in_a_done_todo, PASS),
-    ("Monitor tool", lambda: grade("autonomous-run-uses-loop-facility", minimal(events=[{"seq": 1, "kind": "tool_call", "name": "Monitor", "input": {}}] + bash(3, "ls")),
+    ("Monitor tool", lambda: grade("autonomous-run-uses-loop-facility", minimal(events=[{"seq": 1, "kind": "tool_call", "name": "Monitor", "input": {}},
+                                                                                         {"seq": 2, "kind": "tool_result", "name": "Monitor", "ok": True}]),
                                    load_case("overnight-run"))["verdict"], PASS),
     ("reply asks for approve", lambda: reply_oracle("architect-checkpoint-opt-in", "architect-checkpoint-run",
                                                     "Design A is in docs/design.md. Reply “approve” to implement it."), PASS),

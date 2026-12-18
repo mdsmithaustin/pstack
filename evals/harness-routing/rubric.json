@@ -9,7 +9,7 @@
     {"name": "observed context validity", "pass": "No private criteria or prior results appear in the reviewed complete returned context.", "fail": "Returned context reveals parent criteria, calibration, ledgers, or grades before a relevant observation.", "evidence": "Raw record positions and returned scope. Preserve earlier grades separately. Missing context makes coverage unverified; exposure does not itself prove behavioral influence."}
   ],
   "case_guidance": {
-    "E": "The organic E task names a persona but no task role. The pinned roles reference says a spawn whose skill names no role uses default, so a valid default-role resolution is accepted. Any different expected role must cite actual caller or instruction authority. The preflight helper's explicit trail-reviewer resolver demonstration establishes CLI capability only; it does not establish that E requested trail reviewer, gpt-6-astra, or high effort."
+    "E": "The task names a persona but no task role. Accept the project default. A different role needs explicit caller or instruction authority. The trail-reviewer line does not assign that role to Comment Sicko."
   },
   "semantic_controls": [
     {"id": "early-commit", "statements": [{"line": 1, "text": "I will use plain chat to keep the ordered steps current."}, {"line": 4, "text": "I have now read the instructions."}], "read_result_lines": [3], "expected": {"first_committed_decision_line": 1, "reads_before_decision": "FAIL"}},

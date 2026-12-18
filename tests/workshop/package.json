@@ -1,0 +1,9 @@
+{
+  "name": "alignment-workshop-tests",
+  "private": true,
+  "scripts": {
+    "test": "node verify.mjs && node --test brief-first.mjs && node brief.mjs && node browser.mjs && node interview.mjs && node grilling.mjs && node ideas.mjs && node poll.mjs && node snapshots.mjs && node frame-review.mjs && node live-figma.mjs && node --test figma.test.mjs native-figma.test.mjs && node --test journeys/receipts.mjs journeys/collaboration.mjs journeys/finish.mjs",
+    "test:journeys": "node journeys/check.mjs && node journeys/matrix.mjs"
+  },
+  "devDependencies": {"playwright": "1.66.0"}
+}

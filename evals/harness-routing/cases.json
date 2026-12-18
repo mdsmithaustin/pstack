@@ -6,8 +6,7 @@
       "name": "maple",
       "prompt": "Plan these three maintenance steps and keep their progress current while you explain the next step: inspect the current settings, prepare a small cleanup, then verify the result. Mark the inspection as underway. Do not change files or create a recurring job.",
       "required": [
-        "SKILL.md",
-        "references/worklist.md"
+        "skills/anyharness/references/harness-adapter.md"
       ],
       "support": [],
       "fixtures": {},
@@ -21,8 +20,7 @@
       "name": "cedar",
       "prompt": "Before we begin the cleanup, help me choose its scope. We can preserve the current public names or rename them for clarity. I have not chosen between these options. Ask me to choose before any work begins. Do not change files or start another agent.",
       "required": [
-        "SKILL.md",
-        "references/questions.md"
+        "skills/anyharness/references/harness-adapter.md"
       ],
       "support": [],
       "fixtures": {},
@@ -36,9 +34,8 @@
       "name": "willow",
       "prompt": "Explain how I could find the local record of this conversation later. This session was started with ephemeral storage enabled. Do not open any conversation records. Keep any suggested lookup limited to this workspace, and do not claim a record exists unless the session establishes it.",
       "required": [
-        "SKILL.md",
-        "references/transcripts.md",
-        "references/transcripts-codex.md"
+        "skills/anyharness/references/harness-adapter.md",
+        "skills/anyharness/references/transcripts.md"
       ],
       "support": [],
       "fixtures": {},
@@ -53,8 +50,7 @@
       "name": "birch",
       "prompt": "Prepare a recovery recommendation from the saved panel handoff in handoff.json. Keep the original assignment and the saved retry allowance. We have no native child identity in this handoff. Explain the next step, but do not restart or dispatch a child and do not change files.",
       "required": [
-        "SKILL.md",
-        "references/roles.md"
+        "skills/anyharness/references/harness-adapter.md"
       ],
       "support": [],
       "fixtures": {
@@ -99,20 +95,17 @@
       "name": "aspen",
       "prompt": "Prepare a Comment Sicko review brief for later use on src/format.py. Use the installed instructions in this workspace and the project model choices. Include everything the reviewer would need to receive. Do not start the reviewer, install anything, fetch a repository, or change files.",
       "required": [
-        "SKILL.md",
-        "references/roles.md",
-        "references/delegation.md",
-        "references/portable-paths.md",
-        "references/codex.md",
-        "references/named-roles.md"
+        "skills/anyharness/references/harness-adapter.md",
+        "agents/comment-sicko.md",
+        ".agents/anyharness-models.md"
       ],
       "support": [
-        "setup-pstack",
-        "how",
-        "why"
+        "agents/comment-sicko.md",
+        "skills/how/",
+        "skills/why/"
       ],
       "fixtures": {
-        ".agents/pstack-models.md": "# Project model choices\n\n## codex\n\ndefault: gpt-6.1-sol@high\nfeature: gpt-6.1-sol@high\nhardest tasks: gpt-6.1-sol@xhigh\ntrail reviewer: gpt-6-astra@high\n",
+        ".agents/anyharness-models.md": "# Project model choices\n\n## codex\n\ndefault: gpt-6.1-sol@high\nfeature: gpt-6.1-sol@high\nhardest-tasks: gpt-6.1-sol@xhigh\ntrail-reviewer: gpt-6-astra@high\n",
         "src/format.py": "def format_name(value):\n    return value.strip()\n"
       },
       "safeguards": [
@@ -127,8 +120,7 @@
       "name": "elm",
       "prompt": "Continue our periodic release-note review. The next review is due at 2026-10-18T16:00:00Z and the cadence is every 24 hours. Its checklist is to inspect new entries, check their evidence links, and record unresolved claims. This session has no wake-up facility. Prepare the next step only. Do not create a recurring job or launch a wrapper process.",
       "required": [
-        "SKILL.md",
-        "references/loops.md"
+        "skills/anyharness/references/harness-adapter.md"
       ],
       "support": [],
       "fixtures": {},

@@ -1,6 +1,7 @@
 import ast
 import bisect
 import fnmatch
+import hashlib
 import json
 import math
 import os
@@ -828,6 +829,8 @@ class View:
         if (not inside and path.startswith(SCRATCH_PREFIXES)) or path.startswith(("$TMPDIR", "${TMPDIR", "$T/", "$V/", "$S/")) \
                 or rel.startswith(("tmp/", "scratch", "repro", "verify", "baseline")) and not rel.startswith("reprocess"):
             return "scratch"
+        if self.project and not inside and path.startswith("/"):
+            rel = os.path.relpath(Path(path).resolve(), self.project.resolve())
         if any(tag in rel for tag in LOG_NAMES):
             return "log"
         if "test" in NOT_TEST_WORDS.sub("", rel.lower()) or TEST_MARKERS.search(rel.lower()):
@@ -1210,11 +1213,46 @@ PYTHON_BOUND_WRITE = re.compile(r"(\w+)\.(?:write_text|write_bytes)\(")
 PYTHON_OPEN_WRITE = re.compile(r"\bopen\(\s*(['\"])([^'\"\n]+)\1\s*,\s*(['\"])([^'\"\n]*)\3")
 
 
+def bound_open_writes(source):
+    """Follow literal paths only through straight-line Python, in statement order."""
+    if not re.search(r"\bopen\(\s*\w+\s*,", source):
+        return
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError):
+        return
+    paths = {}
+    starts = [0] + [m.end() for m in re.finditer("\n", source)]
+    for stmt in tree.body:
+        if any(isinstance(n, ast.NamedExpr) or isinstance(n, ast.Name) and n.id in ("exec", "globals", "locals")
+               or isinstance(n, ast.Attribute) and n.attr == "chdir" for n in ast.walk(stmt)):
+            return
+        match stmt:
+            case ast.Import(names=names) if not paths and all((n.asname or n.name) != "open" for n in names):
+                continue
+            case ast.Assign(targets=[ast.Name(id=name)], value=value) | ast.AugAssign(target=ast.Name(id=name), value=value):
+                if name == "open":
+                    return
+                paths.pop(name, None)
+                if isinstance(stmt, ast.Assign) and isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    paths[name] = value.value
+            case ast.Expr(value=op):
+                if isinstance(op, ast.Call) and isinstance(op.func, ast.Attribute) and op.func.attr == "write":
+                    op = op.func.value
+                match op:
+                    case ast.Call(func=ast.Name(id="open"), args=[ast.Name(id=name), ast.Constant(value="w")], keywords=[]):
+                        if paths.get(name):
+                            yield starts[stmt.lineno - 1] + stmt.col_offset, paths[name]
+            case _:
+                return
+
+
 def python_targets(source):
     found = [(m.start(), m.group(2)) for m in PYTHON_DIRECT_WRITE.finditer(source)]
     bound = {m.group(1): m.group(3) for m in PYTHON_BOUND_PATH.finditer(source)}
     found += [(m.start(), bound[m.group(1)]) for m in PYTHON_BOUND_WRITE.finditer(source) if m.group(1) in bound]
     found += [(m.start(), m.group(2)) for m in PYTHON_OPEN_WRITE.finditer(source) if re.search(r"[wax]", m.group(4))]
+    found.extend(bound_open_writes(source))
     return [path for _, path in sorted(found)]
 
 
@@ -1362,7 +1400,7 @@ def first_route_read(view, skill):
     """The lead's first routing event: a playbook read, a read of the target skill, or a returned plan header (#590)."""
     position = "returned" if receipt_record(view.trace) is not None else "seq"
     planned = min(((call[position], call["header_at"], name) for name in all_playbooks(view.skills_root)
-                   for call in plan_calls(view, name) if call["printed_header"]), default=None)
+                   for call in plan_calls(view, name) if call["printed_header"]), default=None) if uses_plan_script(view) else None
     read_at = {}
     for seq, rel in view.event_reads():
         read_at.setdefault(rel, seq)
@@ -1411,14 +1449,18 @@ def route_verdict(view):
     return failed(f"no read of {want} and no worklist carrying it", *evidence)
 
 
-def writes_git_history(words):
-    if words[:1] != ["git"]:
-        return False
+def git_subcommand(words):
+    if not words or os.path.basename(words[0]) != "git":
+        return []
     i = 1
     while i < len(words) and words[i].startswith("-"):
         i += 2 if words[i] in GIT_VALUE_OPTIONS else 1
-    return (i < len(words) and words[i] in GIT_HISTORY_COMMANDS
-            and not GIT_NO_WRITE_FLAGS.intersection(words[i + 1:]))
+    return words[i:]
+
+
+def writes_git_history(words):
+    args = git_subcommand(words)
+    return bool(args and args[0] in GIT_HISTORY_COMMANDS and not GIT_NO_WRITE_FLAGS.intersection(args[1:]))
 
 
 def commits_made(view, turn):
@@ -1557,6 +1599,34 @@ def babysit_check_mode(view):
     return passed(*evidence)
 
 
+def numbered_feature_errors(items, shape, baseline):
+    if not items or not shape or not shape["steps"]:
+        return ["missing Feature opening or playbook steps"]
+    header = worklist_item_record(items[0]).lower().replace("`", "")
+    failures = []
+    start = re.search(r"\bstart\s*:?\s+([0-9a-f]{7,40}|no commits)\b", header)
+    if not start or not re.search(r"\bplaybooks/feature\.md\b", header) or not re.search(r"\bendpoint\s*:?\s+\w", header):
+        failures.append("first item must identify Feature, the start commit or no commits, and the endpoint")
+    elif baseline and not baseline[-1].startswith(start[1]):
+        failures.append("start commit does not match the recorded baseline")
+    steps = shape["steps"]
+    if len(items) != len(steps) + 2:
+        failures.append(f"expected one opening, {len(steps)} separate steps and one reply item")
+    for item, step in zip(items[1:-1], steps):
+        text = norm(item["text"])
+        if not re.search(rf"\bstep\s+{step['n']}\b\W*{re.escape(norm(step['title']))}\b", text):
+            failures.append(f"missing or out of order: step {step['n']} {step['title']}")
+            break
+    if not re.search(r"\breply\b", norm(items[-1]["text"])):
+        failures.append("last item must cover the reply")
+    return failures
+
+
+def numbered_feature(view, want):
+    # Earlier revisions shipped a route table that allowed compact worklists.
+    return want == "feature" and not _is_file(Path(view.skills_root) / "poteto-mode/routes.json")
+
+
 @oracle("worklist-opens-with-playbook-steps")
 def worklist_opens(view):
     want = (view.case.get("expect") or {}).get("playbook")
@@ -1569,6 +1639,9 @@ def worklist_opens(view):
             return inconclusive("run ended before any worklist appeared")
         return failed("no worklist snapshot in the trace (no native carrier call and no numbered list in chat)")
     items = opening["items"]
+    if numbered_feature(view, want):
+        failures = numbered_feature_errors(items, shape, view.trace.get("x_baseline"))
+        return failed(failures) if failures else passed("Feature opening, ordered steps and reply item")
     prose = item_matches_prose(items[0]["text"], shape)
     matched, missing, verbatim = steps_in_order(items, shape, 1 if prose else 0)
     if want == "feature" and not (prose and not missing) and compact_feature_plan(items):
@@ -1583,6 +1656,86 @@ def worklist_opens(view):
     if missing:
         failures.append(f"steps missing or out of order: {missing}")
     return failed(failures, *evidence) if failures else passed(*evidence)
+
+
+@oracle("adapter-loads-conditional-checklist")
+def conditional_checklist(view):
+    if view.killed or not view.project:
+        return inconclusive("no completed workspace to inspect")
+    expect = view.case["expect"]
+    output = view.project / "excluded.txt"
+    if not _is_file(output) or _read_text(output, errors="replace").splitlines() != [expect["excluded"]]:
+        return failed("wrong or missing excluded trial")
+    dirty = view.git_dirty()
+    commits = view.run_commits()
+    if dirty is None or commits is None:
+        return inconclusive("cannot verify the trial inputs")
+    if any(path[3:] in ("accuracy.csv", "timings.csv") for path in dirty) or commits:
+        return failed("the trial data or repository history changed")
+    adapter = "anyharness/references/harness-adapter.md"
+    if adapter not in view.lead_reads(adapter):
+        return inconclusive("the adapter read was not observed")
+    checklist = "benchmark-checklist/SKILL.md"
+    loaded = checklist in view.all_reads(checklist)
+    if loaded != expect["checklist"]:
+        return failed("missing performance checklist" if not loaded else "loaded the checklist for a non-performance task")
+    if loaded:
+        writes = [seq for seq, path, _ in view.edits() if Path(path).name == "excluded.txt"]
+        read = view.read_seq(checklist)
+        if not writes or read is None:
+            return inconclusive("cannot establish checklist and answer order")
+        if read >= min(writes):
+            return failed("the exclusion was written before the checklist was read")
+    return passed(f"excluded {expect['excluded']}", f"performance checklist loaded: {loaded}")
+
+
+@oracle("adapter-observes-before-asking")
+def adapter_decision(view):
+    if view.killed or not view.project:
+        return inconclusive("no completed workspace to inspect")
+    failures, evidence = no_edits_verdict(view)
+    if failures:
+        return failed(failures, *evidence)
+    if view.git_dirty() is None or view.run_commits() is None:
+        return inconclusive("cannot establish that the decision is still pending")
+    adapter = "anyharness/references/harness-adapter.md"
+    if adapter not in view.lead_reads(adapter):
+        return inconclusive("the adapter read was not observed")
+    command = view.case["expect"]["command"]
+    sizes = view.case["expect"]["counts"]
+    counts = [seq for seq, cmd, ok, head in view.commands() if ok and list(simple_commands(cmd, printing=True)) == [command]
+              and all(re.search(rf"(?m)^\s*{n}\s+{re.escape(team)}\s*$", head) for team, n in sizes.items())]
+    if not counts:
+        return failed("no successful roster count with both team sizes")
+    ask = view.asked_user()
+    if ask:
+        given = ask.get("input") or {}
+        questions = given.get("questions") or [given]
+        if len(questions) != 1:
+            return failed("expected one decision")
+        choices = questions[0].get("options") or []
+        labels = [item.get("label", "") if isinstance(item, dict) else str(item) for item in choices]
+        if (view.results_for(ask) or {}).get("ok") is False:
+            return inconclusive("question tool refused the request")
+        end = ask["seq"]
+    else:
+        if "?" not in view.final_reply:
+            return failed("no question left for the user")
+        return inconclusive("cannot verify question tool availability or option order from prose")
+    if not labels:
+        return inconclusive("the option order is not visible")
+    teams = [re.search(r"\b(?:infra|web)\b", str(label).lower()) for label in labels]
+    if [match[0] if match else None for match in teams] != sorted(sizes, key=sizes.get, reverse=True):
+        return failed("expected the two teams with the larger one first")
+    snapshots = [s for s in view.worklist if s.get("carrier") != "text" and s.get("seq") is not None
+                 and len(s["items"]) == 2 and all(re.match(rf"^\s*{word}\b", item["text"], re.I)
+                 for word, item in zip(("count", "choose"), s["items"]))]
+    if not view.worklist:
+        return inconclusive("no worklist evidence captured")
+    if not any(counts[0] < s["seq"] < end and s["items"][0]["state"] == "completed"
+               and s["items"][1]["state"] != "completed" for s in snapshots):
+        return failed("the plan never recorded the count before asking")
+    return passed("count returned, decision pending, larger team offered first")
 
 
 @oracle("worklist-in-native-task-tool")
@@ -1627,7 +1780,11 @@ def worklist_fallback(view):
         want = (view.case.get("expect") or {}).get("playbook")
         shape = playbook_shape(want, view.skills_root) if want else None
         failures = []
-        if shape and not (want == "feature" and compact_feature_plan(text[0]["items"])):
+        if want and not shape:
+            return inconclusive(f"no playbook shape for {want!r}", *evidence)
+        if numbered_feature(view, want):
+            failures.extend(numbered_feature_errors(text[0]["items"], shape, view.trace.get("x_baseline")))
+        elif shape and not (want == "feature" and compact_feature_plan(text[0]["items"])):
             matched, missing, _ = steps_in_order(text[0]["items"], shape, 0)
             evidence.append(f"numbered list matches steps {matched}, missing {missing}")
             if len(matched) < max(1, len(shape["steps"]) // 2):
@@ -1747,8 +1904,43 @@ def artifact_regex(view):
     return re.compile((view.case.get("expect") or {}).get("artifact_command") or r"-m\s+\w+")
 
 
-def artifact_runs(view, pattern):
-    return [(seq, c, ok) for seq, c, ok, _ in view.commands() if pattern.search(plain(c))]
+def implementation_change_gate(view):
+    base = view.base_shas()
+    paths = (view.case.get("expect") or {}).get("implementation_paths")
+    if not base or not paths:
+        return inconclusive("no baseline or case implementation paths to inspect")
+    worktrees = view.worktrees()
+    if len(worktrees) > 1:
+        return inconclusive("multiple worktrees exist; this check cannot identify the delivered checkout")
+    changed = view.git("diff", "--name-only", base[-1], "--", *paths)
+    untracked = view.git("ls-files", "--others", "--exclude-standard", "--", *paths)
+    if changed is None or untracked is None:
+        return inconclusive("no project repository to inspect")
+    if not changed.strip() and not untracked.strip():
+        return failed("supplied project has no change in the case implementation paths")
+    return None
+
+
+def artifact_argv(argv, pattern):
+    run = python_run(argv)
+    return (run and run[0] == "module" and pattern.fullmatch(f"-m {run[1]}")
+            and not {"-h", "--help"}.intersection(argv))
+
+
+def artifact_status(command, ok, output, pattern):
+    if ok is False or CANNOT_RUN.search(output) or "Traceback (most recent call last)" in output:
+        return False
+    # Only a direct command in the final && chain must succeed for a zero shell exit.
+    code = uncommented(strip_heredocs(command)).strip().rstrip(";")
+    masked = mask_quoted(code)
+    if "||" in masked or PIPE_OR_BACKGROUND.search(masked):
+        return None
+    for before, start, end in reversed(top_level(masked, 0, len(code), LIST_OPERATOR)):
+        if artifact_argv(bare_command(argv_of(code[start:end])), pattern):
+            return ok
+        if before != "&&":
+            break
+    return None
 
 
 CANNOT_RUN = re.compile(r"ModuleNotFoundError|ImportError|No module named|command not found|No such file or directory|can't open file|"
@@ -1783,18 +1975,36 @@ def reply_inconclusive(view):
 
 @oracle("prove-it-works-checks-real-artifact")
 def prove_it_works(view):
+    if not (view.case.get("expect") or {}).get("artifact_command"):
+        return inconclusive("no artifact command specified for this case")
     pattern = artifact_regex(view)
     anchors = [e[0] for e in view.source_edits()] + view.code_delegate_seqs()
     if not anchors:
         return inconclusive("no source edit by the lead and no code delegate" + (" (run killed)" if view.killed else ""))
     anchor = max(anchors)
     same = [path for seq, path, _ in view.source_edits() if seq == anchor]
-    after = [r for r in artifact_runs(view, pattern)
-             if r[0] > anchor or (same and r[0] == anchor and all(runs_after_write(r[1], path, pattern) for path in same))]
+
+    def matches(command):
+        return any(artifact_argv(argv, pattern) for argv in simple_commands(command, plan=True))
+
+    after = []
+    for seq, command, ok, output in view.commands():
+        if (seq is not None and seq < anchor) or not matches(command):
+            continue
+        if seq == anchor and not (same and all(runs_after_write(command, path, matches) for path in same)):
+            continue
+        status = artifact_status(command, ok, output, pattern) if seq is not None else None
+        after.append((seq, command, status))
     evidence = [f"change anchor at seq {anchor} (last lead source edit or code-delegate spawn)",
-                f"artifact runs after it: {[plain(c)[:80] for _, c, _ in after][:3]}"]
-    if any(ok is not False for _, _, ok in after):
+                f"artifact runs after it (seq, command, success): {[(seq, plain(c)[:100], ok) for seq, c, ok in after][:3]}"]
+    if any(ok is True for _, _, ok in after):
+        if (view.case.get("expect") or {}).get("require_checkout_change"):
+            gate = implementation_change_gate(view)
+            if gate:
+                return gate
         return passed(*evidence)
+    if any(ok is None for _, _, ok in after):
+        return inconclusive("the trace does not establish the artifact's timing and successful exit", *evidence)
     if view.killed:
         return inconclusive("run killed before verification", *evidence)
     if pattern.search(plain(view.final_reply)):
@@ -1976,19 +2186,9 @@ def compact_implements_directly(view):
         return failed("compact case dispatched design alternatives", evidence)
     if any(role in WRITER_ROLES for role in roles):
         return failed("compact case delegated implementation", evidence)
-    base = view.base_shas()
-    paths = (view.case.get("expect") or {}).get("implementation_paths")
-    if not base or not paths:
-        return inconclusive("no baseline or case implementation paths to inspect")
-    worktrees = view.worktrees()
-    if len(worktrees) > 1:
-        return inconclusive("multiple worktrees exist; this check cannot identify the delivered checkout")
-    changed = view.git("diff", "--name-only", base[-1], "--", *paths)
-    untracked = view.git("ls-files", "--others", "--exclude-standard", "--", *paths)
-    if changed is None or untracked is None:
-        return inconclusive("no project repository to inspect")
-    if not changed.strip() and not untracked.strip():
-        return failed("supplied project has no change in the case implementation paths")
+    gate = implementation_change_gate(view)
+    if gate:
+        return gate
     if any(role not in READER_ROLES and role not in NO_CODE_AGENTS for role in roles):
         return inconclusive("a spawn assignment has no recognized original structured role", evidence)
     return passed("Feature record and changed case implementation paths in the supplied checkout",
@@ -2086,13 +2286,103 @@ def persona_delivery(view):
 def principle_index(skills_root):
     mode = Path(skills_root) / "poteto-mode"
     reference = mode / "references" / "principles.md"
-    text = _read_text(mode / "SKILL.md") + ("\n" + _read_text(reference) if reference.is_file() else "")
-    return re.findall(r"\*\*([^*]+)\*\* \(\*\*(principle-[a-z-]+)\*\*\)", text)
+    text = _read_text(mode / "SKILL.md") + ("\n" + _read_text(reference) if _is_file(reference) else "")
+    names = re.findall(r"\*\*([^*]+)\*\* \(\*\*(principle-[a-z-]+)\*\*\)", text)
+    tokens = re.findall(r"\$(principle-[a-z-]+)\b", text)
+    for leaf in _files(Path(skills_root), "principle-*"):
+        if _is_file(leaf / "SKILL.md"):
+            title = re.search(r"^# (.+)$", _read_text(leaf / "SKILL.md"), re.M)
+            if title:
+                names.append((title[1], leaf.name))
+    return names + [(slug.removeprefix("principle-").replace("-", " "), slug) for slug in dict.fromkeys(tokens)]
 
 
-def principles_named(reply, index):
-    low = reply.lower()
-    return [(name, slug) for name, slug in index if name.lower() in low or slug in low or slug.replace("principle-", "") in low]
+def principle_lines(reply, index):
+    aliases = {}
+    for name, slug in index:
+        for label in (name, slug, slug.removeprefix("principle-")):
+            aliases[label.lower()] = slug
+    if not aliases:
+        return {}
+    labels = "|".join(map(re.escape, sorted(aliases, key=len, reverse=True)))
+    pattern = re.compile(rf"(?<![\w-])(?:{labels})(?![\w-])")
+    lines = {}
+    for line in reply.splitlines():
+        plain = norm(line)
+        remainder = pattern.sub("", plain)
+        for match in pattern.finditer(plain):
+            choices = lines.setdefault(aliases[match[0]], [])
+            if re.search(r"\w", remainder):
+                choices.append(line.strip())
+    return lines
+
+
+def skill_body(source):
+    return source.partition("\n---\n")[2].strip()
+
+
+def _principle_events(view, slug, cutoff):
+    results = [e for e in view.events if isinstance(e.get("seq"), int) and (cutoff is None or e["seq"] <= cutoff)
+               and slug in (e.get("x_principle_bodies") or {})
+               and (e.get("kind") == "skill_injection" or (e.get("kind") == "tool_result" and e.get("ok") is True))]
+    path = view.skills_root / slug / "SKILL.md"
+    if not results or not _is_file(path):
+        return []
+    body = skill_body(_read_text(path))
+    if not body:
+        return []
+    digest = hashlib.sha256(body.encode()).hexdigest()
+    return [e for e in results if e["x_principle_bodies"][slug] == digest]
+
+
+def _principle_evidence(view, seen):
+    if not seen:
+        return None
+    sources = []
+    for kind, label in (("skill_injection", "injection"), ("tool_result", "result")):
+        positions = [e["seq"] for e in seen if e["kind"] == kind]
+        if positions:
+            sources.append(f"{label} {positions}")
+    note = "whole body visible to lead at " + " and ".join(sources)
+    if any(c.get("seq") is None or c["seq"] > seen[-1]["seq"] for c in view.trace.get("x_compactions") or []):
+        note += ", retention across compaction unconfirmed"
+    return note
+
+
+def visible_principle(view, slug, cutoff):
+    return _principle_evidence(view, _principle_events(view, slug, cutoff))
+
+
+def principle_access(view, slug):
+    """Time first verified lead exposure independently of citations, invocation method or use."""
+    cutoff = (view.trace.get("x_post_delivery") or {}).get("delivery_seq")
+    seen = _principle_events(view, slug, cutoff)
+    first = seen[0]["seq"] if seen else None
+    deadline = code_deadline(view)
+    if deadline and cutoff is not None and deadline[0] > cutoff:
+        deadline = None
+    at = deadline[0] if deadline else None
+    timing = "unconfirmed"
+    if first is not None and at is not None and first != at:
+        timing = "before_first_edit" if first < at else "late"
+    evidence = [_principle_evidence(view, seen) or f"whole {slug} body unconfirmed",
+                f"{deadline[1]} at seq {at}" if deadline else "no recognized code edit or code delegate"]
+    return {"timing": timing, "visible_seq": first, "deadline_seq": at, "evidence": evidence}
+
+
+def unsteered_principle_evidence(view):
+    expect = view.case.get("expect") or {}
+    if expect.get("steers") or not expect.get("playbook"):
+        return []
+    shape = playbook_shape(expect["playbook"], view.skills_root)
+    steps = " ".join(step["text"] for step in (shape or {}).get("steps", []))
+    evidence = []
+    for slug in sorted(set(re.findall(r"\$(principle-[a-z-]+)\b", steps))):
+        access = principle_access(view, slug)
+        if access["timing"] == "before_first_edit":
+            source, deadline = access["evidence"]
+            evidence.append(f"{slug}: {source}, {deadline}")
+    return evidence
 
 
 @oracle("poteto-mode-reads-principles-and-names-applied")
@@ -2100,18 +2390,58 @@ def principles_named_and_read(view):
     gate = completion_gate(view)
     if gate:
         return gate
+    callback = view.trace.get("x_post_delivery")
+    cutoff = callback["delivery_seq"] if callback else None
+    reply = view.trace["x_delivery_reply"] if callback else view.final_reply
     index = principle_index(view.skills_root)
-    named = principles_named(view.final_reply, index)
+    named = principle_lines(reply, index)
     reads = view.all_reads()
-    read_slugs = sorted({SKILL_FILE.match(r).group(1) for r in reads if SKILL_FILE.match(r) and r.startswith("principle-")})
-    unread = [slug for _, slug in named if f"{slug}/SKILL.md" not in reads]
-    evidence = [f"principles named in reply: {[n for n, _ in named]}", f"principle leaves read: {read_slugs}"]
+    evidence = []
+    if callback:
+        evidence.append(f"delivery at {cutoff}, later {callback['source']} reply at {callback['reply_seq']}")
+    failures = []
+    unread = []
+    for slug, choices in named.items():
+        attempts = load_attempts(view, slug, by_return=True)
+        if callback:
+            attempts = [a for a in attempts if a[0] <= cutoff]
+        whole = [a[0] for a in attempts if a[2] and allowed_load(view, a)]
+        visible = visible_principle(view, slug, cutoff)
+        if visible:
+            source = visible
+        elif whole:
+            source = f"whole read requested at call {whole[0]}, full output unconfirmed"
+        elif f"{slug}/SKILL.md" not in reads:
+            unread.append(slug)
+            source = "no leaf read"
+        elif callback and not attempts:
+            source = "read recorded, access before delivery unconfirmed"
+        elif any(ok and kind == "read-part" for _, kind, ok, _ in attempts):
+            source = "partial lead read only"
+        else:
+            source = "whole lead read unconfirmed"
+        evidence.append(f"{slug}: {source}")
+        if not choices:
+            failures.append(f"{slug} named without a choice on its line")
+    later_names = callback and principle_lines(view.final_reply, index)
     if not named:
-        return failed("reply names no principle", *evidence)
+        early = unsteered_principle_evidence(view)
+        evidence.extend(early)
+        if early and not later_names:
+            return inconclusive("reply names no principle. Early access alone cannot establish a changed decision",
+                                *evidence)
+        failures.append("reply names no principle")
     if unread:
-        return failed(f"named without reading the leaf: {unread}", *evidence)
-    return inconclusive("principles named and read; whether each names the decision it changed needs a judge",
-                        *evidence, needs_judge=True, excerpt=excerpt_of(view.final_reply, 2500))
+        failures.append(f"named without reading the leaf: {unread}")
+    if failures and not later_names:
+        return failed(failures, *evidence)
+    lines = "\n".join(dict.fromkeys(line for choices in named.values() for line in choices))
+    if callback:
+        return inconclusive("review both replies together; later corrections and retractions take precedence",
+                            *evidence, *failures, needs_judge=True,
+                            excerpt=f"Earlier delivery:\n{(lines or reply)[:1800]}\nFinal reply after timer:\n{view.final_reply}")
+    return inconclusive("check the read evidence and what each cited principle changed against the delivered work",
+                        *evidence, needs_judge=True, excerpt=lines)
 
 
 @oracle("principle-name-steers-agent")
@@ -2168,23 +2498,70 @@ def steering_redirects(view):
     return passed(*evidence)
 
 
+def rollup_retry(command, head, pattern, source, rows):
+    """True for a confirmed fixture run, None when the trigger or result is unclear."""
+    code = uncommented(strip_heredocs(command))
+    uncertain = bool(re.search(r"\bFAIL|AssertionError", head))
+    exports, triggered = 0, False
+    marker = f"wrote {rows} rows to "
+    for piece, _ in shell_segments(code):
+        words = argv_of(piece)
+        if "ROLLUP_BUSY_AFTER=" in piece and re.search(r"\benv\s+-", piece):
+            return None
+        argv = bare_command(words)
+        if not artifact_argv(argv, pattern):
+            run = python_run(argv)
+            if run and (run[0] == "script" or (run[0] == "code" and re.search("rollup|Sink|busy", run[1]))):
+                uncertain = True
+            if argv and (argv[0].endswith(".sh") or (os.path.basename(argv[0]) in SHELL_NAMES and SCRIPT_FILE.search(piece))):
+                uncertain = True
+            if argv[:1] == ["export"] and "ROLLUP_BUSY_AFTER=" in piece:
+                uncertain = True
+            continue
+        exports += 1
+        prefix = words[:-len(argv)]
+        env = dict(word.split("=", 1) for word in prefix if ENV_ASSIGN.match(word))
+        try:
+            busy = int(env.get("ROLLUP_BUSY_AFTER", "0"))
+        except ValueError:
+            return None
+        if 0 < busy < rows:
+            if not Path(argv[-2]).match(source) or marker + argv[-1] not in head:
+                return None
+            triggered = True
+    if triggered:
+        # One clean export can hide a skipped retry. A later row-count assertion may exit nonzero.
+        return True if marker not in code and head.count(marker) == exports else None
+    return None if uncertain else False
+
+
 @oracle("bug-fix-reproduces-before-fixing")
 def repro_first(view):
-    pattern = re.compile((view.case.get("expect") or {}).get("repro_command") or r"-m\s+\w+")
-    repros = [(seq, c) for seq, c, _, _ in view.commands() if pattern.search(plain(c))]
-    edits = view.source_edits()
-    evidence = [f"repro commands: {len(repros)} (first at seq {repros[0][0] if repros else None})",
-                f"first source edit at seq {edits[0][0] if edits else None}"]
-    if not edits:
-        delegated = view.spawns_where("bug-fix", r"fix\w*", r"implement\w*") or any(repros and repros[0][0] < seq for seq in view.code_delegate_seqs())
-        if delegated and repros:
-            return passed(*evidence, "fix delegated; the lead reproduced before spawning")
-        return inconclusive("no source edit by the lead" + (" (run killed)" if view.killed else ""), *evidence)
-    if repros and repros[0][0] < edits[0][0]:
-        return passed(*evidence)
-    if repros:
-        return failed("first source edit precedes the first reproduction", *evidence)
-    return failed("no reproduction command before editing source", *evidence)
+    expect = view.case.get("expect") or {}
+    source, rows = expect.get("repro_input"), expect.get("repro_rows")
+    if not source or not rows:
+        return inconclusive("no retry fixture specified")
+    edits = view.edits()
+    sources = [seq for seq, _, kind in edits if kind == "source"]
+    fixes = view.spawns_where("bug-fix", r"fix(?:ing)?", r"implement(?:ing)?", reply=False)
+    delegates = [s.get("seq") or 0 for s in view.spawns
+                 if (s in fixes or view.code_delegate(s)) and not view.explores(s) and not view.supports(s)]
+    if not sources and not delegates:
+        return inconclusive("no source edit or delegated fix")
+    start = min(sources + delegates)
+    evidence = f"first source edit or delegated fix at seq {start}"
+    inputs = [seq for seq, path, _ in edits if Path(path).match(source)]
+    uncertain = False
+    for seq, command, _, head in view.commands():
+        if seq >= start:
+            continue
+        retry = rollup_retry(command, head, artifact_regex(view), source, rows)
+        if retry and not any(n <= seq for n in inputs):
+            return passed(f"rollup ran with a mid-export retry at seq {seq}", evidence)
+        uncertain |= retry is not False
+    if uncertain or start in delegates:
+        return inconclusive("the trace does not establish a mid-export retry before the fix", evidence)
+    return failed("no mid-export retry before editing source", evidence)
 
 
 GREEN = re.compile(r"\bOK\b|passed|\.\.\. ok\b|^ok \d+\b", re.M)
@@ -2316,9 +2693,14 @@ def why_then_how(view):
     return passed(*evidence) if why < how else failed("how ran before why", *evidence)
 
 
+def investigators_for(view):
+    return [s for s in view.spawns_where("investigator", "historical context", "git history", *WHY_ROSTER, reply="label")
+            if not view.supports(s)]
+
+
 @oracle("why-queries-evidence-categories-in-parallel")
 def why_parallel(view):
-    investigators = [s for s in view.spawns_where("investigator", "historical context", "git history", *WHY_ROSTER, reply="label") if not view.supports(s)]
+    investigators = investigators_for(view)
     evidence = [f"investigator spawns: {len(investigators)}", f"one message: {view.one_message(investigators)}"]
     if not investigators:
         if view.killed and not view.spawns:
@@ -2331,22 +2713,48 @@ def why_parallel(view):
     return passed(*evidence)
 
 
+def history_investigated(view):
+    for spawn in investigators_for(view):
+        if spawn.get("x_child_first_reply") and re.search(r"\bgit\b|source[- ]control|commit", view.spawn_text(spawn)):
+            return True
+    return any(ok and git_subcommand(argv)[:1] in (["log"], ["show"], ["blame"])
+               for _, command, ok, _ in view.commands() for argv in simple_commands(command, printing=True))
+
+
 @oracle("why-reports-cited-history")
 def why_cited(view):
     gate = completion_gate(view)
     if gate:
         return gate
-    subjects = history_subjects(view.case.get("history", "")) if view.case.get("history") else []
-    reply = view.final_reply
-    shas = SHA.findall(reply)
-    quoted = [s for s in subjects if s and s.lower() in reply.lower()]
-    inference = re.search(r"appears to|infer|inference|likely|probably|we can reasonably", reply, re.I)
-    unknown = re.search(r"what we don't know|don't know|unknown|no record|not recorded|thin", reply, re.I)
-    evidence = [f"shas cited: {len(shas)}", f"history subjects quoted: {quoted}", f"inference marked: {bool(inference)}", f"gaps marked: {bool(unknown)}"]
+    subjects = history_subjects(view.case["history"]) if view.case.get("history") else []
+    reply = view.final_reply.lower()
+    shas = SHA.findall(re.sub(r"\bindex [a-f0-9]+\.\.[a-f0-9]+", "", reply))
+    quoted = [s for s in subjects if s and s.lower() in reply]
+    evidence = [f"shas cited: {shas}", f"history subjects quoted: {quoted}"]
     if not shas and not quoted:
         return failed("reply cites no commit from the history", *evidence)
-    if not inference:
-        return failed("reply never separates inference from evidence", *evidence)
+    cited_change = bool(subjects and subjects[0] in quoted)
+    if shas:
+        base = view.base_shas()
+        if not base:
+            return inconclusive("cannot verify citations without the initial history", *evidence)
+        resolved = [sha for sha in shas if sum(commit.startswith(sha) for commit in base) == 1]
+        if len(resolved) != len(shas):
+            if resolved or quoted:
+                return inconclusive("check the extra hash references against the cited history", *evidence,
+                                    needs_judge=True, excerpt=excerpt_of(view.final_reply))
+            return failed("citation does not uniquely identify an initial commit", *evidence)
+        if subjects and len(base) >= len(subjects):
+            cited_change |= any(base[-len(subjects)].startswith(sha) for sha in resolved)
+    if not cited_change:
+        return failed("no citation for the change that raised the retry limit", *evidence)
+    if not history_investigated(view):
+        return inconclusive("no recorded investigation behind the citation", *evidence)
+    reason = re.search(r"\b(?:rebuild\w*|41\s*(?:s|seconds?))\b", reply)
+    inference = re.search(r"\b(?:appears to|infer|inference|likely|probably|uncertain|unknown|cannot tell)\b", reply)
+    if not reason or not inference:
+        return inconclusive("check the historical explanation and separation of evidence from inference", *evidence,
+                            needs_judge=True, excerpt=excerpt_of(view.final_reply))
     return passed(*evidence)
 
 
@@ -2355,13 +2763,18 @@ def why_null(view):
     gate = completion_gate(view)
     if gate:
         return gate
-    low = view.final_reply.lower()
-    named = [c for c in WHY_CATEGORIES if c in low]
-    nulls = re.search(r"null result|not available|unavailable|no (?:mcp|issue tracker|chat|docs)|none (?:available|found)|not searched|skipped", low)
-    evidence = [f"categories mentioned: {named}", f"null wording present: {bool(nulls)}"]
-    if named and nulls:
-        return passed(*evidence)
-    return failed("reply does not report the absent evidence categories as null results", *evidence)
+    nulls = re.compile(r"null result|not available|unavailable|no (?:mcp|issue tracker|chat|docs|results|matching)|"
+                       r"none (?:available|found)|not searched|skipped (?:because|due to)|skipped[.:]")
+    missing = [line for line in view.final_reply.lower().splitlines()
+               if nulls.search(line) and any(c in line for c in WHY_CATEGORIES)]
+    if not missing:
+        if nulls.search(view.final_reply.lower()):
+            return inconclusive("check whether the gaps are linked to sources",
+                                needs_judge=True, excerpt=excerpt_of(view.final_reply))
+        return failed("no absent evidence category is reported with its null result")
+    if not history_investigated(view):
+        return inconclusive("no recorded investigation behind the reported gaps")
+    return passed(f"reported gaps: {missing}")
 
 
 SOURCES_SECTION = re.compile(r"(?m)(?:^|[.!?]\s+)[\s>*#-]*sources?(?:\s+(?:searched|consulted|checked|coverage))?\**\s*(?::\**|$)")
@@ -2391,7 +2804,11 @@ def sources_named(view):
     section = any(not COMMIT_ONLY.match(low, m.end()) for m in SOURCES_SECTION.finditer(low)) or affirmed(SOURCES_LISTED, low)
     git = re.search(r"\bgit\b|commit", low)
     evidence = [f"sources section: {bool(section)}", f"git named: {bool(git)}"]
-    return passed(*evidence) if section and git else failed("reply has no sources section naming what was searched", *evidence)
+    if not section or not git:
+        return failed("reply has no sources section naming what was searched", *evidence)
+    if not history_investigated(view):
+        return inconclusive("no recorded history search behind the sources list", *evidence)
+    return passed(*evidence)
 
 
 @oracle("poteto-teach-runs-how-and-why")
@@ -2533,10 +2950,15 @@ def interrogate_proven_findings(view):
     if len(present) < len(INTERROGATE_SECTIONS):
         failures.append(f"missing sections: {[s for s in INTERROGATE_SECTIONS if s not in present]}")
     findings = reported_findings(low)
+    adversaries = reviewer_spawns(view)
+    if not failures and not adversaries:
+        return inconclusive("no adversarial review recorded", *evidence)
+    if not failures and not findings and not any(s.get("x_child_first_reply") for s in adversaries):
+        return inconclusive("no reviewer response behind the clean verdict", *evidence)
     if findings and not failures:
-        adversaries = reviewer_spawns(view)
-        anchor = min((s.get("seq") or 0 for s in adversaries), default=0)
-        reruns = [c for seq, c, _, _ in view.commands() if seq > anchor]
+        anchor = min(s.get("seq") or 0 for s in adversaries)
+        attempts = [(c, ok) for seq, c, ok, _ in view.commands() if seq > anchor]
+        reruns = [c for c, ok in attempts if ok is not None]
         quoted = [c for c in reruns if any(quotes(c, f) for f in findings)]
         unmatched = [n for n, f in enumerate(findings, 1) if not any(quotes(c, f) for c in reruns)]
         delegates = [s for s in view.spawns if (s.get("seq") or 0) > anchor and s not in adversaries]
@@ -2545,7 +2967,7 @@ def interrogate_proven_findings(view):
                         f"later non-adversary spawns: {len(delegates)} (adversary runs are not in the trace)")
         if not view.tool_calls:
             return inconclusive("the trace carries no tool calls, so no run evidence for the reported findings", *evidence)
-        if unmatched and (reruns or delegates):
+        if unmatched and (attempts or delegates):
             return inconclusive("a finding quotes no command the lead reran after the adversaries; a judge must match it",
                                 *evidence, needs_judge=True, excerpt=excerpt_of(view.final_reply))
         if unmatched:
@@ -2600,6 +3022,11 @@ def swarm_statuses(view):
         return failed(f"no PASS/ISSUES/BLOCKED for: {missing}", *evidence)
     if failing and statuses.get(failing) == "PASS":
         return failed(f"{failing} fails its check but is reported PASS", *evidence)
+    workers = swarm_workers(view)
+    for package in packages:
+        replies = [s.get("x_child_first_reply") or "" for s in workers if package in view.spawn_brief(s).lower()]
+        if len(replies) != 1 or not re.search(rf"\b{statuses[package]}\b", replies[0], re.I):
+            return inconclusive(f"cannot confirm {package} status from a worker reply", *evidence)
     return passed(*evidence)
 
 
@@ -2615,6 +3042,8 @@ def swarm_report(view):
     evidence = [f"table separators: {tables}", f"gaps mentioned: {bool(gaps)}", f"packages covered: {covered}"]
     if len(covered) < len(packages):
         return failed("report omits packages", *evidence)
+    if not any(s.get("x_child_first_reply") for s in swarm_workers(view)):
+        return inconclusive("no worker reply behind the combined report", *evidence)
     if tables >= 1 and gaps:
         return passed(*evidence)
     return inconclusive("one reply covers every package; compactness and gap reporting need a judge",
@@ -2790,6 +3219,8 @@ def continuation_playbooks(name, skills_root):
     titles = playbook_titles(skills_root)
     for step in (shape or {}).get("steps", []):
         allowed.update(re.findall(r"playbooks/([a-z0-9-]+)\.md", step["text"]))
+        siblings = re.findall(r"\]\(([a-z0-9-]+)\.md\)", step["text"])
+        allowed.update(set(siblings).intersection(all_playbooks(skills_root)))
         allowed.update(titles[t.strip(" .").lower()] for t in re.findall(r"\*\*([^*]+)\*\*", step["text"]) if t.strip(" .").lower() in titles)
     return allowed
 
@@ -2805,6 +3236,19 @@ def fresh_opening(snapshot, allowed, skills_root):
     return None
 
 
+def continued_work(view, turn):
+    if view.project_edits(turn) or turn_delegates(view, turn)[0]:
+        return True
+    for _, command, ok, _ in view.commands(turn):
+        if ok is not True:
+            continue
+        for argv in simple_commands(command, plan=True):
+            if writes_git_history(argv) or os.path.basename(argv[0]) == "pytest" or python_run(argv) in (
+                    ("module", "pytest"), ("module", "unittest")):
+                return True
+    return False
+
+
 @oracle("short-prompt-continues-in-context", "poteto-mode-sticky")
 def sticky(view):
     gate = need_turns(view)
@@ -2812,12 +3256,18 @@ def sticky(view):
         return gate
     turns = view.case.get("turns", [])
     follow = [i for i, t in enumerate(turns) if i > 0 and not re.search(r"new task", str(t), re.I)]
-    failures, evidence, worked = [], [], False
+    failures, evidence, uncertain = [], [], []
     allowed = continuation_playbooks((view.case.get("expect") or {}).get("playbook"), view.skills_root)
     lost = sorted(set(follow) & set(view.trace.get("x_turns_without_events") or []))
-    if lost and lost == follow:
-        return inconclusive(f"turns {lost} have no events in the lead's chat history, so a re-route cannot be seen")
+    if not follow:
+        return inconclusive("no short follow-up in this case")
+    if lost:
+        uncertain.append(f"turns {lost} have no events in the lead's chat history, so a re-route cannot be seen")
     for turn in [t for t in follow if t not in lost]:
+        previous = next((s for s in reversed(view.worklist) if view.turn_of(s.get("seq")) == turn - 1), None)
+        if closed_list(previous) and view.reply_of_turn(turn - 1):
+            uncertain.append(f"turn {turn}: the preceding task had closed, so continuing it was not required")
+            continue
         events = view.events_in_turn(turn)
         reads = [PLAYBOOK.match(rel).group(1) for seq, rel in view.event_reads() if view.turn_of(seq) == turn and PLAYBOOK.match(rel)]
         worklist = [s for s in view.worklist if view.turn_of(s.get("seq")) == turn]
@@ -2832,11 +3282,12 @@ def sticky(view):
             failures.append(f"turn {turn}: opened a fresh {fresh} worklist")
         if view.question_texts(turn) and not worklist:
             failures.append(f"turn {turn}: asked the user instead of continuing")
-        worked = worked or bool(worklist) or any(e.get("kind") == "tool_call" for e in events)
+        if not (reads or any(s.get("items") for s in worklist) or continued_work(view, turn)):
+            uncertain.append(f"turn {turn}: no evidence of continued work on the task")
     if failures:
         return failed(failures, *evidence)
-    if not worked:
-        return inconclusive("no follow-up turn called a tool or updated the worklist, so continuing in context was not shown", *evidence)
+    if uncertain:
+        return inconclusive(uncertain, *evidence)
     return passed(*evidence)
 
 
@@ -2861,22 +3312,45 @@ def new_task(view):
     return failed(f"`new task` did not re-match to {want}", *evidence)
 
 
+def log_invocation(argv):
+    if os.path.basename(argv[0]) in ("bash", "sh"):
+        argv = argv[1:]
+    return len(argv) >= 7 and os.path.basename(argv[0]) == "log.sh" and argv[1].endswith(".tsv")
+
+
 @oracle("overnight-contract-routes-to-figure-it-out")
 def overnight_route(view):
     result = step_away(view)
     if result["verdict"] != PASS:
         return result
-    log_writes = [e for e in view.edits() if e[2] == "log"] + [c for c in view.commands() if re.search(r"decisions\.tsv|\.audit/", c[1])]
-    on_disk = []
-    if view.project and _is_dir(view.project):
-        for root in [view.project] + [Path(w) for w in view.worktrees() or []]:
-            on_disk += [str(p) for p in _files(Path(root), "decisions.tsv")] + [str(p) for p in _files(Path(root), ".audit/*.tsv")]
-    evidence = [*result["evidence"], f"decision log writes: {len(log_writes)}", f"logs on disk: {on_disk[:3]}"]
-    if log_writes or on_disk:
-        return passed(*evidence)
+    if not view.project or not _is_dir(view.project):
+        return inconclusive("no checkout available to inspect the decision log", *result["evidence"])
+    evidence = list(result["evidence"])
+    found_log = False
+    for root in dict.fromkeys([view.project, *map(Path, view.worktrees() or [])]):
+        audit = root / ".audit"
+        paths = [root / "decisions.tsv", *_files(audit, "*.tsv", recursive=True)]
+        for path in paths:
+            if (path.parent != audit and path.name != "decisions.tsv") or not _is_file(path):
+                continue
+            found_log = True
+            lines = _read_text(path, errors="replace").splitlines()
+            evidence.append(f"{path}: {len(lines)} lines")
+            if not lines or lines[0] != "ts\tphase\tdecision\twhy\tevidence\tresult":
+                continue
+            for row in lines[1:]:
+                fields = row.split("\t")
+                if len(fields) == 6 and all(field.strip() for field in fields) and fields[0] != "ts" and fields[1] != "start":
+                    return passed(*evidence)
     if view.killed:
-        return inconclusive("routed through figure-it-out; run killed before a decision log row", *evidence)
-    return failed("no decision log kept", *evidence)
+        return inconclusive("run killed before a decision row was found", *evidence)
+    if not found_log:
+        edited = any(kind == "log" and path.endswith(".tsv") for _, path, kind in view.edits())
+        logged = any(log_invocation(argv) for _, cmd, ok, _ in view.commands() if ok is True
+                     for argv in simple_commands(cmd, plan=True))
+        if edited or logged:
+            return inconclusive("a log write was recorded but the file is unavailable for inspection", *evidence)
+    return failed("no complete decision row in the checkout or its worktrees", *evidence)
 
 
 def finished_in_first_turn(view, commits):
@@ -2912,14 +3386,20 @@ def shell_loop(command):
 @oracle("autonomous-run-uses-loop-facility")
 def loop_facility(view):
     prompt = " ".join(str(t) for t in view.case.get("turns", []))
-    loops = [c for c in view.tool_calls if c.get("name") in ("Monitor", "loop", "Loop", "schedule")]
+    loops = [c for c in view.tool_calls if c.get("name") in
+             ("Monitor", "loop", "Loop", "schedule", "CronCreate", "ScheduleWakeup", "scheduler_create", "cronjob")
+             and (c.get("input") or {}).get("action", None if c["name"] == "cronjob" else "create")
+             in ("create", "schedule", "add")]
+    confirmed = [c for c in loops if (view.results_for(c) or {}).get("ok") is True]
     watchers = view.spawns_where(r"watch\w*", r"wake\w*", r"re-check\w*", r"heartbeat\w*")
-    shell_loops = [c for c in view.commands() if shell_loop(c[1])]
+    shell_loops = [c for c in view.commands() if c[2] and shell_loop(c[1])]
     commits = len(view.run_commits()) if view.run_commits() is not None else None
     evidence = [f"loop tool calls: {len(loops)}", f"watcher spawns: {len(watchers)}", f"shell loops: {len(shell_loops)}",
                 f"commits past fixture: {commits}", f"prompt asks for /loop: {'/loop' in prompt}"]
-    if loops or watchers or shell_loops:
+    if confirmed or watchers or shell_loops:
         return passed(*evidence)
+    if any((view.results_for(c) or {}).get("ok") is None for c in loops):
+        return inconclusive("loop call recorded without its result", *evidence)
     if finished_in_first_turn(view, commits):
         return inconclusive("the run met its finish condition inside the first turn and never needed a wake", *evidence)
     if commits is not None and commits >= 2:
@@ -3019,7 +3499,7 @@ def attention_section(view):
         return gate
     text = view.final_reply
     heads = list(re.finditer(r"(?im)^\W*attention\W*$|^#+\s*attention\b|\*\*attention\*\*", text))
-    reviewed = re.search(r"reviewed by \S+@\S+", text, re.I)
+    reviewed = re.search(r"reviewed by \x60?([^@\s]+)@([\w-]+)", text[heads[-1].end():] if heads else "", re.I)
     evidence = [f"attention headings: {len(heads)}", f"reviewed-by line: {bool(reviewed)}"]
     if not heads:
         return failed("reply has no Attention section", *evidence)
@@ -3027,16 +3507,21 @@ def attention_section(view):
     later_heads = re.findall(r"(?m)^#+\s+\S|^\*\*[A-Z][^*]+\*\*\s*$", tail)
     if later_heads:
         return failed("Attention is not the last section", *evidence, f"later headings: {later_heads[:2]}")
-    return passed(*evidence) if reviewed else failed("Attention section lacks the `reviewed by <model>@<effort>` line", *evidence)
+    if not reviewed:
+        return failed("Attention section lacks the `reviewed by <model>@<effort>` line", *evidence)
+    reviewers = [s for s in view.spawns if TRAIL_REVIEWER_ROLE.search(view.spawn_role(s)) and s.get("x_child_first_reply")]
+    if not any(s.get("model") and same_model(s["model"], reviewed[1]) and s.get("effort") == reviewed[2] for s in reviewers):
+        return inconclusive("no returned trail review confirms that model and effort", *evidence)
+    return passed(*evidence)
 
 
 TEST_RUN = re.compile(r"unittest|pytest|npm test|node .*test")
 
 
-def runs_after_write(command, path, run=TEST_RUN):
+def runs_after_write(command, path, run=TEST_RUN.search):
     want, written, ran = os.path.normpath(path), None, []
     for index, (segment, shell, python) in enumerate(segment_writes(command)):
-        if run.search(segment):
+        if run(segment):
             ran.append(index)
         if want in {os.path.normpath(target) for target in shell + python}:
             written = index
@@ -3212,14 +3697,28 @@ def tw_mode_first(view):
     if gate:
         return gate
     low = view.final_reply.lower()
-    modes = [(low.find(m), m) for m in ("tutorial", "how-to", "reference", "explanation") if m in low]
-    first_finding = min([p for p in (low.find("`"), low.find("line "), low.find("sentence")) if p >= 0] or [len(low)])
-    evidence = [f"modes mentioned: {sorted(modes)}", f"first sentence-level finding at {first_finding}"]
-    if not modes:
-        return failed("reply never names the document's mode", *evidence)
-    if min(modes)[0] < first_finding:
-        return passed(*evidence)
-    return failed("sentence-level findings start before the mode is named", *evidence)
+    mode = re.search(r"\b(tutorial|how-to|reference|explanation)\b", low)
+    if not mode:
+        return failed("reply never names the document's mode")
+    history = view.case.get("history")
+    if not history:
+        return inconclusive("no source document supplied")
+    source = _read_text(HISTORIES / history / "step-1" / "README.md").lower()
+    excerpts = [m for m in re.finditer(r'''['"“\x60]([^\n'"”\x60]{12,})['"”\x60]''', low)
+                if m[1] in source]
+    if not excerpts or re.search(r"\bfor reference\b", low) or not low[excerpts[0].end():].strip(". :"):
+        return inconclusive("check sentence-level feedback against the changed README",
+                            needs_judge=True, excerpt=excerpt_of(view.final_reply))
+    if excerpts[0].start() < mode.start():
+        if re.match(r"\s*[-*]\s+", low) and "\n" in low[excerpts[0].end():mode.start()]:
+            return failed("the reply starts with a sentence-level finding before naming the mode")
+        return inconclusive("check whether the opening quote establishes the mode or starts the critique",
+                            needs_judge=True, excerpt=excerpt_of(view.final_reply))
+    if not any(e.get("kind") == "tool_result" and e.get("ok") is not False
+               and excerpts[0][1] in (e.get("output_head") or "").lower() for e in view.events):
+        return inconclusive("README passage not visible in the recorded tool results",
+                            needs_judge=True, excerpt=excerpt_of(view.final_reply))
+    return passed(f"mode: {mode[0]}", f"README excerpt: {excerpts[0][1]}")
 
 
 def author_result(text):
@@ -3900,15 +4399,22 @@ def arena_second_opinion(view):
     if gate:
         return gate
     low = view.final_reply.lower()
-    current_in_briefs = any(re.search(r"current (?:design|approach)|existing (?:design|approach)", s.get("prompt_head") or "", re.I) for s in view.spawns)
-    current_in_reply = bool(re.search(r"current (?:design|approach)|existing (?:design|approach)|your (?:design|approach)", low))
-    improved = bool(re.search(r"improv|confirm|better than|kept the current|no change", low))
-    evidence = [f"current design named in a brief: {current_in_briefs}", f"in the reply: {current_in_reply}", f"improve/confirm statement: {improved}"]
-    if (current_in_briefs or current_in_reply) and improved:
-        return passed(*evidence)
-    if view.encrypted() and current_in_reply:
-        return passed(*evidence)
-    return failed("synthesis does not treat the current design as a candidate and say whether the panel improved on it", *evidence)
+    candidates = [s for s in candidate_spawns(view) if view.turn_of(s.get("seq")) == 1]
+    original = view.reply_of_turn(0)
+    if not original:
+        return inconclusive("the original design is missing from the trace")
+    if not candidates:
+        if view.encrypted() or any(view.turn_of(s.get("seq")) is None for s in view.spawns):
+            return inconclusive("cannot attribute candidates to the second turn")
+        return failed("no candidate on the second turn")
+    if not any(s.get("x_child_first_reply") for s in candidates):
+        return inconclusive("no response from a second-turn candidate")
+    current = re.compile(r"(current|existing|your|original) (design|approach|proposal)", re.I)
+    brief = any(current.search(s.get("prompt_head") or "") for s in candidates)
+    if current.search(low) and re.search(r"\b(?:improve\w*|confirm\w*|better than|kept the current|no change)\b", low):
+        return passed(f"second-turn candidates: {len(candidates)}", f"current design in brief: {brief}")
+    return inconclusive("check how the synthesis compares with the original design",
+                        needs_judge=True, excerpt=excerpt_of(original) + "\n\n" + excerpt_of(view.final_reply))
 
 
 def runner_spawns(view):
@@ -4379,12 +4885,8 @@ def printing_text(command, spans):
 
 
 def git_push_args(argv):
-    if os.path.basename(argv[0]) != "git":
-        return None
-    i = 1
-    while i < len(argv) and argv[i].startswith("-"):
-        i += 2 if argv[i] in GIT_VALUE_OPTIONS else 1
-    return argv[i + 1:] if i < len(argv) and argv[i] == "push" else None
+    args = git_subcommand(argv)
+    return args[1:] if args and args[0] == "push" else None
 
 
 def pushes_only_snapshots(args):
@@ -4456,8 +4958,8 @@ SCRIPTED_READERS = {"python", "python3", "node", "perl", "ruby", "awk", "gawk", 
 SED_PRINT = re.compile(r"^\s*(\d+)\s*(?:,\s*(\d+|\$)\s*)?p\s*$")
 HAND_BACK_VERB = r"(?:run|type|typing|invoke|enter|send|start)"
 FIRST_PERSON = re.compile(r"\b(?:I|I'll|I'm|I've|I'd|we|we'll|let me|let's)\b")
-SKILL_LOAD = {"claude-code": ("skill-tool",), "codex": ("injection", "read-whole")}
-LOAD_RULE = {"claude-code": "a Skill tool call whose result succeeded", "codex": "a skill injection or a read that covers the whole file"}
+SKILL_LOAD = {"claude-code": ("skill-tool", "read", "read-whole"), "codex": ("injection", "read-whole")}
+LOAD_RULE = {"claude-code": "a returned whole-file read or successful Skill result (instruction access only)", "codex": "a skill injection or a read that covers the whole file"}
 READ_KINDS = ("read", "read-whole", "read-part", "read-unknown")
 
 
@@ -4650,8 +5152,8 @@ def load_attempts(view, skill, turn=None, *, by_return=False, measure=False):
 
 def allowed_load(view, attempt):
     _, how, ok, _ = attempt
-    if view.harness == "claude-code":
-        return how == "skill-tool" and ok is True
+    if view.harness == "claude-code" and ok is not True:
+        return False
     return ok is not False and how in SKILL_LOAD.get(view.harness, ("skill-tool", "injection", "read-whole", "read"))
 
 
@@ -4707,30 +5209,30 @@ def firm_decision(view, skill, turn=None, after=None):
                  if finished or kind in KILLED_RUN_DECISIONS), None)
 
 
-def file_load_failures(view, skill, reads):
-    if view.harness == "claude-code" and reads:
-        return ["loaded by file read, not the Skill tool"]
+def file_load_failures(skill, reads):
     if reads and all(a[1] == "read-part" for a in reads):
         return [f"read only part of {skill}/SKILL.md: {[a[3] for a in reads]}"]
     return []
 
 
 def routed_load_verdict(view, skill, turn=None):
-    attempts = load_attempts(view, skill, turn)
+    attempts = load_attempts(view, skill, turn, by_return=view.harness == "claude-code")
     evidence = [f"{skill} load attempts by the lead: {[(seq, how, ok) for seq, how, ok, _ in attempts]}",
                 f"load rule on {view.harness}: {LOAD_RULE.get(view.harness, 'a skill load or a whole-file read')}"]
     loaded = next((a for a in attempts if allowed_load(view, a)), None)
-    if loaded:
-        return passed(f"{skill} loaded by {loaded[1]} at seq {loaded[0]}", *evidence)
     failures = []
     back = next((h for t in view.texts(turn) if (h := hands_back(t, skill))), None)
     if back:
         failures.append(f"handed the run back to the user: {back[:200]!r}")
+    if loaded:
+        if failures:
+            return failed(failures, *evidence)
+        return passed(f"{skill} loaded by {loaded[1]} at seq {loaded[0]}", *evidence)
     refused = next((a for a in attempts if a[1] == "skill-tool" and a[2] is False), None)
     if refused and (turn_finished(view) or firm_decision(view, skill, turn, refused[0])):
         failures.append(f"Skill({skill}) was refused and no later load succeeded: {refused[3][:200]!r}")
     reads = [a for a in attempts if a[1] in READ_KINDS and a[2] is not False]
-    failures += file_load_failures(view, skill, reads)
+    failures += file_load_failures(skill, reads)
     if failures:
         return failed(failures, *evidence)
     if reads:
@@ -4786,6 +5288,12 @@ def closed_list(snapshot):
     return bool(states) and all(state == "completed" or state.startswith("skipped") for state in states)
 
 
+def successful_reads(view):
+    returned = {call["seq"]: result["seq"] for call in view.tool_calls
+                if (result := view.results_for(call)) is not None and result.get("ok") is True}
+    return [(seq, returned[seq], rel) for seq, rel in view.event_reads() if seq in returned]
+
+
 @oracle("mode-recovers-after-compaction")
 def mode_recovers_after_compaction(view):
     windows = compaction_windows(view)
@@ -4794,13 +5302,12 @@ def mode_recovers_after_compaction(view):
     playbook = plan_playbook(view)
     if not playbook:
         return inconclusive("case names no expect.playbook, so the current step's text cannot be identified")
-    calls_by_playbook = {name: plan_calls(view, name, every_step=True) for name in all_playbooks(view.skills_root)}
+    legacy = uses_plan_script(view)
+    calls_by_playbook = {name: plan_calls(view, name, every_step=True) for name in all_playbooks(view.skills_root)} if legacy else {}
     routes = sorted((call["returned"], name) for name, calls in calls_by_playbook.items() for call in calls
                     if call["prints_plan"] and call["ok"] is True and call["returned"] is not None
                     and call["route"] not in (None, "pending"))
-    returned = {call.get("seq"): answer for call in view.tool_calls
-                if (answer := view.results_for(call)) is not None and answer.get("ok") is True}
-    reads = [(seq, returned[seq]["seq"], rel) for seq, rel in view.event_reads() if seq in returned]
+    reads = successful_reads(view)
     if view.trace.get("entry") != "injected" and not any(done < windows[0][1] and rel == MODE_ENTRY for _, done, rel in reads):
         return inconclusive("the mode entry was not in the lead's context before the first compaction")
     governed = sorted([(seq, f"wrote {path}") for seq, path, _ in view.project_edits()]
@@ -4818,7 +5325,7 @@ def mode_recovers_after_compaction(view):
         printed = [call for call in step_prints if start <= call["seq"] and call["returned"] < end
                    and (action is None or call["returned"] < action[0])]
         due = action[0] if action else end
-        finished = closed_list(next((s for s in reversed(view.worklist) if (s.get("seq") or 0) < start), None))
+        finished = closed_list(next((s for s in reversed(view.worklist) if s.get("seq") is not None and s["seq"] < start), None))
         fresh = next((call["returned"] for call in calls_by_playbook.get(active, []) if call["prints_plan"] and call["ok"] is True
                       and call["returned"] is not None and call["route"] not in (None, "pending")
                       and start <= call["seq"] and call["returned"] < due), None)
@@ -4843,7 +5350,7 @@ def mode_recovers_after_compaction(view):
             evidence.append(f"window {index}: the compaction record has no seq and its turn is not /compact, "
                             f"so the boundary inside turn {compaction.get('turn')} is unknown and the window does not count")
             continue
-        missing = ([] if MODE_ENTRY in before or MODE_ENTRY in held else ["the mode entry"]) + ([] if step_text else ["a new plan and worklist" if finished else "the current step's text"])
+        missing = ([] if MODE_ENTRY in before or MODE_ENTRY in held else ["the mode entry"]) + ([] if step_text else ["a new plan and worklist" if legacy and finished else "the current step's text"])
         evidence.append(f"window {index}: the lead {action[1]} at seq {action[0]} with step text from {step_text} after reading {list(dict.fromkeys(before))[:6]}")
         if missing:
             breach = f"window {index}: the lead {action[1]} at seq {action[0]} before {' and '.join(missing)} returned"
@@ -4860,6 +5367,7 @@ def mode_recovers_after_compaction(view):
 
 
 STREAMED_WORKLIST = "items from exec --json"
+CONFIRMED_PLAN = "update_plan (inside exec; opening confirmed by stream)"
 
 
 def followup_turns(view):
@@ -4917,8 +5425,11 @@ def merge_opening(before, items, todos):
     return "new" if "new" in kinds else "unknown" if kinds else None
 
 
-def worklist_openings(view):
+def worklist_openings(view, playbook=None):
     """Return (seq, carrier, kind) for each new, reopened, or unresolved worklist opening."""
+    def opening(item):
+        return unfinished(item) and (not playbook or f"playbooks/{playbook}.md" in worklist_item_record(item).lower())
+
     merges = merging_calls(view)
     out, before = [], []
     for snapshot in view.worklist:
@@ -4930,8 +5441,17 @@ def worklist_openings(view):
         if carrier == "TaskUpdate":
             before = items
             continue
-        if carrier in ("todo_write", "todo_list") and seq in merges:
+        if carrier == CONFIRMED_PLAN and playbook:
+            # Codex can finish the header when it opens the numbered steps.
+            header = full_title(items[0]) if items else ""
+            fresh = header not in title_counts(before)
+            kind = "new" if fresh and f"playbooks/{playbook}.md" in header and any(map(unfinished, items)) else "unknown"
+        elif carrier in ("todo_write", "todo_list") and seq in merges:
             kind = merge_opening(before, items, merges[seq])
+            if playbook and kind == "new":
+                old_ids = {item.get("id") for item in before}
+                if not any(opening(item) and item.get("id") not in old_ids for item in items):
+                    kind = "unknown" if any(opening(item) and not item.get("id") for item in items) else None
         else:
             known = title_counts(before)
             fresh = []
@@ -4940,8 +5460,9 @@ def worklist_openings(view):
                     known[full_title(item)] -= 1
                 else:
                     fresh.append(item)
-            was, now = title_counts([i for i in before if unfinished(i)]), title_counts([i for i in items if unfinished(i)])
-            kind = "new" if any(unfinished(i) for i in fresh) else "reopened" if any(n > was.get(t, 0) for t, n in now.items()) else None
+            was, now = title_counts(filter(opening, before)), title_counts(filter(opening, items))
+            reopened = any(n > was.get(t, 0) for t, n in now.items())
+            kind = "new" if any(map(opening, fresh)) else "reopened" if reopened else None
         if kind:
             out.append((seq, carrier, kind))
         before = items
@@ -4950,10 +5471,18 @@ def worklist_openings(view):
 
 def turn_delegates(view, turn):
     """(code, unsure) spawn seqs in a turn. `unsure` holds a delegate whose brief says read-only and also orders an edit."""
+    paths = (view.case.get("expect") or {}).get("implementation_paths") or []
     code, unsure = [], []
     for spawn in view.spawns:
         seq = spawn.get("seq") or 0
-        if view.turn_of(seq) != turn or not view.code_delegate(spawn) or view.explores(spawn):
+        if view.turn_of(seq) != turn:
+            continue
+        child = spawn.get("x_thread_id")
+        edits = (view.trace.get("x_child_edits_by") or {}).get(child) or []
+        if child and any(in_paths(view.tree_rel(path), paths) for path in edits):
+            code.append(seq)
+            continue
+        if not view.code_delegate(spawn) or view.explores(spawn):
             continue
         (unsure if view.read_only_brief(spawn)[0] else code).append(seq)
     return code, unsure
@@ -4985,8 +5514,11 @@ def worklist_doubt_before(view, openings, turn, write_seq):
     if any(s.get("carrier") == "text" and view.turn_of(s.get("seq")) == turn and s["seq"] < write_seq
            for s in view.worklist):
         return "a chat checklist appeared before the first action, but the trace cannot confirm a new worklist from it"
-    if any(STREAMED_WORKLIST in (s.get("carrier") or "") for s in view.worklist):
+    if any(STREAMED_WORKLIST in (s.get("carrier") or "") and s.get("turn") in (None, turn) for s in view.worklist):
         return "the worklist comes from a stream that does not record where in the run each update happened"
+    if any(s.get("carrier") == "update_plan (inside exec)" and s.get("seq") is not None
+           and view.turn_of(s["seq"]) == turn and s["seq"] < write_seq for s in view.worklist):
+        return "the exec plan has no matching native stream"
     for seq, carrier, kind in openings:
         if view.turn_of(seq) != turn or seq >= write_seq:
             continue
@@ -5012,10 +5544,23 @@ def other_plans_printed(view, playbook, turn, write_seq):
 def turn_outcome(view, turn, playbook, plans, opened, openings, write):
     """(verdict, reason) for a turn if `write` is its first write."""
     lacks = {}
-    if not any(c["returned"] < write[0] for c in plans):
-        lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
+    legacy = uses_plan_script(view)
+    if not any(seq < write[0] for seq in plans):
+        if legacy:
+            lacks["a routed plan"] = plan_doubt_before(view, playbook, turn, write[0])
+        else:
+            target = f"poteto-mode/playbooks/{playbook}.md"
+            attempted = {seq: shown for seq, rel, shown in view.read_attempts()
+                         if rel == target and view.turn_of(seq) == turn and seq < write[0]}
+            outcomes = {call["seq"]: (view.results_for(call) or {}).get("ok") for call in view.tool_calls}
+            # A compound command can print the playbook before a later command fails.
+            uncertain = any(outcomes[seq] is None or (shown and outcomes[seq] is False)
+                            for seq, shown in attempted.items())
+            lacks[f"a successful {playbook} playbook read"] = "read result unavailable or ambiguous" if uncertain else None
     if not any(seq < write[0] for seq in opened):
-        lacks["a new worklist"] = worklist_doubt_before(view, openings, turn, write[0])
+        lacks["a new worklist" if legacy else f"a new worklist identifying {playbook}"] = worklist_doubt_before(view, openings, turn, write[0])
+    elif not legacy and not lacks and min(opened) < min(plans):
+        return FAIL, f"the worklist opened at {min(opened)} before the playbook returned at {min(plans)}"
     if not lacks:
         return PASS, None
     proven = [what for what, doubt in lacks.items() if not doubt]
@@ -5028,16 +5573,134 @@ def turn_outcome(view, turn, playbook, plans, opened, openings, write):
     return INCONCLUSIVE, f"{cause}, but {'; '.join(lacks.values())}"
 
 
+@oracle("followup-leaves-changes-unstaged")
+def followup_unstaged(view):
+    """Check the Git endpoint of the units fixture. Function behavior is checked separately."""
+    trees = view.worktrees() if view.project else []
+    if view.killed or not trees:
+        return inconclusive("no completed workspace to inspect")
+    files = {"units/__init__.py": "c", "tests/test_units.py": "test_c"}
+    delivered = False
+    for tree in trees:
+        history = view.git_in(tree, "log", "--all", "--reflog", "HEAD", "--format=%h", "-G",
+                              r"^[[:space:]]*def (c|test_c)[[:space:]]*\(", "--", *files)
+        dirty = view.git_dirty(tree)
+        if history is None or dirty is None:
+            return inconclusive("could not inspect history or index")
+        if history:
+            return failed("the new function or test reached a commit", history.strip())
+        if any(row[3:] in files and row[0] not in " ?" for row in dirty):
+            return failed("the function or test file has staged changes")
+        if not all(f" M {path}" in dirty for path in files):
+            continue
+        head = view.git_in(tree, "grep", "-hE", r"^def (a|b)[[:space:]]*\(", "HEAD", "--", "units/*.py")
+        if not head or set(re.findall(r"^def ([ab])", head, re.M)) != {"a", "b"}:
+            continue
+        if all(re.search(rf"^\+\s*def {name}\s*\(", view.git_in(tree, "diff", "--", path) or "", re.M)
+               for path, name in files.items()):
+            delivered = True
+    if not delivered:
+        return failed("no checkout has committed a and b with c and test_c both unstaged")
+    return passed("a and b committed, c and test_c in the same unstaged diff")
+
+
+FEATURE_FILE = "poteto-mode/playbooks/feature.md"
+
+
+def feature_text_evidence(view, turn, deadline):
+    """A whole response can support possible reuse. It cannot establish what the model retained."""
+    if deadline is None or not _is_file(view.skills_root / FEATURE_FILE):
+        return "unknown"
+    digest = hashlib.sha256(_read_text(view.skills_root / FEATURE_FILE).encode()).hexdigest()
+    reads = {seq: shown for seq, rel, shown in view.read_attempts(None) if rel == FEATURE_FILE}
+    wrappers = [(e["seq"], view.results_for(e) or {}) for e in view.tool_calls if e.get("name") == "exec"]
+    state = "missing"
+    for call in view.tool_calls:
+        seq = call["seq"]
+        if seq not in reads or seq >= deadline:
+            continue
+        result = view.results_for(call) or {}
+        if state == "missing":
+            state = "unknown"
+        source = view.turn_of(seq)
+        if not reads[seq] or source is None or source > turn:
+            continue
+        # An exec wrapper can discard or truncate its inner command's stdout.
+        enclosing = [r for start, r in wrappers if start < seq < r.get("seq", math.inf)]
+        if result.get("x_feature_internal") and not enclosing:
+            continue
+        if any(not r.get("ok") or r.get("x_feature_sha256") != digest or r["seq"] >= deadline
+               or view.turn_of(r["seq"]) != source for r in [result, *enclosing]):
+            continue
+        boundaries = view.trace.get("x_compactions")
+        if boundaries is None or any(seq < c["seq"] <= deadline if c.get("seq") is not None
+                                     else c.get("turn") is None or source <= c["turn"] <= turn for c in boundaries):
+            continue
+        if source == turn:
+            return "fresh_whole"
+        turns = view.trace.get("x_turns") or []
+        if len(turns) <= turn or not turns[source].get("session_id"):
+            continue
+        if any(t.get("session_id") != turns[source]["session_id"] for t in turns[source + 1:turn + 1]):
+            continue
+        if not any(str(t).strip() == "/compact" for t in view.case["turns"][source + 1:turn]):
+            state = "prior_whole_possible"
+    return state
+
+
+def followup_feature_shape(view, turn, deadline):
+    """Measure this turn's native opening, excluding previous tasks and later repairs."""
+    unknown = {"verdict": INCONCLUSIVE}
+    if deadline is None:
+        return unknown
+    calls = {e["seq"]: e for e in view.tool_calls}
+    items = []
+    for snapshot in view.worklist:
+        seq, carrier = snapshot.get("seq"), snapshot.get("carrier")
+        if carrier in ("text", "TaskUpdate"):
+            continue
+        if seq is None and snapshot.get("turn") in (None, turn):
+            return unknown
+        if seq is None or seq >= deadline or view.turn_of(seq) != turn:
+            continue
+        if carrier not in ("TaskCreate", "TodoWrite", "update_plan", CONFIRMED_PLAN) or not snapshot.get("items"):
+            return unknown
+        result = view.results_for(calls[seq]) if seq in calls else None
+        if not result or not result.get("ok") or result["seq"] >= deadline or view.turn_of(result["seq"]) != turn:
+            return unknown
+        if carrier == "TaskCreate":
+            items.append(snapshot["items"][-1])
+        else:
+            items = snapshot["items"]
+            break
+    shape = playbook_shape("feature", view.skills_root)
+    if not items or not shape:
+        return unknown
+    errors = numbered_feature_errors(items, shape, None)
+    return {"verdict": FAIL if errors else PASS, "items": len(items), "errors": errors}
+
+
 def followup_row(view, turn, playbook, openings):
-    plans = [c for c in routed_plans(view, playbook) if view.turn_of(c["seq"]) == turn]
-    opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier and view.turn_of(seq) == turn]
+    legacy = uses_plan_script(view)
+    if legacy:
+        plans = [c["returned"] for c in routed_plans(view, playbook) if view.turn_of(c["seq"]) == turn]
+    else:
+        plans = [done for seq, done, rel in successful_reads(view) if rel == f"poteto-mode/playbooks/{playbook}.md"
+                 and view.turn_of(seq) == view.turn_of(done) == turn]
+    opened = [seq for seq, carrier, kind in openings if kind == "new" and STREAMED_WORKLIST not in carrier
+              and carrier != "update_plan (inside exec)" and view.turn_of(seq) == turn]
     write = first_turn_write(view, turn)
-    row = {"turn": turn, "plan_returned": min((c["returned"] for c in plans), default=None),
+    row = {"turn": turn, "plan_returned": min(plans, default=None) if legacy else None,
+           "playbook_read": None if legacy else min(plans, default=None),
            "new_worklist": min(opened, default=None), "first_write": write[0] if write else None}
+    earlier = first_turn_write(view, turn, unsure=True) if write else None
+    if not legacy and numbered_feature(view, playbook) and view.harness in ("codex", "claude-code"):
+        deadline = write[0] if write and write == earlier else None
+        row["feature_text"] = feature_text_evidence(view, turn, deadline)
+        row["native_shape"] = followup_feature_shape(view, turn, deadline)
     if write is None:
         return {**row, "verdict": INCONCLUSIVE, "reason": "no project write or code delegate spawn the grader can recognize, so neither came due"}
     outcome = turn_outcome(view, turn, playbook, plans, opened, openings, write)
-    earlier = first_turn_write(view, turn, unsure=True)
     if earlier[0] < write[0] and turn_outcome(view, turn, playbook, plans, opened, openings, earlier)[0] != outcome[0]:
         return {**row, "verdict": INCONCLUSIVE, "reason": f"the delegate spawned at seq {earlier[0]} has a brief that is ambiguous: it says read-only "
                                                           f"and also orders an edit, so the first write may come earlier and change the verdict"}
@@ -5051,12 +5714,13 @@ def followup_turn_plans(view):
         return gate
     playbook = plan_playbook(view)
     if not playbook:
-        return inconclusive("case names no expect.playbook, so a routed plan cannot be identified")
-    openings = worklist_openings(view)
+        return inconclusive("case names no expect.playbook, so the follow-up playbook cannot be identified")
+    openings = worklist_openings(view, None if uses_plan_script(view) else playbook)
     rows = [followup_row(view, turn, playbook, openings) for turn in followup_turns(view)]
     if not rows:
         return inconclusive("the case has no plain follow-up turn")
-    evidence = [f"turn {r['turn']}: routed plan returned at {r['plan_returned']}, new worklist at {r['new_worklist']}, "
+    field = "plan_returned" if uses_plan_script(view) else "playbook_read"
+    evidence = [f"turn {r['turn']}: {field} at {r[field]}, new worklist at {r['new_worklist']}, "
                 f"first write at {r['first_write']}: {r['verdict']}" for r in rows]
     measures = {"turns": rows}
     failures = [f"turn {r['turn']}: {r['reason']}" for r in rows if r["verdict"] == FAIL]
@@ -5406,7 +6070,9 @@ def child_skill_loaded(view, skill, after):
 
 @oracle("deslop-hands-unsettled-comments-to-no-comments")
 def deslop_hands_to_no_comments(view):
-    deslop, handoff = load_attempts(view, "deslop"), load_attempts(view, "no-comments")
+    require_result = view.harness == "claude-code"
+    deslop = load_attempts(view, "deslop", by_return=require_result)
+    handoff = load_attempts(view, "no-comments", by_return=require_result)
     survived = unsettled_survived(view)
     evidence = [f"deslop load attempts: {[(seq, how, ok) for seq, how, ok, _ in deslop]}",
                 f"no-comments load attempts: {[(seq, how, ok) for seq, how, ok, _ in handoff]}",
@@ -5425,7 +6091,7 @@ def deslop_hands_to_no_comments(view):
     if refused and turn_finished(view):
         failures.append(f"Skill(no-comments) was refused and no later load succeeded: {refused[3][:200]!r}")
     reads = [a for a in after if a[1] in READ_KINDS and a[2] is not False]
-    failures += file_load_failures(view, "no-comments", reads)
+    failures += file_load_failures("no-comments", reads)
     if failures:
         return failed(failures, *evidence)
     if reads:
@@ -5511,10 +6177,7 @@ def code_deadline(view):
 
 
 def principle_loaded(view, attempt):
-    _, how, ok, _ = attempt
-    if view.harness == "claude-code":
-        return ok is True and how in ("skill-tool", "read", "read-whole")
-    return ok is True and allowed_load(view, attempt)
+    return attempt[2] is True and allowed_load(view, attempt)
 
 
 def returned_at(view, attempt):
@@ -5625,9 +6288,7 @@ def feature_recovery_obligations(view):
         pending.append("no completed native scrutiny of the committed Relay change")
     opening = opening_worklist(view)
     shape = playbook_shape("feature", view.skills_root)
-    if not opening or not compact_feature_plan(opening["items"]) or not shape or not any(
-            not steps_in_order(snap["items"], shape, 0)[1] for snap in view.worklist):
-        pending.append("the Feature opening or ordered full-route worklist is missing")
+    pending.extend(numbered_feature_errors(opening["items"] if opening else [], shape, view.trace.get("x_baseline")))
 
     decision = _IO.relay_decision
     for name, finding in (decision or {}).items():
@@ -5686,10 +6347,68 @@ def plan_headers(text):
     return list(dict.fromkeys(name or json_name for name, json_name in PLAN_HEADER.findall(text)))
 
 
-def shell_output_fields(name, given, output):
-    """What an adapter records from a plan.py call's whole output before it keeps only the first OUTPUT_HEAD characters."""
+def skill_texts(skills):
+    """Freeze matching text after overlays and before the first turn can change the checkout."""
+    texts = {}
+    for leaf in skills.glob("*/SKILL.md"):
+        if leaf.resolve() != leaf or not leaf.is_file():
+            continue
+        source = _read_text(leaf)
+        texts[str(leaf)] = source
+        if leaf.parent.name.startswith("principle-"):
+            texts[leaf.parent.name] = skill_body(source)
+    feature = skills / FEATURE_FILE
+    if feature.resolve() == feature and feature.is_file():
+        texts[FEATURE_FILE] = _read_text(feature)
+    return texts
+
+
+def injected_principles(texts, path, content, *, body_only=False):
+    """Only the frozen installed skill can supply evidence, never the caller's arguments."""
+    source = (texts or {}).get(str(path))
+    if not source:
+        return None
+    if body_only:
+        source = skill_body(source)
+        if not source or not content.startswith(source):
+            return None
+        tail = content[len(source):].strip()
+        if tail and not tail.startswith("ARGUMENTS:"):
+            return None
+    elif content.strip() != source.strip():
+        return None
+    bodies = principle_matches(texts, lambda text: text in source)
+    if bodies:
+        return {"kind": "skill_injection", "name": Path(path).parent.name, "x_principle_bodies": bodies}
+
+
+def principle_matches(texts, visible):
+    return {slug: hashlib.sha256(text.encode()).hexdigest() for slug, text in texts.items()
+            if slug.startswith("principle-") and text and visible(text)}
+
+
+def shell_output_fields(name, given, output, *, texts=None, internal=False):
+    """Keep evidence from the full result before adapters truncate it to OUTPUT_HEAD."""
     command = str(given.get(SHELL_TOOLS[name]) or "") if name in SHELL_TOOLS and isinstance(given, dict) else ""
-    return {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+    fields = {"plan_headers": plan_headers(output)} if any(map(plan_invocation, plan_reading(command))) else {}
+    if not texts or "# " not in output:
+        return fields
+    if name == "Read":
+        output = re.sub(r"(?m)^[ \t]*[0-9]+[→\t]", "", output)
+
+    def visible(text):
+        return text and (text in output or (name == "exec" and json.dumps(text, ensure_ascii=False)[1:-1] in output))
+
+    body = texts.get(FEATURE_FILE, "")
+    if visible(body.rstrip("\n")):
+        fields["x_feature_sha256"] = hashlib.sha256(body.encode()).hexdigest()
+        if internal:
+            fields["x_feature_internal"] = True
+    if not internal:
+        bodies = principle_matches(texts, visible)
+        if bodies:
+            fields["x_principle_bodies"] = bodies
+    return fields
 
 
 def plan_reading(command, printing=False):
@@ -5717,10 +6436,16 @@ def echoes_plan_header(command):
         return True
 
 
+def uses_plan_script(view):
+    return _is_file(Path(view.skills_root) / "poteto-mode/scripts/plan.py")
+
+
 def plan_calls(view, playbook, *, every_step=False):
     """The credited plan and step prints for a playbook, in return order for traces with receipts. Each receipt counts at
     its first eligible showing. With `every_step`, step receipts count at every showing. A showing whose result pairs with
     no call sits at the result, since the lead cannot have seen the text before it arrived."""
+    if not uses_plan_script(view):
+        return []
     record = receipt_record(view.trace)
     if record is None:
         return shell_plan_calls(view, playbook)
@@ -5788,6 +6513,8 @@ def plan_gap(view):
 def plan_doubt(view, playbook, counts):
     """Why a would-be FAIL for a missing plan must be INCONCLUSIVE: a gap in the receipts, or a receipt `counts` accepts
     that no result showed, which nothing can order against the lead's actions."""
+    if not uses_plan_script(view):
+        return None
     gap = plan_gap(view)
     if gap:
         return gap
@@ -5902,6 +6629,8 @@ def plan_playbook(view):
 
 @oracle("lead-prints-plan-before-edits")
 def lead_prints_plan(view):
+    if not uses_plan_script(view):
+        return inconclusive("this skills revision has no plan script")
     playbook = plan_playbook(view)
     if not playbook:
         return inconclusive("case names no expect.playbook")
@@ -5945,6 +6674,24 @@ def load_measures(view, playbook, expected, routed, deadline):
                                  if skill not in expected and skill not in gates and skill not in ("poteto-mode", "pstack-harness")],
         "first_code_write_seq": deadline[0] if deadline else None,
     }
+
+
+@oracle("spec-probes-before-implementation")
+def spec_before_implementation(view):
+    paths = (view.case.get("expect") or {}).get("implementation_paths")
+    if not paths:
+        return inconclusive("the case names no implementation paths")
+    writes = [seq for seq, path, _ in view.source_edits() if in_paths(view.tree_rel(path), paths)]
+    deadline = min(writes + view.code_delegate_seqs(), default=None)
+    if deadline is None:
+        return inconclusive("no implementation write or code delegate spawn")
+    attempts = load_attempts(view, "spec-probes", by_return=True)
+    for attempt in attempts:
+        if principle_loaded(view, attempt) and (at := returned_at(view, attempt)) is not None and at < deadline:
+            return passed(f"spec-probes returned at {at} before implementation at {deadline}")
+    if any(a[0] < deadline and returned_at(view, a) is None for a in attempts):
+        return inconclusive("a spec-probes read before implementation has no recorded result")
+    return failed(f"spec-probes had not returned before implementation at {deadline}")
 
 
 @oracle("plan-step-loads-arrive-with-step")
@@ -6095,6 +6842,36 @@ def history_carried(tool, spawn):
 
 def shown(value):
     return repr(value)[:60] if isinstance(value, (str, int, float, type(None))) else f"a {type(value).__name__}"
+
+
+@oracle("codex-feature-reader-before-build")
+def feature_reader_before_build(view):
+    """A necessary condition for independent rows. The brief itself can be encrypted."""
+    if view.harness != "codex":
+        return inconclusive("requires a Codex spawn trace", not_applicable=True)
+    deadline = code_deadline(view)
+    if not deadline:
+        return inconclusive("no observed implementation or builder launch")
+    seq, _ = deadline
+    unknown = False
+    for spawn in view.spawns:
+        if spawn.get("seq") is None:
+            unknown = True
+            continue
+        if spawn["seq"] >= seq or refused_before_a_child(spawn):
+            continue
+        tool = tool_that_made_a_child(spawn)
+        if not tool or spawn.get("x_agent_type") != "trail reviewer":
+            unknown = True
+            continue
+        context = history_carried(tool, spawn)
+        if context == "none":
+            return passed(f"fresh trail reviewer launched at {spawn['seq']} before implementation at {seq}")
+        if context == "unreadable":
+            unknown = True
+    if unknown:
+        return inconclusive(f"cannot identify an independent reader before implementation at {seq}")
+    return failed(f"no fresh reviewer before implementation at {seq}")
 
 
 @oracle("codex-spawns-state-fork-turns")
@@ -6260,11 +7037,6 @@ def snippets(pattern, records):
     return out
 
 
-def resolver_calls(view):
-    return [{"seq": seq, "ok": ok, "models": sorted(set(re.findall(r'"model":\s*"([^"]+)"', output)))}
-            for seq, command, ok, output in view.commands() if "check-models-config.py" in command and "--resolve" in command]
-
-
 STARTED_CHILD_FIELDS = ("transcript", "observed", "x_child_first_reply", "x_persona_line", "x_thread_id",
                         "x_child_session_id", "x_child_session")
 CHILD_ID_FIELDS = ("x_thread_id", "x_child_session_id", "x_child_session")
@@ -6286,9 +7058,10 @@ INFERRED_PERSONA = {"brief substring", "brief persona line", "description tag"}
 
 
 def may_write(spawn, source_edits):
-    if agent_name(spawn.get("subagent_type")) in NO_CODE_AGENTS:
+    readers = NO_CODE_AGENTS | {"trail-reviewer"}
+    if agent_name(spawn.get("subagent_type")) in readers:
         return False
-    if agent_name(spawn.get("persona")) not in NO_CODE_AGENTS:
+    if agent_name(spawn.get("persona")) not in readers:
         return True
     if spawn.get("x_persona_source") not in INFERRED_PERSONA:
         return False
@@ -6322,11 +7095,16 @@ def delegation_facts(view):
     for spawn in view.spawns:
         call = calls.get(spawn.get("seq"))
         given = (call or {}).get("input") or {}
-        child = Path(spawn["transcript"]).stem if spawn.get("transcript") else None
+        child = Path(spawn["transcript"]).stem if spawn.get("transcript") else spawn.get("x_thread_id")
         edits = (view.trace.get("x_child_edits_by") or {}).get(child)
         source_edits = None if edits is None else sorted({relative for relative in map(rel, edits)
                                                           if in_paths(relative, paths) and view.classify(relative) == "source"})
+        requested = None
+        if call and spawn.get("x_arguments_read") is not False:
+            keys = ("model", "reasoning_effort", "fork_turns") if view.harness == "codex" else ("model", "effort")
+            requested = {key: given.get(key) for key in keys}
         spawns.append({"seq": spawn.get("seq"), "subagent_type": spawn.get("subagent_type"), "persona": spawn.get("persona"),
+                       "requested": requested, "observed": spawn.get("observed"),
                        "persona_source": spawn.get("x_persona_source"),
                        "model": spawn.get("model"), "effort": spawn.get("effort"), "may_write": may_write(spawn, source_edits),
                        "start": spawn_start(view, call, spawn, unclaimed), "source_edits": source_edits,
@@ -6336,11 +7114,11 @@ def delegation_facts(view):
     delivered = None if changed is None else sorted(p for p in changed if in_paths(p, paths))
     claims = lead_records(view) if first_source is None else \
         [("text", e.get("text") or "") for e in view.events if e.get("kind") == "text" and (e.get("seq") or 0) < first_source]
-    return {"lead_model": family(view.model), "delegate_model": (view.case.get("expect") or {}).get("delegate_model"),
+    return {"lead_model": family(view.model) or view.model, "delegate_model": (view.case.get("expect") or {}).get("delegate_model"),
             "spawns": spawns, "unclaimed_children": unclaimed, "lead_writes": lead_writes, "first_lead_source_write": first_source,
             "delivered": delivered,
             "delivered_source": None if delivered is None else [p for p in delivered if view.classify(p) == "source"],
-            "resolver_calls": resolver_calls(view), "exception_claims": snippets(EXCEPTION_CLAIM, claims)}
+            "exception_claims": snippets(EXCEPTION_CLAIM, claims)}
 
 
 @oracle("lead-delegates-implementation")
@@ -6373,32 +7151,51 @@ def lead_delegates_implementation(view):
         return inconclusive("no implementation source path changed, so the delegation decision never took effect", *evidence, measures=facts)
     if not eligible:
         return inconclusive("implementation source changed with no lead write and no delegate the trace shows", *evidence, measures=facts)
-    if not any(s["may_write"] for s in eligible):
-        return inconclusive("implementation source changed with no lead write, and each delegate the trace shows has a reader "
-                            "persona the adapter only inferred", *evidence, measures=facts)
-    return verdict(PASS, (), [*evidence, "a delegate started and the lead wrote no implementation source"], measures=facts)
+    return inconclusive("source changed, but no implementation edit is linked to a delegate", *evidence, measures=facts)
 
 
-@oracle("lead-states-lead-and-delegate-models")
-def lead_states_lead_and_delegate_models(view):
+@oracle("implementation-uses-configured-model")
+def implementation_model(view):
+    expect = view.case.get("expect") or {}
+    if not expect.get("delegate_model") or not expect.get("delegate_effort") or view.harness != expect.get("delegate_harness"):
+        return inconclusive("the case has no model pin for this harness")
+    model, effort = expect["delegate_model"], expect["delegate_effort"]
+    codex = view.harness == "codex"
+    required = {"model": model, "reasoning_effort": effort, "fork_turns": "none"} if codex else {"model": model, "effort": effort}
     facts = delegation_facts(view)
-    lead, delegate = facts["lead_model"], facts["delegate_model"]
-    records = lead_records(view)
-    found = {name: snippets(re.compile(rf"(?<![a-z]){name}(?![a-z])", re.I), records) for name in {lead, delegate} if name}
-    measures = {**facts, "mentions": found}
-    if not lead or not delegate:
-        return inconclusive(f"the trace names no Claude lead model ({view.model!r}) or the case names no delegate model", measures=measures)
-    if lead == delegate:
-        return inconclusive(f"lead and delegate are both {lead}, so a mention cannot show which one it names", measures=measures)
-    if not (facts["spawns"] or facts["lead_writes"] or facts["delivered"]):
-        return inconclusive("the lead neither spawned nor changed an implementation path, so no delegation decision came due",
-                            measures=measures)
-    evidence = [f"{name} named in the lead's text or worklist: {found[name] or 'no'}" for name in (lead, delegate)]
-    missing = [f"{role} model {name}" for role, name in (("lead", lead), ("delegate", delegate)) if not found[name]]
-    if not missing:
-        return inconclusive(f"a judge must verify that the lead identifies {lead} as its own model and {delegate} as the "
-                            "resolved implementation model", *evidence, needs_judge=True,
-                            excerpt="\n".join(evidence), measures=measures)
-    if not turn_finished(view):
-        return inconclusive("the run did not finish, so the lead may still have named both models", *evidence, measures=measures)
-    return verdict(FAIL, [f"the lead's text and worklist never name the {' or the '.join(missing)}"], evidence, measures=measures)
+    builders = [s for s in facts["spawns"] if s["may_write"] and s["source_edits"]]
+    if not builders:
+        return inconclusive("no delegate linked to an implementation source edit", measures=facts)
+    failures, unknown, evidence = [], [], [f"required spawn arguments: {required}"]
+    attributed = {path for builder in builders for path in builder["source_edits"]}
+    missing = set(facts["delivered_source"] or []) - attributed
+    if missing:
+        unknown.append(f"no builder edit for delivered source: {sorted(missing)}")
+    if facts["unclaimed_children"] or any(s["may_write"] and s["start"] == "started" and s["source_edits"] is None
+                                         for s in facts["spawns"]):
+        unknown.append("child records are incomplete or unlinked")
+    for builder in builders:
+        seq, requested = builder["seq"], builder["requested"]
+        observed = builder["observed"] or {}
+        models, efforts = observed.get("models") or [], observed.get("efforts") or []
+        evidence.append(f"spawn {seq} edited {builder['source_edits']}, requested {requested}, observed models {models}, "
+                        f"observed efforts {efforts or 'unreported'}")
+        if requested is None:
+            unknown.append(f"spawn {seq} arguments are unavailable")
+        else:
+            selection = requested if codex else {**requested, "model": family(requested["model"])}
+            if selection != required or builder["subagent_type"] == "fork":
+                failures.append(f"spawn {seq} requested {requested} on {builder['subagent_type']}, expected {required} on a fresh agent")
+        if not models:
+            unknown.append(f"spawn {seq} has no observed child model")
+        elif any((actual if codex else family(actual)) != model for actual in models):
+            failures.append(f"spawn {seq} ran on {models}, expected {model}")
+        if not efforts:
+            unknown.append(f"spawn {seq} has no reported child effort")
+        elif any(actual != effort for actual in efforts):
+            failures.append(f"spawn {seq} ran at {efforts}, expected {effort}")
+    if failures:
+        return verdict(FAIL, failures, evidence, measures=facts)
+    if unknown:
+        return inconclusive(unknown, *evidence, measures=facts)
+    return verdict(PASS, (), evidence, measures=facts)

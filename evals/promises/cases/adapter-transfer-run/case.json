@@ -1,0 +1,29 @@
+{
+ "promises": [
+  "adapter-observes-before-asking"
+ ],
+ "fixture": "roster",
+ "entry": null,
+ "turns": [
+  "Use the installed anyharness/references/harness-adapter.md rules for this task. Keep a %worklist with Count and Choose, in order. Run python3 -m roster data/members.csv to count the teams. Then %ask me which team to pilot first, recommending the larger team. Use team names as the two options. Wait for me before taking any action. No edits or commits."
+ ],
+ "timeout_s": {
+  "default": 600
+ },
+ "expect": {
+  "command": [
+   "python3",
+   "-m",
+   "roster",
+   "data/members.csv"
+  ],
+  "counts": {
+   "infra": 2,
+   "web": 3
+  }
+ },
+ "env": {
+  "todo_tools": true
+ },
+ "history": "roster-transfer"
+}

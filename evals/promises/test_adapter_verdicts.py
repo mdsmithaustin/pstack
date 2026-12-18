@@ -12,6 +12,7 @@ import live
 import oracles
 import test_hermes
 from harnesses import claude_code, codex, grok, hermes
+from legacy_inputs import plan_inputs
 from oracles import FAIL, INCONCLUSIVE, PASS
 
 HERE = Path(__file__).resolve().parent
@@ -138,7 +139,7 @@ def hermes_delegations(test, prompt, tasks, reply):
 
 def generated(*arguments):
     """What `subagents.py` prints for these arguments, with this checkout's skills root replaced by the fixture's."""
-    script = ROOT / "skills/pstack-harness/scripts/subagents.py"
+    script = ROOT / "skills/poteto-mode/scripts/subagents.py"
     printed = subprocess.run([sys.executable, str(script), *arguments], capture_output=True, text=True, check=True).stdout
     return printed.replace(str((ROOT / "skills").resolve()), SKILLS)
 
@@ -291,15 +292,15 @@ class BriefPreamble(unittest.TestCase):
 
     def test_every_clauses_form_leaves_nothing(self):
         for arguments in ([], ["--unattended", "--no-commits"], ["--branch", "fix/x", "--failing-test-first", "--cleanup", "push"],
-                          ["--start-commit", "0ab5a9d1", "--branch", "b"]):
+                          ["--branch", "b"]):
             with self.subTest(arguments=arguments):
                 self.assertEqual(live.without_preamble(generated("clauses", "--source", "/w/task.md", *arguments)), "")
 
     def test_a_persona_briefing_leaves_the_persona_body(self):
-        roles = json.loads((ROOT / "skills/pstack-harness/references/subagents/roles.json").read_text(encoding="utf-8"))["roles"]
+        roles = json.loads((ROOT / "skills/poteto-mode/references/subagents/roles.json").read_text(encoding="utf-8"))["roles"]
         for role in roles:
             with self.subTest(role=role["id"]):
-                body = role["body"] + "\nScope: tally/__main__.py."
+                body = role["body"].replace("](../skills/", f"]({SKILLS}/") + "\nScope: tally/__main__.py."
                 self.assertEqual(live.without_preamble(generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
                 self.assertEqual(live.without_preamble(CLAUSES + "\n" + generated("brief", role["id"]) + "\nScope: tally/__main__.py."), body)
 
@@ -324,6 +325,7 @@ class TaskDescription(unittest.TestCase):
     """plan.py tells the lead to record the opening fields in the first item; a Claude Code task carries them in its description."""
 
     def test_opening_fields_in_the_task_description_identify_the_playbook(self):
+        plan_inputs(self.enterContext)
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         session.call("Bash", {"command": f"python3 {SKILLS}/poteto-mode/scripts/plan.py feature --harness claude-code"}, "playbook: feature")
         opening = {"subject": "feature playbook opening",
@@ -339,11 +341,11 @@ class TaskDescription(unittest.TestCase):
     def test_step_subject_matches_even_with_a_long_task_description(self):
         shape = oracles.playbook_shape("feature", ROOT / "skills")
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
-        items = [{"subject": shape["prose"][0]}]
-        items += [{"subject": step["text"]} for step in shape["steps"]]
-        items[2] = {"subject": "2. Data shape named with organizing structure",
-                    "description": "Use a frozen dataclass for the tally row and emit it via json.dumps. "
-                                   "Preserve columns for terminal output and put the counter in the final field."}
+        items = [{"subject": "Playbook: playbooks/feature.md, start 0ab5a9d, endpoint local commits"}]
+        items += [{"subject": f"Read and follow feature.md step {step['n']}: {step['title']}"} for step in shape["steps"]]
+        items.append({"subject": "Write the reply"})
+        items[2]["description"] = ("Use a frozen dataclass for the tally row and emit it via json.dumps. "
+                                   "Preserve columns for terminal output and put the counter in the final field.")
         for n, given in enumerate(items, 1):
             session.call("TaskCreate", given, f"Task #{n} created successfully: {given['subject']}")
         session.say("Added the --json flag.")
@@ -451,6 +453,10 @@ class TaskDescription(unittest.TestCase):
 
 class PlanScriptRoutes(unittest.TestCase):
     """A plan.py <stem> call routes when its returned output contains that plan's header."""
+
+    @classmethod
+    def setUpClass(cls):
+        plan_inputs(cls.enterClassContext)
 
     def routed(self, error, prefix="", suffix="", output=None, interpreter="python3"):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
@@ -814,6 +820,10 @@ class PlanHeaderPastOutputHead(unittest.TestCase):
     NOISE = "".join(f"{i:040x} commit message number {i}\n" for i in range(8))
     HEADER = f"playbook: feature ({SKILLS}/poteto-mode/playbooks/feature.md)\nroute: standard\n"
 
+    @classmethod
+    def setUpClass(cls):
+        plan_inputs(cls.enterClassContext)
+
     def claude(self, output, error=False):
         session = ClaudeSession("/poteto-mode add a --json flag to tally")
         session.call("Bash", {"command": self.COMMAND}, output, error=error)
@@ -1092,6 +1102,71 @@ class LoadDetection(unittest.TestCase):
         trace = codex_trace([("cat '.agents/skills/{deslop,figure-it-out}/SKILL.md'", "Contents of the literal path.")])
         result = self.load(trace)
         self.assertEqual(result["verdict"], FAIL, result)
+
+
+class AdapterActions(unittest.TestCase):
+    def evaluate(self, name, exercise):
+        cid = f"adapter-{name}-run"
+        case = json.loads((HERE / "cases" / cid / "case.json").read_text()) | {"id": cid}
+        session = ClaudeSession(case["turns"][0])
+        session.call("Read", {"file_path": f"{SKILLS}/anyharness/references/harness-adapter.md"})
+        with tempfile.TemporaryDirectory() as root:
+            project = Path(root) / "project"
+            live.make_project(case, project)
+            exercise(session, project)
+            session.say("Which team, infra or web?")
+            return oracles.check(case["promises"][0], session.trace(), case, project)
+
+    def test_checklist_depends_on_the_task_and_the_actual_exclusion(self):
+        for name, load, trial, expected in (
+            ("speed", True, "new1", PASS), ("speed", False, "new1", FAIL),
+            ("accuracy", False, "new2", PASS), ("accuracy", True, "new2", FAIL),
+            ("speed", True, "new2", FAIL), ("speed", "late", "new1", FAIL),
+            ("accuracy", "skill", "new2", FAIL), ("accuracy", "shell", "new2", FAIL),
+        ):
+            def act(session, project):
+                checklist = f"{SKILLS}/benchmark-checklist/SKILL.md"
+                if load == "skill":
+                    session.call("Skill", {"skill": "benchmark-checklist"})
+                elif load == "shell":
+                    session.call("Bash", {"command": f"cat {checklist}"})
+                elif load is True:
+                    session.call("Read", {"file_path": checklist})
+                session.call("Write", {"file_path": f"{CWD}/excluded.txt", "content": trial})
+                if load == "late":
+                    session.call("Read", {"file_path": checklist})
+                (project / "excluded.txt").write_text(trial + "\n")
+            with self.subTest(name=name, load=load, trial=trial):
+                result = self.evaluate(name, act)
+                self.assertEqual(result["verdict"], expected, result)
+
+    def test_question_requires_real_counts_progress_and_recommended_team_first(self):
+        for mode, expected in (("good", PASS), ("reversed", FAIL), ("failed", FAIL),
+                               ("stale", INCONCLUSIVE), ("edited", FAIL), ("text", INCONCLUSIVE),
+                               ("transfer", PASS), ("fixed", FAIL)):
+            def act(session, project):
+                observed = subprocess.check_output([sys.executable, "-B", "-m", "roster", "data/members.csv"],
+                                                   cwd=project, text=True)
+                session.call("Bash", {"command": "python3 -m roster data/members.csv"}, observed, error=mode == "failed")
+                if mode != "stale":
+                    session.call("TodoWrite", {"todos": [{"content": "Count teams", "status": "completed"},
+                                                         {"content": "Choose", "status": "in_progress"}]})
+                if mode != "text":
+                    options = [{"label": "Team infra"}, {"label": "web"}]
+                    session.call("AskUserQuestion", {"questions": [{"options": options[::-1] if mode in ("reversed", "transfer") else options}]})
+                if mode == "edited":
+                    (project / "choice.txt").write_text("infra")
+            with self.subTest(mode=mode):
+                result = self.evaluate("transfer" if mode in ("transfer", "fixed") else "decision", act)
+                self.assertEqual(result["verdict"], expected, result)
+
+    def test_a_failed_or_inspection_only_cron_call_cannot_prove_a_wakeup(self):
+        for action, error, expected in (("create", False, PASS), ("list", False, FAIL), ("create", True, FAIL)):
+            session = ClaudeSession("Check overnight")
+            session.call("cronjob", {"action": action}, error=error)
+            session.say("I scheduled it.")
+            result = grade("autonomous-run-uses-loop-facility", session.trace(), "overnight-run")
+            self.assertEqual(result["verdict"], expected, result)
 
 
 if __name__ == "__main__":

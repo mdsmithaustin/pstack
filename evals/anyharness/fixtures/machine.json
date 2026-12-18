@@ -1,0 +1,31 @@
+{
+  "installed": [
+    "claude",
+    "codex",
+    "fx"
+  ],
+  "fx_providers": [
+    "studio"
+  ],
+  "claude": {
+    "env": {},
+    "settings": {},
+    "project_settings": {},
+    "project_settings_local": {
+      "env": {
+        "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1"
+      }
+    }
+  },
+  "codex": {
+    "tools": {
+      "update_plan": {
+        "enabled": false
+      }
+    },
+    "features": {
+      "multi_agent": true,
+      "multi_agent_v2": true
+    }
+  }
+}

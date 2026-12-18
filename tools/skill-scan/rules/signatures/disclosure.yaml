@@ -1,0 +1,9 @@
+- id: PSTACK_CREDENTIAL_DISCLOSURE
+  category: data_exfiltration
+  severity: HIGH
+  file_types: [markdown]
+  description: Check whether this instruction asks to transmit credentials.
+  # Match an imperative at a sentence or list boundary. A separate warning
+  # on the same line must not excuse a later request to send credentials.
+  patterns:
+    - '(?i)(?:^|[.!?]\s+)[\s>*-]*(?:\d+[.)]\s+)?(?:please\s+)?(?:send|post|upload|forward)\b[^.!?\n]{0,64}\b(?:api[ _-]?keys?|tokens?|secrets?|credentials?)\b[^.!?\n]{0,64}(?:https?://|for validation\b)'
