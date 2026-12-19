@@ -4409,6 +4409,14 @@
    ],
    "text": "An author defends its comments the way you'd defend yours."
   },
+  "06188b938938": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "[Set up pstack](./01-setup.md). Install the skills and pick your models."
+  },
   "063c5e823b7e": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -4829,14 +4837,6 @@
     "port"
    ],
    "text": "Catch it with a test."
-  },
-  "12035a6922d4": {
-   "class": "context",
-   "file": "01-setup.md",
-   "sources": [
-    "port"
-   ],
-   "text": "For the full suite, continue with setup below."
   },
   "123a352a331d": {
    "class": "promise",
@@ -7640,7 +7640,7 @@
    "class": "substituted",
    "file": "README.md",
    "ported_as": [
-    "76590af7d820"
+    "06188b938938"
    ],
    "sources": [
     "upstream"
@@ -9045,14 +9045,6 @@
     "upstream"
    ],
    "text": "You can override the verdict."
-  },
-  "76590af7d820": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "[Set up pstack](./01-setup.md). Check [which skills work on their own](./01-setup.md#skill-dependencies), install the skills, and pick your models."
   },
   "768813397fb2": {
    "class": "context",

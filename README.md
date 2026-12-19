@@ -32,6 +32,10 @@ Start with an idea, an issue or a spec you already have. You decide how much to 
 
 ## install
 
+For model and tool checks or prose edits, [install Anyharness alone or with Unslop](#install-anyharness-alone-or-with-unslop).
+
+To install the full suite, run this command from your project root.
+
 ```bash
 npx skills add mdsmithaustin/pstack
 ```
@@ -42,11 +46,13 @@ pick the targets you use at the prompt, including `hermes-agent` for hermes. `-g
 
 [Anyharness](./skills/anyharness/SKILL.md) is the only PStack skill that works on its own. Every other skill reads the adapter that ships with Anyharness.
 
-For model and tool checks, install Anyharness and run `/anyharness` in a fresh session.
+For model and tool checks, install Anyharness alone.
 
 ```sh
 npx skills add mdsmithaustin/pstack -s anyharness
 ```
+
+Start a fresh session and type `$anyharness` in Codex or `/anyharness` in Claude Code.
 
 To edit prose with [Unslop](./skills/unslop/SKILL.md), you need just these two skills.
 
@@ -188,7 +194,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want adversaries to try to break it, on different models once you assign them, keeping only findings a run proves. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
-| [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. |
+| [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. In Codex, type `$anyharness`. |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |
@@ -331,7 +337,7 @@ If you want to review a plan first, ask `/poteto-mode` to [plan a multi-phase ch
 
 If you used `pstack-models.md`, run `/setup-pstack` to [review your existing roles](./docs/guide/01-setup.md#model-settings).
 
-Run [`/anyharness`](./skills/anyharness/SKILL.md) to check your settings. If you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. Arena skips the independent judge when every available judge uses the lead’s model.
+To check your settings, type `$anyharness` in Codex or [`/anyharness`](./skills/anyharness/SKILL.md) in Claude Code. If you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. Arena skips the independent judge when every available judge uses the lead’s model.
 
 To use Sonnet for short, read-only checks in Claude Code on one project, add the following to that project’s `.agents/anyharness-models.md`.
 

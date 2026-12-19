@@ -4,6 +4,16 @@ In this page you install the skills, pick which models pstack uses, and run your
 
 ## Install the skills
 
+### Skill dependencies
+
+[Anyharness](../../skills/anyharness/SKILL.md) is the only pstack skill that works on its own. Every other skill reads the [adapter](../../skills/anyharness/references/harness-adapter.md) that ships with Anyharness.
+
+[Unslop](../../skills/unslop/SKILL.md) needs only Anyharness. [Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop.
+
+For model and tool checks or prose edits, see [how to install Anyharness alone or with Unslop](../../README.md#install-anyharness-alone-or-with-unslop).
+
+### Install the full suite
+
 From your project root, run:
 
 ```sh
@@ -11,14 +21,6 @@ npx skills add mdsmithaustin/pstack
 ```
 
 Choose the targets you use, including `hermes-agent` for Hermes. The installer delivers the skills and bundled personas. Hermes requires trust for project skills, and its project link can be skipped when `.hermes` does not exist. Grok Build skips project skills in a folder it does not trust. For global Hermes use, install into its native skills directory or configure `skills.external_dirs` for the shared `~/.agents/skills` directory. Some skills don't load from their description. They load when you type their name or when another pstack skill tells the agent to use them. An agent that lists the skills folder can still open one of these skills by its folder name. The [promise suite's known gap](../../evals/promises/README.md#run-live-cases) explains this limitation and links the observed results. In the 2026-10-03 run of the guide-promise evals, Hermes and Grok Build loaded such a skill without being asked. Confirm discovery in your installed version.
-
-### Skill dependencies
-
-[Anyharness](../../skills/anyharness/SKILL.md) is the only pstack skill that works on its own. Every other skill reads the [adapter](../../skills/anyharness/references/harness-adapter.md) that ships with Anyharness.
-
-[Unslop](../../skills/unslop/SKILL.md) needs only Anyharness. [Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop.
-
-For model and tool checks or prose edits, see [how to install Anyharness alone or with Unslop](../../README.md#install-anyharness-alone-or-with-unslop). For the full suite, continue with setup below.
 
 ## Pick your models
 
