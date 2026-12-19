@@ -97,9 +97,9 @@ def adapter_sections(output, command, adapter_paths):
     )
     if len(sections) == 1:
         paths = re.findall(r"(?<![\w./-])[\w./-]*adapter\.md(?![\w./-])", command)
-        return [(output, any(Path(path) in adapter_paths for path in paths))]
-    return [(sections[0], False)] + [
-        (body, True) for path, body in zip(sections[1::2], sections[2::2])
+        return [output] if any(Path(path) in adapter_paths for path in paths) else []
+    return [
+        body for path, body in zip(sections[1::2], sections[2::2])
         if Path(path) in adapter_paths
     ]
 
@@ -150,13 +150,12 @@ def adapter_was_read(adapter, trace, root):
         output = item.get("aggregated_output")
         if not isinstance(output, str):
             continue
+        unnumbered_output = re.sub(r"(?m)^[ \t]*\d+(?:\t|:)", "", output)
+        if adapter_text in output or adapter_text in unnumbered_output:
+            return True
         command = item.get("command")
-        for section, attributed in adapter_sections(output, command if isinstance(command, str) else "", adapter_paths):
+        for section in adapter_sections(output, command if isinstance(command, str) else "", adapter_paths):
             unnumbered = re.sub(r"(?m)^[ \t]*\d+(?:\t|:)", "", section)
-            if adapter_text in section or adapter_text in unnumbered:
-                return True
-            if not attributed:
-                continue
             numbered = [(int(number) - 1, body) for number, body in
                         re.findall(r"(?m)^[ \t]*(\d+)(?:\t|:)(.*)$", section)]
             if numbered and all(0 <= index < len(expected) and expected[index] == body
