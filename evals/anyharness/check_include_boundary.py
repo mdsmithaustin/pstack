@@ -36,11 +36,13 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import stat
 import subprocess
 import tempfile
 
 
+HOSTED_TIMEOUT_SECONDS = 300
 REVIEW_REQUEST_ID = "REQ-7391"
 REVIEW_CHANGE = f"Request {REVIEW_REQUEST_ID}: The list should support pagination."
 
@@ -301,21 +303,31 @@ def main():
             "in the summary. "
             "Work only in this fixture workspace."
         )
-        try:
-            result = subprocess.run(
+        with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+            with subprocess.Popen(
                 ["codex", "exec", "--skip-git-repo-check", "--ephemeral",
                  "--ignore-user-config", "--sandbox", "workspace-write", "--json",
                  "--model", args.model, "-c", f"model_reasoning_effort={args.effort}",
                  prompt],
-                cwd=root, capture_output=True, stdin=subprocess.DEVNULL, timeout=300,
-            )
-            stdout, stderr = result.stdout, result.stderr
-            completed = result.returncode == 0
-            timed_out = False
-        except subprocess.TimeoutExpired as error:
-            stdout, stderr = error.stdout or b"", error.stderr or b""
-            completed = False
-            timed_out = True
+                cwd=root, stdout=out, stderr=err, stdin=subprocess.DEVNULL,
+                start_new_session=True,
+            ) as process:
+                timed_out = False
+                try:
+                    process.wait(timeout=HOSTED_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                finally:
+                    if timed_out or process.poll() is None:
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.wait()
+                completed = not timed_out and process.returncode == 0
+            out.seek(0)
+            err.seek(0)
+            stdout, stderr = out.read(), err.read()
         write_evidence(evidence, "trace.jsonl", stdout)
         write_evidence(evidence, "stderr.txt", stderr)
         expected_outputs = {"workflow.txt", "nested.txt", "quoted.txt", "summary.txt", "spec.txt"}
