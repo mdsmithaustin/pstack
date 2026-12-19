@@ -4220,16 +4220,17 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/scripts/worktree-audit.sh",
-    "skills/poteto-mode/playbooks/worktree-cleanup.md"
+    "skills/poteto-mode/playbooks/worktree-cleanup.md",
+    "skills/poteto-mode/scripts/worktree-review-state.py"
    ]
   },
   "worktree-cleanup-pauses-on-uncommitted": {
    "check": "static",
-   "claim": "The Worktree cleanup playbook deletes only evidence-cleared worktrees and stops for the user's decision on any worktree holding uncommitted work or kept files.",
+   "claim": "The Worktree cleanup playbook requires deletion only of evidence-cleared worktrees and a pause for the user's decision on any worktree holding uncommitted work or kept files.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "`wip:N` is N tracked uncommitted edits. Show the diff and get a decision first, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
+     "quote": "`wip:N` is N tracked uncommitted edits. Have the operator review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
     },
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
@@ -4251,7 +4252,9 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/playbooks/worktree-cleanup.md",
-    "skills/poteto-mode/scripts/worktree-audit.sh"
+    "skills/poteto-mode/scripts/worktree-audit.sh",
+    "skills/poteto-mode/scripts/worktree-review-state.py",
+    "skills/poteto-mode/references/isolation.md"
    ]
   },
   "worktree-request-honored": {

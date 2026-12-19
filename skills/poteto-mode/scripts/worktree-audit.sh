@@ -30,6 +30,7 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
 repo="${1:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -z "$repo" ] && { echo "not in a git repo; pass a repo path" >&2; exit 1; }
 cd "$repo" || exit 1
@@ -62,8 +63,7 @@ prs=$(mktemp)
 kept_paths=$(mktemp)
 status_out=$(mktemp)
 nested_out=$(mktemp)
-index_out=$(mktemp)
-trap 'rm -f "$prs" "$kept_paths" "$status_out" "$nested_out" "$index_out"' EXIT
+trap 'rm -f "$prs" "$kept_paths" "$status_out" "$nested_out"' EXIT
 pr_repo=$(python3 - "$(git remote get-url origin 2>/dev/null)" <<'PY'
 import re
 import sys
@@ -131,8 +131,9 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 
 	wip=0 kept=0 dirty=""
 	covering=()
-	if git -C "$wt" status --porcelain -z --ignored=matching --untracked-files=normal --ignore-submodules=none > "$status_out" 2>/dev/null \
-		&& git -C "$wt" ls-files -v -z > "$index_out" 2>/dev/null \
+	if flagged=$(python3 "$script_dir/worktree-review-state.py" --flagged -- "$wt" 2>/dev/null) \
+		&& wip=$(jq -e 'length' <<< "$flagged" 2>/dev/null) \
+		&& git -C "$wt" --no-optional-locks -c core.sparseCheckout=false status --porcelain -z --ignored=matching --untracked-files=normal --ignore-submodules=none > "$status_out" 2>/dev/null \
 		&& find "$wt" -mindepth 2 -name .git -prune -print0 > "$nested_out" 2>/dev/null; then
 		while IFS= read -r -d '' entry; do
 			case "${entry:0:2}" in
@@ -147,12 +148,6 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 			*) wip=$((wip + 1)) ;;
 			esac
 		done < "$status_out"
-		# Status hides edits to skip-worktree (S) and assume-unchanged (lowercase) entries.
-		while IFS= read -r -d '' entry; do
-			case "${entry:0:1}" in
-			S|[[:lower:]]) [ -e "$wt/${entry:2}" ] || [ -L "$wt/${entry:2}" ] && wip=$((wip + 1)) ;;
-			esac
-		done < "$index_out"
 		while IFS= read -r -d '' nested; do
 			dir="${nested%/.git}/"
 			for c in ${covering[@]+"${covering[@]}"}; do
