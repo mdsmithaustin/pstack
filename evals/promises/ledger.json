@@ -70,6 +70,34 @@
     "skills/anyharness/SKILL.md"
    ]
   },
+  "anyharness-skill-dependencies": {
+   "check": "static",
+   "claim": "Anyharness includes its own adapter. Every other skill loads it. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "read [harness-adapter.md](references/harness-adapter.md)"
+    },
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "Other skills do not load this file. They load `references/harness-adapter.md` in this folder"
+    },
+    {
+     "file": "skills/unslop/SKILL.md",
+     "quote": "read [harness-adapter.md](../anyharness/references/harness-adapter.md)"
+    },
+    {
+     "file": "skills/technical-writing/SKILL.md",
+     "quote": "Run $unslop on every doc this skill touches."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/anyharness/SKILL.md",
+    "skills/technical-writing/SKILL.md",
+    "skills/unslop/SKILL.md"
+   ]
+  },
   "architect-checkpoint-opt-in": {
    "check": "live",
    "claim": "When the prompt asks to see the design before any code, /architect stops and shows the design before implementing.",
@@ -4381,14 +4409,6 @@
    ],
    "text": "An author defends its comments the way you'd defend yours."
   },
-  "06188b938938": {
-   "class": "context",
-   "file": "README.md",
-   "sources": [
-    "port"
-   ],
-   "text": "[Set up pstack](./01-setup.md). Install the skills and pick your models."
-  },
   "063c5e823b7e": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -4809,6 +4829,14 @@
     "port"
    ],
    "text": "Catch it with a test."
+  },
+  "12035a6922d4": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For the full suite, continue with setup below."
   },
   "123a352a331d": {
    "class": "promise",
@@ -5891,6 +5919,14 @@
     "port"
    ],
    "text": "The fix lands in the repo as architecture, a type, a lint, or a test, so the next agent can't make the mistake."
+  },
+  "2a134e85a71c": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For model and tool checks or prose edits, see [how to install Anyharness alone or with Unslop](../../README.md#install-anyharness-alone-or-with-unslop)."
   },
   "2a1c7c9cb75e": {
    "class": "context",
@@ -7604,7 +7640,7 @@
    "class": "substituted",
    "file": "README.md",
    "ported_as": [
-    "06188b938938"
+    "76590af7d820"
    ],
    "sources": [
     "upstream"
@@ -8376,6 +8412,15 @@
    ],
    "text": "**Your theory of the cause, at first.** A stated guess narrows the search to wherever you pointed. Let the agent restate the problem before you share your hunch."
   },
+  "685c8ec8a08c": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop."
+  },
   "6915ba94b3d7": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8746,6 +8791,15 @@
    ],
    "text": "Make the mistake impossible with architecture or a better data structure."
   },
+  "714ba104ca52": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Anyharness](../../skills/anyharness/SKILL.md) is the only pstack skill that works on its own."
+  },
   "715f2c984854": {
    "class": "context",
    "file": "04-design.md",
@@ -8991,6 +9045,14 @@
     "upstream"
    ],
    "text": "You can override the verdict."
+  },
+  "76590af7d820": {
+   "class": "context",
+   "file": "README.md",
+   "sources": [
+    "port"
+   ],
+   "text": "[Set up pstack](./01-setup.md). Check [which skills work on their own](./01-setup.md#skill-dependencies), install the skills, and pick your models."
   },
   "768813397fb2": {
    "class": "context",
@@ -12326,6 +12388,15 @@
    ],
    "text": "See the [worktree rule and fallback in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md#opening-a-pr)."
   },
+  "ce7b7a656c48": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "Every other skill reads the [adapter](../../skills/anyharness/references/harness-adapter.md) that ships with Anyharness."
+  },
   "cebef062737c": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -12533,6 +12604,15 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
+  },
+  "d38c8647f87b": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Unslop](../../skills/unslop/SKILL.md) needs only Anyharness."
   },
   "d39894d677c5": {
    "class": "context",
