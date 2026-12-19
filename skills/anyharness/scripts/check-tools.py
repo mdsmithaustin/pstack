@@ -117,10 +117,11 @@ def outside_project(path, project):
                     raise
                 continue
             target = component.parent.resolve() / link
-            if not outside_project(target, project):
-                return False
+            trust = outside_project(target, project)
+            if trust is not True:
+                return trust
     except (OSError, RuntimeError, ValueError):
-        return False
+        return None
     return True
 
 
@@ -143,33 +144,51 @@ def executable_candidates(name, directory):
             yield candidate
 
 
-def uses_project_node(launcher, project):
+def npm_node_lookup(launcher):
     launcher = Path(launcher)
-    unsafe = [
-        name for name in ("node", "node.exe")
-        if (launcher.parent / name).is_file()
-        and os.access(launcher.parent / name, os.X_OK)
-        and not outside_project(launcher.parent / name, project)
-    ]
-    if not unsafe:
-        return False
-    with launcher.open("rb") as stream:
-        prefix = stream.read(4096)
+    try:
+        with launcher.open("rb") as stream:
+            prefix = stream.read(4096)
+    except PermissionError:
+        return None, "node"
     if prefix.startswith(b"#!/bin/sh"):
-        return any(('"$basedir/' + name + '"').encode() in prefix for name in unsafe)
-    return (
+        for name in ("node.exe", "node"):
+            sibling = launcher.parent / name
+            if ('"$basedir/' + name + '"').encode() in prefix and sibling.is_file() and os.access(sibling, os.X_OK):
+                return sibling, "node"
+        if sys.platform != "win32" and b"PROG_EXE=node.exe" in prefix and not os.access("node", os.X_OK):
+            return None, "node.exe"
+    elif (
         launcher.suffix.lower() in (".cmd", ".bat")
-        and "node.exe" in unsafe
         and any(marker in prefix.lower() for marker in (b'"%dp0%\\node.exe"', b'"%~dp0\\node.exe"'))
-    )
+    ):
+        sibling = launcher.parent / "node.exe"
+        if sibling.is_file():
+            return sibling, "node"
+    return None, "node"
 
 
 def codex_launcher(directories, project):
-    for directory in directories:
+    for directory, trust in directories:
+        if trust is None:
+            return None, None
+        if not trust:
+            continue
         for candidate in executable_candidates("codex", directory):
-            if outside_project(candidate, project) and not uses_project_node(candidate, project):
-                return candidate
-    return None
+            trust = outside_project(candidate, project)
+            if trust is None:
+                return None, None
+            if not trust:
+                continue
+            sibling, node_name = npm_node_lookup(candidate)
+            if sibling is not None:
+                trust = outside_project(sibling, project)
+                if trust is None:
+                    return None, None
+                if not trust:
+                    continue
+            return candidate, node_name
+    return None, None
 
 
 def run_codex_feature_command(action, explicit_launcher):
@@ -178,19 +197,20 @@ def run_codex_feature_command(action, explicit_launcher):
         path = os.environ.get("PATH", "")
         path_entries = windows_path_directories(path) if windows else path.split(os.pathsep)
         project = project_directory()
-        directories = [directory for directory in path_entries if outside_project(directory, project)]
+        directories = [(directory, outside_project(directory, project)) for directory in path_entries]
         if explicit_launcher is None:
-            codex = codex_launcher(directories, project)
+            codex, node_name = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
             codex = explicit_launcher
+            _, node_name = npm_node_lookup(codex)
         else:
             return None
         if codex is None:
             return None
-        node_names = ("node",) if windows else ("node", "node.exe")
         child_directories = [
-            directory for directory in directories
-            if all(outside_project(node, project) for name in node_names for node in executable_candidates(name, directory))
+            directory for directory, trust in directories
+            if trust is True
+            and all(outside_project(node, project) is True for node in executable_candidates(node_name, directory))
         ]
         if windows:
             entries = [f'"{directory}"' if ";" in directory else directory for directory in child_directories]
@@ -207,7 +227,7 @@ def run_codex_feature_command(action, explicit_launcher):
             timeout=30,
             check=True,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return None
 
 

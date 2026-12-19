@@ -43,18 +43,19 @@ class ToolSettingsTest(unittest.TestCase):
     def run_probe(
         self, action, expected, *, windows=False, codex_args=("features", "list"),
         returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
+        junction_error=None,
     ):
         probe_args = [action]
         if launcher is not None:
             probe_args.extend(("--codex-launcher", str(launcher)))
         command = [sys.executable, "-I", str(PROBE), *probe_args]
         simulate_windows = windows and os.name != "nt"
-        if simulate_windows or home_error is not None or default_path is not None:
+        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None:
             command = [sys.executable, "-I", "-c", (
-                "import runpy, shutil, sys\n"
+                "import os, runpy, shutil, sys\n"
                 "from contextlib import ExitStack\n"
                 "from unittest.mock import patch\n"
-                "probe, windows, home_error, canary, default_path, *probe_args = sys.argv[1:]\n"
+                "probe, windows, home_error, canary, default_path, junction_error, *probe_args = sys.argv[1:]\n"
                 "sys.argv = [probe, *probe_args]\n"
                 "main = runpy.run_path(probe)['main']\n"
                 "with ExitStack() as patches:\n"
@@ -67,9 +68,16 @@ class ToolSettingsTest(unittest.TestCase):
                 "        patches.enter_context(patch('pathlib.Path.home', side_effect=error))\n"
                 "    if default_path:\n"
                 "        patches.enter_context(patch('os.defpath', default_path))\n"
+                "    if junction_error:\n"
+                "        readlink = os.readlink\n"
+                "        def legacy_readlink(path):\n"
+                "            if path == junction_error:\n"
+                "                raise ValueError(canary)\n"
+                "            return readlink(path)\n"
+                "        patches.enter_context(patch('os.readlink', side_effect=legacy_readlink))\n"
                 "    sys.exit(main())\n"
             ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY,
-                str(default_path) if default_path is not None else "", *probe_args]
+                str(default_path) if default_path is not None else "", str(junction_error) if junction_error is not None else "", *probe_args]
         cwd = self.project if cwd is None else cwd
         result = subprocess.run(
             command,
@@ -307,6 +315,33 @@ class ToolSettingsTest(unittest.TestCase):
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], windows=True, codex_args=args)
 
+    def test_codex_unresolved_windows_junction(self):
+        later_bin = self.root / "later-bin"
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=True)
+        self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", windows=True, directory=later_bin)
+        self.env["PATH"] = f"{self.bin};{later_bin}"
+        self.env["PATHEXT"] = ".cmd"
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                       windows=True, junction_error=self.bin, codex_args=None)
+        for action, _ in APPROVED_COMMANDS:
+            self.run_probe(action, ["failure"], windows=True, junction_error=self.bin, codex_args=None, returncode=1)
+        self.assertFalse((later_bin / "codex.calls").exists())
+
+        self.expected_launcher_path = str(later_bin)
+        launcher = self.bin / "codex.cmd"
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                       windows=True, junction_error=self.bin, launcher=launcher)
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], windows=True, junction_error=self.bin, launcher=launcher, codex_args=args)
+        self.assertFalse((later_bin / "codex.calls").exists())
+
+        self.expected_launcher_path = str(self.bin)
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                       windows=True, junction_error=later_bin)
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], windows=True, junction_error=later_bin, codex_args=args)
+        self.assertFalse((later_bin / "codex.calls").exists())
+
     def test_probe_ignores_project_pythonpath(self):
         self.write(self.project / "json.py", (
             f"print({CANARY!r})\n"
@@ -499,12 +534,62 @@ class ToolSettingsTest(unittest.TestCase):
                 for explicit in (None, launcher):
                     trusted_bins = (self.bin, node_bin) if explicit is None else (node_bin,)
                     self.env["PATH"] = separator.join(map(str, (*unsafe_bins, *trusted_bins)))
-                    self.expected_launcher_path = separator.join(map(str, trusted_bins))
+                    expected_bins = trusted_bins if windows else (linked_exe_bin, *trusted_bins)
+                    self.expected_launcher_path = separator.join(map(str, expected_bins))
                     self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
                                    windows=windows, launcher=explicit)
                     for action, args in APPROVED_COMMANDS:
                         self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher=explicit)
                     self.assertFalse(marker.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX npm interpreter lookup requires POSIX")
+    def test_codex_posix_node_precedence(self):
+        marker = self.project / "node.calls"
+        decoy = self.project / "node-decoy"
+        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy.chmod(0o700)
+        node_bin = self.root / "node-bin"
+        trusted_node = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n'
+        self.write(node_bin / "node", trusted_node)
+        (node_bin / "node").chmod(0o700)
+        (node_bin / "node.exe").symlink_to(decoy)
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
+        launcher = self.bin / "codex"
+        script = self.bin / "codex-stub.py"
+        self.write(launcher, f'#!/bin/sh\nexec node {shlex.quote(str(script))} "$@"\n')
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, node_bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], codex_args=args)
+
+        exe_bin = self.root / "exe-bin"
+        self.write(exe_bin / "node.exe", trusted_node)
+        (exe_bin / "node.exe").chmod(0o700)
+        self.write(launcher, f'#!/bin/sh\nbasedir={shlex.quote(str(self.bin))}\n'
+                   'PROG_EXE="$basedir/node.exe"\n'
+                   'if ! [ -x "$PROG_EXE" ]; then\n'
+                   '  PROG_EXE="$basedir/node"\n'
+                   '  if ! [ -x "$PROG_EXE" ]; then\n'
+                   '    PROG_EXE=node\n'
+                   '    if ! [ -x "$PROG_EXE" ]; then\n'
+                   '      PROG_EXE=node.exe\n'
+                   '    fi\n'
+                   '  fi\n'
+                   'fi\n'
+                   f'exec "$PROG_EXE" {shlex.quote(str(script))} "$@"\n')
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, node_bin, exe_bin)))
+        self.expected_launcher_path = os.pathsep.join(map(str, (self.bin, exe_bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], codex_args=args)
+
+        (self.bin / "node.exe").symlink_to(exe_bin / "node.exe")
+        (self.bin / "node").symlink_to(decoy)
+        self.expected_launcher_path = os.pathsep.join(map(str, (node_bin, exe_bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], codex_args=args)
+        self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
     def test_codex_preserves_independent_launcher_with_linked_node(self):
