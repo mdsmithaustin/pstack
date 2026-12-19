@@ -848,6 +848,41 @@ class ToolSettingsTest(unittest.TestCase):
                     helper_log.unlink()
                     self.assertFalse(marker.exists())
 
+        node_bin = self.root / "node-bin"
+        node_bin.mkdir()
+        (helper_bin / "node.exe").rename(node_bin / "node.exe")
+        for name in ("sed", "dirname", "uname", "wslpath"):
+            (node_bin / name).symlink_to(decoy)
+        self.env["PATH"] = os.pathsep.join(map(str, (*unsafe_bins.values(), self.bin, helper_bin, node_bin)))
+        self.expected_launcher_path = os.pathsep.join(map(str, (unsafe_bins["cygpath"], self.bin, helper_bin, node_bin)))
+        for explicit in (None, launcher):
+            with self.subTest(shadowed_helpers=True, explicit=explicit):
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                               launcher=explicit, system_identity=wsl_identity)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], codex_args=args, launcher=explicit, system_identity=wsl_identity)
+                self.assertEqual(helper_log.read_text().splitlines(), ["sed", "dirname", "uname", "wslpath"] * 3)
+                helper_log.unlink()
+                self.assertFalse(marker.exists())
+
+        excluded_bin = self.root / "excluded-bin"
+        excluded_bin.mkdir()
+        (excluded_bin / "dirname").symlink_to(helper_bin / "dirname")
+        (excluded_bin / "sed").symlink_to(decoy)
+        remaining_bin = self.root / "remaining-bin"
+        remaining_bin.mkdir()
+        for name in ("sed", "uname", "wslpath"):
+            (remaining_bin / name).symlink_to(helper_bin / name)
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, excluded_bin, remaining_bin, node_bin, helper_bin)))
+        for explicit in (None, launcher):
+            with self.subTest(excluded_helper=True, explicit=explicit):
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                               codex_args=None, launcher=explicit, system_identity=wsl_identity)
+                for action, _ in APPROVED_COMMANDS:
+                    self.run_probe(action, ["failure"], codex_args=None, returncode=1,
+                                   launcher=explicit, system_identity=wsl_identity)
+                self.assertFalse(marker.exists())
+
     @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
     def test_codex_preserves_independent_launcher_with_linked_node(self):
         marker = self.project / "node.calls"

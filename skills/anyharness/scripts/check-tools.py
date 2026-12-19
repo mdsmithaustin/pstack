@@ -242,15 +242,27 @@ def run_codex_feature_command(action, explicit_launcher):
         if codex is None:
             return None
         child_directories = []
+        helper_names = commands[1:]
+        resolved_helpers = set()
         for directory, trust in directories:
             if trust is not True:
                 continue
-            candidates = (candidate for name in commands for candidate in executable_candidates(name, directory, node_pathext))
+            candidates = (
+                (name, candidate) for name in commands if name not in resolved_helpers
+                for candidate in executable_candidates(name, directory, node_pathext)
+            )
             if node_pathext is not None:
-                node = next(candidates, None)
-                candidates = () if node is None else (node,)
-            if all(outside_project(candidate, project) is True for candidate in candidates):
+                first_match = next(candidates, None)
+                candidates = () if first_match is None else (first_match,)
+            directory_helpers = set()
+            for name, candidate in candidates:
+                if outside_project(candidate, project) is not True:
+                    break
+                if name in helper_names:
+                    directory_helpers.add(name)
+            else:
                 child_directories.append(directory)
+                resolved_helpers.update(directory_helpers)
         if windows:
             entries = [f'"{directory}"' if ";" in directory else directory for directory in child_directories]
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
