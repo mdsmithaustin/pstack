@@ -4233,18 +4233,6 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "The operator alone runs content-review commands in their own local terminal, outside agent tools."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "Hold the row if private review is unavailable, fails, or the operator has not confirmed review and named the paths to preserve or discard."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "The same content-review boundary and decision requirement apply."
-    },
-    {
-     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
      "quote": "Per Autonomy, clean and merged and not-in-use proceeds. `wip`, `kept`, and in-use pause."
     },
     {
