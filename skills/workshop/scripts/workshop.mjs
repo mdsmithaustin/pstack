@@ -26,14 +26,21 @@ function buildPlan() {
   return { source, files, grilling, root, target }
 }
 
+function cacheStat(file) {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!stat) return
+  if (stat.isSymbolicLink() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o022))))
+    throw Error(`Use a private cache. Check ownership, permissions and symlinks at ${file}.`)
+  return stat
+}
+
 function inspectCache({ files, target }) {
   const root = path.dirname(target)
   const suite = path.dirname(root)
   for (const dir of [path.dirname(suite), suite, root, target]) {
-    const stat = fs.lstatSync(dir, { throwIfNoEntry: false })
+    const stat = cacheStat(dir)
     if (!stat) return { status: 'not-prepared' }
-    if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o022))))
-      throw Error(`Use a private cache. Check ownership, permissions and symlinks at ${dir}.`)
+    if (!stat.isDirectory()) throw Error(`Expected a private cache directory at ${dir}.`)
   }
   const required = [
     ...files.filter((name) => name.endsWith('.mjs')),
@@ -51,7 +58,14 @@ function inspectCache({ files, target }) {
     'node_modules/zod/v4/index.js',
   ]
   const missing = required.filter((file) => {
-    const stat = fs.lstatSync(path.join(target, file), { throwIfNoEntry: false })
+    const parts = file.split('/')
+    const name = parts.pop()
+    let dir = target
+    for (const part of parts) {
+      dir = path.join(dir, part)
+      if (!cacheStat(dir)?.isDirectory()) return true
+    }
+    const stat = cacheStat(path.join(dir, name))
     return !stat?.isFile() || !stat.size
   })
   return missing.length ? { status: 'incomplete', missing } : { status: 'ready' }

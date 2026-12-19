@@ -70,3 +70,22 @@ test('inspection and launch refuse a writable build directory', (t) => {
   for (const args of [['readiness'], ['status', 'example'], ['prepare']])
     assert.throws(() => run(...args), /private cache/)
 })
+
+test('check every directory leading to cached editor and dependency files', (t) => {
+  const { dir, run } = fixture(t)
+  const { cache } = JSON.parse(run('readiness'))
+  const external = path.join(dir, 'external')
+  fs.mkdirSync(external)
+  for (const name of ['editor', 'editor/dist', 'node_modules/@toon-format/toon/dist']) {
+    const folder = path.join(cache, name)
+    fs.mkdirSync(path.dirname(folder), { recursive: true })
+    fs.symlinkSync(external, folder, 'dir')
+    assert.throws(() => run('readiness'), /private cache/)
+    fs.unlinkSync(folder)
+    fs.mkdirSync(folder)
+    fs.chmodSync(folder, 0o777)
+    assert.throws(() => run('status', 'example'), /private cache/)
+    fs.chmodSync(folder, 0o700)
+  }
+  assert.equal(JSON.parse(run('readiness')).status, 'incomplete')
+})

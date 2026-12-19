@@ -114,7 +114,7 @@ Only when no independent choice remains and a real project fact or specialist in
 const credentials = {
   codex: ['CODEX_HOME', 'CODEX_API_KEY', 'OPENAI_API_KEY'],
   'claude-code': ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'],
-  grok: ['XAI_API_KEY', 'GROK_API_KEY'],
+  grok: ['GROK_HOME', 'XAI_API_KEY', 'GROK_API_KEY'],
   hermes: ['HERMES_HOME', 'HERMES_CONTAINER_NAME'],
   pi: ['PI_CODING_AGENT_DIR'],
   fx: ['FX_HOME'],

@@ -234,6 +234,7 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       await warning.waitFor({ state: 'hidden' })
       console.log('Detached interview, failure receipt and resume passed.')
       env.UNRELATED_SECRET = 'private'
+      env.GROK_HOME = run + '/grok-profile'
       env.XAI_API_KEY = 'grok-only'
       env.TEST_API_KEY = 'selected-provider'
       for (const harness of ['hermes', 'grok']) {
@@ -245,6 +246,7 @@ const input = require('node:fs').readFileSync(0, 'utf8')
 assert.ok(input.includes('Private feedback for ${harness}'))
 assert.ok(!process.argv.join(' ').includes('Private feedback'))
 assert.equal(process.env.UNRELATED_SECRET, undefined)
+assert.equal(process.env.GROK_HOME, ${multi ? 'undefined' : JSON.stringify(env.GROK_HOME)})
 assert.equal(process.env.XAI_API_KEY, ${multi ? 'undefined' : "'grok-only'"})
 assert.equal(process.env.TEST_API_KEY, ${multi ? "'selected-provider'" : 'undefined'})
 console.log(JSON.stringify({changes: [], reply: 'Private transport checked for ${harness}'}))
