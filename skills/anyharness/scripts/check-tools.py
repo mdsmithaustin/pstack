@@ -83,19 +83,17 @@ def windows_path_directories(path):
         yield directory
 
 
-def codex_launcher():
+def codex_launcher(directories):
     if sys.platform != "win32":
-        return shutil.which("codex")
+        return shutil.which("codex", path=os.pathsep.join(directories))
     pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
     suffixes = [
         suffix.rstrip(".") for suffix in pathext.split(";")
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
     ]
-    for directory in windows_path_directories(os.environ.get("PATH", "")):
-        if not directory:
-            continue
+    for directory in directories:
         for suffix in suffixes:
-            candidate = os.path.abspath(os.path.join(directory, "codex" + suffix))
+            candidate = os.path.join(directory, "codex" + suffix)
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return candidate
     return None
@@ -103,12 +101,19 @@ def codex_launcher():
 
 def run_codex_feature_command(action):
     try:
-        codex = codex_launcher()
+        windows = sys.platform == "win32"
+        path_entries = windows_path_directories(os.environ.get("PATH", "")) if windows else os.get_exec_path()
+        directories = [directory for directory in path_entries if Path(directory).is_absolute()]
+        if not directories:
+            return None
+        codex = codex_launcher(directories)
         if codex is None:
             return None
-        env = None
-        if sys.platform == "win32":
-            env = dict(os.environ, NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
+        if windows:
+            entries = [f'"{directory}"' if ";" in directory else directory for directory in directories]
+            env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
+        else:
+            env = dict(os.environ, PATH=os.pathsep.join(directories))
         return subprocess.run(
             [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
             env=env,
