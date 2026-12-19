@@ -82,7 +82,7 @@ start a fresh session and rerun [`/setup-pstack`](#get-started) to review old mo
 
 check the tools you need for your workflow:
 
-- **python3.** runs agent registration, delegate briefs and the code search check. worktree cleanup needs Python 3.9 or later. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
+- **python3.** runs agent registration, delegate briefs and the code search check. worktree cleanup needs Python 3.9 or later. Anyharness's Claude Code and Codex tool settings checks need Python 3.7 or later. Inspecting the Codex plan setting needs Python 3.11 or later. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
 - **bun.** runs the GitHub PR watcher and the merge gate. if the watcher cannot run, see the [`gh` status fallback in Babysit](./skills/poteto-mode/playbooks/babysit.md#babysit). PR recap can [run bun through npx](./skills/pr-recap/references/sketch.md#setup) to draw sketches, and node can run the attachment helper.
 - **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later. prepare the pinned editor and renderer once with `/setup-pstack` or [the preparation command](./docs/integration-build.md#prepare-workshop-before-going-offline). preparation runs npm through mise when available. a text interview needs neither. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
 - **gh.** the default CLI for opening, watching, and landing GitHub pull requests. the playbooks use the Origin CLI when it can resolve the repository.
@@ -335,7 +335,7 @@ If you want to review a plan first, ask `/poteto-mode` to [plan a multi-phase ch
 
 If you used `pstack-models.md`, run `/setup-pstack` to [review your existing roles](./docs/guide/01-setup.md#model-settings).
 
-To check your settings, type `$anyharness` in Codex or [`/anyharness`](./skills/anyharness/SKILL.md) in Claude Code. If you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. Arena skips the independent judge when every available judge uses the lead’s model.
+To check your settings, type `$anyharness` in Codex or [`/anyharness`](./skills/anyharness/SKILL.md) in Claude Code. The Claude Code and Codex tool checks report only the requested flag names and their status (`on`, `off`, or `unknown`). If you have no user models file, setup creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness. Arena skips the independent judge when every available judge uses the lead’s model.
 
 To use Sonnet for short, read-only checks in Claude Code on one project, add the following to that project’s `.agents/anyharness-models.md`.
 
