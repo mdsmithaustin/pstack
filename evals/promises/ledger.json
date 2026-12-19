@@ -4229,7 +4229,19 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "`wip:N` is N tracked uncommitted edits. Show the diff and get a decision first, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
+     "quote": "`wip:N` is N tracked uncommitted edits. Have the operator review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
+     "quote": "The operator alone runs content-review commands in their own local terminal, outside agent tools."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
+     "quote": "Hold the row if private review is unavailable, fails, or the operator has not confirmed review and named the paths to preserve or discard."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
+     "quote": "The same content-review boundary and decision requirement apply."
     },
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
