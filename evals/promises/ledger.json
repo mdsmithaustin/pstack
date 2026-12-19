@@ -72,7 +72,7 @@
   },
   "anyharness-skill-dependencies": {
    "check": "static",
-   "claim": "Anyharness includes its own adapter. Every other skill loads it. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
+   "claim": "Anyharness includes its own adapter. Every other skill loads it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
    "evidence": [
     {
      "file": "skills/anyharness/SKILL.md",
@@ -89,11 +89,24 @@
     {
      "file": "skills/technical-writing/SKILL.md",
      "quote": "Run $unslop on every doc this skill touches."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "Any token written as `$<name>` refers to a Skill."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "A markdown link, such as `[file.md](file.md)`, is an include directive, not documentation."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn."
     }
    ],
    "harness_sensitive": false,
    "owners": [
     "skills/anyharness/SKILL.md",
+    "skills/anyharness/references/harness-adapter.md",
     "skills/technical-writing/SKILL.md",
     "skills/unslop/SKILL.md"
    ]
@@ -8203,6 +8216,15 @@
    ],
    "text": "Did the work actually happen inside the timed region?"
   },
+  "638bd3f59b44": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "Every other PStack skill reads that adapter."
+  },
   "63a874252a50": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -8790,15 +8812,6 @@
     "port"
    ],
    "text": "Make the mistake impossible with architecture or a better data structure."
-  },
-  "714ba104ca52": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-skill-dependencies",
-   "sources": [
-    "port"
-   ],
-   "text": "[Anyharness](../../skills/anyharness/SKILL.md) is the only pstack skill that works on its own."
   },
   "715f2c984854": {
    "class": "context",
@@ -10887,6 +10900,14 @@
    ],
    "text": "The [Claude Code adapter](../harness/claude-code.md) covers the other differences."
   },
+  "a9ebb06ef076": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The remaining setup steps assume you install the full suite."
+  },
   "a9fa7a273e4d": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -12380,15 +12401,6 @@
    ],
    "text": "See the [worktree rule and fallback in Opening a PR](../../skills/poteto-mode/playbooks/opening-a-pr.md#opening-a-pr)."
   },
-  "ce7b7a656c48": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-skill-dependencies",
-   "sources": [
-    "port"
-   ],
-   "text": "Every other skill reads the [adapter](../../skills/anyharness/references/harness-adapter.md) that ships with Anyharness."
-  },
   "cebef062737c": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -12888,6 +12900,15 @@
    ],
    "text": "```text\n/poteto-mode we need rate limiting for external webhooks. /architect it first, and answer open questions with prototypes. let me review before proceeding.\n```"
   },
+  "dcc36c8c9959": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Anyharness](../../skills/anyharness/SKILL.md) includes its own [adapter](../../skills/anyharness/references/harness-adapter.md)."
+  },
   "dcde8b459660": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -13307,6 +13328,15 @@
     "port"
    ],
    "text": "The [gated publish reference](../../skills/poteto-mode/references/gated-publish.md) covers how Poteto checks the live PR body and preserves generated evidence after publication."
+  },
+  "e4a61d3b0c44": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "The adapter defines how to load skills, include files, and delegate tasks across the supported agent CLIs."
   },
   "e4b19282e1f8": {
    "class": "promise",

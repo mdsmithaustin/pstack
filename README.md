@@ -44,7 +44,7 @@ pick the targets you use at the prompt, including `hermes-agent` for hermes. `-g
 
 ### Install Anyharness alone or with Unslop
 
-[Anyharness](./skills/anyharness/SKILL.md) is the only PStack skill that works on its own. Every other skill reads the adapter that ships with Anyharness.
+[Anyharness](./skills/anyharness/SKILL.md) is the only PStack skill that works on its own. See [skill dependencies](./docs/guide/01-setup.md#skill-dependencies) for why other skills require Anyharness.
 
 For model and tool checks, install Anyharness alone.
 
@@ -59,8 +59,6 @@ To edit prose with [Unslop](./skills/unslop/SKILL.md), you need just these two s
 ```sh
 npx skills add mdsmithaustin/pstack -s anyharness unslop
 ```
-
-Some skills [require additional skills](./docs/guide/01-setup.md#skill-dependencies). For example, Technical Writing also calls Unslop.
 
 ### upgrading a global installation
 
