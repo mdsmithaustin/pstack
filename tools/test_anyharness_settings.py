@@ -705,6 +705,27 @@ class ToolSettingsTest(unittest.TestCase):
             self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1, simulate_cmd=simulator)
         self.assertFalse(marker.exists())
 
+        early_bin = self.root / "early-bin"
+        self.write(early_bin / "node.exe", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n')
+        (early_bin / "node.exe").chmod(0o700)
+        unsafe_cmd_bin = self.root / "unsafe-cmd-bin"
+        unsafe_cmd_bin.mkdir()
+        (unsafe_cmd_bin / "node.cmd").symlink_to(decoy)
+        trusted_cmd_bin = self.root / "trusted-cmd-bin"
+        trusted_cmd_bin.mkdir()
+        (trusted_cmd_bin / "node.cmd").symlink_to(early_bin / "node.exe")
+        self.env["PATHEXT"] = ".cmd"
+        for explicit in (None, launcher):
+            with self.subTest(ineligible_earlier_node=True, explicit=explicit):
+                launcher_bins = (self.bin,) if explicit is None else ()
+                self.env["PATH"] = ";".join(map(str, (*launcher_bins, early_bin, unsafe_cmd_bin, trusted_cmd_bin)))
+                self.expected_launcher_path = ";".join(map(str, (*launcher_bins, early_bin, trusted_cmd_bin)))
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                               windows=True, launcher=explicit, simulate_cmd=simulator)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=True, launcher=explicit, codex_args=args, simulate_cmd=simulator)
+                self.assertFalse(marker.exists())
+
     @unittest.skipIf(os.name == "nt", "POSIX npm interpreter lookup requires POSIX")
     def test_codex_posix_node_precedence(self):
         marker = self.project / "node.calls"
@@ -748,7 +769,7 @@ class ToolSettingsTest(unittest.TestCase):
 
         (self.bin / "node.exe").symlink_to(exe_bin / "node.exe")
         (self.bin / "node").symlink_to(decoy)
-        self.expected_launcher_path = os.pathsep.join(map(str, (node_bin, exe_bin)))
+        self.expected_launcher_path = self.env["PATH"]
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], codex_args=args)
@@ -920,6 +941,27 @@ class ToolSettingsTest(unittest.TestCase):
                                    launcher=explicit, system_identity=wsl_identity)
                 self.assertFalse(node_log.exists())
                 self.assertFalse(marker.exists())
+
+        if helper_log.exists():
+            helper_log.unlink()
+        for node_name in ("node.exe", "node"):
+            sibling = self.bin / node_name
+            sibling.symlink_to(first_node_bin / node_name)
+            for explicit in (None, launcher):
+                with self.subTest(bundled_node=node_name, explicit=explicit):
+                    launcher_bins = (self.bin,) if explicit is None else ()
+                    self.env["PATH"] = os.pathsep.join(map(str, (*launcher_bins, helper_bin)))
+                    self.expected_launcher_path = self.env["PATH"]
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   launcher=explicit, system_identity=wsl_identity)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], codex_args=args, launcher=explicit, system_identity=wsl_identity)
+                    self.assertEqual(node_log.read_text().splitlines(), [node_name] * 3)
+                    self.assertEqual(helper_log.read_text().splitlines(), ["sed", "dirname", "uname", "wslpath"] * 3)
+                    node_log.unlink()
+                    helper_log.unlink()
+                    self.assertFalse(marker.exists())
+            sibling.unlink()
 
     @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
     def test_codex_preserves_independent_launcher_with_linked_node(self):

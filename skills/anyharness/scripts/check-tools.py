@@ -180,7 +180,7 @@ def npm_launcher_lookup(launcher):
         for name in sibling_names:
             sibling = launcher.parent / name
             if sibling.is_file() and os.access(sibling, os.X_OK):
-                return sibling, ("node", *helpers), None
+                return sibling, helpers, None
         if sys.platform != "win32" and b"PROG_EXE=node.exe" in prefix and not os.access("node", os.X_OK):
             return None, ("node.exe", *helpers), None
         return None, ("node", *helpers), None
@@ -242,8 +242,7 @@ def run_codex_feature_command(action, explicit_launcher):
         if codex is None:
             return None
         child_directories = []
-        path_based_npm = sibling is None and (len(commands) > 1 or node_pathext is not None)
-        tracked_names = commands if path_based_npm else commands[1:]
+        tracked_names = commands if not windows and (sibling is not None or len(commands) > 1) else ()
         resolved_commands = set()
         for directory, trust in directories:
             if trust is not True:
