@@ -1,5 +1,4 @@
 import argparse
-import csv
 from functools import partial
 import json
 import os
@@ -59,6 +58,18 @@ def claude_status():
     return "unknown" if "unknown" in statuses else "off"
 
 
+def windows_path_directories(path):
+    while path:
+        if path.startswith('"'):
+            directory, closing_quote, path = path[1:].partition('"')
+            if not closing_quote or (path and not path.startswith(";")):
+                return
+            path = path[1:]
+        else:
+            directory, _, path = path.partition(";")
+        yield directory
+
+
 def codex_launcher():
     if sys.platform != "win32":
         return shutil.which("codex")
@@ -67,8 +78,7 @@ def codex_launcher():
         suffix.rstrip(".") for suffix in pathext.split(";")
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
     ]
-    directories = next(csv.reader([os.environ.get("PATH", "")], delimiter=";", strict=True))
-    for directory in directories:
+    for directory in windows_path_directories(os.environ.get("PATH", "")):
         if not directory:
             continue
         for suffix in suffixes:
@@ -96,7 +106,7 @@ def run_codex_feature_command(action):
             timeout=30,
             check=True,
         )
-    except (OSError, csv.Error, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):
         return None
 
 
