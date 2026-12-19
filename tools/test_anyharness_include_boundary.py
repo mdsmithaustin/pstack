@@ -5,9 +5,9 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
@@ -98,7 +98,10 @@ class AdapterReadEvidence(unittest.TestCase):
 
 class HostedTimeout(unittest.TestCase):
     def test_timeout_terminates_fixture_child_before_returning(self):
-        with tempfile.TemporaryDirectory() as temporary:
+        ready, child_ready = socket.socketpair()
+        release, child_release = socket.socketpair()
+        with tempfile.TemporaryDirectory() as temporary, ready, child_ready, release, child_release:
+            ready.settimeout(30)
             root = Path(temporary)
             marker = root / "child-finished"
             adapter = root / "adapter.md"
@@ -106,31 +109,58 @@ class HostedTimeout(unittest.TestCase):
             bin_dir = root / "bin"
             bin_dir.mkdir()
             codex = bin_dir / "codex"
+            child_fds = (child_ready.fileno(), child_release.fileno())
             codex.write_text(
                 f"#!{sys.executable}\n"
-                "import os, subprocess, sys, time\n"
-                "subprocess.Popen([sys.executable, '-c', "
-                "'import pathlib, sys, time; time.sleep(1.2); pathlib.Path(sys.argv[1]).write_text(\"late\")', "
-                "os.environ['PSTACK_TEST_CHILD_MARKER']])\n"
-                "print('fixture child started', flush=True)\n"
-                "print('partial error', file=sys.stderr, flush=True)\n"
-                "time.sleep(10)\n"
+                "import os, socket, subprocess, sys\n"
+                "from pathlib import Path\n"
+                "if sys.argv[1] == '--child':\n"
+                f"    with socket.socket(fileno={child_fds[0]}) as ready, "
+                f"socket.socket(fileno={child_fds[1]}) as release:\n"
+                "        print('fixture child started', flush=True)\n"
+                "        ready.sendall(b'R')\n"
+                "        release.recv(1)\n"
+                f"        Path({str(marker)!r}).write_text('late')\n"
+                "else:\n"
+                "    print('partial error', file=sys.stderr, flush=True)\n"
+                "    child = subprocess.Popen([sys.executable, __file__, '--child'], "
+                f"pass_fds={child_fds!r})\n"
+                f"    for fd in {child_fds!r}:\n"
+                "        os.close(fd)\n"
+                "    child.wait()\n"
             )
             codex.chmod(0o700)
             output = root / "evidence"
-            environment = {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
-                           "PSTACK_TEST_CHILD_MARKER": str(marker)}
+            environment = {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
+            real_popen = boundary.subprocess.Popen
+
+            def launch(*args, **kwargs):
+                process = real_popen(*args, **kwargs, pass_fds=child_fds)
+                child_ready.close()
+                child_release.close()
+                real_wait = process.wait
+
+                def wait(timeout=None):
+                    if timeout is not None:
+                        self.assertEqual(ready.recv(1), b"R")
+                    return real_wait(timeout=timeout)
+
+                process.wait = wait
+                return process
+
             with patch.dict(os.environ, environment), \
+                    patch.object(boundary.subprocess, "Popen", side_effect=launch), \
                     patch.object(boundary, "HOSTED_TIMEOUT_SECONDS", 0.5), \
                     patch.object(sys, "argv", [str(EVALUATOR), str(adapter), str(output)]), \
                     redirect_stdout(io.StringIO()):
                 self.assertEqual(boundary.main(), 1)
+            release.close()
+            self.assertEqual(ready.recv(1), b"", "the fixture child did not exit")
             report = json.loads((output / "result.json").read_text())
             self.assertTrue(report["timed_out"])
             self.assertFalse(report["checks"]["completed"])
             self.assertIn(b"fixture child started", (output / "trace.jsonl").read_bytes())
             self.assertIn(b"partial error", (output / "stderr.txt").read_bytes())
-            time.sleep(1.4)
             self.assertFalse(marker.exists(), "a timed-out tool subprocess remained alive")
 
 
