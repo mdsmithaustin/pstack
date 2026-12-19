@@ -60,7 +60,7 @@ class WorktreeReviewExamples(unittest.TestCase):
     def git(self, cwd, *args, input=None):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
-    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", message="", cwd=None, silent=False):
+    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", cwd=None, silent=False):
         template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
             arg.replace("<wt>", str(self.live))
@@ -69,7 +69,6 @@ class WorktreeReviewExamples(unittest.TestCase):
             .replace("<stage>", str(stage))
             .replace("<path>", path)
             .replace("<reviewed-handle>", handle)
-            .replace("<message>", message)
             .replace("<installed skills root>/poteto-mode/scripts/worktree-review-state.py", str(STATE_SCRIPT))
             for arg in shlex.split(template)
         ]
@@ -179,7 +178,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         index = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory")
         paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertTrue((self.admin / "index").is_file())
-        self.assertEqual(json.loads(index), [{"path": name, "mode": "100644", "stage": 0} for name in sorted((*self.paths, choice))])
+        self.assertEqual(json.loads(index), [])
         for blob in candidate_ids:
             self.assertNotIn(blob, index)
         self.assertEqual(paths, b"A\0" + choice.encode() + b"\0M\0retained.txt\0")
@@ -216,8 +215,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertIn(self.canary("retained.txt"), patch)
         self.assertIn(self.canary("nested/inside.txt"), patch)
         inventory = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory", cwd=nested)
-        self.assertIn({"mode": "100644", "stage": 0, "path": "retained.txt"}, json.loads(inventory))
-        self.assertIn({"mode": "100644", "stage": 0, "path": "nested/inside.txt"}, json.loads(inventory))
+        self.assertEqual(json.loads(inventory), [])
         self.review_state("--retained-admin", self.admin, "--expect", handle, self.root)
 
         self.git(self.root, f"--git-dir={self.admin}", f"--work-tree={self.root}", "update-index", "--force-remove", "--", "nested/inside.txt")
@@ -242,6 +240,8 @@ class WorktreeReviewExamples(unittest.TestCase):
         for checkout in (self.live, self.gone):
             self.git(checkout, "update-index", "--force-remove", "--", *conflicts)
             self.git(checkout, "update-index", "--index-info", input=b"\n".join(sorted(stage_records)) + b"\n")
+        (self.gone / "unstaged.txt").write_bytes(self.canary("unstaged.txt"))
+        self.git(self.gone, "add", "--", "unstaged.txt")
         shutil.rmtree(self.gone)
 
         status = self.example(f"{LIVE_GIT} status --porcelain -z")
@@ -250,13 +250,12 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(set(status.split(b"\0")) - {b""}, {b"UU staged.txt", b"DU retained.txt"})
         expected = [{"mode": "100644", "stage": stage, "path": path} for path, stage in sorted(contents)]
         self.assertEqual(json.loads(live_stages), expected)
-        retained_conflicts = [record for record in json.loads(retained_stages) if record["stage"] != 0]
-        self.assertEqual(retained_conflicts, expected)
+        self.assertEqual(json.loads(retained_stages), expected)
         blob_ids.add(self.git(self.repo, "hash-object", "--stdin", input=b"base\n").strip())
         for blob in blob_ids:
             self.assertNotIn(blob, live_stages + retained_stages)
         retained_paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
-        self.assertEqual(retained_paths, b"U\0retained.txt\0U\0staged.txt\0")
+        self.assertEqual(retained_paths, b"U\0retained.txt\0U\0staged.txt\0M\0unstaged.txt\0")
         self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
         self.assert_metadata(status + live_stages + retained_stages + retained_paths)
 
@@ -299,7 +298,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         inventory = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory")
         self.assertEqual(status, b"MM module\0")
         self.assertEqual(paths, b"M\0module\0")
-        self.assertIn({"path": "module", "mode": "160000", "stage": 0}, json.loads(inventory))
+        self.assertEqual(json.loads(inventory), [])
         self.assertNotIn(staged, inventory)
         self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
         self.assertNotIn(self.canary("module"), status + paths)
@@ -592,7 +591,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         reviewed = self.review_state(self.live, path)
         self.review_state("--expect", reviewed["approval"], self.live, path)
 
-        self.example(f"{LIVE_GIT} --literal-pathspecs add --", path=path, silent=True)
+        self.git(self.live, "add", "--", path)
         self.assertEqual((self.live / path).read_bytes(), b"")
         self.assertEqual(self.git(self.live, "ls-files", "--stage", "-v", "-z", "--", path), entries)
         self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"A  empty.txt\0")
@@ -600,7 +599,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         fresh = self.review_state(self.live, path)
         self.review_state("--expect", fresh["approval"], self.live, path)
 
-    def test_preservation_commit_suppresses_private_hook_diagnostics(self):
+    def test_operator_preservation_requires_confirmation_after_hooks(self):
         self.add_worktrees()
         name = "staged.txt"
         marker = self.canary(name)
@@ -609,7 +608,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         (self.live / "unstaged.txt").write_bytes(self.canary("unstaged.txt"))
         reviewed = self.review_state(self.live, name)
         self.review_state("--expect", reviewed["approval"], self.live, name)
-        self.example(f"{LIVE_GIT} --literal-pathspecs add --", path=name, silent=True)
+        self.git(self.live, "add", "--", name)
         self.git(self.gone, "add", "--", name)
         self.assertEqual(self.git(self.live, "diff", "--cached", "--name-only"), b"staged.txt\n")
 
@@ -620,24 +619,26 @@ class WorktreeReviewExamples(unittest.TestCase):
         hook.chmod(0o700)
         self.git(self.repo, "config", "core.hooksPath", str(hooks))
         message = "preserve reviewed change"
-        private = subprocess.run(["git", "-C", str(self.gone), "commit", "-m", message],
-                                 env=self.env, capture_output=True)
-        self.assertNotEqual(private.returncode, 0)
-        self.assertIn(marker, private.stderr)
         head = self.git(self.live, "rev-parse", "HEAD")
         reviewed = self.review_state(self.live, name)
         self.review_state("--expect", reviewed["approval"], self.live, name)
-        self.example(f"{LIVE_GIT} commit -m", message=message, expected=private.returncode, silent=True)
+        private = subprocess.run(["git", "-C", str(self.live), "commit", "-m", message],
+                                 env=self.env, capture_output=True)
+        self.assertNotEqual(private.returncode, 0)
+        self.assertIn(marker, private.stderr)
         self.assertEqual(self.git(self.live, "rev-parse", "HEAD"), head)
         self.assertEqual(self.git(self.live, "show", f":0:{name}"), marker)
-
-        hook.write_text("#!/bin/sh\ngit show :0:staged.txt >&2\nexit 0\n")
-        reviewed = self.review_state(self.live, name)
-        self.review_state("--expect", reviewed["approval"], self.live, name)
-        self.example(f"{LIVE_GIT} commit -m", message=message, silent=True)
-        self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), marker)
         self.assertEqual(self.git(self.live, "show", "HEAD:unstaged.txt"), b"base\n")
         self.assertEqual((self.live / "unstaged.txt").read_bytes(), self.canary("unstaged.txt"))
+
+        replacement = b"hook replacement\n"
+        hook.write_text("#!/bin/sh\nprintf '%s\\n' 'hook replacement' > staged.txt\ngit add -- staged.txt\n")
+        reviewed = self.review_state(self.gone, name)
+        self.review_state("--expect", reviewed["approval"], self.gone, name)
+        self.git(self.gone, "commit", "-qm", message)
+        self.assertEqual(self.git(self.gone, "show", f"HEAD:{name}"), replacement)
+        self.assertEqual(self.git(self.gone, "status", "--porcelain", "-z"), b"")
+        self.review_state("--expect", reviewed["approval"], self.gone, name, expected=1)
 
     def test_agent_mutation_failures_suppress_private_filter_diagnostics(self):
         (self.repo / ".gitattributes").write_text("unstaged.txt filter=review-test\n")

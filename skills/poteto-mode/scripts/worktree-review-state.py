@@ -99,7 +99,7 @@ def stage_metadata(metadata):
 def stage_inventory(directory, retained_admin):
     git = git_reader(directory, retained_admin)
     index, before = index_info(git)
-    payload = git("ls-files", "--unmerged" if retained_admin is None else "--stage", "-z")
+    payload = git("ls-files", "--unmerged", "-z")
     if payload and not payload.endswith(b"\0"):
         raise ValueError("incomplete index metadata")
     entries = []
