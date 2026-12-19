@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -27,7 +28,13 @@ def setting_status(path, parse, keys, enabled):
     if path is None:
         return "unknown"
     try:
-        value = parse(path.read_bytes().decode("utf-8"))
+        with open(
+            path, "rb",
+            opener=lambda name, flags: os.open(name, flags | getattr(os, "O_NONBLOCK", 0)),
+        ) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return "unknown"
+            value = parse(stream.read().decode("utf-8"))
     except FileNotFoundError:
         return "off"
     except (OSError, ValueError, RecursionError, OverflowError):

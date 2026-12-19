@@ -44,7 +44,7 @@ class ToolSettingsTest(unittest.TestCase):
     def run_probe(
         self, action, expected, *, windows=False, codex_args=("features", "list"),
         returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
-        junction_error=None, simulate_cmd=None, system_identity=None,
+        junction_error=None, simulate_cmd=None, system_identity=None, timeout=None,
     ):
         probe_args = [action]
         if launcher is not None:
@@ -97,6 +97,7 @@ class ToolSettingsTest(unittest.TestCase):
             env=self.env,
             text=True,
             capture_output=True,
+            timeout=timeout,
         )
         self.assertEqual(result.returncode, returncode)
         self.assertNotIn(CANARY, result.stdout + result.stderr)
@@ -248,6 +249,34 @@ class ToolSettingsTest(unittest.TestCase):
                 self.run_probe("claude", [f"{FLAG} on"])
                 independent.unlink()
                 path.rmdir()
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "Named pipe settings require POSIX")
+    def test_claude_fifo_settings_sources(self):
+        home = self.home / ".claude/settings.json"
+        project = self.project / ".claude/settings.json"
+        local = self.project / ".claude/settings.local.json"
+        target = self.root / "settings-target"
+        enabled = json.dumps({"env": {FLAG: "1"}, "unrelated": CANARY})
+        for path, independent in ((home, local), (project, home), (local, home)):
+            with self.subTest(path=path):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                os.mkfifo(path)
+                self.run_probe("claude", [f"{FLAG} unknown"], timeout=10)
+                self.write(independent, enabled)
+                self.run_probe("claude", [f"{FLAG} on"], timeout=10)
+
+                path.rename(target)
+                path.symlink_to(target)
+                self.run_probe("claude", [f"{FLAG} on"], timeout=10)
+                independent.unlink()
+                self.run_probe("claude", [f"{FLAG} unknown"], timeout=10)
+
+                target.unlink()
+                self.run_probe("claude", [f"{FLAG} off"], timeout=10)
+                self.write(target, enabled)
+                self.run_probe("claude", [f"{FLAG} on"], timeout=10)
+                path.unlink()
+                target.unlink()
 
     def stub_codex(self, output, exit_code=0, *, directory=None, windows=False):
         directory = self.bin if directory is None else directory
@@ -1166,6 +1195,34 @@ class ToolSettingsTest(unittest.TestCase):
                 config.mkdir()
                 self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 on", "multi_agent off"])
                 config.rmdir()
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "Named pipe settings require POSIX")
+    def test_codex_fifo_config_sources(self):
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        default_home = self.home / ".codex"
+        target = self.root / "config-target"
+        enabled = f'unrelated = "{CANARY}"\n[tools.update_plan]\nenabled = true\n'
+        features = ["multi_agent_v2 on", "multi_agent off"]
+        for config_home in (default_home, self.root / "override"):
+            with self.subTest(config_home=config_home):
+                if config_home != default_home:
+                    self.write(default_home / "config.toml", enabled)
+                    self.env["CODEX_HOME"] = str(config_home)
+                config = config_home / "config.toml"
+                config.parent.mkdir(parents=True, exist_ok=True)
+                os.mkfifo(config)
+                self.run_probe("codex", ["tools.update_plan.enabled unknown", *features], timeout=10)
+
+                config.rename(target)
+                config.symlink_to(target)
+                self.run_probe("codex", ["tools.update_plan.enabled unknown", *features], timeout=10)
+
+                target.unlink()
+                self.run_probe("codex", ["tools.update_plan.enabled off", *features], timeout=10)
+                self.write(target, enabled)
+                self.run_probe("codex", ["tools.update_plan.enabled on", *features], timeout=10)
+                config.unlink()
+                target.unlink()
 
 
 if __name__ == "__main__":
