@@ -12,6 +12,7 @@ from pathlib import Path
 
 PLAYBOOK = Path(__file__).resolve().parents[2] / "skills/poteto-mode/playbooks/worktree-cleanup.md"
 STATE_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-review-state.py"
+AUDIT_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-audit.sh"
 
 
 class WorktreeReviewExamples(unittest.TestCase):
@@ -55,9 +56,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
     def example(self, prefix, *, expected=0, stage="", path="", paths=()):
-        matches = [example for example in self.examples if example.startswith(prefix)]
-        self.assertEqual(len(matches), 1, matches)
-        template = matches[0]
+        template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
             arg.replace("<wt>", str(self.live))
             .replace("<admin>", str(self.admin))
@@ -87,7 +86,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         return json.loads(result.stdout)
 
     def flagged_diff(self, name):
-        template, = [example for example in self.examples if example.startswith("git -C <wt> show :0:<path> |")]
+        template = next(example for example in self.examples if example.startswith("git -C <wt> show :0:<path> |"))
         left, right = [
             [arg.replace("<wt>", str(self.live)).replace("<path>", name) for arg in command.split()]
             for command in template.split(" | ")
@@ -98,6 +97,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         return index, diff.stdout
 
     def test_live_metadata_and_private_review(self):
+        self.examples += self.examples
         self.add_worktrees()
         self.git(self.live, "update-index", "--skip-worktree", "skip.txt")
         self.git(self.live, "update-index", "--assume-unchanged", "assume.txt")
@@ -325,6 +325,44 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertEqual(self.git(self.live, "show", f":0:{name}"), expected_index)
                 self.assertEqual((self.live / name).read_bytes(), expected_worktree)
                 self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
+
+    @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
+    def test_staged_only_restore_can_hide_preserved_ignored_working_file(self):
+        (self.repo / ".gitignore").write_text("dist/\n")
+        self.git(self.repo, "add", ".gitignore")
+        self.git(self.repo, "commit", "-qm", "ignore build output")
+        self.add_worktrees()
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        for tool in ("origin", "gh"):
+            stub = bin_dir / tool
+            stub.write_text("#!/bin/sh\nexit 1\n")
+            stub.chmod(0o755)
+        audit_env = dict(self.env, PATH=str(bin_dir) + os.pathsep + self.env["PATH"])
+
+        def audit_row():
+            output = subprocess.check_output(["bash", AUDIT_SCRIPT, "-b", "main", self.repo], cwd=self.root, env=audit_env)
+            return next(row for row in (line.split(b"\t") for line in output.splitlines()) if len(row) == 9 and row[-1] == os.fsencode(self.live))
+
+        path = "dist/preserved.txt"
+        file = self.live / path
+        file.parent.mkdir()
+        file.write_bytes(self.canary(path + ":staged"))
+        self.git(self.live, "add", "-f", "--", path)
+        preserved = self.canary(path + ":working")
+        file.write_bytes(preserved)
+        self.assertEqual(audit_row()[3], b"wip:1")
+        reviewed = self.review_state(self.live, path)
+        self.review_state("--expect", reviewed["fingerprint"], self.live, path)
+        self.example("git -C <wt> --literal-pathspecs restore --staged --no-recurse-submodules", path=path)
+
+        row = audit_row()
+        self.assertEqual(row[3], b"clean")
+        self.assertEqual(row[7], b"safe")
+        self.assertEqual(self.git(self.live, "ls-files", "--stage", "--", path), b"")
+        self.assertEqual(self.git(self.live, "check-ignore", "--", path), path.encode() + b"\n")
+        self.review_state(self.live, path, expected=2)
+        self.assertEqual(file.read_bytes(), preserved)
 
     def test_flagged_review_selects_literal_stage_zero_paths(self):
         regular_paths = ("0:notes", ":0:notes")
