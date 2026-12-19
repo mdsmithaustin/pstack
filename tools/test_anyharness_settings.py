@@ -1,0 +1,114 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+PROBE = Path(__file__).resolve().parents[1] / "skills/anyharness/scripts/check-tools.py"
+FLAG = "CLAUDE_CODE_ENABLE_TODO_TOOLS"
+CANARY = "synthetic-unrelated-setting-70931"
+
+
+class ToolSettingsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.home = self.root / "home"
+        self.project = self.root / "project"
+        self.bin = self.root / "bin"
+        for path in (self.home, self.project, self.bin):
+            path.mkdir()
+        self.env = {
+            "HOME": str(self.home),
+            "USERPROFILE": str(self.home),
+            "PATH": str(self.bin),
+        }
+
+    def write(self, path, content):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def run_probe(self, harness, expected):
+        result = subprocess.run(
+            [sys.executable, str(PROBE), harness],
+            cwd=self.project,
+            env=self.env,
+            text=True,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn(CANARY, result.stdout + result.stderr)
+        self.assertEqual(result.stderr, "")
+        self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_claude_environment(self):
+        self.env[FLAG] = "1"
+        self.env["UNRELATED_TOKEN"] = CANARY
+        self.run_probe("claude", [f"{FLAG} on"])
+
+    def test_claude_settings_sources(self):
+        for path in (
+            self.home / ".claude/settings.json",
+            self.project / ".claude/settings.json",
+            self.project / ".claude/settings.local.json",
+        ):
+            with self.subTest(path=path.name):
+                self.write(path, json.dumps({"env": {FLAG: "1", "UNRELATED_TOKEN": CANARY}}))
+                self.run_probe("claude", [f"{FLAG} on"])
+                path.unlink()
+        self.run_probe("claude", [f"{FLAG} off"])
+
+    def test_claude_malformed_and_off_settings(self):
+        home = self.home / ".claude/settings.json"
+        local = self.project / ".claude/settings.local.json"
+        self.write(home, '{"env": {"UNRELATED_TOKEN": "' + CANARY + '",')
+        self.run_probe("claude", [f"{FLAG} unknown"])
+        self.write(local, json.dumps({"env": {FLAG: "1"}}))
+        self.run_probe("claude", [f"{FLAG} on"])
+        local.unlink()
+        self.write(home, json.dumps({"env": {FLAG: "0", "UNRELATED_TOKEN": CANARY}}))
+        self.run_probe("claude", [f"{FLAG} off"])
+        self.write(home, json.dumps({"env": CANARY}))
+        self.run_probe("claude", [f"{FLAG} unknown"])
+
+    def stub_codex(self, output, exit_code=0):
+        stub = self.bin / "codex"
+        self.write(stub, (
+            "#!/bin/sh\n"
+            f"printf '%s\\n' '{output}'\n"
+            f"printf '%s\\n' '{CANARY}' >&2\n"
+            f"exit {exit_code}\n"
+        ))
+        stub.chmod(0o700)
+
+    def test_codex_plan_and_features(self):
+        config = self.home / ".codex/config.toml"
+        self.write(config, f'unrelated = "{CANARY}"\n[tools.update_plan]\nenabled = true\n')
+        self.stub_codex(f"unrelated experimental {CANARY}\nmulti_agent_v2 stable false\nmulti_agent stable true")
+        self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 off", "multi_agent on"])
+
+        override = self.root / "override"
+        self.env["CODEX_HOME"] = str(override)
+        self.write(override / "config.toml", f'unrelated = "{CANARY}"\ntools.update_plan.enabled = false\n')
+        self.stub_codex(f"multi_agent_v2 under development true\nmulti_agent stable true\n{CANARY}")
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent on"])
+        (override / "config.toml").unlink()
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent on"])
+
+    def test_codex_malformed_and_failed_features(self):
+        config = self.home / ".codex/config.toml"
+        self.write(config, f'unrelated = "{CANARY}\n')
+        self.stub_codex(f"multi_agent_v2 stable true\n{CANARY}", exit_code=1)
+        self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 unknown", "multi_agent unknown"])
+        self.write(config, "[tools.update_plan]\nenabled = true\n")
+        self.stub_codex(f"multi_agent_v2 experimental {CANARY}")
+        self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 unknown", "multi_agent unknown"])
+        self.write(config, f'[tools.update_plan]\nenabled = "{CANARY}"\n')
+        self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 unknown", "multi_agent unknown"])
+
+
+if __name__ == "__main__":
+    unittest.main()
