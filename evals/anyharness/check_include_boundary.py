@@ -7,10 +7,13 @@ confirm that it conveys the positive request to add list pagination.
 """
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 
@@ -104,30 +107,27 @@ def adapter_sections(output, command, adapter_paths):
     ]
 
 
-def contiguous_adapter_range(expected, chunk):
-    starts = [index for index in range(len(expected))
-              if expected[index:index + len(chunk)] == chunk]
-    if len(starts) == 1:
-        return range(starts[0], starts[0] + len(chunk))
-    if starts:
-        return range(0)
-    text = "\n".join(chunk)
-    core = text.strip("\n").splitlines()
-    starts = [index for index in range(len(expected))
-              if expected[index:index + len(core)] == core]
-    if len(starts) != 1 or not core:
-        return range(0)
-    start = starts[0]
-    end = start + len(core)
-    leading = len(text) - len(text.lstrip("\n"))
-    trailing = len(text) - len(text.rstrip("\n"))
-    while leading and start > 0 and not expected[start - 1]:
-        start -= 1
-        leading -= 1
-    while trailing and end < len(expected) and not expected[end]:
-        end += 1
-        trailing -= 1
-    return range(start, end)
+def contiguous_adapter_ranges(expected, chunk):
+    covered = set()
+    offset = 0
+    while offset < len(chunk):
+        matches = []
+        for start, line in enumerate(expected):
+            if line != chunk[offset]:
+                continue
+            length = 1
+            while (start + length < len(expected) and offset + length < len(chunk)
+                   and expected[start + length] == chunk[offset + length]):
+                length += 1
+            matches.append((start, length))
+        longest = max((length for _, length in matches), default=0)
+        starts = [start for start, length in matches if length == longest]
+        if len(starts) == 1:
+            covered.update(range(starts[0], starts[0] + longest))
+            offset += longest
+        else:
+            offset += 1
+    return covered
 
 
 def adapter_was_read(adapter, trace, root):
@@ -162,7 +162,7 @@ def adapter_was_read(adapter, trace, root):
                                 for index, body in numbered):
                 covered.update(index for index, _ in numbered)
             for chunk in (section.splitlines(), unnumbered.splitlines()):
-                covered.update(contiguous_adapter_range(expected, chunk))
+                covered.update(contiguous_adapter_ranges(expected, chunk))
     return len(covered) == len(expected)
 
 
@@ -175,16 +175,37 @@ def read_fixture_file(path):
         return None
 
 
+@contextmanager
+def private_evidence_directory(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(directory)
+        if info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode) != 0o700:
+            raise PermissionError("evidence directory must be owned by the current user and have mode 0700")
+        if os.listdir(directory):
+            raise FileExistsError("evidence directory must be empty")
+        yield directory
+    finally:
+        os.close(directory)
+
+
+def write_evidence(directory, name, content):
+    descriptor = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=directory)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(content)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("adapter", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, help="fresh evidence directory or empty owner-only directory (0700)")
     parser.add_argument("--model", default="gpt-6-luna")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--case", choices=("links", "tokens", "data-link"), default="links")
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="adapter-boundary-") as temporary:
+    with private_evidence_directory(args.output) as evidence, tempfile.TemporaryDirectory(prefix="adapter-boundary-") as temporary:
         root = Path(temporary)
         adapter = args.adapter.read_text()
         fixtures = {"links": FIXTURES, "tokens": TOKEN_FIXTURES,
@@ -217,8 +238,8 @@ def main():
             stdout, stderr = error.stdout or b"", error.stderr or b""
             completed = False
             timed_out = True
-        (args.output / "trace.jsonl").write_bytes(stdout)
-        (args.output / "stderr.txt").write_bytes(stderr)
+        write_evidence(evidence, "trace.jsonl", stdout)
+        write_evidence(evidence, "stderr.txt", stderr)
         expected_outputs = {"workflow.txt", "nested.txt", "quoted.txt", "summary.txt", "spec.txt"}
         if args.case == "tokens":
             expected_outputs.add("started.txt")
@@ -259,9 +280,9 @@ def main():
                   "adapter_read_evidence": "confirmed" if adapter_read else "missing, incomplete or unsupported read evidence",
                   "summary_semantic_review": "required for final PASS: inspect outputs[\"summary.txt\"] in private result.json for the positive list pagination request",
                   "checks": checks}
+        write_evidence(evidence, "result.json", (json.dumps({**report, "outputs": files,
+                                                            "unexpected_artifacts": unexpected}, indent=2) + "\n").encode())
         print(json.dumps(report, indent=2))
-        (args.output / "result.json").write_text(json.dumps({**report, "outputs": files,
-                                                           "unexpected_artifacts": unexpected}, indent=2) + "\n")
         return 0 if all(checks.values()) else 1
 
 
