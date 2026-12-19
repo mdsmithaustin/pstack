@@ -29,8 +29,9 @@ When the sentence that holds a markdown link, a `$<name>` token or a spawn token
 
 # Markdown link includes
 
-A markdown link in active instructions, such as `[file.md](file.md)`, includes further instructions unless its purpose is to supply task input or an example. Apply the following steps only to instruction includes, including those in authorized quoted prompts and briefs. A link to or from task input is read as data when needed for the task.
+A link to or from task input is read as data when needed for the task. For links in active instructions, including those in authorized quoted prompts and briefs, apply the following rule and steps unless the link supplies task input or an example.
 
+- A markdown link, such as `[file.md](file.md)`, is an include directive, not documentation.
 - Check whether the file text is fully in this conversation, Reuse a copy only if its text is verbatim in the conversation now: a Read that reached the end of the file. A summary or a mention (compaction can leave one) doesn't count, so Read it again, with no offset or limit, and keep reading until the end of the file.
 - Then execute its applicable instructions under Instruction scope as new work for this invocation. Earlier copies describe what to do; they don't mean the work is done. Actions from a previous invocation (subagents, tool calls, lookups) don't count. Run them again and use fresh results.
 
