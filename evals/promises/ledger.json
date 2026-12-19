@@ -96,7 +96,7 @@
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
-     "quote": "A markdown link, such as `[file.md](file.md)`, is an include directive, not documentation."
+     "quote": "A markdown link in active instructions, such as `[file.md](file.md)`, includes further instructions unless its purpose is to supply task input or an example."
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
