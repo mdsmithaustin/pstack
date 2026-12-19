@@ -21,6 +21,8 @@ CODEX_FEATURE_COMMANDS = {
 
 
 def setting_status(path, parse, keys, enabled):
+    if path is None:
+        return "unknown"
     try:
         value = parse(path.read_bytes().decode("utf-8"))
     except FileNotFoundError:
@@ -42,12 +44,15 @@ def reject_json_constant(_value):
     raise ValueError("Invalid JSON constant")
 
 
-def settings_home():
+def home_settings_path(relative):
     if sys.platform == "win32":
         profile = os.environ.get("USERPROFILE")
         if profile:
-            return Path(profile)
-    return Path.home()
+            return Path(profile) / relative
+    try:
+        return Path.home() / relative
+    except (RuntimeError, KeyError):
+        return None
 
 
 def claude_status():
@@ -55,7 +60,7 @@ def claude_status():
     if os.environ.get(flag) == "1":
         return "on"
     paths = (
-        settings_home() / ".claude/settings.json",
+        home_settings_path(".claude/settings.json"),
         Path(".claude/settings.json"),
         Path(".claude/settings.local.json"),
     )
@@ -137,7 +142,8 @@ def main():
     if args.action == "claude":
         print("CLAUDE_CODE_ENABLE_TODO_TOOLS", claude_status())
     elif args.action == "codex":
-        config = Path(os.environ.get("CODEX_HOME") or settings_home() / ".codex") / "config.toml"
+        codex_home = os.environ.get("CODEX_HOME")
+        config = Path(codex_home) / "config.toml" if codex_home else home_settings_path(".codex/config.toml")
         status = "unknown" if tomllib is None else setting_status(
             config, tomllib.loads, ("tools", "update_plan", "enabled"), True
         )

@@ -39,22 +39,27 @@ class ToolSettingsTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="")
 
-    def run_probe(self, action, expected, *, windows=False, codex_args=("features", "list"), returncode=0):
+    def run_probe(self, action, expected, *, windows=False, codex_args=("features", "list"), returncode=0, home_error=None):
         command = [sys.executable, "-I", str(PROBE), action]
-        if windows and os.name != "nt":
+        simulate_windows = windows and os.name != "nt"
+        if simulate_windows or home_error is not None:
             command = [sys.executable, "-I", "-c", (
                 "import runpy, shutil, sys\n"
+                "from contextlib import ExitStack\n"
                 "from unittest.mock import patch\n"
-                "probe, action = sys.argv[1:]\n"
+                "probe, action, windows, home_error, canary = sys.argv[1:]\n"
                 "sys.argv = [probe, action]\n"
                 "main = runpy.run_path(probe)['main']\n"
-                "with (\n"
-                "    patch('sys.platform', 'win32'),\n"
-                "    patch('os.pathsep', ';'),\n"
-                "    patch('shutil._win_path_needs_curdir', return_value=True, create=True),\n"
-                "):\n"
+                "with ExitStack() as patches:\n"
+                "    if windows:\n"
+                "        patches.enter_context(patch('sys.platform', 'win32'))\n"
+                "        patches.enter_context(patch('os.pathsep', ';'))\n"
+                "        patches.enter_context(patch('shutil._win_path_needs_curdir', return_value=True, create=True))\n"
+                "    if home_error:\n"
+                "        error = {'RuntimeError': RuntimeError, 'KeyError': KeyError}[home_error](canary)\n"
+                "        patches.enter_context(patch('pathlib.Path.home', side_effect=error))\n"
                 "    sys.exit(main())\n"
-            ), str(PROBE), action]
+            ), str(PROBE), action, "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY]
         result = subprocess.run(
             command,
             cwd=self.project,
@@ -147,6 +152,34 @@ class ToolSettingsTest(unittest.TestCase):
         self.env["CODEX_HOME"] = str(override)
         self.write(override / "config.toml", "[tools.update_plan]\nenabled = false\n")
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], windows=True)
+
+    def test_claude_unresolved_home(self):
+        del self.env["HOME"]
+        del self.env["USERPROFILE"]
+        for error in (RuntimeError, KeyError):
+            with self.subTest(error=error.__name__):
+                self.run_probe("claude", [f"{FLAG} unknown"], home_error=error)
+                for name in ("settings.json", "settings.local.json"):
+                    config = self.project / ".claude" / name
+                    self.write(config, json.dumps({"env": {FLAG: "1", "UNRELATED_TOKEN": CANARY}}))
+                    self.run_probe("claude", [f"{FLAG} on"], home_error=error)
+                    config.unlink()
+                self.env[FLAG] = "1"
+                self.run_probe("claude", [f"{FLAG} on"], home_error=error)
+                del self.env[FLAG]
+
+    def test_codex_unresolved_home(self):
+        del self.env["HOME"]
+        del self.env["USERPROFILE"]
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        override = self.root / "override"
+        self.write(override / "config.toml", "[tools.update_plan]\nenabled = true\n")
+        for error in (RuntimeError, KeyError):
+            with self.subTest(error=error.__name__):
+                self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 on", "multi_agent off"], home_error=error)
+                self.env["CODEX_HOME"] = str(override)
+                self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"], home_error=error)
+                del self.env["CODEX_HOME"]
 
     def test_claude_malformed_and_off_settings(self):
         home = self.home / ".claude/settings.json"
