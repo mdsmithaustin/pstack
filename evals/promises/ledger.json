@@ -70,6 +70,111 @@
     "skills/anyharness/SKILL.md"
    ]
   },
+  "anyharness-skill-dependencies": {
+   "check": "static",
+   "claim": "Anyharness includes its own adapter. Every other skill loads it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "read [harness-adapter.md](references/harness-adapter.md)"
+    },
+    {
+     "file": "skills/anyharness/SKILL.md",
+     "quote": "Other skills do not load this file. They load `references/harness-adapter.md` in this folder"
+    },
+    {
+     "file": "skills/unslop/SKILL.md",
+     "quote": "read [harness-adapter.md](../anyharness/references/harness-adapter.md)"
+    },
+    {
+     "file": "skills/technical-writing/SKILL.md",
+     "quote": "Run $unslop on every doc this skill touches."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "Any token written as `$<name>` refers to a Skill."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "A markdown link, such as `[file.md](file.md)`, is an include directive, not documentation."
+    },
+    {
+     "file": "skills/anyharness/references/harness-adapter.md",
+     "quote": "Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/anyharness/SKILL.md",
+    "skills/anyharness/references/harness-adapter.md",
+    "skills/architect/SKILL.md",
+    "skills/arena/SKILL.md",
+    "skills/automate-me/SKILL.md",
+    "skills/benchmark-checklist/SKILL.md",
+    "skills/blast-radius/SKILL.md",
+    "skills/bro/SKILL.md",
+    "skills/correct/SKILL.md",
+    "skills/create-formal-verification-skill/SKILL.md",
+    "skills/create-verification-skill/SKILL.md",
+    "skills/deslop/SKILL.md",
+    "skills/documentation-impact/SKILL.md",
+    "skills/figure-it-out/SKILL.md",
+    "skills/how/SKILL.md",
+    "skills/in-your-own-words/SKILL.md",
+    "skills/interrogate/SKILL.md",
+    "skills/ketchup-video/SKILL.md",
+    "skills/ketchup/SKILL.md",
+    "skills/maintain-formal-verification-skill/SKILL.md",
+    "skills/maintain-verification-skill/SKILL.md",
+    "skills/no-comments/SKILL.md",
+    "skills/no-prose/SKILL.md",
+    "skills/poteto-help/SKILL.md",
+    "skills/poteto-mode/SKILL.md",
+    "skills/poteto-tdd/SKILL.md",
+    "skills/poteto-teach/SKILL.md",
+    "skills/pr-recap/SKILL.md",
+    "skills/principle-attack-the-premise/SKILL.md",
+    "skills/principle-boundary-discipline/SKILL.md",
+    "skills/principle-build-the-lever/SKILL.md",
+    "skills/principle-encode-lessons-in-structure/SKILL.md",
+    "skills/principle-exhaust-the-design-space/SKILL.md",
+    "skills/principle-experience-first/SKILL.md",
+    "skills/principle-explain-the-number/SKILL.md",
+    "skills/principle-fix-root-causes/SKILL.md",
+    "skills/principle-foundational-thinking/SKILL.md",
+    "skills/principle-guard-the-context-window/SKILL.md",
+    "skills/principle-laziness-protocol/SKILL.md",
+    "skills/principle-make-operations-idempotent/SKILL.md",
+    "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
+    "skills/principle-minimize-reader-load/SKILL.md",
+    "skills/principle-model-the-domain/SKILL.md",
+    "skills/principle-never-block-on-the-human/SKILL.md",
+    "skills/principle-outcome-oriented-execution/SKILL.md",
+    "skills/principle-prove-it-works/SKILL.md",
+    "skills/principle-redesign-from-first-principles/SKILL.md",
+    "skills/principle-separate-before-serializing-shared-state/SKILL.md",
+    "skills/principle-sequence-verifiable-units/SKILL.md",
+    "skills/principle-subtract-before-you-add/SKILL.md",
+    "skills/principle-test-behavior-not-implementation/SKILL.md",
+    "skills/principle-type-system-discipline/SKILL.md",
+    "skills/recall/SKILL.md",
+    "skills/reflect/SKILL.md",
+    "skills/reframe/SKILL.md",
+    "skills/runtime-probes/SKILL.md",
+    "skills/setup-pstack/SKILL.md",
+    "skills/sharpen/SKILL.md",
+    "skills/show-me-your-work/SKILL.md",
+    "skills/spec-probes/SKILL.md",
+    "skills/statechart/SKILL.md",
+    "skills/swarm/SKILL.md",
+    "skills/technical-writing/SKILL.md",
+    "skills/typescript-best-practices/SKILL.md",
+    "skills/unslop/SKILL.md",
+    "skills/verify-commands/SKILL.md",
+    "skills/why/SKILL.md",
+    "skills/workshop/SKILL.md"
+   ]
+  },
   "architect-checkpoint-opt-in": {
    "check": "live",
    "claim": "When the prompt asks to see the design before any code, /architect stops and shows the design before implementing.",
@@ -5892,6 +5997,14 @@
    ],
    "text": "The fix lands in the repo as architecture, a type, a lint, or a test, so the next agent can't make the mistake."
   },
+  "2a134e85a71c": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For model and tool checks or prose edits, see [how to install Anyharness alone or with Unslop](../../README.md#install-anyharness-alone-or-with-unslop)."
+  },
   "2a1c7c9cb75e": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -8167,6 +8280,15 @@
    ],
    "text": "Did the work actually happen inside the timed region?"
   },
+  "638bd3f59b44": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "Every other PStack skill reads that adapter."
+  },
   "63a874252a50": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -8375,6 +8497,15 @@
     "port"
    ],
    "text": "**Your theory of the cause, at first.** A stated guess narrows the search to wherever you pointed. Let the agent restate the problem before you share your hunch."
+  },
+  "685c8ec8a08c": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop."
   },
   "6915ba94b3d7": {
    "class": "promise",
@@ -10833,6 +10964,14 @@
    ],
    "text": "The [Claude Code adapter](../harness/claude-code.md) covers the other differences."
   },
+  "a9ebb06ef076": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "The remaining setup steps assume you install the full suite."
+  },
   "a9fa7a273e4d": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -12534,6 +12673,15 @@
    ],
    "text": "Next: [Design the change](./04-design.md)."
   },
+  "d38c8647f87b": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Unslop](../../skills/unslop/SKILL.md) needs only Anyharness."
+  },
   "d39894d677c5": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -12815,6 +12963,15 @@
     "port"
    ],
    "text": "```text\n/poteto-mode we need rate limiting for external webhooks. /architect it first, and answer open questions with prototypes. let me review before proceeding.\n```"
+  },
+  "dcc36c8c9959": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "[Anyharness](../../skills/anyharness/SKILL.md) includes its own [adapter](../../skills/anyharness/references/harness-adapter.md)."
   },
   "dcde8b459660": {
    "class": "context",
@@ -13235,6 +13392,15 @@
     "port"
    ],
    "text": "The [gated publish reference](../../skills/poteto-mode/references/gated-publish.md) covers how Poteto checks the live PR body and preserves generated evidence after publication."
+  },
+  "e4a61d3b0c44": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "The adapter defines how to load skills, include files, and delegate tasks across the supported agent CLIs."
   },
   "e4b19282e1f8": {
    "class": "promise",
