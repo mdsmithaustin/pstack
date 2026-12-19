@@ -371,6 +371,53 @@ class WorktreeReviewExamples(unittest.TestCase):
         flags = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
         self.assertEqual(json.loads(flags), [{"path": "assume.txt", "flag": "h"}, {"path": "skip.txt", "flag": "S"}])
 
+    @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
+    def test_flag_inventory_and_audit_refuse_symlink_parents(self):
+        child = "config/local.env"
+        (self.repo / "config").mkdir()
+        (self.repo / child).write_bytes(b"base\n")
+        (self.repo / "skip.txt").unlink()
+        (self.repo / "skip.txt").symlink_to("missing-target")
+        self.git(self.repo, "add", "--", child, "skip.txt")
+        self.git(self.repo, "commit", "-qm", "track flagged paths")
+        self.add_worktrees()
+        self.git(self.live, "update-index", "--skip-worktree", "--", child, "skip.txt")
+        env = self.audit_environment()
+        inventory = f"{REVIEW_EXAMPLE} --flagged -- <wt>"
+        self.assertTrue((self.live / "skip.txt").is_symlink())
+        self.assertFalse((self.live / "skip.txt").exists())
+        self.assertEqual(json.loads(self.example(inventory)), [{"path": child, "flag": "S"}, {"path": "skip.txt", "flag": "S"}])
+        row = self.audit_row(env)
+        self.assertEqual((row[3], row[7]), (b"wip:2", b"hold-wip"))
+
+        external = self.root / "external"
+        external.mkdir()
+        external_child = external / "local.env"
+        marker = self.canary("external-file")
+        external_child.write_bytes(marker)
+        shutil.rmtree(self.live / "config")
+        (self.live / "config").symlink_to(external, target_is_directory=True)
+        outputs = []
+        for present in (True, False):
+            with self.subTest(external_child_present=present):
+                if not present:
+                    external_child.unlink()
+                result = subprocess.run([sys.executable, STATE_SCRIPT, "--flagged", "--", self.live],
+                                        cwd=self.root, env=self.env, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, b"")
+                self.assertNotIn(child.encode(), result.stderr)
+                self.assertNotIn(os.fsencode(external), result.stderr)
+                outputs.append(result.stderr)
+                listing = subprocess.check_output(["bash", AUDIT_SCRIPT, "-b", "main", self.repo], cwd=self.root, env=env)
+                row = next(row for row in (line.split(b"\t") for line in listing.splitlines()) if len(row) == 9 and row[-1] == os.fsencode(self.live))
+                self.assertEqual((row[3], row[7]), (b"unreadable", b"hold-kept"))
+                self.assertNotIn(os.fsencode(external), listing)
+                self.assertNotIn(child.encode(), listing)
+                self.assertNotIn(marker, listing + result.stderr)
+                self.review_state(self.live, child, expected=2)
+        self.assertEqual(outputs[0], outputs[1])
+
     def test_flagged_binary_inequality_has_private_versions_for_review(self):
         paths = ("skip.txt", "assume.txt")
         for name in paths:
@@ -709,9 +756,15 @@ class WorktreeReviewExamples(unittest.TestCase):
         handles = {}
         for checkout in (self.live, self.gone):
             (checkout / "unstaged.txt").write_bytes(self.canary("unstaged.txt"))
-            handles[checkout] = self.review_state(checkout, "unstaged.txt")["approval"]
+            self.git(checkout, "update-index", "--skip-worktree", "--", "unstaged.txt")
+            self.git(checkout, "update-index", "--assume-unchanged", "--", "unstaged.txt")
+            reviewed = self.review_state(checkout, "unstaged.txt")
+            self.assertEqual(reviewed["flags"], ["s"])
+            handles[checkout] = reviewed["approval"]
 
         self.review_state("--expect", handles[self.gone], self.gone, "unstaged.txt")
+        for option in ("--no-assume-unchanged", "--no-skip-worktree"):
+            self.git(self.gone, "update-index", option, "--", "unstaged.txt")
         private = subprocess.run([
             "git", "-C", str(self.gone), "--no-optional-locks", "-c", "core.sparseCheckout=false", "--literal-pathspecs",
             "restore", "--worktree", "--no-recurse-submodules", "--", "unstaged.txt",
@@ -719,9 +772,48 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertNotEqual(private.returncode, 0)
         self.assertIn(marker, private.stderr)
         self.review_state("--expect", handles[self.live], self.live, "unstaged.txt")
+        for option in ("--no-assume-unchanged", "--no-skip-worktree"):
+            self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path="unstaged.txt", silent=True)
+        flags = f"{LIVE_GIT} --literal-pathspecs ls-files -v -z --"
+        self.assertEqual(self.example(flags, path="unstaged.txt"), b"H unstaged.txt\0")
         self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs restore --worktree --no-recurse-submodules",
                                       path="unstaged.txt", expected=private.returncode, silent=True), b"")
         self.assertEqual(self.git(self.live, "show", ":0:unstaged.txt"), b"base\n")
+        for option in ("--skip-worktree", "--assume-unchanged"):
+            self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path="unstaged.txt", silent=True)
+        self.assertEqual(self.example(flags, path="unstaged.txt"), b"s unstaged.txt\0")
+
+    def test_partial_flag_clear_and_failed_recovery_keep_original_state_visible(self):
+        self.add_worktrees()
+        name = "skip.txt"
+        (self.live / name).write_bytes(self.canary(name))
+        self.git(self.live, "update-index", "--skip-worktree", "--", name)
+        self.git(self.live, "update-index", "--assume-unchanged", "--", name)
+        reviewed = self.review_state(self.live, name)
+        self.assertEqual(reviewed["flags"], ["s"])
+        self.review_state("--expect", reviewed["approval"], self.live, name)
+        flags = f"{LIVE_GIT} --literal-pathspecs ls-files -v -z --"
+        self.example(f"{LIVE_GIT} --literal-pathspecs update-index --no-assume-unchanged --", path=name, silent=True)
+        self.assertEqual(self.example(flags, path=name), b"S skip.txt\0")
+        index = Path(os.fsdecode(self.git(self.live, "rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n")))
+        lock = index.with_suffix(".lock")
+        lock.touch(exist_ok=False)
+        try:
+            for option in ("--no-skip-worktree", "--skip-worktree", "--assume-unchanged"):
+                private = subprocess.run(["git", "-C", str(self.live), "--no-optional-locks", "-c", "core.sparseCheckout=false",
+                                          "--literal-pathspecs", "update-index", option, "--", name], env=self.env, capture_output=True)
+                if option != "--skip-worktree":
+                    self.assertNotEqual(private.returncode, 0)
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path=name, expected=private.returncode, silent=True)
+            self.assertEqual(self.example(flags, path=name), b"S skip.txt\0")
+            self.review_state("--expect", reviewed["approval"], self.live, name, expected=1)
+        finally:
+            lock.unlink()
+        for option in ("--skip-worktree", "--assume-unchanged"):
+            self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path=name, silent=True)
+        self.assertEqual(self.example(flags, path=name), b"s skip.txt\0")
+        self.assertEqual((self.live / name).read_bytes(), self.canary(name))
+        self.review_state("--expect", reviewed["approval"], self.live, name)
 
     def test_agent_flag_updates_suppress_failure_diagnostics(self):
         self.add_worktrees()

@@ -15,7 +15,8 @@ def stat_identity(info):
     return (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def entry_state(root, path):
+@contextmanager
+def entry_at(root, path):
     parts = path.split("/")
     if any(part in ("", ".", "..") for part in parts):
         raise ValueError("expected a repository-relative path")
@@ -30,8 +31,16 @@ def entry_state(root, path):
             name = parts[-1]
             before = os.stat(name, dir_fd=directory, follow_symlinks=False)
         except FileNotFoundError:
-            return {"git_mode": "missing"}
+            yield None
+            return
+        yield directory, name, before
 
+
+def entry_state(root, path):
+    with entry_at(root, path) as entry:
+        if entry is None:
+            return {"git_mode": "missing"}
+        directory, name, before = entry
         if stat.S_ISLNK(before.st_mode):
             mode = "120000"
             digest = hashlib.sha256(os.fsencode(os.readlink(name, dir_fd=directory))).hexdigest()
@@ -124,11 +133,9 @@ def flagged_inventory(directory):
         if flag != "S" and not flag.islower():
             continue
         path = os.fsdecode(raw_path)
-        try:
-            (directory / path).lstat()
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        entries.append({"path": path, "flag": flag})
+        with entry_at(directory, path) as entry:
+            if entry is not None:
+                entries.append({"path": path, "flag": flag})
     if stat_identity(index.lstat()) != stat_identity(before):
         raise ValueError("index changed")
     return entries
