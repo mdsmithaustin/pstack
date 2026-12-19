@@ -1270,19 +1270,23 @@
   },
   "eval-judge-neutral-labels-chain-from-transcripts": {
    "check": "static",
-   "claim": "One blinded judge scores every output under sanitized labels and chain-following is graded from the files each candidate's transcript shows it read.",
+   "claim": "If judgment is needed and Arena can use a model other than the lead's, one judge scores the outputs under neutral labels. Reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Judge sees outputs by sanitized label and the rubric, never a model name."
+     "quote": "Judge sees outputs by sanitized label and the subjective rubric only, never a model name."
     },
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Comparing two variants: one judge scores both sets in a single pass on one scale, blind to which set each came from."
+     "quote": "Comparing two variants: one judge scores both sets in a single pass on one scale, blind to which set each output came from."
     },
     {
      "file": "skills/poteto-mode/playbooks/eval.md",
-     "quote": "Grade chain-following from the files it really read plus the shape of the code, never from the candidate's own claims."
+     "quote": "Grade chain-following from verified exposure and the resulting work, never from self-report."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/eval.md",
+     "quote": "Verify exposure by a file read or confirmed full-body harness injection."
     }
    ],
    "harness_sensitive": false,
@@ -2235,6 +2239,47 @@
     "skills/anyharness/references/harness-adapter.md"
    ],
    "scenario": "no-comments-run"
+  },
+  "no-prose-ablates-surviving-prose": {
+   "check": "static",
+   "claim": "For surviving judgment calls, /no-prose pre-registers the prune rule and runs 3 fresh isolated replicates per condition under the Eval playbook's blinding.",
+   "evidence": [
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Pre-register the prune rule before running any arm."
+    },
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Run 3 fresh isolated replicates per condition"
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/eval.md",
+     "quote": "Judge sees outputs by sanitized label and the subjective rubric only, never a model name."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/no-prose/SKILL.md",
+    "skills/poteto-mode/playbooks/eval.md"
+   ]
+  },
+  "no-prose-encodes-before-pruning": {
+   "check": "static",
+   "claim": "/no-prose replaces enforceable claims with verified checks and prunes only tested prose, preserving safeguards in every file.",
+   "evidence": [
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Convert remaining mechanically enforceable claims in scope into types, typed APIs, lints whose error messages name the replacement, or tests."
+    },
+    {
+     "file": "skills/no-prose/SKILL.md",
+     "quote": "Delete only the tested prose that fails the pre-registered prune rule. Preserve Step 2 safeguards even in a file that fails."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/no-prose/SKILL.md"
+   ]
   },
   "no-remote-skips-pr-step": {
    "check": "static",
@@ -4495,6 +4540,18 @@
    ],
    "text": "[`/architect`](../../skills/architect/SKILL.md) traces every system the change touches first."
   },
+  "090968a5ee92": {
+   "also": [
+    "arena-skips-judge-without-other-model"
+   ],
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "sources": [
+    "port"
+   ],
+   "text": "If judgment is needed and [Arena](./04-design.md#fan-out-attempts-with-arena) can use a model other than the lead's, one judge scores the outputs under neutral labels."
+  },
   "09687126aafa": {
    "class": "promise",
    "file": "08-principles.md",
@@ -4820,12 +4877,14 @@
    "text": "For a profile you already captured, the [Trace forensics playbook](../../skills/poteto-mode/playbooks/trace-forensics.md) reads the artifact and maps the hot frame to source."
   },
   "138603576b2d": {
-   "class": "promise",
+   "class": "substituted",
    "file": "09-make-it-yours.md",
-   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "ported_as": [
+    "090968a5ee92",
+    "694da1fff243"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "One judge scores all outputs under neutral labels, and chain-following gets graded from which files each candidate actually read, not from what it claims."
   },
@@ -5583,6 +5642,17 @@
    ],
    "text": "See the [README](../../README.md#usage) for continuation after compaction and what to do if the mode stops applying."
   },
+  "239d6f4d9b54": {
+   "class": "substituted",
+   "file": "09-make-it-yours.md",
+   "ported_as": [
+    "edf20b05f1dc"
+   ],
+   "sources": [
+    "upstream"
+   ],
+   "text": "If prose survives, it runs a 3-arm blinded ablation following the [Eval playbook](../../skills/poteto-mode/playbooks/eval.md) and deletes any text that misses the pre-registered prune bar."
+  },
   "23b4ef38716e": {
    "class": "context",
    "file": "07-overnight.md",
@@ -5857,6 +5927,15 @@
    ],
    "text": "```text\n/benchmark-checklist vet this 40% speedup before it goes in the pr description\n```"
   },
+  "2b00e5174405": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-encodes-before-pruning",
+   "sources": [
+    "port"
+   ],
+   "text": "[`/no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.agents/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce."
+  },
   "2b2895947649": {
    "class": "promise",
    "file": "README.md",
@@ -5960,6 +6039,17 @@
     "port"
    ],
    "text": "For a project that spans many days, you can commit the plan to the repo for a while so other agents see the work in progress."
+  },
+  "2e1d1cceecab": {
+   "class": "substituted",
+   "file": "09-make-it-yours.md",
+   "ported_as": [
+    "2b00e5174405"
+   ],
+   "sources": [
+    "upstream"
+   ],
+   "text": "[`/no-prose`](../../skills/no-prose/SKILL.md) audits unstructured agent-facing markdown in scope (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/**`, `.cursor/skills/**`, and architecture docs), encodes mechanically enforceable claims as code, types, lints, or tests, and deletes claims that code or existing checks already enforce."
   },
   "2e48bc672a6a": {
    "class": "substituted",
@@ -7863,6 +7953,15 @@
    ],
    "text": "Shorten a panel list. Each entry runs one subagent."
   },
+  "5fa97b52194f": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/correct` and `/no-prose` split the work."
+  },
   "5fcf592a0e51": {
    "class": "promise",
    "file": "07-overnight.md",
@@ -8305,6 +8404,15 @@
     "upstream"
    ],
    "text": "The panel comes from your [`/setup-pstack`](../../skills/setup-pstack/SKILL.md) configuration, and you can adjust it per task."
+  },
+  "694da1fff243": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "eval-judge-neutral-labels-chain-from-transcripts",
+   "sources": [
+    "port"
+   ],
+   "text": "Reviewers assess chain-following from the work and transcript evidence of what each candidate read or received in full."
   },
   "697d7c9b1a9a": {
    "class": "promise",
@@ -9129,15 +9237,6 @@
    ],
    "text": "Say no and setup moves on."
   },
-  "7d4c28ff8434": {
-   "class": "context",
-   "file": "09-make-it-yours.md",
-   "sources": [
-    "upstream",
-    "port"
-   ],
-   "text": "This page covers generating a personal mode, capturing lessons from a session, fixing the repo so agents stop repeating mistakes, authoring a focused skill, and testing a skill change before you trust it."
-  },
   "7de17dd615f6": {
    "class": "substituted",
    "file": "10-recipes-and-pitfalls.md",
@@ -9536,6 +9635,15 @@
     "port"
    ],
    "text": "The playbooks, routing, and model roles underneath it work just as well with yours."
+  },
+  "87b8b8146fad": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/no-prose` audits existing docs, rules, and skills top-down and deletes prose that fails blinded ablation."
   },
   "87bfddd41221": {
    "class": "promise",
@@ -10989,6 +11097,15 @@
     "port"
    ],
    "text": "pstack spends extra tokens on subagents and review panels."
+  },
+  "af8bd400099a": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "`/correct` starts from recurring agent mistakes and encodes fixes."
   },
   "af9babe0062b": {
    "class": "context",
@@ -13555,6 +13672,15 @@
    ],
    "text": "If the fix already merged, ask for the same check again on main."
   },
+  "edf20b05f1dc": {
+   "class": "promise",
+   "file": "09-make-it-yours.md",
+   "promise": "no-prose-ablates-surviving-prose",
+   "sources": [
+    "port"
+   ],
+   "text": "For remaining judgment calls, it compares three instruction sets in a blinded [Eval](../../skills/poteto-mode/playbooks/eval.md) and preserves safeguards until verified checks enforce them."
+  },
   "ee011d6fa260": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -14179,6 +14305,15 @@
    ],
    "text": "`/poteto-mode` picks the playbook, runs the other skills as the steps need them, and shows you the evidence."
   },
+  "fdbc5b6869fb": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "This page covers generating a personal mode, capturing lessons from a session, fixing the repo so agents stop repeating mistakes, pruning agent-facing prose, authoring a focused skill, and testing a skill change before you trust it."
+  },
   "fe8c017f6e91": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -14259,6 +14394,15 @@
     "port"
    ],
    "text": "```text\n/no-comments the diff\n```"
+  },
+  "ffb5d72cb02b": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "```text\n/no-prose\n```"
   }
  }
 }

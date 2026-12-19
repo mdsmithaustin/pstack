@@ -44,7 +44,7 @@ GUIDE_SLASH_SKILLS = {
     "poteto-tdd", "deslop", "unslop", "no-comments", "blast-radius", "create-verification-skill",
     "maintain-verification-skill", "documentation-impact", "show-me-your-work", "figure-it-out",
     "automate-me", "reflect", "technical-writing", "bro", "setup-pstack", "poteto-mode",
-    "poteto-help", "typescript-best-practices", "benchmark-checklist", "correct",
+    "poteto-help", "typescript-best-practices", "benchmark-checklist", "correct", "no-prose",
     "ketchup", "ketchup-video", "in-your-own-words", "sharpen", "reframe", "create-formal-verification-skill",
     "maintain-formal-verification-skill", "statechart",
 }
