@@ -83,9 +83,35 @@ def windows_path_directories(path):
         yield directory
 
 
-def codex_launcher(directories):
+def project_directory():
+    cwd = Path.cwd().resolve()
+    return next(
+        (directory for directory in (*reversed(cwd.parents), cwd) if (directory / ".git").exists()),
+        cwd,
+    )
+
+
+def outside_project(path, project):
+    path = Path(path)
+    if not path.is_absolute() or project in (path, *path.parents):
+        return False
+    try:
+        for component in (path, *path.parents):
+            resolved = component.resolve()
+            if project in (resolved, *resolved.parents):
+                return False
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
+
+
+def codex_launcher(directories, project):
     if sys.platform != "win32":
-        return shutil.which("codex", path=os.pathsep.join(directories))
+        for directory in directories:
+            candidate = shutil.which("codex", path=directory)
+            if candidate and outside_project(candidate, project):
+                return candidate
+        return None
     pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
     suffixes = [
         suffix.rstrip(".") for suffix in pathext.split(";")
@@ -94,26 +120,31 @@ def codex_launcher(directories):
     for directory in directories:
         for suffix in suffixes:
             candidate = os.path.join(directory, "codex" + suffix)
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and outside_project(candidate, project):
                 return candidate
     return None
 
 
-def run_codex_feature_command(action):
+def run_codex_feature_command(action, explicit_launcher):
     try:
         windows = sys.platform == "win32"
-        path_entries = windows_path_directories(os.environ.get("PATH", "")) if windows else os.get_exec_path()
-        directories = [directory for directory in path_entries if Path(directory).is_absolute()]
-        if not directories:
+        path = os.environ.get("PATH", "")
+        path_entries = windows_path_directories(path) if windows else path.split(os.pathsep)
+        project = project_directory()
+        directories = [directory for directory in path_entries if outside_project(directory, project)]
+        if explicit_launcher is None:
+            codex = codex_launcher(directories, project)
+        elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
+            codex = explicit_launcher
+        else:
             return None
-        codex = codex_launcher(directories)
         if codex is None:
             return None
         if windows:
             entries = [f'"{directory}"' if ";" in directory else directory for directory in directories]
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
         else:
-            env = dict(os.environ, PATH=os.pathsep.join(directories))
+            env = dict(os.environ, PATH=os.pathsep.join(directories) or os.devnull)
         return subprocess.run(
             [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
             env=env,
@@ -128,9 +159,9 @@ def run_codex_feature_command(action):
         return None
 
 
-def codex_features():
+def codex_features(explicit_launcher):
     statuses = {"multi_agent_v2": "unknown", "multi_agent": "unknown"}
-    result = run_codex_feature_command("codex")
+    result = run_codex_feature_command("codex", explicit_launcher)
     if result is None:
         return statuses
     for line in result.stdout.splitlines():
@@ -143,6 +174,7 @@ def codex_features():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("claude", *CODEX_FEATURE_COMMANDS))
+    parser.add_argument("--codex-launcher")
     args = parser.parse_args()
     if args.action == "claude":
         print("CLAUDE_CODE_ENABLE_TODO_TOOLS", claude_status())
@@ -153,10 +185,10 @@ def main():
             config, tomllib.loads, ("tools", "update_plan", "enabled"), True
         )
         print("tools.update_plan.enabled", status)
-        for flag, status in codex_features().items():
+        for flag, status in codex_features(args.codex_launcher).items():
             print(flag, status)
     else:
-        success = run_codex_feature_command(args.action) is not None
+        success = run_codex_feature_command(args.action, args.codex_launcher) is not None
         print("success" if success else "failure")
         return 0 if success else 1
 

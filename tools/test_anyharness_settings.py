@@ -40,16 +40,22 @@ class ToolSettingsTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="")
 
-    def run_probe(self, action, expected, *, windows=False, codex_args=("features", "list"), returncode=0, home_error=None):
-        command = [sys.executable, "-I", str(PROBE), action]
+    def run_probe(
+        self, action, expected, *, windows=False, codex_args=("features", "list"),
+        returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
+    ):
+        probe_args = [action]
+        if launcher is not None:
+            probe_args.extend(("--codex-launcher", str(launcher)))
+        command = [sys.executable, "-I", str(PROBE), *probe_args]
         simulate_windows = windows and os.name != "nt"
-        if simulate_windows or home_error is not None:
+        if simulate_windows or home_error is not None or default_path is not None:
             command = [sys.executable, "-I", "-c", (
                 "import runpy, shutil, sys\n"
                 "from contextlib import ExitStack\n"
                 "from unittest.mock import patch\n"
-                "probe, action, windows, home_error, canary = sys.argv[1:]\n"
-                "sys.argv = [probe, action]\n"
+                "probe, windows, home_error, canary, default_path, *probe_args = sys.argv[1:]\n"
+                "sys.argv = [probe, *probe_args]\n"
                 "main = runpy.run_path(probe)['main']\n"
                 "with ExitStack() as patches:\n"
                 "    if windows:\n"
@@ -59,11 +65,15 @@ class ToolSettingsTest(unittest.TestCase):
                 "    if home_error:\n"
                 "        error = {'RuntimeError': RuntimeError, 'KeyError': KeyError}[home_error](canary)\n"
                 "        patches.enter_context(patch('pathlib.Path.home', side_effect=error))\n"
+                "    if default_path:\n"
+                "        patches.enter_context(patch('os.defpath', default_path))\n"
                 "    sys.exit(main())\n"
-            ), str(PROBE), action, "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY]
+            ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY,
+                str(default_path) if default_path is not None else "", *probe_args]
+        cwd = self.project if cwd is None else cwd
         result = subprocess.run(
             command,
-            cwd=self.project,
+            cwd=cwd,
             env=self.env,
             text=True,
             capture_output=True,
@@ -74,8 +84,9 @@ class ToolSettingsTest(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), expected)
         if action != "claude":
             self.assertFalse((self.project / "codex.calls").exists(), "Project-local Codex launcher was executed")
-            calls = self.bin / "codex.calls"
-            lookup = self.bin / "codex.lookup"
+            launcher_dir = self.bin if launcher_dir is None else launcher_dir
+            calls = launcher_dir / "codex.calls"
+            lookup = launcher_dir / "codex.lookup"
             if codex_args is not None:
                 expected_call = "\n".join((str(len(codex_args)), *codex_args)) + "\n"
                 self.assertEqual(calls.read_bytes(), expected_call.encode("utf-8"))
@@ -83,9 +94,9 @@ class ToolSettingsTest(unittest.TestCase):
                 received = json.loads(lookup.read_text(encoding="utf-8"))
                 restriction = "1" if windows or os.name == "nt" else self.env.get("NODEFAULTCURRENTDIRECTORYINEXEPATH")
                 self.assertEqual(received["restriction"], restriction)
-                expected_path = self.expected_launcher_path or self.env.get("PATH")
+                expected_path = self.env.get("PATH") if self.expected_launcher_path is None else self.expected_launcher_path
                 self.assertEqual(received["path"], expected_path)
-                self.assertTrue(Path(received["cwd"]).samefile(self.project))
+                self.assertTrue(Path(received["cwd"]).samefile(cwd))
                 lookup.unlink()
             else:
                 self.assertFalse(calls.exists())
@@ -332,6 +343,15 @@ class ToolSettingsTest(unittest.TestCase):
         self.write(self.home / ".codex/config.toml", "[tools.update_plan]\nenabled = true\n")
         self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 unknown", "multi_agent unknown"], codex_args=None)
 
+    @unittest.skipIf(os.name == "nt", "POSIX default PATH lookup requires POSIX")
+    def test_codex_unset_path(self):
+        self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false")
+        del self.env["PATH"]
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                       codex_args=None, default_path=self.bin)
+        for action, _ in APPROVED_COMMANDS:
+            self.run_probe(action, ["failure"], codex_args=None, returncode=1, default_path=self.bin)
+
     def test_codex_skips_relative_launcher_directories(self):
         relative = self.project / "relative-bin"
         platforms = (True,) if os.name == "nt" else (False, True)
@@ -363,6 +383,79 @@ class ToolSettingsTest(unittest.TestCase):
                 self.env["PATH"] = str(self.bin)
                 self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
                                windows=windows)
+
+    def test_codex_skips_absolute_project_launcher_directories(self):
+        local_bin = self.project / ".venv" / "bin"
+        subdirectory = self.project / "src"
+        subdirectory.mkdir()
+        self.write(self.project / ".git", "gitdir: synthetic-worktree-metadata\n")
+        self.env["PATHEXT"] = ".cmd"
+        platforms = (True,) if os.name == "nt" else (False, True)
+        for windows in platforms:
+            with self.subTest(windows=windows):
+                self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=windows)
+                self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", directory=local_bin, windows=windows)
+                separator = ";" if windows else os.pathsep
+                self.env["PATH"] = separator.join((str(local_bin), str(self.bin)))
+                self.expected_launcher_path = str(self.bin)
+                for cwd in (self.project, subdirectory):
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   windows=windows, cwd=cwd)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], windows=windows, cwd=cwd, codex_args=args)
+                self.assertFalse((local_bin / "codex.calls").exists())
+
+                launcher = local_bin / ("codex.cmd" if windows else "codex")
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"],
+                               windows=windows, cwd=subdirectory, launcher=launcher, launcher_dir=local_bin)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=windows, cwd=subdirectory, codex_args=args,
+                                   launcher=launcher, launcher_dir=local_bin)
+                self.assertFalse((self.bin / "codex.calls").exists())
+
+                relative_launcher = launcher.relative_to(self.project)
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                               windows=windows, launcher=relative_launcher, codex_args=None)
+                for action, _ in APPROVED_COMMANDS:
+                    self.run_probe(action, ["failure"], windows=windows, launcher=relative_launcher,
+                                   codex_args=None, returncode=1)
+                self.assertFalse((local_bin / "codex.calls").exists())
+
+                self.env["PATH"] = str(local_bin)
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                               windows=windows, cwd=subdirectory, codex_args=None)
+                for action, _ in APPROVED_COMMANDS:
+                    self.run_probe(action, ["failure"], windows=windows, cwd=subdirectory, codex_args=None, returncode=1)
+                self.assertFalse((local_bin / "codex.calls").exists())
+
+                self.expected_launcher_path = "" if windows else os.devnull
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"],
+                               windows=windows, launcher=launcher, launcher_dir=local_bin)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=windows, codex_args=args,
+                                   launcher=launcher, launcher_dir=local_bin)
+
+    @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
+    def test_codex_skips_project_symlink_launchers(self):
+        local_bin = self.project / "bin"
+        outside_bin = self.root / "other-bin"
+        self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", directory=local_bin)
+        self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", directory=outside_bin)
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
+        outside_link = self.root / "project-link"
+        outside_link.symlink_to(local_bin, target_is_directory=True)
+        inside_link = self.project / "outside-link"
+        inside_link.symlink_to(outside_bin, target_is_directory=True)
+        launcher_link = self.root / "launcher-link"
+        launcher_link.mkdir()
+        (launcher_link / "codex").symlink_to(local_bin / "codex")
+        self.env["PATH"] = os.pathsep.join(map(str, (local_bin, outside_link, inside_link, launcher_link, self.bin)))
+        self.expected_launcher_path = os.pathsep.join(map(str, (launcher_link, self.bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], codex_args=args)
+        for directory in (local_bin, outside_bin):
+            self.assertFalse((directory / "codex.calls").exists())
 
     def test_codex_plan_and_features(self):
         config = self.home / ".codex/config.toml"
