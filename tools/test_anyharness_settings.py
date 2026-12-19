@@ -48,6 +48,7 @@ class ToolSettingsTest(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout.splitlines(), expected)
         if harness == "codex":
+            self.assertFalse((self.project / "codex.calls").exists(), "Project-local Codex launcher was executed")
             calls = self.bin / "codex.calls"
             if codex_call:
                 self.assertEqual(calls.read_bytes(), b"2\nfeatures\nlist\n")
@@ -113,8 +114,9 @@ class ToolSettingsTest(unittest.TestCase):
                 independent.unlink()
                 path.rmdir()
 
-    def stub_codex(self, output, exit_code=0):
-        script = self.bin / "codex-stub.py"
+    def stub_codex(self, output, exit_code=0, *, directory=None):
+        directory = self.bin if directory is None else directory
+        script = directory / "codex-stub.py"
         self.write(script, (
             "from pathlib import Path\n"
             "import sys\n"
@@ -126,27 +128,40 @@ class ToolSettingsTest(unittest.TestCase):
             f"sys.exit({exit_code})\n"
         ))
         if os.name == "nt":
-            self.write(self.bin / "codex.cmd", f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %errorlevel%\r\n')
+            self.write(directory / "codex.cmd", f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %errorlevel%\r\n')
         else:
-            stub = self.bin / "codex"
+            stub = directory / "codex"
             self.write(stub, f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
             stub.chmod(0o700)
 
     def test_codex_resolved_shim(self):
-        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        output = f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}"
+        self.stub_codex(output)
+        self.stub_codex(output, directory=self.project)
+        self.env["PATH"] = ";".join(("", str(self.root / "missing"), str(self.bin), ""))
+        self.env["PATHEXT"] = ".exe;.cmd"
         command = None
         if os.name != "nt":
-            shim = self.bin / "codex.cmd"
-            (self.bin / "codex").rename(shim)
+            for directory in (self.bin, self.project):
+                (directory / "codex").rename(directory / "codex.cmd")
             command = [sys.executable, "-c", (
-                "import runpy, sys\n"
+                "import runpy, shutil, sys\n"
                 "from unittest.mock import patch\n"
-                "probe, shim = sys.argv[1:]\n"
+                "probe = sys.argv[1]\n"
                 "sys.argv = [probe, 'codex']\n"
-                "with patch('shutil.which', side_effect={'codex': shim}.get):\n"
-                "    runpy.run_path(probe, run_name='__main__')\n"
-            ), str(PROBE), str(shim)]
+                "main = runpy.run_path(probe)['main']\n"
+                "with (\n"
+                "    patch('sys.platform', 'win32'),\n"
+                "    patch('os.pathsep', ';'),\n"
+                "    patch('shutil._win_path_needs_curdir', return_value=True, create=True),\n"
+                "):\n"
+                "    main()\n"
+            ), str(PROBE)]
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], command=command)
+        (self.bin / "codex.cmd").unlink()
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"], command=command, codex_call=False)
+        del self.env["PATH"]
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"], command=command, codex_call=False)
 
     def test_codex_missing_launcher(self):
         self.write(self.home / ".codex/config.toml", "[tools.update_plan]\nenabled = true\n")

@@ -3,8 +3,8 @@ from functools import partial
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
+import sys
 
 try:
     import tomllib
@@ -50,14 +50,32 @@ def claude_status():
     return "unknown" if "unknown" in statuses else "off"
 
 
+def codex_launcher():
+    suffixes = [""]
+    if sys.platform == "win32":
+        pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
+        suffixes = [
+            suffix.rstrip(".") for suffix in pathext.split(";")
+            if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
+        ]
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not directory:
+            continue
+        for suffix in suffixes:
+            candidate = os.path.abspath(os.path.join(directory, "codex" + suffix))
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+
 def codex_features():
     statuses = {"multi_agent_v2": "unknown", "multi_agent": "unknown"}
     try:
-        codex = shutil.which("codex")
+        codex = codex_launcher()
         if codex is None:
             return statuses
         result = subprocess.run(
-            [os.path.abspath(codex), "features", "list"],
+            [codex, "features", "list"],
             capture_output=True,
             text=True,
             encoding="utf-8",
