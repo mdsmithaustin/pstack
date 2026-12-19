@@ -82,7 +82,7 @@ start a fresh session and rerun [`/setup-pstack`](#get-started) to review old mo
 
 check the tools you need for your workflow:
 
-- **python3.** runs agent registration, delegate briefs and the code search check. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
+- **python3.** runs agent registration, delegate briefs and the code search check. worktree cleanup needs Python 3.9 or later. the optional [no-mistakes gate](./skills/setup-pstack/references/managed-no-mistakes.md) builds a private binary, which also needs Python 3.12 or later, git, curl, a Go toolchain and network access.
 - **bun.** runs the GitHub PR watcher and the merge gate. if the watcher cannot run, see the [`gh` status fallback in Babysit](./skills/poteto-mode/playbooks/babysit.md#babysit). PR recap can [run bun through npx](./skills/pr-recap/references/sketch.md#setup) to draw sketches, and node can run the attachment helper.
 - **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later. prepare the pinned editor and renderer once with `/setup-pstack` or [the preparation command](./docs/integration-build.md#prepare-workshop-before-going-offline). preparation runs npm through mise when available. a text interview needs neither. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
 - **gh.** the default CLI for opening, watching, and landing GitHub pull requests. the playbooks use the Origin CLI when it can resolve the repository.
@@ -145,7 +145,7 @@ Poteto Mode picks from twenty-five playbooks and calls other skills as needed. Y
 | [session pickup](./skills/poteto-mode/playbooks/session-pickup.md) | resume or take over a prior agent's in-flight work. |
 | [pause safely](./skills/poteto-mode/playbooks/pause-safely.md) | suspend in-flight work cleanly so it can be resumed later. |
 | [multi-phase plan](./skills/poteto-mode/playbooks/multi-phase-plan.md) | a plan for work that spans phases or stacked PRs. execution waits for your go-ahead. |
-| [worktree cleanup](./skills/poteto-mode/playbooks/worktree-cleanup.md) | reclaim disk by pruning merged or abandoned worktrees and stale ios simulators, safety-gated. |
+| [worktree cleanup](./skills/poteto-mode/playbooks/worktree-cleanup.md) | reclaim disk by pruning merged or abandoned worktrees and stale ios simulators, with private review of uncommitted edits in your own terminal. |
 | [opening a pr](./skills/poteto-mode/playbooks/opening-a-pr.md) | open a ready pr from small ordered commits with a conventional commits title when the matched playbook produces a pr. |
 
 </details>
