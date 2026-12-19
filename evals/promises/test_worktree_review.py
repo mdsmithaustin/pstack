@@ -86,6 +86,17 @@ class WorktreeReviewExamples(unittest.TestCase):
             return
         return json.loads(result.stdout)
 
+    def flagged_diff(self, name):
+        template, = [example for example in self.examples if example.startswith("git -C <wt> show :0:<path> |")]
+        left, right = [
+            [arg.replace("<wt>", str(self.live)).replace("<path>", name) for arg in command.split()]
+            for command in template.split(" | ")
+        ]
+        index = subprocess.check_output(left, cwd=self.root, env=self.env)
+        diff = subprocess.run(right, cwd=self.root, input=index, capture_output=True, env=self.env)
+        self.assertEqual(diff.returncode, 1, diff.stderr)
+        return index, diff.stdout
+
     def test_live_metadata_and_private_review(self):
         self.add_worktrees()
         self.git(self.live, "update-index", "--skip-worktree", "skip.txt")
@@ -105,17 +116,11 @@ class WorktreeReviewExamples(unittest.TestCase):
         unstaged = self.example("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --binary")
         self.assertIn(self.canary("staged.txt"), staged)
         self.assertIn(self.canary("unstaged.txt"), unstaged)
-        template, = [example for example in self.examples if example.startswith("git -C <wt> show :<path> |")]
         for name in ("skip.txt", "assume.txt"):
             with self.subTest(name=name):
-                left, right = [
-                    [arg.replace("<wt>", str(self.live)).replace("<path>", name) for arg in command.split()]
-                    for command in template.split(" | ")
-                ]
-                index = subprocess.check_output(left, cwd=self.root, env=self.env)
-                diff = subprocess.run(right, cwd=self.root, input=index, capture_output=True, env=self.env)
-                self.assertEqual(diff.returncode, 1, diff.stderr)
-                self.assertIn(self.canary(name), diff.stdout)
+                index, diff = self.flagged_diff(name)
+                self.assertEqual(index, b"base\n")
+                self.assertIn(self.canary(name), diff)
         self.assertEqual(self.example("git -C <wt> ls-files -v -z"), flags)
         for name, fingerprint in reviewed.items():
             self.review_state("--expect", fingerprint, self.live, name)
@@ -175,7 +180,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         retained_state = self.review_state("--retained-admin", self.admin, self.root)
         self.review_state("--retained-admin", self.admin, "--expect", retained_state["fingerprint"], self.root)
 
-        for prefix in ("git -C <wt> cat-file blob", "git --git-dir=<admin> --work-tree=<safe-existing-directory> cat-file blob"):
+        for prefix in ("git -C <wt> cat-file blob :<stage>:<path>", "git --git-dir=<admin> --work-tree=<safe-existing-directory> cat-file blob :<stage>:<path>"):
             for path, stages in conflicts.items():
                 for stage in stages:
                     with self.subTest(prefix=prefix, path=path, stage=stage):
@@ -300,6 +305,86 @@ class WorktreeReviewExamples(unittest.TestCase):
         (self.live / "routes").rename(self.live / "old-routes")
         (self.live / "routes").symlink_to("old-routes")
         self.review_state(self.live, sibling, expected=2)
+
+    def test_scoped_restore_preserves_unapproved_change_layers(self):
+        self.add_worktrees()
+        operations = {
+            "staged.txt": ("--staged", b"base\n", self.canary("staged.txt:worktree")),
+            "unstaged.txt": ("--worktree", self.canary("unstaged.txt:index"), self.canary("unstaged.txt:index")),
+            "retained.txt": ("--staged --worktree", b"base\n", b"base\n"),
+        }
+        for name in operations:
+            (self.live / name).write_bytes(self.canary(name + ":index"))
+            self.git(self.live, "add", "--", name)
+            (self.live / name).write_bytes(self.canary(name + ":worktree"))
+        for name, (options, expected_index, expected_worktree) in operations.items():
+            with self.subTest(scope=options):
+                reviewed = self.review_state(self.live, name)
+                self.review_state("--expect", reviewed["fingerprint"], self.live, name)
+                self.example(f"git -C <wt> --literal-pathspecs restore {options} --no-recurse-submodules", path=name)
+                self.assertEqual(self.git(self.live, "show", f":0:{name}"), expected_index)
+                self.assertEqual((self.live / name).read_bytes(), expected_worktree)
+                self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
+
+    def test_flagged_review_selects_literal_stage_zero_paths(self):
+        regular_paths = ("0:notes", ":0:notes")
+        link_paths = ("0:link", ":0:link")
+        (self.repo / "notes").write_bytes(self.canary("0:notes:new"))
+        (self.repo / "link").symlink_to(self.canary("0:link:new").decode())
+        for name in regular_paths:
+            (self.repo / name).write_bytes(self.canary(name + ":old"))
+        for name in link_paths:
+            (self.repo / name).symlink_to(self.canary(name + ":old").decode())
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-qm", "selector-like names")
+        self.add_worktrees()
+        self.git(self.live, "--literal-pathspecs", "update-index", "--assume-unchanged", "--", *regular_paths)
+        self.git(self.live, "--literal-pathspecs", "update-index", "--skip-worktree", "--", *link_paths)
+        for name in regular_paths:
+            with self.subTest(path=name):
+                (self.live / name).write_bytes(self.canary(name + ":new"))
+                self.review_state(self.live, name)
+                index, diff = self.flagged_diff(name)
+                self.assertEqual(index, self.canary(name + ":old"))
+                self.assertIn(self.canary(name + ":new"), diff)
+        for name in link_paths:
+            with self.subTest(path=name):
+                (self.live / name).unlink()
+                (self.live / name).symlink_to(self.canary(name + ":new").decode())
+                self.review_state(self.live, name)
+                index = self.example("git -C <wt> cat-file blob :0:<path>", path=name)
+                self.assertEqual(index, self.canary(name + ":old"))
+                self.assertEqual(os.fsencode(os.readlink(self.live / name)), self.canary(name + ":new"))
+        self.assertEqual(self.example("git -C <wt> status --porcelain -z"), b"")
+
+    def test_review_helper_preserves_config_isolation_without_git_redirects(self):
+        self.add_worktrees()
+        shutil.rmtree(self.gone)
+        locations = ((self.live, "staged.txt"), ("--retained-admin", self.admin, self.root))
+        invalid_config = self.root / "invalid-config"
+        invalid_config.write_text("[invalid\n")
+        self.env["GIT_CONFIG_SYSTEM"] = str(invalid_config)
+        fingerprints = [self.review_state(*args)["fingerprint"] for args in locations]
+        self.env["GIT_CONFIG_NOSYSTEM"] = "0"
+        for args in locations:
+            self.review_state(*args, expected=2)
+        self.env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.env["GIT_CONFIG_GLOBAL"] = str(invalid_config)
+        for args in locations:
+            self.review_state(*args, expected=2)
+        self.env["GIT_CONFIG_GLOBAL"] = os.devnull
+        self.env.update({
+            "GIT_DIR": str(self.root / "wrong-git-dir"),
+            "GIT_WORK_TREE": str(self.root / "wrong-worktree"),
+            "GIT_INDEX_FILE": str(self.root / "wrong-index"),
+            "GIT_OBJECT_DIRECTORY": str(self.root / "wrong-objects"),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(self.root / "wrong-alternates"),
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": "core.bare",
+            "GIT_CONFIG_VALUE_0": "true",
+        })
+        for args, fingerprint in zip(locations, fingerprints):
+            self.review_state("--expect", fingerprint, *args)
 
     def test_review_fingerprint_rejects_new_live_and_retained_edits(self):
         self.add_worktrees()
