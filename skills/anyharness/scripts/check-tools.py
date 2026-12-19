@@ -169,12 +169,12 @@ def npm_node_lookup(launcher):
 
 
 def codex_launcher(directories, project):
-    for directory, trust in directories:
-        if trust is None:
-            return None, None
-        if not trust:
+    for directory, directory_trust in directories:
+        if directory_trust is False:
             continue
         for candidate in executable_candidates("codex", directory):
+            if directory_trust is None:
+                return None, None
             trust = outside_project(candidate, project)
             if trust is None:
                 return None, None
@@ -197,7 +197,10 @@ def run_codex_feature_command(action, explicit_launcher):
         path = os.environ.get("PATH", "")
         path_entries = windows_path_directories(path) if windows else path.split(os.pathsep)
         project = project_directory()
-        directories = [(directory, outside_project(directory, project)) for directory in path_entries]
+        directories = [
+            (directory, outside_project(directory, project)) for directory in path_entries
+            if Path(directory).is_absolute() and (not os.path.isdir(directory) or os.access(directory, os.X_OK))
+        ]
         if explicit_launcher is None:
             codex, node_name = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):

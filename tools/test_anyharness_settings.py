@@ -342,6 +342,39 @@ class ToolSettingsTest(unittest.TestCase):
             self.run_probe(action, ["success"], windows=True, junction_error=later_bin, codex_args=args)
         self.assertFalse((later_bin / "codex.calls").exists())
 
+        empty_bin = self.root / "empty-bin"
+        empty_bin.mkdir()
+        self.env["PATH"] = f"{empty_bin};{self.bin};{later_bin}"
+        self.expected_launcher_path = f"{self.bin};{later_bin}"
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                       windows=True, junction_error=empty_bin)
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], windows=True, junction_error=empty_bin, codex_args=args)
+        self.assertFalse((later_bin / "codex.calls").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX directory search permissions require POSIX")
+    def test_codex_skips_unsearchable_path_directories(self):
+        blocked = self.root / "blocked"
+        blocked_bin = blocked / "bin"
+        for directory in (blocked, blocked_bin):
+            self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", directory=directory)
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
+        blocked.chmod(0o600)
+        self.addCleanup(blocked.chmod, 0o700)
+        if os.access(blocked, os.X_OK):
+            self.skipTest("Current user can traverse directories without search permission")
+
+        self.env["PATH"] = os.pathsep.join(map(str, (blocked, blocked_bin, self.bin)))
+        self.expected_launcher_path = str(self.bin)
+        for launcher in (None, self.bin / "codex"):
+            self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                           launcher=launcher)
+            for action, args in APPROVED_COMMANDS:
+                self.run_probe(action, ["success"], codex_args=args, launcher=launcher)
+        blocked.chmod(0o700)
+        for directory in (blocked, blocked_bin):
+            self.assertFalse((directory / "codex.calls").exists())
+
     def test_probe_ignores_project_pythonpath(self):
         self.write(self.project / "json.py", (
             f"print({CANARY!r})\n"
