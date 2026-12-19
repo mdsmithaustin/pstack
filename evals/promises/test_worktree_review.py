@@ -16,7 +16,7 @@ PLAYBOOK = Path(__file__).resolve().parents[2] / "skills/poteto-mode/playbooks/w
 STATE_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-review-state.py"
 AUDIT_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-audit.sh"
 LIVE_GIT = "git -C <wt> --no-optional-locks -c core.sparseCheckout=false"
-RETAINED_GIT = "git --git-dir=<admin> --work-tree=<safe-existing-directory> --no-optional-locks -c core.sparseCheckout=false"
+RETAINED_GIT = "git -C <safe-existing-directory> --git-dir=<admin> --work-tree=<safe-existing-directory> --no-optional-locks -c core.sparseCheckout=false"
 REVIEW_EXAMPLE = 'python3 "<installed skills root>/poteto-mode/scripts/worktree-review-state.py"'
 
 
@@ -60,7 +60,7 @@ class WorktreeReviewExamples(unittest.TestCase):
     def git(self, cwd, *args, input=None):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
-    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle=""):
+    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", cwd=None, silent=False):
         template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
             arg.replace("<wt>", str(self.live))
@@ -74,8 +74,15 @@ class WorktreeReviewExamples(unittest.TestCase):
         ]
         if arguments[0] == "python3":
             arguments[0] = sys.executable
-        result = subprocess.run(arguments + list(paths), cwd=self.root, env=self.env, capture_output=True)
+        if arguments[-2:] == [">/dev/null", "2>&1"]:
+            arguments = ["sh", "-c", shlex.join(arguments[:-2] + list(paths)) + " >/dev/null 2>&1"]
+            silent = True
+        else:
+            arguments += list(paths)
+        result = subprocess.run(arguments, cwd=self.root if cwd is None else cwd, env=self.env, capture_output=True)
         self.assertEqual(result.returncode, expected, result.stderr)
+        if silent:
+            self.assertEqual(result.stdout + result.stderr, b"")
         return result.stdout
 
     def canary(self, name):
@@ -186,6 +193,37 @@ class WorktreeReviewExamples(unittest.TestCase):
         (self.admin / "index").write_bytes(b"invalid index")
         self.assertEqual(self.example(quiet, expected=128), b"")
         self.assertEqual(self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory", expected=2), b"")
+
+    def test_retained_review_covers_paths_outside_nested_cwd(self):
+        self.add_worktrees()
+        nested = self.root / "nested"
+        nested.mkdir()
+        (self.gone / "nested").mkdir()
+        (self.gone / "nested/inside.txt").write_bytes(self.canary("nested/inside.txt"))
+        (self.gone / "retained.txt").write_bytes(self.canary("retained.txt"))
+        self.git(self.gone, "add", "--", "nested/inside.txt", "retained.txt")
+        self.git(self.repo, "config", "diff.relative", "true")
+        shutil.rmtree(self.gone)
+        handle = self.review_state("--retained-admin", self.admin, self.root)["approval"]
+
+        quiet = f"{RETAINED_GIT} diff --cached --quiet"
+        names = f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status"
+        private = f"{RETAINED_GIT} --literal-pathspecs diff --cached --no-ext-diff"
+        self.assertEqual(self.example(quiet, expected=1, cwd=nested), b"")
+        self.assertEqual(self.example(names, cwd=nested), b"A\0nested/inside.txt\0M\0retained.txt\0")
+        patch = self.example(private, cwd=nested)
+        self.assertIn(self.canary("retained.txt"), patch)
+        self.assertIn(self.canary("nested/inside.txt"), patch)
+        inventory = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory", cwd=nested)
+        self.assertIn({"mode": "100644", "stage": 0, "path": "retained.txt"}, json.loads(inventory))
+        self.assertIn({"mode": "100644", "stage": 0, "path": "nested/inside.txt"}, json.loads(inventory))
+        self.review_state("--retained-admin", self.admin, "--expect", handle, self.root)
+
+        self.git(self.root, f"--git-dir={self.admin}", f"--work-tree={self.root}", "update-index", "--force-remove", "--", "nested/inside.txt")
+        self.assertEqual(self.example(quiet, expected=1, cwd=nested), b"")
+        self.assertEqual(self.example(names, cwd=nested), b"M\0retained.txt\0")
+        self.assertIn(self.canary("retained.txt"), self.example(private, cwd=nested))
+        self.review_state("--retained-admin", self.admin, "--expect", handle, self.root, expected=1)
 
     def test_unmerged_stages_are_individually_available_for_private_review(self):
         self.add_worktrees()
@@ -542,6 +580,48 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertEqual(self.git(self.live, "show", f":0:{name}"), expected_index)
                 self.assertEqual((self.live / name).read_bytes(), expected_worktree)
                 self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
+
+    def test_agent_mutation_failures_suppress_private_filter_diagnostics(self):
+        (self.repo / ".gitattributes").write_text("unstaged.txt filter=review-test\n")
+        self.git(self.repo, "add", ".gitattributes")
+        self.git(self.repo, "commit", "-qm", "track filter configuration")
+        self.add_worktrees()
+        marker = self.canary("smudge-diagnostic")
+        filter_script = self.root / "failing-smudge"
+        filter_script.write_text(f"#!/bin/sh\ncat >/dev/null\nprintf '%s\\n' '{marker.decode()}' >&2\nexit 7\n")
+        filter_script.chmod(0o700)
+        self.git(self.repo, "config", "filter.review-test.clean", "cat")
+        self.git(self.repo, "config", "filter.review-test.smudge", shlex.quote(str(filter_script)))
+        self.git(self.repo, "config", "filter.review-test.required", "true")
+        handles = {}
+        for checkout in (self.live, self.gone):
+            (checkout / "unstaged.txt").write_bytes(self.canary("unstaged.txt"))
+            handles[checkout] = self.review_state(checkout, "unstaged.txt")["approval"]
+
+        self.review_state("--expect", handles[self.gone], self.gone, "unstaged.txt")
+        private = subprocess.run([
+            "git", "-C", str(self.gone), "--no-optional-locks", "-c", "core.sparseCheckout=false", "--literal-pathspecs",
+            "restore", "--worktree", "--no-recurse-submodules", "--", "unstaged.txt",
+        ], cwd=self.root, env=self.env, capture_output=True)
+        self.assertNotEqual(private.returncode, 0)
+        self.assertIn(marker, private.stderr)
+        self.review_state("--expect", handles[self.live], self.live, "unstaged.txt")
+        self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs restore --worktree --no-recurse-submodules",
+                                      path="unstaged.txt", expected=private.returncode, silent=True), b"")
+        self.assertEqual(self.git(self.live, "show", ":0:unstaged.txt"), b"base\n")
+
+    def test_agent_flag_updates_suppress_failure_diagnostics(self):
+        self.add_worktrees()
+        for option in ("--no-assume-unchanged", "--no-skip-worktree", "--skip-worktree", "--assume-unchanged"):
+            with self.subTest(option=option):
+                private = subprocess.run([
+                    "git", "-C", str(self.gone), "--no-optional-locks", "-c", "core.sparseCheckout=false", "--literal-pathspecs",
+                    "update-index", option, "--", "missing-path.txt",
+                ], cwd=self.root, env=self.env, capture_output=True)
+                self.assertNotEqual(private.returncode, 0)
+                self.assertIn(b"missing-path.txt", private.stderr)
+                self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path="missing-path.txt",
+                                              expected=private.returncode, silent=True), b"")
 
     @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
     def test_staged_only_restore_can_hide_preserved_ignored_working_file(self):
