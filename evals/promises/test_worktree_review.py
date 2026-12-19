@@ -602,6 +602,92 @@ os.execv(os.environ["SYNTHETIC_REAL_GIT"], [os.environ["SYNTHETIC_REAL_GIT"], *a
         self.assertEqual(set(retained), {"status", "approval"})
         self.review_state("--expect", retained["approval"], "--retained-admin", self.admin, self.root)
 
+    def test_failed_recording_removes_only_its_new_receipt(self):
+        self.add_worktrees()
+        existing_handle = self.review_state(self.live, "staged.txt")["approval"]
+        existing = self.root / f"pstack-worktree-review-{existing_handle}"
+        before = existing.read_bytes()
+        new_handle = "1" * 32 if existing_handle != "1" * 32 else "2" * 32
+        receipt = self.root / f"pstack-worktree-review-{new_handle}"
+        program = '''import importlib.util, os, sys, tempfile
+from pathlib import Path
+
+script, failure, handle = sys.argv[1:4]
+sys.argv = [script, *sys.argv[4:]]
+spec = importlib.util.spec_from_file_location("review_state", script)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.secrets.token_hex = lambda size: handle
+real_fdopen = os.fdopen
+real_close = os.close
+recording_fd = None
+
+class FailingWriter:
+    def __init__(self, stream):
+        self.stream = stream
+
+    def __enter__(self):
+        self.stream.__enter__()
+        return self
+
+    def write(self, payload):
+        if failure in ("write", "short-write", "flush"):
+            count = self.stream.write(payload[:5])
+            if failure == "write":
+                raise OSError("SYNTHETIC_PRIVATE_WRITE_FAILURE")
+            return count if failure == "short-write" else len(payload)
+        return self.stream.write(payload)
+
+    def __exit__(self, *exc):
+        result = self.stream.__exit__(*exc)
+        if failure == "replace":
+            name = Path(tempfile.gettempdir()) / module.receipt_name(handle)
+            name.unlink()
+            name.write_bytes(b"unrelated replacement")
+            name.chmod(0o600)
+        if failure in ("flush", "close", "replace"):
+            raise OSError("SYNTHETIC_PRIVATE_CLOSE_FAILURE")
+        return result
+
+def fdopen(fd, mode, *args, **kwargs):
+    global recording_fd
+    stream = real_fdopen(fd, mode, *args, **kwargs)
+    if mode == "wb":
+        recording_fd = fd
+        return FailingWriter(stream)
+    return stream
+
+def close(fd):
+    real_close(fd)
+    if failure == "descriptor-close" and fd == recording_fd:
+        raise OSError("SYNTHETIC_PRIVATE_CLOSE_FAILURE")
+
+def reject_metadata(state):
+    raise ValueError("SYNTHETIC_PRIVATE_METADATA_FAILURE")
+
+if failure == "validation":
+    os.umask(0o777)
+elif failure == "metadata":
+    module.review_metadata = reject_metadata
+os.fdopen = fdopen
+os.close = close
+module.main()
+'''
+        for failure in ("validation", "metadata", "write", "short-write", "flush", "close", "descriptor-close", "replace"):
+            with self.subTest(failure=failure):
+                result = subprocess.run([sys.executable, "-c", program, STATE_SCRIPT, failure, new_handle, self.live, "staged.txt"],
+                                        cwd=self.root, env=self.env, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr, b"Cannot establish review state; hold the worktree.\n")
+                if failure == "replace":
+                    self.assertEqual(receipt.read_bytes(), b"unrelated replacement")
+                    receipt.unlink()
+                self.assertFalse(os.path.lexists(receipt))
+                self.assertEqual(list(self.root.glob("pstack-worktree-review-*")), [existing])
+                self.assertEqual(existing.read_bytes(), before)
+        self.review_state("--expect", existing_handle, self.live, "staged.txt")
+
     def test_review_receipts_reject_unsafe_paths_and_permissions(self):
         self.add_worktrees()
         handle = self.review_state(self.live, "staged.txt")["approval"]

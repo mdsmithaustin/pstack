@@ -283,9 +283,24 @@ def review_receipt(state, roots, expected):
     with receipt_directory(roots) as (directory, header):
         if expected is None:
             fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-            with os.fdopen(fd, "wb") as stream:
-                validate_receipt(os.fstat(stream.fileno()))
-                stream.write(header + digest)
+            created = None
+            try:
+                try:
+                    created = os.fstat(fd)
+                    with os.fdopen(fd, "wb", closefd=False) as stream:
+                        validate_receipt(created)
+                        payload = header + digest
+                        if stream.write(payload) != len(payload):
+                            raise OSError("incomplete receipt write")
+                finally:
+                    os.close(fd)
+            except BaseException:
+                if created is not None:
+                    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if (os.path.samestat(created, current) and stat.S_ISREG(current.st_mode)
+                            and current.st_uid == os.getuid()):
+                        os.unlink(name, dir_fd=directory)
+                raise
             return handle, True
 
         stored, _ = read_receipt(directory, header, name)
@@ -345,11 +360,12 @@ def main():
             result = flagged_inventory(args.directory)
         else:
             state, roots = review_state(args.directory, args.path, args.retained_admin)
+            metadata = review_metadata(state) if args.expect is None else {}
             handle, matches = review_receipt(state, roots, args.expect)
             if not matches:
                 parser.exit(1, "Review state changed; hold for renewed review.\n")
             result = {"status": "match"} if args.expect is not None else {
-                "status": "recorded", "approval": handle, **review_metadata(state),
+                "status": "recorded", "approval": handle, **metadata,
             }
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
         parser.exit(2, "Cannot retire review receipt.\n" if args.retire is not None else "Cannot establish review state; hold the worktree.\n")

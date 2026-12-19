@@ -4225,7 +4225,7 @@
   },
   "worktree-cleanup-pauses-on-uncommitted": {
    "check": "static",
-   "claim": "The Worktree cleanup playbook deletes only evidence-cleared worktrees and stops for the user's decision on any worktree holding uncommitted work or kept files.",
+   "claim": "The Worktree cleanup playbook requires deletion only of evidence-cleared worktrees and a pause for the user's decision on any worktree holding uncommitted work or kept files.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
