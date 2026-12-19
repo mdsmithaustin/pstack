@@ -43,19 +43,19 @@ class ToolSettingsTest(unittest.TestCase):
     def run_probe(
         self, action, expected, *, windows=False, codex_args=("features", "list"),
         returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
-        junction_error=None,
+        junction_error=None, simulate_cmd=None,
     ):
         probe_args = [action]
         if launcher is not None:
             probe_args.extend(("--codex-launcher", str(launcher)))
         command = [sys.executable, "-I", str(PROBE), *probe_args]
         simulate_windows = windows and os.name != "nt"
-        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None:
+        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None or simulate_cmd is not None:
             command = [sys.executable, "-I", "-c", (
-                "import os, runpy, shutil, sys\n"
+                "import os, runpy, shutil, subprocess, sys\n"
                 "from contextlib import ExitStack\n"
                 "from unittest.mock import patch\n"
-                "probe, windows, home_error, canary, default_path, junction_error, *probe_args = sys.argv[1:]\n"
+                "probe, windows, home_error, canary, default_path, junction_error, simulate_cmd, *probe_args = sys.argv[1:]\n"
                 "sys.argv = [probe, *probe_args]\n"
                 "main = runpy.run_path(probe)['main']\n"
                 "with ExitStack() as patches:\n"
@@ -75,9 +75,18 @@ class ToolSettingsTest(unittest.TestCase):
                 "                raise ValueError(canary)\n"
                 "            return readlink(path)\n"
                 "        patches.enter_context(patch('os.readlink', side_effect=legacy_readlink))\n"
+                "    if simulate_cmd:\n"
+                "        run = subprocess.run\n"
+                "        launcher = os.path.join(os.path.dirname(simulate_cmd), 'codex.cmd')\n"
+                "        def run_cmd(args, **kwargs):\n"
+                "            if os.path.samefile(args[0], launcher):\n"
+                "                args = [simulate_cmd, *args[1:]]\n"
+                "            return run(args, **kwargs)\n"
+                "        patches.enter_context(patch('subprocess.run', side_effect=run_cmd))\n"
                 "    sys.exit(main())\n"
             ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY,
-                str(default_path) if default_path is not None else "", str(junction_error) if junction_error is not None else "", *probe_args]
+                str(default_path) if default_path is not None else "", str(junction_error) if junction_error is not None else "",
+                str(simulate_cmd) if simulate_cmd is not None else "", *probe_args]
         cwd = self.project if cwd is None else cwd
         result = subprocess.run(
             command,
@@ -574,6 +583,66 @@ class ToolSettingsTest(unittest.TestCase):
                     for action, args in APPROVED_COMMANDS:
                         self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher=explicit)
                     self.assertFalse(marker.exists())
+
+    @unittest.skipIf(os.name == "nt", "Symlink fixture simulates Windows command lookup on POSIX")
+    def test_codex_windows_node_precedence(self):
+        marker = self.project / "node.calls"
+        decoy = self.project / "node.cmd"
+        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy.chmod(0o700)
+        node_bin = self.root / "node-bin"
+        self.write(node_bin / "node.exe", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n')
+        (node_bin / "node.exe").chmod(0o700)
+        (node_bin / "node.cmd").symlink_to(decoy)
+        (node_bin / "node.js").symlink_to(decoy)
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=True)
+        launcher = self.bin / "codex.cmd"
+        script = self.bin / "codex-stub.py"
+        self.write(launcher, '@echo off\r\nset dp0=%~dp0\r\n'
+                   'IF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n'
+                   '  SET "_prog=node"\r\n)\r\nset PATHEXT=%PATHEXT:;.JS;=;%\r\n'
+                   '"%_prog%" "%dp0%\\codex-stub.py" %*\r\n')
+        simulator = self.bin / "codex-simulation"
+        self.write(simulator, '#!/bin/sh\nset -f\nIFS=";"\n'
+                   'case "$PATHEXT" in *";.js;"*) skip_js=1;; esac\n'
+                   'for directory in $PATH; do\n'
+                   '  for suffix in $PATHEXT; do\n'
+                   '    if [ "$skip_js" = 1 ] && [ "$suffix" = ".js" ]; then continue; fi\n'
+                   '    interpreter="$directory/node$suffix"\n'
+                   '    if [ -f "$interpreter" ] && [ -x "$interpreter" ]; then\n'
+                   f'      exec "$interpreter" {shlex.quote(str(script))} "$@"\n'
+                   '    fi\n'
+                   '  done\n'
+                   'done\nexit 7\n')
+        simulator.chmod(0o700)
+        self.env["PATH"] = f"{self.bin};{node_bin}"
+        for explicit in (None, launcher):
+            with self.subTest(explicit=explicit):
+                for pathext in (".exe;.cmd", ".com;.js;.exe;.cmd"):
+                    self.env["PATHEXT"] = pathext
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   windows=True, launcher=explicit, simulate_cmd=simulator)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], windows=True, launcher=explicit, codex_args=args, simulate_cmd=simulator)
+
+                for pathext, unresolved in ((".cmd;.exe", None), (".exe;.cmd", node_bin / "node.exe")):
+                    self.env["PATHEXT"] = pathext
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                                   windows=True, launcher=explicit, junction_error=unresolved, codex_args=None, simulate_cmd=simulator)
+                    for action, _ in APPROVED_COMMANDS:
+                        self.run_probe(action, ["failure"], windows=True, launcher=explicit,
+                                       junction_error=unresolved, codex_args=None, returncode=1, simulate_cmd=simulator)
+                self.assertFalse(marker.exists())
+
+        (node_bin / "node.js").unlink()
+        (node_bin / "node.exe").rename(node_bin / "node.js")
+        (node_bin / "node.exe").symlink_to(decoy)
+        self.env["PATHEXT"] = ".com;.js;.exe;.cmd"
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                       windows=True, codex_args=None, simulate_cmd=simulator)
+        for action, _ in APPROVED_COMMANDS:
+            self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1, simulate_cmd=simulator)
+        self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX npm interpreter lookup requires POSIX")
     def test_codex_posix_node_precedence(self):

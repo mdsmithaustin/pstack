@@ -4,6 +4,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -19,6 +20,7 @@ CODEX_FEATURE_COMMANDS = {
     "codex-enable-multi-agent-v2": ("enable", "multi_agent_v2"),
     "codex-disable-multi-agent": ("disable", "multi_agent"),
 }
+DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
 
 
 def setting_status(path, parse, keys, enabled):
@@ -125,13 +127,14 @@ def outside_project(path, project):
     return True
 
 
-def executable_candidates(name, directory):
+def executable_candidates(name, directory, pathext=None):
     if sys.platform != "win32":
         candidate = shutil.which(name, path=directory)
         if candidate:
             yield candidate
         return
-    pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
+    if pathext is None:
+        pathext = os.environ.get("PATHEXT") or DEFAULT_PATHEXT
     suffixes = [
         suffix.rstrip(".") for suffix in pathext.split(";")
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
@@ -150,22 +153,27 @@ def npm_node_lookup(launcher):
         with launcher.open("rb") as stream:
             prefix = stream.read(4096)
     except PermissionError:
-        return None, "node"
+        return None, "node", None
     if prefix.startswith(b"#!/bin/sh"):
         for name in ("node.exe", "node"):
             sibling = launcher.parent / name
             if ('"$basedir/' + name + '"').encode() in prefix and sibling.is_file() and os.access(sibling, os.X_OK):
-                return sibling, "node"
+                return sibling, "node", None
         if sys.platform != "win32" and b"PROG_EXE=node.exe" in prefix and not os.access("node", os.X_OK):
-            return None, "node.exe"
+            return None, "node.exe", None
     elif (
         launcher.suffix.lower() in (".cmd", ".bat")
         and any(marker in prefix.lower() for marker in (b'"%dp0%\\node.exe"', b'"%~dp0\\node.exe"'))
     ):
         sibling = launcher.parent / "node.exe"
         if sibling.is_file():
-            return sibling, "node"
-    return None, "node"
+            return sibling, "node", None
+        if sys.platform == "win32":
+            pathext = os.environ.get("PATHEXT")
+            if pathext and b"%pathext:;.js;=;%" in prefix.lower():
+                pathext = re.sub(r";\.js;", ";", pathext, flags=re.IGNORECASE)
+            return None, "node", pathext or None
+    return None, "node", None
 
 
 def codex_launcher(directories, project):
@@ -174,21 +182,21 @@ def codex_launcher(directories, project):
             continue
         for candidate in executable_candidates("codex", directory):
             if directory_trust is None:
-                return None, None
+                return None, None, None
             trust = outside_project(candidate, project)
             if trust is None:
-                return None, None
+                return None, None, None
             if not trust:
                 continue
-            sibling, node_name = npm_node_lookup(candidate)
+            sibling, node_name, node_pathext = npm_node_lookup(candidate)
             if sibling is not None:
                 trust = outside_project(sibling, project)
                 if trust is None:
-                    return None, None
+                    return None, None, None
                 if not trust:
                     continue
-            return candidate, node_name
-    return None, None
+            return candidate, node_name, node_pathext
+    return None, None, None
 
 
 def run_codex_feature_command(action, explicit_launcher):
@@ -202,19 +210,24 @@ def run_codex_feature_command(action, explicit_launcher):
             if Path(directory).is_absolute() and (not os.path.isdir(directory) or os.access(directory, os.X_OK))
         ]
         if explicit_launcher is None:
-            codex, node_name = codex_launcher(directories, project)
+            codex, node_name, node_pathext = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
             codex = explicit_launcher
-            _, node_name = npm_node_lookup(codex)
+            _, node_name, node_pathext = npm_node_lookup(codex)
         else:
             return None
         if codex is None:
             return None
-        child_directories = [
-            directory for directory, trust in directories
-            if trust is True
-            and all(outside_project(node, project) is True for node in executable_candidates(node_name, directory))
-        ]
+        child_directories = []
+        for directory, trust in directories:
+            if trust is not True:
+                continue
+            nodes = executable_candidates(node_name, directory, node_pathext)
+            if node_pathext is not None:
+                node = next(nodes, None)
+                nodes = () if node is None else (node,)
+            if all(outside_project(node, project) is True for node in nodes):
+                child_directories.append(directory)
         if windows:
             entries = [f'"{directory}"' if ";" in directory else directory for directory in child_directories]
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
