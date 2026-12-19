@@ -1,4 +1,5 @@
 import argparse
+import errno
 from functools import partial
 import json
 import os
@@ -106,8 +107,17 @@ def outside_project(path, project):
     if not path.is_absolute():
         return False
     try:
-        for component in (path, *path.parents):
+        for component in (*reversed(path.parents), path):
             if within_project(component.resolve(), project):
+                return False
+            try:
+                link = os.readlink(str(component))
+            except OSError as error:
+                if error.errno not in (errno.EINVAL, errno.ENOENT, errno.ENOTDIR):
+                    raise
+                continue
+            target = component.parent.resolve() / link
+            if not outside_project(target, project):
                 return False
     except (OSError, RuntimeError, ValueError):
         return False
@@ -133,10 +143,31 @@ def executable_candidates(name, directory):
             yield candidate
 
 
+def uses_project_node(launcher, project):
+    launcher = Path(launcher)
+    unsafe = [
+        name for name in ("node", "node.exe")
+        if (launcher.parent / name).is_file()
+        and os.access(launcher.parent / name, os.X_OK)
+        and not outside_project(launcher.parent / name, project)
+    ]
+    if not unsafe:
+        return False
+    with launcher.open("rb") as stream:
+        prefix = stream.read(4096)
+    if prefix.startswith(b"#!/bin/sh"):
+        return any(('"$basedir/' + name + '"').encode() in prefix for name in unsafe)
+    return (
+        launcher.suffix.lower() in (".cmd", ".bat")
+        and "node.exe" in unsafe
+        and any(marker in prefix.lower() for marker in (b'"%dp0%\\node.exe"', b'"%~dp0\\node.exe"'))
+    )
+
+
 def codex_launcher(directories, project):
     for directory in directories:
         for candidate in executable_candidates("codex", directory):
-            if outside_project(candidate, project):
+            if outside_project(candidate, project) and not uses_project_node(candidate, project):
                 return candidate
     return None
 
@@ -147,11 +178,7 @@ def run_codex_feature_command(action, explicit_launcher):
         path = os.environ.get("PATH", "")
         path_entries = windows_path_directories(path) if windows else path.split(os.pathsep)
         project = project_directory()
-        directories = [
-            directory for directory in path_entries
-            if outside_project(directory, project)
-            and all(outside_project(node, project) for node in executable_candidates("node", directory))
-        ]
+        directories = [directory for directory in path_entries if outside_project(directory, project)]
         if explicit_launcher is None:
             codex = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
@@ -160,11 +187,16 @@ def run_codex_feature_command(action, explicit_launcher):
             return None
         if codex is None:
             return None
+        node_names = ("node",) if windows else ("node", "node.exe")
+        child_directories = [
+            directory for directory in directories
+            if all(outside_project(node, project) for name in node_names for node in executable_candidates(name, directory))
+        ]
         if windows:
-            entries = [f'"{directory}"' if ";" in directory else directory for directory in directories]
+            entries = [f'"{directory}"' if ";" in directory else directory for directory in child_directories]
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
         else:
-            env = dict(os.environ, PATH=os.pathsep.join(directories) or os.devnull)
+            env = dict(os.environ, PATH=os.pathsep.join(child_directories) or os.devnull)
         return subprocess.run(
             [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
             env=env,

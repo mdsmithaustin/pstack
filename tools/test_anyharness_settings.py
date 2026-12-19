@@ -463,8 +463,18 @@ class ToolSettingsTest(unittest.TestCase):
     def test_codex_skips_project_linked_child_node(self):
         marker = self.project / "node.calls"
         decoy = self.project / "node"
-        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy_script = f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n"
+        self.write(decoy, decoy_script)
         decoy.chmod(0o700)
+        external_decoy = self.root / "external-node"
+        self.write(external_decoy, decoy_script)
+        external_decoy.chmod(0o700)
+        selector = self.project / "node-selector"
+        selector.symlink_to(external_decoy)
+        chain_bin = self.root / "chain-bin"
+        chain_bin.mkdir()
+        (chain_bin / "node").symlink_to(selector)
+        (chain_bin / "node.cmd").symlink_to(selector)
         linked_bin = self.root / "linked-bin"
         linked_bin.mkdir()
         linked_exe_bin = self.root / "linked-exe-bin"
@@ -482,7 +492,7 @@ class ToolSettingsTest(unittest.TestCase):
                 self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=windows)
                 launcher = self.bin / ("codex.cmd" if windows else "codex")
                 separator = ";" if windows else os.pathsep
-                unsafe_bins = (linked_bin, linked_exe_bin) if windows else (linked_bin,)
+                unsafe_bins = (chain_bin, linked_bin, linked_exe_bin)
                 if not windows:
                     script = self.bin / "codex-stub.py"
                     self.write(launcher, f'#!/bin/sh\nexec node {shlex.quote(str(script))} "$@"\n')
@@ -496,6 +506,42 @@ class ToolSettingsTest(unittest.TestCase):
                         self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher=explicit)
                     self.assertFalse(marker.exists())
 
+    @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
+    def test_codex_preserves_independent_launcher_with_linked_node(self):
+        marker = self.project / "node.calls"
+        decoy = self.project / "node"
+        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy.chmod(0o700)
+        (self.bin / "node").symlink_to(decoy)
+        (self.bin / "node.exe").symlink_to(decoy)
+        later_bin = self.root / "later-bin"
+        self.env["PATHEXT"] = ".cmd"
+        for windows in (False, True):
+            with self.subTest(windows=windows):
+                self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=windows)
+                self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", windows=windows, directory=later_bin)
+                separator = ";" if windows else os.pathsep
+                self.env["PATH"] = separator.join((str(self.bin), str(later_bin)))
+                self.expected_launcher_path = str(later_bin)
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"], windows=windows)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=windows, codex_args=args)
+                self.assertFalse((later_bin / "codex.calls").exists())
+
+                for node_reference in ((r"%dp0%\node.exe", r"%~dp0\node.exe") if windows else ("$basedir/node", "$basedir/node.exe")):
+                    if windows:
+                        self.write(self.bin / "codex.cmd", '@echo off\r\nset dp0=%~dp0\r\n'
+                                   f'IF EXIST "{node_reference}" (\r\n  "{node_reference}" %*\r\n)\r\n')
+                    else:
+                        self.write(self.bin / "codex", f'#!/bin/sh\nbasedir={shlex.quote(str(self.bin))}\n'
+                                   f'if [ -x "{node_reference}" ]; then\n  exec "{node_reference}" "$@"\nfi\n')
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"],
+                                   windows=windows, launcher_dir=later_bin)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher_dir=later_bin)
+                    self.assertFalse((self.bin / "codex.calls").exists())
+                    self.assertFalse(marker.exists())
+
     @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
     def test_codex_skips_project_symlink_launchers(self):
         local_bin = self.project / "bin"
@@ -507,11 +553,19 @@ class ToolSettingsTest(unittest.TestCase):
         outside_link.symlink_to(local_bin, target_is_directory=True)
         inside_link = self.project / "outside-link"
         inside_link.symlink_to(outside_bin, target_is_directory=True)
+        directory_chain = self.root / "directory-chain"
+        directory_chain.symlink_to(Path("project") / "outside-link", target_is_directory=True)
         launcher_link = self.root / "launcher-link"
         launcher_link.mkdir()
         (launcher_link / "codex").symlink_to(local_bin / "codex")
-        self.env["PATH"] = os.pathsep.join(map(str, (local_bin, outside_link, inside_link, launcher_link, self.bin)))
-        self.expected_launcher_path = os.pathsep.join(map(str, (launcher_link, self.bin)))
+        selector = self.project / "codex-selector"
+        selector.symlink_to(outside_bin / "codex")
+        launcher_chain = self.root / "launcher-chain"
+        launcher_chain.mkdir()
+        (launcher_chain / "codex").symlink_to(selector)
+        self.env["PATH"] = os.pathsep.join(map(str, (local_bin, outside_link, inside_link, directory_chain,
+                                                    launcher_link, launcher_chain, self.bin)))
+        self.expected_launcher_path = os.pathsep.join(map(str, (launcher_link, launcher_chain, self.bin)))
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], codex_args=args)
