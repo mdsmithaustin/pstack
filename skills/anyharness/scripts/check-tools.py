@@ -42,12 +42,20 @@ def reject_json_constant(_value):
     raise ValueError("Invalid JSON constant")
 
 
+def settings_home():
+    if sys.platform == "win32":
+        profile = os.environ.get("USERPROFILE")
+        if profile:
+            return Path(profile)
+    return Path.home()
+
+
 def claude_status():
     flag = "CLAUDE_CODE_ENABLE_TODO_TOOLS"
     if os.environ.get(flag) == "1":
         return "on"
     paths = (
-        Path.home() / ".claude/settings.json",
+        settings_home() / ".claude/settings.json",
         Path(".claude/settings.json"),
         Path(".claude/settings.local.json"),
     )
@@ -129,7 +137,7 @@ def main():
     if args.action == "claude":
         print("CLAUDE_CODE_ENABLE_TODO_TOOLS", claude_status())
     elif args.action == "codex":
-        config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
+        config = Path(os.environ.get("CODEX_HOME") or settings_home() / ".codex") / "config.toml"
         status = "unknown" if tomllib is None else setting_status(
             config, tomllib.loads, ("tools", "update_plan", "enabled"), True
         )

@@ -107,6 +107,47 @@ class ToolSettingsTest(unittest.TestCase):
                 path.unlink()
         self.run_probe("claude", [f"{FLAG} off"])
 
+    def test_windows_claude_profile_home(self):
+        profile = self.root / "profile"
+        self.env["USERPROFILE"] = str(profile)
+        home_settings = self.home / ".claude/settings.json"
+        profile_settings = profile / ".claude/settings.json"
+        enabled = json.dumps({"env": {FLAG: "1", "UNRELATED_TOKEN": CANARY}})
+        disabled = json.dumps({"env": {FLAG: "0", "UNRELATED_TOKEN": CANARY}})
+        self.write(home_settings, disabled)
+        self.write(profile_settings, enabled)
+        if os.name != "nt":
+            self.run_probe("claude", [f"{FLAG} off"])
+        self.run_probe("claude", [f"{FLAG} on"], windows=True)
+
+        self.write(home_settings, enabled)
+        self.write(profile_settings, disabled)
+        self.run_probe("claude", [f"{FLAG} off"], windows=True)
+        for name in ("settings.json", "settings.local.json"):
+            config = self.project / ".claude" / name
+            self.write(config, enabled)
+            self.run_probe("claude", [f"{FLAG} on"], windows=True)
+            config.unlink()
+        self.env[FLAG] = "1"
+        self.run_probe("claude", [f"{FLAG} on"], windows=True)
+        del self.env[FLAG]
+
+    def test_windows_codex_profile_home(self):
+        profile = self.root / "profile"
+        self.env["USERPROFILE"] = str(profile)
+        self.write(self.home / ".codex/config.toml", "[tools.update_plan]\nenabled = false\n")
+        self.write(profile / ".codex/config.toml", "[tools.update_plan]\nenabled = true\n")
+        output = f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}"
+        if os.name != "nt":
+            self.stub_codex(output)
+            self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"])
+        self.stub_windows_codex(output)
+        self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"], windows=True)
+        override = self.root / "override"
+        self.env["CODEX_HOME"] = str(override)
+        self.write(override / "config.toml", "[tools.update_plan]\nenabled = false\n")
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], windows=True)
+
     def test_claude_malformed_and_off_settings(self):
         home = self.home / ".claude/settings.json"
         local = self.project / ".claude/settings.local.json"
