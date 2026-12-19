@@ -1,4 +1,5 @@
 import argparse
+import csv
 from functools import partial
 import json
 import os
@@ -66,9 +67,8 @@ def codex_launcher():
         suffix.rstrip(".") for suffix in pathext.split(";")
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
     ]
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        if len(directory) >= 2 and directory[0] == directory[-1] == '"':
-            directory = directory[1:-1]
+    directories = next(csv.reader([os.environ.get("PATH", "")], delimiter=";", strict=True))
+    for directory in directories:
         if not directory:
             continue
         for suffix in suffixes:
@@ -96,7 +96,7 @@ def run_codex_feature_command(action):
             timeout=30,
             check=True,
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, csv.Error, subprocess.SubprocessError):
         return None
 
 
