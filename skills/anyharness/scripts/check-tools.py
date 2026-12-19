@@ -205,21 +205,21 @@ def codex_launcher(directories, project):
             continue
         for candidate in executable_candidates("codex", directory):
             if directory_trust is None:
-                return None, None, None
+                return None, None, None, None
             trust = outside_project(candidate, project)
             if trust is None:
-                return None, None, None
+                return None, None, None, None
             if not trust:
                 continue
             sibling, commands, node_pathext = npm_launcher_lookup(candidate)
             if sibling is not None:
                 trust = outside_project(sibling, project)
                 if trust is None:
-                    return None, None, None
+                    return None, None, None, None
                 if not trust:
                     continue
-            return candidate, commands, node_pathext
-    return None, None, None
+            return candidate, sibling, commands, node_pathext
+    return None, None, None, None
 
 
 def run_codex_feature_command(action, explicit_launcher):
@@ -233,36 +233,37 @@ def run_codex_feature_command(action, explicit_launcher):
             if Path(directory).is_absolute() and (not os.path.isdir(directory) or os.access(directory, os.X_OK))
         ]
         if explicit_launcher is None:
-            codex, commands, node_pathext = codex_launcher(directories, project)
+            codex, sibling, commands, node_pathext = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
             codex = explicit_launcher
-            _, commands, node_pathext = npm_launcher_lookup(codex)
+            sibling, commands, node_pathext = npm_launcher_lookup(codex)
         else:
             return None
         if codex is None:
             return None
         child_directories = []
-        helper_names = commands[1:]
-        resolved_helpers = set()
+        path_based_npm = sibling is None and (len(commands) > 1 or node_pathext is not None)
+        tracked_names = commands if path_based_npm else commands[1:]
+        resolved_commands = set()
         for directory, trust in directories:
             if trust is not True:
                 continue
             candidates = (
-                (name, candidate) for name in commands if name not in resolved_helpers
+                (name, candidate) for name in commands if name not in resolved_commands
                 for candidate in executable_candidates(name, directory, node_pathext)
             )
             if node_pathext is not None:
                 first_match = next(candidates, None)
                 candidates = () if first_match is None else (first_match,)
-            directory_helpers = set()
+            directory_commands = set()
             for name, candidate in candidates:
                 if outside_project(candidate, project) is not True:
                     break
-                if name in helper_names:
-                    directory_helpers.add(name)
+                if name in tracked_names:
+                    directory_commands.add(name)
             else:
                 child_directories.append(directory)
-                resolved_helpers.update(directory_helpers)
+                resolved_commands.update(directory_commands)
         if windows:
             entries = [f'"{directory}"' if ";" in directory else directory for directory in child_directories]
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")

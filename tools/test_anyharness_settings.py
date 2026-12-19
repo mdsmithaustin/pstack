@@ -883,6 +883,44 @@ class ToolSettingsTest(unittest.TestCase):
                                    launcher=explicit, system_identity=wsl_identity)
                 self.assertFalse(marker.exists())
 
+        first_node_bin = self.root / "first-node-bin"
+        node_log = self.root / "node.calls"
+        if helper_log.exists():
+            helper_log.unlink()
+        for name in ("node.exe", "node"):
+            self.write(first_node_bin / name, f'#!/bin/sh\nprintf "{name}\\n" >> {shlex.quote(str(node_log))}\n'
+                       f'exec {shlex.quote(sys.executable)} -I "$@"\n')
+            (first_node_bin / name).chmod(0o700)
+            (helper_bin / name).symlink_to(decoy)
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, first_node_bin, helper_bin)))
+        self.expected_launcher_path = self.env["PATH"]
+        for node_name in ("node.exe", "node"):
+            if node_name == "node":
+                (self.project / "node").symlink_to(decoy)
+            for explicit in (None, launcher):
+                with self.subTest(shadowed_node=node_name, explicit=explicit):
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   launcher=explicit, system_identity=wsl_identity)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], codex_args=args, launcher=explicit, system_identity=wsl_identity)
+                    self.assertEqual(node_log.read_text().splitlines(), [node_name] * 3)
+                    self.assertEqual(helper_log.read_text().splitlines(), ["sed", "dirname", "uname", "wslpath"] * 3)
+                    node_log.unlink()
+                    helper_log.unlink()
+                    self.assertFalse(marker.exists())
+
+        (excluded_bin / "node").symlink_to(first_node_bin / "node")
+        self.env["PATH"] = os.pathsep.join(map(str, (self.bin, excluded_bin, helper_bin)))
+        for explicit in (None, launcher):
+            with self.subTest(excluded_node=True, explicit=explicit):
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                               codex_args=None, launcher=explicit, system_identity=wsl_identity)
+                for action, _ in APPROVED_COMMANDS:
+                    self.run_probe(action, ["failure"], codex_args=None, returncode=1,
+                                   launcher=explicit, system_identity=wsl_identity)
+                self.assertFalse(node_log.exists())
+                self.assertFalse(marker.exists())
+
     @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
     def test_codex_preserves_independent_launcher_with_linked_node(self):
         marker = self.project / "node.calls"
