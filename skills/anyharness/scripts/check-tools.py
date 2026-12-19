@@ -147,6 +147,18 @@ def executable_candidates(name, directory, pathext=None):
             yield candidate
 
 
+def npm_platform_helpers():
+    try:
+        identity = " ".join(os.uname())
+    except (AttributeError, OSError):
+        return ("cygpath", "wslpath")
+    if any(platform in identity for platform in ("CYGWIN", "MINGW", "MSYS")):
+        return ("cygpath",)
+    if "WSL2" in identity:
+        return ("wslpath",)
+    return ()
+
+
 def npm_launcher_lookup(launcher):
     launcher = Path(launcher)
     try:
@@ -158,12 +170,13 @@ def npm_launcher_lookup(launcher):
         sibling_names = tuple(name for name in ("node.exe", "node") if ('"$basedir/' + name + '"').encode() in prefix)
         helpers = ()
         if sibling_names and (b"basedir=$(dirname " in prefix or b"basedir=`dirname " in prefix):
+            active_helpers = ("sed", "uname", *npm_platform_helpers())
             helpers = ("dirname", *(name for name, markers in (
                 ("sed", (b" | sed -e ",)),
                 ("uname", (b"case `uname",)),
                 ("cygpath", (b"`cygpath -w ",)),
                 ("wslpath", (b"`wslpath -w ", b"$(wslpath -w ")),
-            ) if any(marker in prefix for marker in markers)))
+            ) if name in active_helpers and any(marker in prefix for marker in markers)))
         for name in sibling_names:
             sibling = launcher.parent / name
             if sibling.is_file() and os.access(sibling, os.X_OK):
@@ -243,6 +256,7 @@ def run_codex_feature_command(action, explicit_launcher):
             env = dict(os.environ, PATH=";".join(entries), NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
         else:
             env = dict(os.environ, PATH=os.pathsep.join(child_directories) or os.devnull)
+        env.pop("NODE_OPTIONS", None)
         return subprocess.run(
             [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
             env=env,

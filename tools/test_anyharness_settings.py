@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,19 +44,19 @@ class ToolSettingsTest(unittest.TestCase):
     def run_probe(
         self, action, expected, *, windows=False, codex_args=("features", "list"),
         returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
-        junction_error=None, simulate_cmd=None,
+        junction_error=None, simulate_cmd=None, system_identity=None,
     ):
         probe_args = [action]
         if launcher is not None:
             probe_args.extend(("--codex-launcher", str(launcher)))
         command = [sys.executable, "-I", str(PROBE), *probe_args]
         simulate_windows = windows and os.name != "nt"
-        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None or simulate_cmd is not None:
+        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None or simulate_cmd is not None or system_identity is not None:
             command = [sys.executable, "-I", "-c", (
-                "import os, runpy, shutil, subprocess, sys\n"
+                "import json, os, runpy, shutil, subprocess, sys\n"
                 "from contextlib import ExitStack\n"
                 "from unittest.mock import patch\n"
-                "probe, windows, home_error, canary, default_path, junction_error, simulate_cmd, *probe_args = sys.argv[1:]\n"
+                "probe, windows, home_error, canary, default_path, junction_error, simulate_cmd, system_identity, *probe_args = sys.argv[1:]\n"
                 "sys.argv = [probe, *probe_args]\n"
                 "main = runpy.run_path(probe)['main']\n"
                 "with ExitStack() as patches:\n"
@@ -83,10 +84,12 @@ class ToolSettingsTest(unittest.TestCase):
                 "                args = [simulate_cmd, *args[1:]]\n"
                 "            return run(args, **kwargs)\n"
                 "        patches.enter_context(patch('subprocess.run', side_effect=run_cmd))\n"
+                "    if system_identity:\n"
+                "        patches.enter_context(patch('os.uname', return_value=json.loads(system_identity), create=True))\n"
                 "    sys.exit(main())\n"
             ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY,
                 str(default_path) if default_path is not None else "", str(junction_error) if junction_error is not None else "",
-                str(simulate_cmd) if simulate_cmd is not None else "", *probe_args]
+                str(simulate_cmd) if simulate_cmd is not None else "", json.dumps(system_identity) if system_identity is not None else "", *probe_args]
         cwd = self.project if cwd is None else cwd
         result = subprocess.run(
             command,
@@ -398,6 +401,55 @@ class ToolSettingsTest(unittest.TestCase):
         self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"])
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], codex_args=args)
+
+    def test_codex_ignores_node_preloads(self):
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("Node is unavailable for the real preload fixture")
+        marker = self.project / "preload.calls"
+        self.write(self.project / "preload.cjs", f'require("node:fs").writeFileSync("preload.calls", {json.dumps(CANARY)});\n')
+        options = "--require=./preload.cjs"
+        self.env["NODE_OPTIONS"] = options
+        control = subprocess.run([node, "-e", "0"], cwd=self.project, env=self.env, capture_output=True)
+        self.assertEqual(control.returncode, 0)
+        self.assertEqual(marker.read_text(), CANARY)
+        marker.unlink()
+
+        script = self.bin / "codex-stub.cjs"
+        self.write(script, (
+            "const fs = require('node:fs');\n"
+            "const path = require('node:path');\n"
+            "const args = process.argv.slice(2);\n"
+            "fs.writeFileSync(path.join(__dirname, 'codex.calls'), [args.length, ...args].join('\\n') + '\\n');\n"
+            "fs.writeFileSync(path.join(__dirname, 'codex.lookup'), JSON.stringify({\n"
+            "  restriction: process.env.NODEFAULTCURRENTDIRECTORYINEXEPATH || null,\n"
+            "  path: process.env.PATH, cwd: process.cwd()\n"
+            "}));\n"
+            "if (process.env.NODE_OPTIONS !== undefined) process.exit(7);\n"
+            "console.log('multi_agent_v2 stable false\\nmulti_agent stable true');\n"
+        ))
+        if os.name != "nt":
+            (self.bin / "node").symlink_to(node)
+        self.env["PATHEXT"] = ".cmd"
+        platforms = (True,) if os.name == "nt" else (False, True)
+        for windows in platforms:
+            launcher = self.bin / ("codex.cmd" if windows else "codex")
+            if os.name == "nt":
+                self.write(launcher, f'@echo off\r\n"{node}" "{script}" %*\r\nexit /b %errorlevel%\r\n')
+            elif windows:
+                self.write(launcher, f'#!/bin/sh\nexec {shlex.quote(node)} {shlex.quote(str(script))} "$@"\n')
+                launcher.chmod(0o700)
+            else:
+                self.write(launcher, '#!/usr/bin/env node\n' + script.read_text())
+                launcher.chmod(0o700)
+            for explicit in (None, launcher):
+                with self.subTest(windows=windows, explicit=explicit):
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   windows=windows, launcher=explicit)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher=explicit)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(self.env["NODE_OPTIONS"], options)
 
     @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
     def test_codex_symlink_path(self):
@@ -714,12 +766,12 @@ class ToolSettingsTest(unittest.TestCase):
             "cygpath": 'printf "%s\\n" "$2"\n',
             "wslpath": 'printf "%s\\n" "$2"\n',
         }
-        unsafe_bins = []
+        unsafe_bins = {}
         for name in (*helpers, "uname"):
             directory = self.root / (name + "-bin")
             directory.mkdir()
             (directory / name).symlink_to(decoy)
-            unsafe_bins.append(directory)
+            unsafe_bins[name] = directory
 
         helper_bin = self.root / "helpers"
         helper_log = self.root / "helper.calls"
@@ -729,7 +781,7 @@ class ToolSettingsTest(unittest.TestCase):
         self.write(helper_bin / "node.exe", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n')
         (helper_bin / "node.exe").chmod(0o700)
         self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
-        self.env["PATH"] = os.pathsep.join(map(str, (*unsafe_bins, self.bin, helper_bin)))
+        self.env["PATH"] = os.pathsep.join(map(str, (*unsafe_bins.values(), self.bin, helper_bin)))
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
         self.assertFalse(marker.exists())
 
@@ -758,25 +810,41 @@ class ToolSettingsTest(unittest.TestCase):
                    '  fi\n'
                    'fi\n'
                    'exec "$PROG_EXE" "$basedir_win/codex-stub.py" "$@"\n')
-        self.expected_launcher_path = os.pathsep.join(map(str, (self.bin, helper_bin)))
         legacy_wslpath = '`wslpath -w "$basedir"`'
         published_wslpath = '"$(wslpath -w "$basedir" 2> /dev/null)"'
-        for platform, selected_helper, wslpath in (
-            ("CYGWIN", "cygpath", legacy_wslpath),
-            ("WSL2", "wslpath", legacy_wslpath),
-            ("WSL2", "wslpath", published_wslpath),
+        wsl_identity = ("Linux", "fixture", "5.15.153.1-microsoft-standard-WSL2", "#1 SMP", "x86_64")
+        for identity, selected_helper, wslpath in (
+            (("Linux", "fixture", "6.8.0", "#1 SMP", "x86_64"), None, legacy_wslpath),
+            (("CYGWIN_NT-10.0", "fixture", "3.5.3", "2024-05-04", "x86_64"), "cygpath", legacy_wslpath),
+            (("MSYS_NT-10.0", "fixture", "3.5.3", "2024-05-04", "x86_64"), "cygpath", legacy_wslpath),
+            (("MINGW64_NT-10.0", "fixture", "3.5.3", "2024-05-04", "x86_64"), "cygpath", legacy_wslpath),
+            (wsl_identity, "wslpath", legacy_wslpath),
+            (wsl_identity, "wslpath", published_wslpath),
         ):
             self.write(launcher, shim.replace(legacy_wslpath, wslpath))
             self.write(helper_bin / "uname", f'#!/bin/sh\nprintf "uname\\n" >> {shlex.quote(str(helper_log))}\n'
-                       f'printf "{platform}\\n"\n')
+                       f'printf "%s\\n" {shlex.quote(" ".join(identity))}\n')
             (helper_bin / "uname").chmod(0o700)
+            inactive = [name for name in ("cygpath", "wslpath") if name != selected_helper]
+            for name in ("cygpath", "wslpath"):
+                helper = helper_bin / name
+                helper.unlink()
+                if name in inactive:
+                    helper.symlink_to(decoy)
+                else:
+                    self.write(helper, f'#!/bin/sh\nprintf "{name}\\n" >> {shlex.quote(str(helper_log))}\n' + helpers[name])
+                    helper.chmod(0o700)
+            self.expected_launcher_path = os.pathsep.join(map(str, (*(unsafe_bins[name] for name in inactive), self.bin, helper_bin)))
+            expected_helpers = ["sed", "dirname", "uname"]
+            if selected_helper is not None:
+                expected_helpers.append(selected_helper)
             for explicit in (None, launcher):
-                with self.subTest(platform=platform, wslpath=wslpath, explicit=explicit):
+                with self.subTest(identity=identity, wslpath=wslpath, explicit=explicit):
                     self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
-                                   launcher=explicit)
+                                   launcher=explicit, system_identity=identity)
                     for action, args in APPROVED_COMMANDS:
-                        self.run_probe(action, ["success"], codex_args=args, launcher=explicit)
-                    self.assertEqual(helper_log.read_text().splitlines(), ["sed", "dirname", "uname", selected_helper] * 3)
+                        self.run_probe(action, ["success"], codex_args=args, launcher=explicit, system_identity=identity)
+                    self.assertEqual(helper_log.read_text().splitlines(), expected_helpers * 3)
                     helper_log.unlink()
                     self.assertFalse(marker.exists())
 
