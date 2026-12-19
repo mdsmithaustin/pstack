@@ -941,6 +941,9 @@ os.execv(os.environ["SYNTHETIC_REAL_GIT"], [os.environ["SYNTHETIC_REAL_GIT"], *a
             reviewed[name] = review["approval"]
 
         flags = f"{LIVE_GIT} --literal-pathspecs ls-files -v -z --"
+        pending = set(reviewed)
+        row = self.audit_row(audit_env)
+        self.assertEqual((row[3], row[7]), (b"wip:3", b"hold-wip"))
         for name, handle in reviewed.items():
             self.review_state("--expect", handle, self.live, name)
             for option in ("--no-assume-unchanged", "--no-skip-worktree"):
@@ -948,6 +951,15 @@ os.execv(os.environ["SYNTHETIC_REAL_GIT"], [os.environ["SYNTHETIC_REAL_GIT"], *a
             self.example(f"{LIVE_GIT} --literal-pathspecs restore --worktree --no-recurse-submodules", path=name, silent=True)
             self.assertEqual(self.example(flags, path=name), f"H {name}\0".encode())
             self.assertEqual((self.live / name).read_bytes(), b"base\n")
+            pending.remove(name)
+            row = self.audit_row(audit_env)
+            expected = (f"wip:{len(pending)}".encode(), b"hold-wip") if pending else (b"clean", b"safe")
+            self.assertEqual((row[3], row[7]), expected)
+            inventory = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
+            self.assertEqual(json.loads(inventory), [{"path": path, "flag": originals[path]} for path in sorted(pending)])
+            self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
+            for path in sorted(pending):
+                self.review_state("--expect", reviewed[path], self.live, path)
 
         self.assertEqual(self.audit_row(audit_env)[3], b"clean")
         self.git(self.repo, "worktree", "lock", "--reason", "fixture refusal", str(self.live))
