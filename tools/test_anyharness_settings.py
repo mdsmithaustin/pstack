@@ -595,6 +595,7 @@ class ToolSettingsTest(unittest.TestCase):
         (node_bin / "node.exe").chmod(0o700)
         (node_bin / "node.cmd").symlink_to(decoy)
         (node_bin / "node.js").symlink_to(decoy)
+        (node_bin / "node.com").symlink_to(decoy)
         self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=True)
         launcher = self.bin / "codex.cmd"
         script = self.bin / "codex-stub.py"
@@ -602,11 +603,16 @@ class ToolSettingsTest(unittest.TestCase):
                    'IF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n'
                    '  SET "_prog=node"\r\n)\r\nset PATHEXT=%PATHEXT:;.JS;=;%\r\n'
                    '"%_prog%" "%dp0%\\codex-stub.py" %*\r\n')
+        for candidate in (launcher, node_bin / "node.exe", node_bin / "node.com", node_bin / "node.cmd"):
+            uppercase = candidate.with_suffix(candidate.suffix.upper())
+            if not uppercase.exists():
+                uppercase.symlink_to(candidate.name)
         simulator = self.bin / "codex-simulation"
         self.write(simulator, '#!/bin/sh\nset -f\nIFS=";"\n'
-                   'case "$PATHEXT" in *";.js;"*) skip_js=1;; esac\n'
+                   'extensions="${PATHEXT:-.exe;.com;.bat;.cmd}"\n'
+                   'case "$extensions" in *";.js;"*) skip_js=1;; esac\n'
                    'for directory in $PATH; do\n'
-                   '  for suffix in $PATHEXT; do\n'
+                   '  for suffix in $extensions; do\n'
                    '    if [ "$skip_js" = 1 ] && [ "$suffix" = ".js" ]; then continue; fi\n'
                    '    interpreter="$directory/node$suffix"\n'
                    '    if [ -f "$interpreter" ] && [ -x "$interpreter" ]; then\n'
@@ -618,8 +624,11 @@ class ToolSettingsTest(unittest.TestCase):
         self.env["PATH"] = f"{self.bin};{node_bin}"
         for explicit in (None, launcher):
             with self.subTest(explicit=explicit):
-                for pathext in (".exe;.cmd", ".com;.js;.exe;.cmd"):
-                    self.env["PATHEXT"] = pathext
+                for pathext in (None, ".exe;.cmd", ".bat;.js;.exe;.cmd"):
+                    if pathext is None:
+                        self.env.pop("PATHEXT", None)
+                    else:
+                        self.env["PATHEXT"] = pathext
                     self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
                                    windows=True, launcher=explicit, simulate_cmd=simulator)
                     for action, args in APPROVED_COMMANDS:
@@ -637,7 +646,7 @@ class ToolSettingsTest(unittest.TestCase):
         (node_bin / "node.js").unlink()
         (node_bin / "node.exe").rename(node_bin / "node.js")
         (node_bin / "node.exe").symlink_to(decoy)
-        self.env["PATHEXT"] = ".com;.js;.exe;.cmd"
+        self.env["PATHEXT"] = ".bat;.js;.exe;.cmd"
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
                        windows=True, codex_args=None, simulate_cmd=simulator)
         for action, _ in APPROVED_COMMANDS:
@@ -692,6 +701,77 @@ class ToolSettingsTest(unittest.TestCase):
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], codex_args=args)
         self.assertFalse(marker.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX npm shell helper lookup requires POSIX")
+    def test_codex_skips_project_linked_npm_shell_helpers(self):
+        marker = self.project / "helper.calls"
+        decoy = self.project / "helper"
+        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy.chmod(0o700)
+        helpers = {
+            "dirname": 'printf "%s\\n" "${1%/*}"\n',
+            "sed": 'IFS= read -r value\nprintf "%s\\n" "$value"\n',
+            "cygpath": 'printf "%s\\n" "$2"\n',
+            "wslpath": 'printf "%s\\n" "$2"\n',
+        }
+        unsafe_bins = []
+        for name in (*helpers, "uname"):
+            directory = self.root / (name + "-bin")
+            directory.mkdir()
+            (directory / name).symlink_to(decoy)
+            unsafe_bins.append(directory)
+
+        helper_bin = self.root / "helpers"
+        helper_log = self.root / "helper.calls"
+        for name, body in helpers.items():
+            self.write(helper_bin / name, f'#!/bin/sh\nprintf "{name}\\n" >> {shlex.quote(str(helper_log))}\n' + body)
+            (helper_bin / name).chmod(0o700)
+        self.write(helper_bin / "node.exe", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n')
+        (helper_bin / "node.exe").chmod(0o700)
+        self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
+        self.env["PATH"] = os.pathsep.join(map(str, (*unsafe_bins, self.bin, helper_bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"])
+        self.assertFalse(marker.exists())
+
+        launcher = self.bin / "codex"
+        self.write(launcher, '#!/bin/sh\n'
+                   'basedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\n'
+                   'basedir_win="$basedir"\n'
+                   'case `uname -a` in\n'
+                   '  *CYGWIN*|*MINGW*|*MSYS*)\n'
+                   '    if command -v cygpath > /dev/null 2>&1; then\n'
+                   '      basedir_win=`cygpath -w "$basedir"`\n'
+                   '    fi\n'
+                   '    ;;\n'
+                   '  *WSL2*)\n'
+                   '    if command -v wslpath > /dev/null 2>&1; then\n'
+                   '      basedir_win=`wslpath -w "$basedir"`\n'
+                   '    fi\n'
+                   '    ;;\n'
+                   'esac\n'
+                   'PROG_EXE="$basedir/node.exe"\n'
+                   'if ! [ -x "$PROG_EXE" ]; then\n'
+                   '  PROG_EXE="$basedir/node"\n'
+                   '  if ! [ -x "$PROG_EXE" ]; then\n'
+                   '    PROG_EXE=node\n'
+                   '    if ! [ -x "$PROG_EXE" ]; then PROG_EXE=node.exe; fi\n'
+                   '  fi\n'
+                   'fi\n'
+                   'exec "$PROG_EXE" "$basedir_win/codex-stub.py" "$@"\n')
+        self.expected_launcher_path = os.pathsep.join(map(str, (self.bin, helper_bin)))
+        for platform, selected_helper in (("CYGWIN", "cygpath"), ("WSL2", "wslpath")):
+            self.write(helper_bin / "uname", f'#!/bin/sh\nprintf "uname\\n" >> {shlex.quote(str(helper_log))}\n'
+                       f'printf "{platform}\\n"\n')
+            (helper_bin / "uname").chmod(0o700)
+            for explicit in (None, launcher):
+                with self.subTest(platform=platform, explicit=explicit):
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   launcher=explicit)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], codex_args=args, launcher=explicit)
+                    self.assertEqual(helper_log.read_text().splitlines(), ["sed", "dirname", "uname", selected_helper] * 3)
+                    helper_log.unlink()
+                    self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
     def test_codex_preserves_independent_launcher_with_linked_node(self):
