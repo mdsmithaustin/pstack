@@ -1,4 +1,5 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
+import { hostPath } from './host.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -333,7 +334,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
   function editor(args, input = '') {
     const env = {
-      PATH: process.env.PATH,
+      PATH: hostPath,
+      CODEX_HOME: process.env.CODEX_HOME,
       HOME: dir + '/home',
       WORKSHOP_CONNECTOR_HOME: process.env.HOME,
       LAVISH_AXI_HOST: '127.0.0.1',

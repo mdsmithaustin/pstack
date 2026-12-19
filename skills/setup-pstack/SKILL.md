@@ -43,7 +43,7 @@ During full setup, check `command -v mise` and `mise --version`. If available, i
 
    - A nonzero exit means the check failed. Report the error and skip preparation. The check needs the Workshop skill and Node 22 or later.
    - Report the JSON `status` and `cache` path. `ready` means the local editor and renderer files are present. For `incomplete`, report `missing` and leave the cache intact. Explain that the user can select a fresh absolute `XDG_CACHE_HOME` for preparation, verification and later Workshop sessions. Do not switch directories automatically.
-   - For `not-prepared`, report missing npm if `npm` is false. Otherwise, during full setup, use %ask once to offer preparation or skipping if undecided. Explain that npm may download locked dependencies to build Lavish and OpenUI. Run the command below only when the user chose preparation, the status is `not-prepared` and npm is available.
+   - For `not-prepared`, report missing tooling if both `npm` and `mise` are false. Otherwise, during full setup, use %ask once to offer preparation or skipping if undecided. Explain that preparation may download locked dependencies to build Lavish and OpenUI. It uses npm through mise when present on PATH and direct npm otherwise. Run the command below only when the user chose preparation, the status is `not-prepared` and either tool is present. Report a failed mise invocation without switching installers.
 
    ```sh
    node "<installed skills root>/workshop/scripts/workshop.mjs" prepare

@@ -87,7 +87,8 @@ def workshop(root, lavish, openui):
         replace(folder / "NOTICE.txt", package + "@" + old, package + "@" + version)
         updates.append(package + "@" + version)
     if updates:
-        run(folder, "npm", "install", "--package-lock-only", "--save-exact", "--ignore-scripts",
+        installer = ["mise", "exec", "--", "npm"] if shutil.which("mise") else ["npm"]
+        run(folder, *installer, "install", "--package-lock-only", "--save-exact", "--ignore-scripts",
             "--no-audit", "--no-fund", *updates)
     notices = (folder / "NOTICE.txt").read_text().splitlines()
     for package, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):

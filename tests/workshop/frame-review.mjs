@@ -10,7 +10,7 @@ const cli = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/wor
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'frame-review-'))
 const session = temp + '/session'
 const bundle = temp + '/export'
-const env = { ...process.env, PATH: temp + path.delimiter + process.env.PATH }
+const env = { ...process.env, UNRELATED_SECRET: 'private', PATH: temp + path.delimiter + process.env.PATH }
 const run = (cmd, dir = session, ...args) => JSON.parse(execFileSync(process.execPath, [cli, cmd, dir, ...args],
   { stdio: 'pipe', encoding: 'utf8', env }))
 const write = (name, obj) => {
@@ -25,6 +25,7 @@ const brief = 'Day 32\n\n' + excerpt
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR7kAAAAASUVORK5CYII='
 fs.writeFileSync(temp + '/screen.png', Buffer.from(png, 'base64'))
 fs.writeFileSync(temp + '/codex', `#!/usr/bin/env node
+if (process.env.UNRELATED_SECRET) process.exit(1)
 if (process.argv[2] === 'mcp') {
   console.log(JSON.stringify([{enabled:true,name:'Figma',transport:{url:'https://mcp.figma.com/mcp'}}]))
 } else {

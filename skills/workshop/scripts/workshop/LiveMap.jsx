@@ -26,6 +26,15 @@ function drawSource(model, rows) {
       .join('\n')
   )
 }
+async function renderDiagram(graph) {
+  const { svg } = await window.mermaid.render('liveFlow' + ++nextId, graph)
+  const picture = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
+  if (picture.tagName !== 'svg') throw Error('Invalid graphic')
+  // Lavish reserves .mermaid for the editable whiteboard container.
+  picture.classList.remove('mermaid')
+  return document.importNode(picture, true)
+}
+
 function useDiagram(graph) {
   const drawing = useRef()
   const [error, showError] = useState(false)
@@ -34,11 +43,9 @@ function useDiagram(graph) {
     const render = async () => {
       try {
         if (!window.mermaid) return
-        const { svg } = await window.mermaid.render('liveFlow' + ++nextId, graph)
+        const picture = await renderDiagram(graph)
         if (cancelled) return
-        const picture = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement
-        if (picture.tagName !== 'svg') throw Error('Invalid graphic')
-        drawing.current.replaceChildren(document.importNode(picture, true))
+        drawing.current.replaceChildren(picture)
         showError(false)
       } catch {
         if (!cancelled) showError(true)
@@ -83,7 +90,7 @@ export function LiveMap({ context, board, source, streaming }) {
     sketch.current.append(board)
     board.style.display = 'block'
     pin(source)
-    window.mermaid.run({ nodes: [pre] }).catch(() => showError(true))
+    renderDiagram(source).then((picture) => pre.replaceChildren(picture)).catch(() => showError(true))
   }, [open, sketchSource, source, board])
   const edges = active(m).edges
   return (

@@ -76,6 +76,11 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       await f.locator('#studio-screen').waitFor()
     } else {
       await f.locator('.graph svg').waitFor()
+      const sketch = f.getByText('Sketch a change on the whiteboard')
+      await sketch.click()
+      await f.locator('.sketch iframe[title="Excalidraw whiteboard"]').waitFor()
+      assert.equal(await f.locator('.graph svg').isVisible(), true)
+      await sketch.click()
       await button('Decisions').click()
       await button('Send again').click()
       await button('Review spec').click()
@@ -228,6 +233,29 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       assert.ok(call('open', ...flags).listener)
       await warning.waitFor({ state: 'hidden' })
       console.log('Detached interview, failure receipt and resume passed.')
+      env.UNRELATED_SECRET = 'private'
+      env.GROK_HOME = run + '/grok-profile'
+      env.XAI_API_KEY = 'grok-only'
+      env.TEST_API_KEY = 'selected-provider'
+      for (const harness of ['hermes', 'grok']) {
+        call('pause')
+        const multi = harness === 'hermes'
+        fs.writeFileSync(run + '/' + harness, `#!/usr/bin/env node
+const assert = require('node:assert/strict')
+const input = require('node:fs').readFileSync(0, 'utf8')
+assert.ok(input.includes('Private feedback for ${harness}'))
+assert.ok(!process.argv.join(' ').includes('Private feedback'))
+assert.equal(process.env.UNRELATED_SECRET, undefined)
+assert.equal(process.env.GROK_HOME, ${multi ? 'undefined' : JSON.stringify(env.GROK_HOME)})
+assert.equal(process.env.XAI_API_KEY, ${multi ? 'undefined' : "'grok-only'"})
+assert.equal(process.env.TEST_API_KEY, ${multi ? "'selected-provider'" : 'undefined'})
+console.log(JSON.stringify({changes: [], reply: 'Private transport checked for ${harness}'}))
+`, { mode: 0o700 })
+        call('open', '--harness', harness, '--model', 'test', ...(multi ? ['--provider', 'test'] : []))
+        await send('Private feedback for ' + harness)
+        await p.locator('#chatLog').getByText('Private transport checked for ' + harness).first().waitFor()
+      }
+      console.log('Hermes and Grok received private feedback over stdin with separate credentials.')
       console.log('Long brief, listener status, stable design key, rejected and corrected exchange passed.')
     }
     assert.deepEqual(failures, [])

@@ -25,7 +25,11 @@ const bundle = await build({
   outfile: 'assets/app.js',
 })
 fs.copyFileSync('node_modules/mermaid/dist/mermaid.min.js', 'assets/mermaid.min.js')
-const licenses = new Set([notices, read('editor/THIRD-PARTY-NOTICES.md')])
+const licenses = new Set([
+  notices,
+  read('editor/THIRD-PARTY-NOTICES.md'),
+  read('node_modules/mermaid/THIRD_PARTY_NOTICES'),
+])
 for (const file of [...Object.keys(bundle.metafile.inputs), 'node_modules/mermaid/dist/mermaid.min.js']) {
   if (!file.startsWith('node_modules/')) continue
   let dir = path.dirname(file)
