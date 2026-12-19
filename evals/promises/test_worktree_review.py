@@ -1094,8 +1094,11 @@ module.main()
         self.assertEqual((row[3], row[7]), (b"wip:3", b"hold-wip"))
         for name, handle in reviewed.items():
             self.review_state("--expect", handle, self.live, name)
-            for option in ("--no-assume-unchanged", "--no-skip-worktree"):
-                self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path=name, silent=True)
+            flag = originals[name]
+            if flag.islower():
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index --no-assume-unchanged --", path=name, silent=True)
+            if flag in ("S", "s"):
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index --no-skip-worktree --", path=name, silent=True)
             self.example(f"{LIVE_GIT} --literal-pathspecs restore --worktree --no-recurse-submodules", path=name, silent=True)
             self.assertEqual(self.example(flags, path=name), f"H {name}\0".encode())
             self.assertEqual((self.live / name).read_bytes(), b"base\n")
