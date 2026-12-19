@@ -763,8 +763,8 @@ class ToolSettingsTest(unittest.TestCase):
         self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
         decoy.chmod(0o700)
         node_bin = self.root / "node-bin"
-        trusted_node = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n'
-        self.write(node_bin / "node", trusted_node)
+        node_stub_script = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n'
+        self.write(node_bin / "node", node_stub_script)
         (node_bin / "node").chmod(0o700)
         (node_bin / "node.exe").symlink_to(decoy)
         self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true")
@@ -777,7 +777,7 @@ class ToolSettingsTest(unittest.TestCase):
             self.run_probe(action, ["success"], codex_args=args)
 
         exe_bin = self.root / "exe-bin"
-        self.write(exe_bin / "node.exe", trusted_node)
+        self.write(exe_bin / "node.exe", node_stub_script)
         (exe_bin / "node.exe").chmod(0o700)
         self.write(launcher, f'#!/bin/sh\nbasedir={shlex.quote(str(self.bin))}\n'
                    'PROG_EXE="$basedir/node.exe"\n'
