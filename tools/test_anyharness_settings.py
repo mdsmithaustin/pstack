@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,14 +28,16 @@ class ToolSettingsTest(unittest.TestCase):
             "USERPROFILE": str(self.home),
             "PATH": str(self.bin),
         }
+        if os.name == "nt":
+            self.env.update({"SystemRoot": os.environ["SystemRoot"], "PATHEXT": ".CMD"})
 
     def write(self, path, content):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="")
 
-    def run_probe(self, harness, expected):
+    def run_probe(self, harness, expected, *, command=None, codex_call=True):
         result = subprocess.run(
-            [sys.executable, str(PROBE), harness],
+            command if command is not None else [sys.executable, str(PROBE), harness],
             cwd=self.project,
             env=self.env,
             text=True,
@@ -45,8 +49,11 @@ class ToolSettingsTest(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), expected)
         if harness == "codex":
             calls = self.bin / "codex.calls"
-            self.assertEqual(calls.read_bytes(), b"2\nfeatures\nlist\n")
-            calls.unlink()
+            if codex_call:
+                self.assertEqual(calls.read_bytes(), b"2\nfeatures\nlist\n")
+                calls.unlink()
+            else:
+                self.assertFalse(calls.exists())
 
     def test_claude_environment(self):
         self.env[FLAG] = "1"
@@ -107,15 +114,43 @@ class ToolSettingsTest(unittest.TestCase):
                 path.rmdir()
 
     def stub_codex(self, output, exit_code=0):
-        stub = self.bin / "codex"
-        self.write(stub, (
-            "#!/bin/sh\n"
-            'printf \'%s\\n\' "$#" "$@" >> "$0.calls"\n'
-            f"printf '%s\\n' '{output}'\n"
-            f"printf '%s\\n' '{CANARY}' >&2\n"
-            f"exit {exit_code}\n"
+        script = self.bin / "codex-stub.py"
+        self.write(script, (
+            "from pathlib import Path\n"
+            "import sys\n"
+            "args = [str(len(sys.argv) - 1), *sys.argv[1:]]\n"
+            "with Path(__file__).with_name('codex.calls').open('ab') as calls:\n"
+            "    calls.write(('\\n'.join(args) + '\\n').encode('utf-8'))\n"
+            f"print({output!r})\n"
+            f"print({CANARY!r}, file=sys.stderr)\n"
+            f"sys.exit({exit_code})\n"
         ))
-        stub.chmod(0o700)
+        if os.name == "nt":
+            self.write(self.bin / "codex.cmd", f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %errorlevel%\r\n')
+        else:
+            stub = self.bin / "codex"
+            self.write(stub, f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+            stub.chmod(0o700)
+
+    def test_codex_resolved_shim(self):
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        command = None
+        if os.name != "nt":
+            shim = self.bin / "codex.cmd"
+            (self.bin / "codex").rename(shim)
+            command = [sys.executable, "-c", (
+                "import runpy, sys\n"
+                "from unittest.mock import patch\n"
+                "probe, shim = sys.argv[1:]\n"
+                "sys.argv = [probe, 'codex']\n"
+                "with patch('shutil.which', side_effect={'codex': shim}.get):\n"
+                "    runpy.run_path(probe, run_name='__main__')\n"
+            ), str(PROBE), str(shim)]
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], command=command)
+
+    def test_codex_missing_launcher(self):
+        self.write(self.home / ".codex/config.toml", "[tools.update_plan]\nenabled = true\n")
+        self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 unknown", "multi_agent unknown"], codex_call=False)
 
     def test_codex_plan_and_features(self):
         config = self.home / ".codex/config.toml"

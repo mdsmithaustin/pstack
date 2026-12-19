@@ -3,6 +3,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 try:
@@ -52,8 +53,11 @@ def claude_status():
 def codex_features():
     statuses = {"multi_agent_v2": "unknown", "multi_agent": "unknown"}
     try:
+        codex = shutil.which("codex")
+        if codex is None:
+            return statuses
         result = subprocess.run(
-            ["codex", "features", "list"],
+            [os.path.abspath(codex), "features", "list"],
             capture_output=True,
             text=True,
             encoding="utf-8",
