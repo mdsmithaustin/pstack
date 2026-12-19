@@ -139,7 +139,6 @@ class WorktreeReviewExamples(unittest.TestCase):
         return next(row for row in (line.split(b"\t") for line in output.splitlines()) if len(row) == 9 and row[-1] == os.fsencode(self.live))
 
     def test_live_metadata_and_private_review(self):
-        self.examples += self.examples
         self.add_worktrees()
         self.git(self.live, "update-index", "--skip-worktree", "skip.txt")
         self.git(self.live, "update-index", "--assume-unchanged", "assume.txt")
@@ -827,6 +826,40 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertIn(b"missing-path.txt", private.stderr)
                 self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path="missing-path.txt",
                                               expected=private.returncode, silent=True), b"")
+
+    @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
+    def test_kept_directory_with_staged_deletion_requires_current_review_state(self):
+        path = "notes/draft.txt"
+        (self.repo / "notes").mkdir()
+        (self.repo / path).write_bytes(b"base\n")
+        self.git(self.repo, "add", "--", path)
+        self.git(self.repo, "commit", "-qm", "track draft")
+        self.add_worktrees()
+        audit_env = self.audit_environment()
+        working = self.live / path
+        reviewed_bytes = self.canary(path + ":reviewed")
+        working.write_bytes(reviewed_bytes)
+        self.git(self.live, "rm", "--cached", "--", path)
+        row = self.audit_row(audit_env)
+        self.assertEqual((row[3], row[7]), (b"wip:1,kept:1", b"hold-wip"))
+        reviewed = self.review_state(self.live, path)
+        self.assertEqual(reviewed["index"], [])
+        check = f"{REVIEW_EXAMPLE} --expect"
+        self.assertEqual(json.loads(self.example(check, handle=reviewed["approval"], path=path)), {"status": "match"})
+        self.assertEqual(working.read_bytes(), reviewed_bytes)
+
+        changed = self.canary(path + ":new")
+        working.write_bytes(changed)
+        self.review_state("--expect", reviewed["approval"], self.live, path, expected=1)
+        self.assertEqual(self.audit_row(audit_env)[3], b"wip:1,kept:1")
+        self.assertEqual(working.read_bytes(), changed)
+
+        self.git(self.live, "commit", "-qm", "record staged deletion")
+        row = self.audit_row(audit_env)
+        self.assertEqual((row[3], row[7]), (b"kept:1", b"hold-kept"))
+        self.review_state("--expect", reviewed["approval"], self.live, path, expected=2)
+        self.review_state(self.live, path, expected=2)
+        self.assertEqual(working.read_bytes(), changed)
 
     @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
     def test_staged_only_restore_can_hide_preserved_ignored_working_file(self):
