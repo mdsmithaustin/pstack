@@ -924,6 +924,51 @@ os.execv(os.environ["SYNTHETIC_REAL_GIT"], [os.environ["SYNTHETIC_REAL_GIT"], *a
         self.assertEqual((self.live / name).read_bytes(), self.canary(name))
         self.review_state("--expect", reviewed["approval"], self.live, name)
 
+    @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
+    def test_refused_removal_requires_recovery_after_successful_flagged_restore(self):
+        self.add_worktrees()
+        audit_env = self.audit_environment()
+        originals = {"skip.txt": "S", "assume.txt": "h", "staged.txt": "s"}
+        reviewed = {}
+        for name, flag in originals.items():
+            (self.live / name).write_bytes(self.canary(name))
+            if flag in ("S", "s"):
+                self.git(self.live, "update-index", "--skip-worktree", "--", name)
+            if flag.islower():
+                self.git(self.live, "update-index", "--assume-unchanged", "--", name)
+            review = self.review_state(self.live, name)
+            self.assertEqual(review["flags"], [flag])
+            reviewed[name] = review["approval"]
+
+        flags = f"{LIVE_GIT} --literal-pathspecs ls-files -v -z --"
+        for name, handle in reviewed.items():
+            self.review_state("--expect", handle, self.live, name)
+            for option in ("--no-assume-unchanged", "--no-skip-worktree"):
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index {option} --", path=name, silent=True)
+            self.example(f"{LIVE_GIT} --literal-pathspecs restore --worktree --no-recurse-submodules", path=name, silent=True)
+            self.assertEqual(self.example(flags, path=name), f"H {name}\0".encode())
+            self.assertEqual((self.live / name).read_bytes(), b"base\n")
+
+        self.assertEqual(self.audit_row(audit_env)[3], b"clean")
+        self.git(self.repo, "worktree", "lock", "--reason", "fixture refusal", str(self.live))
+        refused = subprocess.run(["git", "-C", self.repo, "worktree", "remove", self.live],
+                                 env=self.env, capture_output=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"locked", refused.stderr)
+        self.assertTrue(self.live.is_dir())
+
+        for name, flag in originals.items():
+            self.assertEqual(self.example(flags, path=name), f"H {name}\0".encode())
+            if flag in ("S", "s"):
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index --skip-worktree --", path=name, silent=True)
+            if flag.islower():
+                self.example(f"{LIVE_GIT} --literal-pathspecs update-index --assume-unchanged --", path=name, silent=True)
+            self.assertEqual(self.example(flags, path=name), f"{flag} {name}\0".encode())
+            self.assertEqual((self.live / name).read_bytes(), b"base\n")
+            self.assertEqual(self.git(self.live, "show", f":0:{name}"), b"base\n")
+        row = self.audit_row(audit_env)
+        self.assertEqual((row[3], row[7]), (b"wip:3", b"hold-wip"))
+
     def test_agent_flag_updates_suppress_failure_diagnostics(self):
         self.add_worktrees()
         for option in ("--no-assume-unchanged", "--no-skip-worktree", "--skip-worktree", "--assume-unchanged"):
