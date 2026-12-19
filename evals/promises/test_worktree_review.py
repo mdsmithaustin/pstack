@@ -60,6 +60,32 @@ class WorktreeReviewExamples(unittest.TestCase):
     def git(self, cwd, *args, input=None):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
+    def synthetic_index_listing(self):
+        listing = self.root / "index-listing"
+        bin_dir = self.root / "listing-bin"
+        bin_dir.mkdir()
+        wrapper = bin_dir / "git"
+        real_git = shutil.which("git", path=self.env["PATH"])
+        self.assertIsNotNone(real_git)
+        source = '''import json, os, shutil, sys
+args = sys.argv[1:]
+suffix = json.loads(os.environ["SYNTHETIC_LISTING_ARGS"])
+if args[-len(suffix):] == suffix:
+    with open(os.environ["SYNTHETIC_LISTING_FILE"], "rb") as stream:
+        shutil.copyfileobj(stream, sys.stdout.buffer)
+    sys.stdout.buffer.flush()
+    status = int(os.environ.get("SYNTHETIC_LISTING_EXIT", "0"))
+    if status:
+        print("SYNTHETIC_PRIVATE_GIT_DIAGNOSTIC", file=sys.stderr)
+    sys.exit(status)
+os.execv(os.environ["SYNTHETIC_REAL_GIT"], [os.environ["SYNTHETIC_REAL_GIT"], *args])
+'''
+        wrapper.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, "-c", source]) + ' "$@"\n')
+        wrapper.chmod(0o700)
+        self.env.update(PATH=str(bin_dir) + os.pathsep + self.env["PATH"],
+                        SYNTHETIC_REAL_GIT=real_git, SYNTHETIC_LISTING_FILE=str(listing))
+        return listing
+
     def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", cwd=None, silent=False):
         template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
@@ -335,6 +361,90 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(index.read_bytes(), before)
         index.write_bytes(b"invalid index")
         self.assertEqual(self.example(inventory, expected=2), b"")
+
+    def test_large_index_streams_preserve_memory_and_exact_records(self):
+        unusual = "☃\tline\n.txt"
+        (self.repo / unusual).write_bytes(b"base\n")
+        self.git(self.repo, "add", "--", unusual)
+        self.git(self.repo, "commit", "-qm", "track unusual path")
+        self.add_worktrees()
+        self.git(self.live, "update-index", "--skip-worktree", "--", unusual)
+        blob = self.git(self.repo, "rev-parse", f"HEAD:{unusual}").strip()
+        shutil.rmtree(self.gone)
+        listing = self.synthetic_index_listing()
+        retained = ("--retained-admin", str(self.admin), str(self.root))
+
+        def write_listing(count, prefix, last_prefix):
+            length = 256 - len(prefix) - 1
+            padding = 256 - len(last_prefix) - 2 - len(prefix) - 1
+            with listing.open("wb") as stream:
+                for number in range(count):
+                    name = f"ordinary-{number:05d}".encode().ljust(length, b"x")
+                    stream.write(prefix + name + b"\0")
+                stream.write(prefix + b"padding".ljust(padding, b"x") + b"\0")
+                stream.write(last_prefix + os.fsencode(unusual) + b"\0")
+
+        def measure(*args):
+            program = "import runpy, sys, tracemalloc; sys.argv = sys.argv[1:]; tracemalloc.start(); runpy.run_path(sys.argv[0], run_name='__main__'); print(tracemalloc.get_traced_memory()[1], file=sys.stderr)"
+            result = subprocess.run([sys.executable, "-c", program, STATE_SCRIPT, *args], cwd=self.root, env=self.env, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_metadata(result.stdout)
+            return json.loads(result.stdout), int(result.stderr)
+
+        for args, prefix, last_prefix, actions in (
+            (("ls-files", "-v", "-z"), b"H ", b"S ", (("--flagged", "--", str(self.live)), retained)),
+            (("ls-files", "--stage", "-z"), b"100644 " + blob + b" 0\t", b"100644 " + blob + b" 0\t", (retained,)),
+        ):
+            self.env["SYNTHETIC_LISTING_ARGS"] = json.dumps(args)
+            for action in actions:
+                with self.subTest(args=args, action=action[0]):
+                    write_listing(255, prefix, last_prefix)
+                    small, small_peak = measure(*action)
+                    write_listing(32767, prefix, last_prefix)
+                    large, large_peak = measure(*action)
+                    self.assertGreater(listing.stat().st_size, 8_000_000)
+                    self.assertLess(large_peak - small_peak, 2 * 1024 * 1024)
+                    if action == retained:
+                        self.assertEqual(set(large), {"approval", "status"})
+                        self.assertEqual(large["status"], "recorded")
+                        self.review_state("--expect", large["approval"], *retained)
+                        self.review_state("--expect", small["approval"], *retained, expected=1)
+                        with listing.open("ab") as stream:
+                            stream.write(prefix + b"late-path\0")
+                        self.review_state("--expect", large["approval"], *retained, expected=1)
+                    else:
+                        self.assertEqual(small, [{"path": unusual, "flag": "S"}])
+                        self.assertEqual(large, small)
+
+        self.env["SYNTHETIC_LISTING_ARGS"] = json.dumps(["ls-files", "--unmerged", "-z"])
+        prefix = b"100644 " + blob + b" 1\t"
+        write_listing(255, prefix, prefix)
+        entries = json.loads(self.example(f"{REVIEW_EXAMPLE} --inventory -- <wt>"))
+        self.assertEqual(len(entries), 257)
+        self.assertEqual(entries[-1], {"path": unusual, "mode": "100644", "stage": 1})
+
+    def test_streamed_index_reads_reject_partial_malformed_and_failed_output(self):
+        self.add_worktrees()
+        blob = self.git(self.repo, "rev-parse", "HEAD:skip.txt").strip()
+        shutil.rmtree(self.gone)
+        listing = self.synthetic_index_listing()
+        retained = ("--retained-admin", str(self.admin), str(self.root))
+        for args, record, actions in (
+            (("ls-files", "-v", "-z"), b"S skip.txt\0", (("--flagged", "--", str(self.live)), retained)),
+            (("ls-files", "--unmerged", "-z"), b"100644 " + blob + b" 1\tskip.txt\0", (("--inventory", "--", str(self.live)), ("--inventory", *retained))),
+            (("ls-files", "--stage", "-z"), b"100644 " + blob + b" 0\tskip.txt\0", (retained,)),
+        ):
+            self.env["SYNTHETIC_LISTING_ARGS"] = json.dumps(args)
+            for suffix, status in ((b"", 7), (b"unterminated", 0), (b"malformed\0", 0)):
+                listing.write_bytes(record + suffix)
+                self.env["SYNTHETIC_LISTING_EXIT"] = str(status)
+                for action in actions:
+                    with self.subTest(args=args, action=action[0], suffix=suffix, status=status):
+                        result = subprocess.run([sys.executable, STATE_SCRIPT, *action], cwd=self.root, env=self.env, capture_output=True)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, b"")
+                        self.assertEqual(result.stderr, b"Cannot establish review state; hold the worktree.\n")
+                        self.assertFalse(list(self.root.glob("pstack-worktree-review-*")))
 
     def test_flagged_mode_and_symlink_replacement_are_visible(self):
         self.git(self.repo, "config", "core.fileMode", "true")

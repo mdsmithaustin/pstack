@@ -63,9 +63,19 @@ def entry_state(root, path):
         return {"git_mode": mode, "permissions": stat.S_IMODE(before.st_mode), "digest": digest}
 
 
-def exact_records(payload, separator, path):
+def nul_records(stream):
+    remainder = b""
+    for chunk in iter(lambda: stream.read(65536), b""):
+        records = (remainder + chunk).split(b"\0")
+        remainder = records.pop()
+        yield from records
+    if remainder:
+        raise ValueError("incomplete Git metadata")
+
+
+def exact_records(stream, separator, path):
     records = []
-    for record in payload.split(b"\0")[:-1]:
+    for record in nul_records(stream):
         metadata, name = record.split(separator, 1)
         if name != os.fsencode(path):
             raise ValueError("path also selects other entries")
@@ -80,14 +90,27 @@ def git_reader(directory, retained_admin):
     if retained_admin is not None:
         command += [f"--git-dir={retained_admin}", f"--work-tree={directory}"]
 
+    @contextmanager
+    def git_stream(*args):
+        with subprocess.Popen(command + list(args), env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            try:
+                yield process.stdout
+            except BaseException:
+                process.kill()
+                raise
+            status = process.wait()
+            if status:
+                raise subprocess.CalledProcessError(status, process.args)
+
     def git(*args):
-        return subprocess.check_output(command + list(args), env=env, stderr=subprocess.DEVNULL)
+        with git_stream(*args) as stdout:
+            return stdout.read()
 
     if retained_admin is None:
         checkout = os.fsdecode(git("rev-parse", "--show-toplevel").removesuffix(b"\n"))
         if not os.path.samefile(directory, checkout):
             raise ValueError("expected the checkout root")
-    return git
+    return git, git_stream
 
 
 def index_info(git):
@@ -99,67 +122,97 @@ def index_info(git):
 
 
 def stage_metadata(metadata):
-    mode, _, stage = metadata.split()
-    if not re.fullmatch(r"[0-7]{6}", mode) or stage not in ("0", "1", "2", "3"):
+    mode, object_id, stage = metadata.split()
+    if (not re.fullmatch(r"[0-7]{6}", mode) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", object_id)
+            or stage not in ("0", "1", "2", "3")):
         raise ValueError("invalid stage metadata")
     return {"mode": mode, "stage": int(stage)}
 
 
+def stage_record(record):
+    metadata, path = record.split(b"\t", 1)
+    if not path:
+        raise ValueError("missing index path")
+    return {**stage_metadata(metadata.decode("ascii")), "path": os.fsdecode(path)}
+
+
+def flag_record(record):
+    raw_flag, raw_path = record.split(b" ", 1)
+    flag = raw_flag.decode("ascii")
+    if len(flag) != 1 or flag.upper() not in "HSMRCK?U" or not raw_path:
+        raise ValueError("invalid flag metadata")
+    return flag, os.fsdecode(raw_path)
+
+
+def index_digest(stream, parse_record):
+    digest = hashlib.sha256()
+    for record in nul_records(stream):
+        parse_record(record)
+        digest.update(record)
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
 def stage_inventory(directory, retained_admin):
-    git = git_reader(directory, retained_admin)
+    git, git_stream = git_reader(directory, retained_admin)
     index, before = index_info(git)
-    payload = git("ls-files", "--unmerged", "-z")
-    if payload and not payload.endswith(b"\0"):
-        raise ValueError("incomplete index metadata")
-    entries = []
-    for record in payload.split(b"\0")[:-1]:
-        metadata, path = record.split(b"\t", 1)
-        entries.append({**stage_metadata(metadata.decode("ascii")), "path": os.fsdecode(path)})
+    with git_stream("ls-files", "--unmerged", "-z") as stdout:
+        entries = []
+        for record in nul_records(stdout):
+            entry = stage_record(record)
+            if entry["stage"] == 0:
+                raise ValueError("unexpected merged entry")
+            entries.append(entry)
     if stat_identity(index.lstat()) != stat_identity(before):
         raise ValueError("index changed")
     return entries
 
 
 def flagged_inventory(directory):
-    git = git_reader(directory, None)
+    git, git_stream = git_reader(directory, None)
     index, before = index_info(git)
-    payload = git("ls-files", "-v", "-z")
-    if payload and not payload.endswith(b"\0"):
-        raise ValueError("incomplete flag metadata")
     entries = []
-    for record in payload.split(b"\0")[:-1]:
-        raw_flag, raw_path = record.split(b" ", 1)
-        flag = raw_flag.decode("ascii")
-        if flag != "S" and not flag.islower():
-            continue
-        path = os.fsdecode(raw_path)
-        with entry_at(directory, path) as entry:
-            if entry is not None:
-                entries.append({"path": path, "flag": flag})
+    with git_stream("ls-files", "-v", "-z") as stdout:
+        for record in nul_records(stdout):
+            flag, path = flag_record(record)
+            if flag != "S" and not flag.islower():
+                continue
+            with entry_at(directory, path) as entry:
+                if entry is not None:
+                    entries.append({"path": path, "flag": flag})
     if stat_identity(index.lstat()) != stat_identity(before):
         raise ValueError("index changed")
     return entries
 
 
 def review_state(directory, path, retained_admin):
-    git = git_reader(directory, retained_admin)
+    git, git_stream = git_reader(directory, retained_admin)
     head = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
     index, before = index_info(git)
 
     if retained_admin is not None:
+        index_state = entry_state(index.parent, index.name)
+        with git_stream("ls-files", "--stage", "-z") as stdout:
+            entries_digest = index_digest(stdout, stage_record)
+        with git_stream("ls-files", "-v", "-z") as stdout:
+            flags_digest = index_digest(stdout, flag_record)
         snapshot = {
-            "index": entry_state(index.parent, index.name),
-            "entries": hashlib.sha256(git("ls-files", "--stage", "-z")).hexdigest(),
-            "flags": hashlib.sha256(git("ls-files", "-v", "-z")).hexdigest(),
+            "index": index_state,
+            "entries": entries_digest,
+            "flags": flags_digest,
         }
     else:
-        entries = exact_records(git("ls-files", "--stage", "-z", "--", path), b"\t", path)
-        tree = exact_records(git("ls-tree", "-r", "-z", head, "--", path), b"\t", path)
+        with git_stream("ls-files", "--stage", "-z", "--", path) as stdout:
+            entries = exact_records(stdout, b"\t", path)
+        with git_stream("ls-tree", "-r", "-z", head, "--", path) as stdout:
+            tree = exact_records(stdout, b"\t", path)
         if not entries and not tree:
             raise ValueError("expected an exact tracked path")
+        with git_stream("ls-files", "-v", "-z", "--", path) as stdout:
+            flags = exact_records(stdout, b" ", path)
         snapshot = {
             "index": entries,
-            "flags": exact_records(git("ls-files", "-v", "-z", "--", path), b" ", path),
+            "flags": flags,
             "worktree": entry_state(directory, path),
             "status": git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
                           "--ignore-submodules=none", "--", path).hex(),
