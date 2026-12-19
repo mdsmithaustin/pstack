@@ -7,7 +7,7 @@ import secrets
 import stat
 import subprocess
 import tempfile
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 
@@ -64,7 +64,7 @@ def exact_records(payload, separator, path):
     return records
 
 
-def review_state(directory, path, retained_admin):
+def git_reader(directory, retained_admin):
     config_keys = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_") or key in config_keys}
     command = ["git", "--no-optional-locks", "-c", "core.sparseCheckout=false", "--literal-pathspecs", "-C", str(directory)]
@@ -78,11 +78,43 @@ def review_state(directory, path, retained_admin):
         checkout = os.fsdecode(git("rev-parse", "--show-toplevel").removesuffix(b"\n"))
         if not os.path.samefile(directory, checkout):
             raise ValueError("expected the checkout root")
-    head = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+    return git
+
+
+def index_info(git):
     index = Path(os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n")))
     before = index.lstat()
     if not stat.S_ISREG(before.st_mode):
         raise ValueError("expected a retained index file")
+    return index, before
+
+
+def stage_metadata(metadata):
+    mode, _, stage = metadata.split()
+    if not re.fullmatch(r"[0-7]{6}", mode) or stage not in ("0", "1", "2", "3"):
+        raise ValueError("invalid stage metadata")
+    return {"mode": mode, "stage": int(stage)}
+
+
+def stage_inventory(directory, retained_admin):
+    git = git_reader(directory, retained_admin)
+    index, before = index_info(git)
+    payload = git("ls-files", "--unmerged" if retained_admin is None else "--stage", "-z")
+    if payload and not payload.endswith(b"\0"):
+        raise ValueError("incomplete index metadata")
+    entries = []
+    for record in payload.split(b"\0")[:-1]:
+        metadata, path = record.split(b"\t", 1)
+        entries.append({**stage_metadata(metadata.decode("ascii")), "path": os.fsdecode(path)})
+    if stat_identity(index.lstat()) != stat_identity(before):
+        raise ValueError("index changed")
+    return entries
+
+
+def review_state(directory, path, retained_admin):
+    git = git_reader(directory, retained_admin)
+    head = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
+    index, before = index_info(git)
 
     if retained_admin is not None:
         snapshot = {
@@ -125,43 +157,70 @@ def validate_receipt(info):
         raise ValueError("unsafe receipt")
 
 
-def review_receipt(state, roots, expected):
+@contextmanager
+def receipt_directory(roots):
     temporary = Path(tempfile.gettempdir()).resolve(strict=True)
     if any(temporary.is_relative_to(root) for root in roots):
         raise ValueError("receipt must be outside the repository")
-    digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).digest()
-    handle = secrets.token_hex(16) if expected is None else expected
-    if not re.fullmatch(r"[0-9a-f]{32}", handle):
-        raise ValueError("invalid receipt handle")
-    name = f"pstack-worktree-review-{handle}"
-
     with ExitStack() as stack:
         directory = os.open(temporary, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         stack.callback(os.close, directory)
         info = os.fstat(directory)
         if info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
             raise ValueError("unsafe temporary directory")
+        header = f"pstack-worktree-review-v1:{info.st_dev}:{info.st_ino}\0".encode("ascii")
+        yield directory, header
+
+
+def receipt_name(handle):
+    if not re.fullmatch(r"[0-9a-f]{32}", handle):
+        raise ValueError("invalid receipt handle")
+    return f"pstack-worktree-review-{handle}"
+
+
+def read_receipt(directory, header, name):
+    length = len(header) + hashlib.sha256().digest_size
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        validate_receipt(info)
+        stored = stream.read(length + 1)
+    if len(stored) != length or not stored.startswith(header):
+        raise ValueError("invalid receipt")
+    return stored[len(header):], info
+
+
+def review_receipt(state, roots, expected):
+    digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).digest()
+    handle = secrets.token_hex(16) if expected is None else expected
+    name = receipt_name(handle)
+
+    with receipt_directory(roots) as (directory, header):
         if expected is None:
             fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
             with os.fdopen(fd, "wb") as stream:
                 validate_receipt(os.fstat(stream.fileno()))
-                stream.write(digest)
+                stream.write(header + digest)
             return handle, True
 
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        with os.fdopen(fd, "rb") as stream:
-            validate_receipt(os.fstat(stream.fileno()))
-            stored = stream.read(len(digest) + 1)
-        if len(stored) != len(digest):
-            raise ValueError("invalid receipt")
+        stored, _ = read_receipt(directory, header, name)
         return handle, secrets.compare_digest(stored, digest)
+
+
+def retire_receipt(handle):
+    name = receipt_name(handle)
+    with receipt_directory(()) as (directory, header):
+        _, before = read_receipt(directory, header, name)
+        if stat_identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != stat_identity(before):
+            raise ValueError("receipt changed")
+        os.unlink(name, dir_fd=directory)
 
 
 def review_metadata(state):
     if state["retained_admin"] is not None:
         return {}
     return {
-        "index": [{"mode": mode, "stage": int(stage)} for mode, _, stage in (entry.split() for entry in state["index"])],
+        "index": [stage_metadata(entry) for entry in state["index"]],
         "flags": state["flags"],
         "worktree": {key: value for key, value in state["worktree"].items() if key in ("git_mode", "permissions")},
     }
@@ -169,23 +228,40 @@ def review_metadata(state):
 
 def main():
     parser = argparse.ArgumentParser(description="Report metadata and compare private worktree review state")
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("path", nargs="?")
     parser.add_argument("--retained-admin", type=Path)
-    parser.add_argument("--expect")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--expect")
+    action.add_argument("--inventory", action="store_true")
+    action.add_argument("--retire")
     args = parser.parse_args()
-    if (args.path is None) == (args.retained_admin is None):
+    if args.retire is not None:
+        if any(value is not None for value in (args.directory, args.path, args.retained_admin)):
+            parser.error("retire accepts only an approval handle")
+    elif args.directory is None:
+        parser.error("supply a directory")
+    elif args.inventory:
+        if args.path is not None:
+            parser.error("inventory accepts a directory, with optional retained admin")
+    elif (args.path is None) == (args.retained_admin is None):
         parser.error("supply either a tracked path or --retained-admin")
     try:
-        state, roots = review_state(args.directory, args.path, args.retained_admin)
-        handle, matches = review_receipt(state, roots, args.expect)
-        result = {"status": "match"} if args.expect is not None else {
-            "status": "recorded", "approval": handle, **review_metadata(state),
-        }
+        if args.retire is not None:
+            retire_receipt(args.retire)
+            result = {"status": "retired"}
+        elif args.inventory:
+            result = stage_inventory(args.directory, args.retained_admin)
+        else:
+            state, roots = review_state(args.directory, args.path, args.retained_admin)
+            handle, matches = review_receipt(state, roots, args.expect)
+            if not matches:
+                parser.exit(1, "Review state changed; hold for renewed review.\n")
+            result = {"status": "match"} if args.expect is not None else {
+                "status": "recorded", "approval": handle, **review_metadata(state),
+            }
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
-        parser.exit(2, "Cannot establish review state; hold the worktree.\n")
-    if not matches:
-        parser.exit(1, "Review state changed; hold for renewed review.\n")
+        parser.exit(2, "Cannot retire review receipt.\n" if args.retire is not None else "Cannot establish review state; hold the worktree.\n")
     print(json.dumps(result, sort_keys=True))
 
 

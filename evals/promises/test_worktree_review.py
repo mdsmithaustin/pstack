@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -16,6 +17,7 @@ STATE_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-review-state.py"
 AUDIT_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-audit.sh"
 LIVE_GIT = "git -C <wt> --no-optional-locks -c core.sparseCheckout=false"
 RETAINED_GIT = "git --git-dir=<admin> --work-tree=<safe-existing-directory> --no-optional-locks -c core.sparseCheckout=false"
+REVIEW_EXAMPLE = 'python3 "<installed skills root>/poteto-mode/scripts/worktree-review-state.py"'
 
 
 class WorktreeReviewExamples(unittest.TestCase):
@@ -45,7 +47,7 @@ class WorktreeReviewExamples(unittest.TestCase):
             (self.repo / name).write_text("base\n")
         self.git(self.repo, "add", ".")
         self.git(self.repo, "commit", "-qm", "base")
-        self.examples = re.findall(r"`(git [^`]+)`", PLAYBOOK.read_text())
+        self.examples = re.findall(r"`((?:git|python3) [^`]+)`", PLAYBOOK.read_text())
 
     def add_worktrees(self):
         self.live = self.root / "live worktree"
@@ -58,7 +60,7 @@ class WorktreeReviewExamples(unittest.TestCase):
     def git(self, cwd, *args, input=None):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
-    def example(self, prefix, *, expected=0, stage="", path="", paths=()):
+    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle=""):
         template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
             arg.replace("<wt>", str(self.live))
@@ -66,8 +68,12 @@ class WorktreeReviewExamples(unittest.TestCase):
             .replace("<safe-existing-directory>", str(self.root))
             .replace("<stage>", str(stage))
             .replace("<path>", path)
-            for arg in template.split()
+            .replace("<reviewed-handle>", handle)
+            .replace("<installed skills root>/poteto-mode/scripts/worktree-review-state.py", str(STATE_SCRIPT))
+            for arg in shlex.split(template)
         ]
+        if arguments[0] == "python3":
+            arguments[0] = sys.executable
         result = subprocess.run(arguments + list(paths), cwd=self.root, env=self.env, capture_output=True)
         self.assertEqual(result.returncode, expected, result.stderr)
         return result.stdout
@@ -93,6 +99,13 @@ class WorktreeReviewExamples(unittest.TestCase):
             self.assertEqual(state["status"], "recorded")
             self.assertRegex(state["approval"], r"\A[0-9a-f]{32}\Z")
         return state
+
+    def retire_review(self, handle, expected=0):
+        result = self.example(f"{REVIEW_EXAMPLE} --retire", expected=expected, handle=handle)
+        if expected:
+            self.assertEqual(result, b"")
+        else:
+            self.assertEqual(json.loads(result), {"status": "retired"})
 
     def flagged_diff(self, name):
         template = next(example for example in self.examples if example.startswith(f"{LIVE_GIT} show :0:<path> |"))
@@ -149,14 +162,19 @@ class WorktreeReviewExamples(unittest.TestCase):
 
     def test_retained_metadata_quiet_status_and_private_review(self):
         self.add_worktrees()
+        choice = "choice\tline\n.txt"
         (self.gone / "retained.txt").write_bytes(self.canary("retained.txt"))
-        self.git(self.gone, "add", "retained.txt")
+        (self.gone / choice).write_bytes(b"1\n")
+        self.git(self.gone, "add", "--", "retained.txt", choice)
+        candidate_ids = [self.git(self.repo, "hash-object", "--stdin", input=value).strip() for value in (b"0\n", b"1\n", self.canary("retained.txt"))]
         shutil.rmtree(self.gone)
-        index = self.example(f"{RETAINED_GIT} ls-files --stage -z")
+        index = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory")
         paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertTrue((self.admin / "index").is_file())
-        self.assertIn(b"retained.txt\0", index)
-        self.assertEqual(paths, b"M\0retained.txt\0")
+        self.assertEqual(json.loads(index), [{"path": name, "mode": "100644", "stage": 0} for name in sorted((*self.paths, choice))])
+        for blob in candidate_ids:
+            self.assertNotIn(blob, index)
+        self.assertEqual(paths, b"A\0" + choice.encode() + b"\0M\0retained.txt\0")
         quiet = f"{RETAINED_GIT} diff --cached --quiet"
         self.assertEqual(self.example(quiet, expected=1), b"")
         self.assert_metadata(index + paths)
@@ -167,14 +185,20 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(self.example(quiet), b"")
         (self.admin / "index").write_bytes(b"invalid index")
         self.assertEqual(self.example(quiet, expected=128), b"")
+        self.assertEqual(self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory", expected=2), b"")
 
     def test_unmerged_stages_are_individually_available_for_private_review(self):
         self.add_worktrees()
         conflicts = {"staged.txt": (1, 2, 3), "retained.txt": (1, 3)}
         stage_records = set()
+        contents = {}
+        blob_ids = set()
         for path, stages in conflicts.items():
             for stage in stages:
-                blob = self.git(self.repo, "hash-object", "-w", "--stdin", input=self.canary(f"{path}:{stage}")).strip()
+                value = {1: b"0\n", 3: b"1\n"}[stage] if path == "retained.txt" else self.canary(f"{path}:{stage}")
+                contents[path, stage] = value
+                blob = self.git(self.repo, "hash-object", "-w", "--stdin", input=value).strip()
+                blob_ids.add(blob)
                 stage_records.add(b"100644 " + blob + f" {stage}\t{path}".encode())
         for checkout in (self.live, self.gone):
             self.git(checkout, "update-index", "--force-remove", "--", *conflicts)
@@ -182,15 +206,16 @@ class WorktreeReviewExamples(unittest.TestCase):
         shutil.rmtree(self.gone)
 
         status = self.example(f"{LIVE_GIT} status --porcelain -z")
-        live_stages = self.example(f"{LIVE_GIT} ls-files --unmerged -z")
-        retained_stages = self.example(f"{RETAINED_GIT} ls-files --stage -z")
+        live_stages = self.example(f"{REVIEW_EXAMPLE} --inventory -- <wt>")
+        retained_stages = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory")
         self.assertEqual(set(status.split(b"\0")) - {b""}, {b"UU staged.txt", b"DU retained.txt"})
-        self.assertEqual(set(live_stages.split(b"\0")) - {b""}, stage_records)
-        retained_conflicts = {
-            record for record in retained_stages.split(b"\0")
-            if record and record.split(b"\t")[0].split()[-1] != b"0"
-        }
-        self.assertEqual(retained_conflicts, stage_records)
+        expected = [{"mode": "100644", "stage": stage, "path": path} for path, stage in sorted(contents)]
+        self.assertEqual(json.loads(live_stages), expected)
+        retained_conflicts = [record for record in json.loads(retained_stages) if record["stage"] != 0]
+        self.assertEqual(retained_conflicts, expected)
+        blob_ids.add(self.git(self.repo, "hash-object", "--stdin", input=b"base\n").strip())
+        for blob in blob_ids:
+            self.assertNotIn(blob, live_stages + retained_stages)
         retained_paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertEqual(retained_paths, b"U\0retained.txt\0U\0staged.txt\0")
         self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
@@ -206,7 +231,7 @@ class WorktreeReviewExamples(unittest.TestCase):
             for path, stages in conflicts.items():
                 for stage in stages:
                     with self.subTest(prefix=prefix, path=path, stage=stage):
-                        self.assertEqual(self.example(prefix, stage=stage, path=path), self.canary(f"{path}:{stage}"))
+                        self.assertEqual(self.example(prefix, stage=stage, path=path), contents[path, stage])
 
     def test_gitlink_changes_remain_visible_with_ignore_submodules_all(self):
         module = self.root / "module source"
@@ -232,8 +257,11 @@ class WorktreeReviewExamples(unittest.TestCase):
 
         status = self.example(f"{LIVE_GIT} status --porcelain -z")
         paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
+        inventory = self.example(f"{REVIEW_EXAMPLE} --retained-admin <admin> --inventory")
         self.assertEqual(status, b"MM module\0")
         self.assertEqual(paths, b"M\0module\0")
+        self.assertIn({"path": "module", "mode": "160000", "stage": 0}, json.loads(inventory))
+        self.assertNotIn(staged, inventory)
         self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
         self.assertNotIn(self.canary("module"), status + paths)
 
@@ -368,23 +396,49 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(info.st_uid, os.getuid())
         self.review_state("--expect", handle, self.live, "skip.txt", expected=1)
         self.review_state("--expect", "../outside", self.live, "staged.txt", expected=2)
+        self.retire_review("../outside", expected=2)
 
         saved = self.root / "saved-receipt"
         receipt.rename(saved)
         receipt.symlink_to(saved)
         self.review_state("--expect", handle, self.live, "staged.txt", expected=2)
+        self.retire_review(handle, expected=2)
+        self.assertTrue(receipt.is_symlink())
+        self.assertTrue(saved.is_file())
         receipt.unlink()
         saved.rename(receipt)
         receipt.chmod(0o644)
         self.review_state("--expect", handle, self.live, "staged.txt", expected=2)
+        self.retire_review(handle, expected=2)
+        self.assertTrue(receipt.is_file())
         receipt.chmod(0o600)
         hardlink = self.root / "linked-receipt"
         os.link(receipt, hardlink)
         self.review_state("--expect", handle, self.live, "staged.txt", expected=2)
+        self.retire_review(handle, expected=2)
+        self.assertTrue(hardlink.is_file())
         hardlink.unlink()
+
+        other_temp = self.root / "other-temp"
+        other_temp.mkdir(mode=0o700)
+        relocated = other_temp / receipt.name
+        receipt.rename(relocated)
+        self.env["TMPDIR"] = str(other_temp)
+        self.retire_review(handle, expected=2)
+        self.assertTrue(relocated.is_file())
+        relocated.rename(receipt)
+        self.env["TMPDIR"] = str(self.root)
+
         self.review_state("--expect", handle, self.live, "staged.txt")
-        receipt.unlink()
+        self.retire_review(handle)
+        self.assertFalse(receipt.exists())
         self.review_state("--expect", handle, self.live, "staged.txt", expected=2)
+        self.retire_review(handle, expected=2)
+
+        receipt.write_bytes(b"unrelated private file")
+        receipt.chmod(0o600)
+        self.retire_review(handle, expected=2)
+        self.assertEqual(receipt.read_bytes(), b"unrelated private file")
 
         self.env["TMPDIR"] = str(self.repo)
         self.review_state(self.live, "staged.txt", expected=2)
@@ -394,6 +448,34 @@ class WorktreeReviewExamples(unittest.TestCase):
         unsafe.chmod(0o777)
         self.env["TMPDIR"] = str(unsafe)
         self.review_state(self.live, "staged.txt", expected=2)
+
+    def test_retire_only_finished_live_and_retained_review_receipts(self):
+        self.add_worktrees()
+        live_handle = self.review_state(self.live, "staged.txt")["approval"]
+        other_handle = self.review_state(self.repo, "staged.txt")["approval"]
+        shutil.rmtree(self.gone)
+        retained_handle = self.review_state("--retained-admin", self.admin, self.root)["approval"]
+        live_receipt = self.root / f"pstack-worktree-review-{live_handle}"
+        retained_receipt = self.root / f"pstack-worktree-review-{retained_handle}"
+        other_receipt = self.root / f"pstack-worktree-review-{other_handle}"
+
+        self.review_state("--expect", live_handle, self.live, "staged.txt")
+        self.git(self.repo, "worktree", "remove", str(self.live))
+        self.assertFalse(self.live.exists())
+        self.assertTrue(live_receipt.is_file())
+        self.retire_review(live_handle)
+        self.assertFalse(live_receipt.exists())
+        self.assertTrue(retained_receipt.is_file())
+        self.assertTrue(other_receipt.is_file())
+
+        self.review_state("--retained-admin", self.admin, "--expect", retained_handle, self.root)
+        self.git(self.repo, "worktree", "prune", "--expire=now")
+        self.assertFalse(self.admin.exists())
+        self.assertTrue(retained_receipt.is_file())
+        self.retire_review(retained_handle)
+        self.assertFalse(retained_receipt.exists())
+        self.assertTrue(other_receipt.is_file())
+        self.review_state("--expect", other_handle, self.repo, "staged.txt")
 
     def test_private_diffs_and_restore_use_literal_paths(self):
         (self.repo / "routes").mkdir()
@@ -640,6 +722,9 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual((self.live / "unstaged.txt").read_bytes(), newer)
 
         staged_handle = self.review_state(self.live, "unstaged.txt")["approval"]
+        self.retire_review(live_handle)
+        self.review_state("--expect", live_handle, self.live, "unstaged.txt", expected=2)
+        self.review_state("--expect", staged_handle, self.live, "unstaged.txt")
         self.git(self.live, "add", "unstaged.txt")
         self.review_state("--expect", staged_handle, self.live, "unstaged.txt", expected=1)
         self.assertEqual(self.git(self.live, "show", ":unstaged.txt"), newer)
