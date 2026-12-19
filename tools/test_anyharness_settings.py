@@ -69,12 +69,20 @@ class ToolSettingsTest(unittest.TestCase):
         if action != "claude":
             self.assertFalse((self.project / "codex.calls").exists(), "Project-local Codex launcher was executed")
             calls = self.bin / "codex.calls"
+            lookup = self.bin / "codex.lookup"
             if codex_args is not None:
                 expected_call = "\n".join((str(len(codex_args)), *codex_args)) + "\n"
                 self.assertEqual(calls.read_bytes(), expected_call.encode("utf-8"))
                 calls.unlink()
+                received = json.loads(lookup.read_text(encoding="utf-8"))
+                restriction = "1" if windows or os.name == "nt" else self.env.get("NODEFAULTCURRENTDIRECTORYINEXEPATH")
+                self.assertEqual(received["restriction"], restriction)
+                self.assertEqual(received["path"], self.env.get("PATH"))
+                self.assertTrue(Path(received["cwd"]).samefile(self.project))
+                lookup.unlink()
             else:
                 self.assertFalse(calls.exists())
+                self.assertFalse(lookup.exists())
 
     def test_claude_environment(self):
         self.env[FLAG] = "1"
@@ -138,11 +146,15 @@ class ToolSettingsTest(unittest.TestCase):
         directory = self.bin if directory is None else directory
         script = directory / "codex-stub.py"
         self.write(script, (
+            "import json, os\n"
             "from pathlib import Path\n"
             "import sys\n"
             "args = [str(len(sys.argv) - 1), *sys.argv[1:]]\n"
             "with Path(__file__).with_name('codex.calls').open('ab') as calls:\n"
             "    calls.write(('\\n'.join(args) + '\\n').encode('utf-8'))\n"
+            "lookup = {'restriction': os.environ.get('NODEFAULTCURRENTDIRECTORYINEXEPATH'),\n"
+            "          'path': os.environ.get('PATH'), 'cwd': str(Path.cwd())}\n"
+            "Path(__file__).with_name('codex.lookup').write_text(json.dumps(lookup), encoding='utf-8')\n"
             f"print({output!r})\n"
             f"print({CANARY!r}, file=sys.stderr)\n"
             f"sys.exit({exit_code})\n"
@@ -202,6 +214,7 @@ class ToolSettingsTest(unittest.TestCase):
         self.bin.mkdir()
         self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
         self.env["PATH"] = str(self.root / "current" / ".." / "bin")
+        self.env["NODEFAULTCURRENTDIRECTORYINEXEPATH"] = "unchanged"
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"])
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], codex_args=args)

@@ -83,8 +83,12 @@ def run_codex_feature_command(action):
         codex = codex_launcher()
         if codex is None:
             return None
+        env = None
+        if sys.platform == "win32":
+            env = dict(os.environ, NODEFAULTCURRENTDIRECTORYINEXEPATH="1")
         return subprocess.run(
             [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
