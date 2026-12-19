@@ -67,6 +67,8 @@ def codex_launcher():
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
     ]
     for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if len(directory) >= 2 and directory[0] == directory[-1] == '"':
+            directory = directory[1:-1]
         if not directory:
             continue
         for suffix in suffixes:

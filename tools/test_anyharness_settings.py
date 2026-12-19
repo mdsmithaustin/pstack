@@ -178,6 +178,19 @@ class ToolSettingsTest(unittest.TestCase):
         for action, _ in APPROVED_COMMANDS:
             self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1)
 
+    def test_codex_quoted_shim_directory(self):
+        self.bin = self.root / "bin with spaces"
+        self.bin.mkdir()
+        self.stub_windows_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        self.env["PATH"] = ";".join(('""', f'"{self.root / "missing"}"', f'"{self.bin}"', '""'))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], windows=True)
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], windows=True, codex_args=args)
+        (self.bin / "codex.cmd").unlink()
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"], windows=True, codex_args=None)
+        for action, _ in APPROVED_COMMANDS:
+            self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1)
+
     @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
     def test_codex_symlink_path(self):
         decoy = self.bin
