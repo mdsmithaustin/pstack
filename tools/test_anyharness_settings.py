@@ -385,6 +385,11 @@ class ToolSettingsTest(unittest.TestCase):
                                windows=windows)
 
     def test_codex_skips_absolute_project_launcher_directories(self):
+        self.project = self.home / "checkout"
+        self.bin = self.home / ".local/share/mise/installs/node/24/bin"
+        self.project.mkdir()
+        self.bin.mkdir(parents=True)
+        (self.home / ".git").mkdir()
         local_bin = self.project / ".venv" / "bin"
         subdirectory = self.project / "src"
         subdirectory.mkdir()
@@ -434,6 +439,62 @@ class ToolSettingsTest(unittest.TestCase):
                 for action, args in APPROVED_COMMANDS:
                     self.run_probe(action, ["success"], windows=windows, codex_args=args,
                                    launcher=launcher, launcher_dir=local_bin)
+
+    def test_codex_skips_project_case_alias(self):
+        alias = self.project.with_name(self.project.name.upper())
+        if not alias.exists() or not alias.samefile(self.project):
+            self.skipTest("Temporary directory is on a case-sensitive filesystem")
+        local_bin = self.project / "bin"
+        self.env["PATHEXT"] = ".cmd"
+        platforms = (True,) if os.name == "nt" else (False, True)
+        for windows in platforms:
+            with self.subTest(windows=windows):
+                self.stub_codex("multi_agent_v2 stable true\nmulti_agent stable false", directory=local_bin, windows=windows)
+                self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=windows)
+                separator = ";" if windows else os.pathsep
+                self.env["PATH"] = separator.join((str(alias / "bin"), str(self.bin)))
+                self.expected_launcher_path = str(self.bin)
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"], windows=windows)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=windows, codex_args=args)
+                self.assertFalse((local_bin / "codex.calls").exists())
+
+    @unittest.skipIf(os.name == "nt", "Symlink fixture exercises POSIX and simulated Windows")
+    def test_codex_skips_project_linked_child_node(self):
+        marker = self.project / "node.calls"
+        decoy = self.project / "node"
+        self.write(decoy, f"#!/bin/sh\nprintf decoy > {shlex.quote(str(marker))}\nexit 7\n")
+        decoy.chmod(0o700)
+        linked_bin = self.root / "linked-bin"
+        linked_bin.mkdir()
+        linked_exe_bin = self.root / "linked-exe-bin"
+        linked_exe_bin.mkdir()
+        (linked_bin / "node").symlink_to(decoy)
+        (linked_bin / "node.cmd").symlink_to(decoy)
+        (linked_exe_bin / "node.exe").symlink_to(decoy)
+        node_bin = self.root / "node-bin"
+        self.write(node_bin / "node", f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I "$@"\n')
+        (node_bin / "node").chmod(0o700)
+        (node_bin / "node.exe").symlink_to(node_bin / "node")
+        self.env["PATHEXT"] = ".cmd"
+        for windows in (False, True):
+            with self.subTest(windows=windows):
+                self.stub_codex("multi_agent_v2 stable false\nmulti_agent stable true", windows=windows)
+                launcher = self.bin / ("codex.cmd" if windows else "codex")
+                separator = ";" if windows else os.pathsep
+                unsafe_bins = (linked_bin, linked_exe_bin) if windows else (linked_bin,)
+                if not windows:
+                    script = self.bin / "codex-stub.py"
+                    self.write(launcher, f'#!/bin/sh\nexec node {shlex.quote(str(script))} "$@"\n')
+                for explicit in (None, launcher):
+                    trusted_bins = (self.bin, node_bin) if explicit is None else (node_bin,)
+                    self.env["PATH"] = separator.join(map(str, (*unsafe_bins, *trusted_bins)))
+                    self.expected_launcher_path = separator.join(map(str, trusted_bins))
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                                   windows=windows, launcher=explicit)
+                    for action, args in APPROVED_COMMANDS:
+                        self.run_probe(action, ["success"], windows=windows, codex_args=args, launcher=explicit)
+                    self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
     def test_codex_skips_project_symlink_launchers(self):

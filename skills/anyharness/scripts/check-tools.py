@@ -86,41 +86,57 @@ def windows_path_directories(path):
 def project_directory():
     cwd = Path.cwd().resolve()
     return next(
-        (directory for directory in (*reversed(cwd.parents), cwd) if (directory / ".git").exists()),
+        (directory for directory in (cwd, *cwd.parents) if (directory / ".git").exists()),
         cwd,
     )
 
 
+def within_project(path, project):
+    for ancestor in (path, *path.parents):
+        try:
+            if ancestor.samefile(project):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return False
+
+
 def outside_project(path, project):
     path = Path(path)
-    if not path.is_absolute() or project in (path, *path.parents):
+    if not path.is_absolute():
         return False
     try:
         for component in (path, *path.parents):
-            resolved = component.resolve()
-            if project in (resolved, *resolved.parents):
+            if within_project(component.resolve(), project):
                 return False
     except (OSError, RuntimeError, ValueError):
         return False
     return True
 
 
-def codex_launcher(directories, project):
+def executable_candidates(name, directory):
     if sys.platform != "win32":
-        for directory in directories:
-            candidate = shutil.which("codex", path=directory)
-            if candidate and outside_project(candidate, project):
-                return candidate
-        return None
+        candidate = shutil.which(name, path=directory)
+        if candidate:
+            yield candidate
+        return
     pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
     suffixes = [
         suffix.rstrip(".") for suffix in pathext.split(";")
         if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
     ]
+    if name == "node":
+        suffixes.append(".exe")
+    for suffix in suffixes:
+        candidate = os.path.join(directory, name + suffix)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            yield candidate
+
+
+def codex_launcher(directories, project):
     for directory in directories:
-        for suffix in suffixes:
-            candidate = os.path.join(directory, "codex" + suffix)
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and outside_project(candidate, project):
+        for candidate in executable_candidates("codex", directory):
+            if outside_project(candidate, project):
                 return candidate
     return None
 
@@ -131,7 +147,11 @@ def run_codex_feature_command(action, explicit_launcher):
         path = os.environ.get("PATH", "")
         path_entries = windows_path_directories(path) if windows else path.split(os.pathsep)
         project = project_directory()
-        directories = [directory for directory in path_entries if outside_project(directory, project)]
+        directories = [
+            directory for directory in path_entries
+            if outside_project(directory, project)
+            and all(outside_project(node, project) for node in executable_candidates("node", directory))
+        ]
         if explicit_launcher is None:
             codex = codex_launcher(directories, project)
         elif Path(explicit_launcher).is_absolute() and os.path.isfile(explicit_launcher) and os.access(explicit_launcher, os.X_OK):
