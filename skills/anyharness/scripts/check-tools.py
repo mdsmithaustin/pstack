@@ -3,6 +3,7 @@ from functools import partial
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -10,6 +11,13 @@ try:
     import tomllib
 except ImportError:
     tomllib = None
+
+
+CODEX_FEATURE_COMMANDS = {
+    "codex": ("list",),
+    "codex-enable-multi-agent-v2": ("enable", "multi_agent_v2"),
+    "codex-disable-multi-agent": ("disable", "multi_agent"),
+}
 
 
 def setting_status(path, parse, keys, enabled):
@@ -51,13 +59,13 @@ def claude_status():
 
 
 def codex_launcher():
-    suffixes = [""]
-    if sys.platform == "win32":
-        pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
-        suffixes = [
-            suffix.rstrip(".") for suffix in pathext.split(";")
-            if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
-        ]
+    if sys.platform != "win32":
+        return shutil.which("codex")
+    pathext = os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC"
+    suffixes = [
+        suffix.rstrip(".") for suffix in pathext.split(";")
+        if suffix.startswith(".") and not any(separator in suffix for separator in "/\\:")
+    ]
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         if not directory:
             continue
@@ -68,14 +76,13 @@ def codex_launcher():
     return None
 
 
-def codex_features():
-    statuses = {"multi_agent_v2": "unknown", "multi_agent": "unknown"}
+def run_codex_feature_command(action):
     try:
         codex = codex_launcher()
         if codex is None:
-            return statuses
-        result = subprocess.run(
-            [codex, "features", "list"],
+            return None
+        return subprocess.run(
+            [codex, "features", *CODEX_FEATURE_COMMANDS[action]],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -84,6 +91,13 @@ def codex_features():
             check=True,
         )
     except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def codex_features():
+    statuses = {"multi_agent_v2": "unknown", "multi_agent": "unknown"}
+    result = run_codex_feature_command("codex")
+    if result is None:
         return statuses
     for line in result.stdout.splitlines():
         fields = line.split()
@@ -94,11 +108,11 @@ def codex_features():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("harness", choices=("claude", "codex"))
+    parser.add_argument("action", choices=("claude", *CODEX_FEATURE_COMMANDS))
     args = parser.parse_args()
-    if args.harness == "claude":
+    if args.action == "claude":
         print("CLAUDE_CODE_ENABLE_TODO_TOOLS", claude_status())
-    else:
+    elif args.action == "codex":
         config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
         status = "unknown" if tomllib is None else setting_status(
             config, tomllib.loads, ("tools", "update_plan", "enabled"), True
@@ -106,7 +120,11 @@ def main():
         print("tools.update_plan.enabled", status)
         for flag, status in codex_features().items():
             print(flag, status)
+    else:
+        success = run_codex_feature_command(args.action) is not None
+        print("success" if success else "failure")
+        return 0 if success else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
