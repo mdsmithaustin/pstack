@@ -158,12 +158,12 @@ def npm_launcher_lookup(launcher):
         sibling_names = tuple(name for name in ("node.exe", "node") if ('"$basedir/' + name + '"').encode() in prefix)
         helpers = ()
         if sibling_names and (b"basedir=$(dirname " in prefix or b"basedir=`dirname " in prefix):
-            helpers = ("dirname", *(name for name, marker in (
-                ("sed", b" | sed -e "),
-                ("uname", b"case `uname"),
-                ("cygpath", b"`cygpath -w "),
-                ("wslpath", b"`wslpath -w "),
-            ) if marker in prefix))
+            helpers = ("dirname", *(name for name, markers in (
+                ("sed", (b" | sed -e ",)),
+                ("uname", (b"case `uname",)),
+                ("cygpath", (b"`cygpath -w ",)),
+                ("wslpath", (b"`wslpath -w ", b"$(wslpath -w ")),
+            ) if any(marker in prefix for marker in markers)))
         for name in sibling_names:
             sibling = launcher.parent / name
             if sibling.is_file() and os.access(sibling, os.X_OK):

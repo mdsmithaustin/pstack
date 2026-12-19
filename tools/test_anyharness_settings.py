@@ -734,7 +734,7 @@ class ToolSettingsTest(unittest.TestCase):
         self.assertFalse(marker.exists())
 
         launcher = self.bin / "codex"
-        self.write(launcher, '#!/bin/sh\n'
+        shim = ('#!/bin/sh\n'
                    'basedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\n'
                    'basedir_win="$basedir"\n'
                    'case `uname -a` in\n'
@@ -759,12 +759,19 @@ class ToolSettingsTest(unittest.TestCase):
                    'fi\n'
                    'exec "$PROG_EXE" "$basedir_win/codex-stub.py" "$@"\n')
         self.expected_launcher_path = os.pathsep.join(map(str, (self.bin, helper_bin)))
-        for platform, selected_helper in (("CYGWIN", "cygpath"), ("WSL2", "wslpath")):
+        legacy_wslpath = '`wslpath -w "$basedir"`'
+        published_wslpath = '"$(wslpath -w "$basedir" 2> /dev/null)"'
+        for platform, selected_helper, wslpath in (
+            ("CYGWIN", "cygpath", legacy_wslpath),
+            ("WSL2", "wslpath", legacy_wslpath),
+            ("WSL2", "wslpath", published_wslpath),
+        ):
+            self.write(launcher, shim.replace(legacy_wslpath, wslpath))
             self.write(helper_bin / "uname", f'#!/bin/sh\nprintf "uname\\n" >> {shlex.quote(str(helper_log))}\n'
                        f'printf "{platform}\\n"\n')
             (helper_bin / "uname").chmod(0o700)
             for explicit in (None, launcher):
-                with self.subTest(platform=platform, explicit=explicit):
+                with self.subTest(platform=platform, wslpath=wslpath, explicit=explicit):
                     self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
                                    launcher=explicit)
                     for action, args in APPROVED_COMMANDS:
