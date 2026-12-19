@@ -18,7 +18,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
-| Workshop | Exact npm versions, lockfile, Lavish editor changes, OpenUI renderer and license notices | First use or an explicit `workshop.mjs prepare` |
+| Workshop | Exact npm versions, lockfile, Lavish editor changes, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
 | Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 ## Prepare Workshop before going offline
@@ -34,7 +34,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current build is absent. If `npm` is false, make npm available before preparing.
+- `not-prepared` means the current build is absent. The `mise` and `npm` fields report executables on PATH. Preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
 - `incomplete` lists missing files. Leave that cache intact. To build elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
 To populate a missing cache, run
@@ -43,7 +43,7 @@ To populate a missing cache, run
 node .agents/skills/workshop/scripts/workshop.mjs prepare
 ```
 
-A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. The cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
+A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
 
 Installing the suite and preparing Workshop leave no-mistakes alone. Neither registers a gate nor starts a daemon. Repository opt-in stays separate.
 

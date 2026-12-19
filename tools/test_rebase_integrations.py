@@ -60,7 +60,8 @@ class Integrations(unittest.TestCase):
         # Exercise the real gate script without downloading packages or starting a browser.
         output = self.root / "result"
         for name, script in (
-            ("npm", "exit 0"),
+            ("mise", 'test "$*" = "exec -- npm ci --ignore-scripts --no-audit --no-fund" || exit 2'),
+            ("npm", "exit 1"),
             ("node", 'test "$1" = journeys/check.mjs || exit 1\nexit 42'),
         ):
             tool = self.root / name

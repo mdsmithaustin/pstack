@@ -2,7 +2,7 @@
 
 Run `mise run workshop-models` from the repository root for the model and replay checks used by both the local test gate and the required installed integration build. The gate installs the locked test dependencies and Chromium if needed. Missing TLC or a failed replay stops the build. Run `npm run test:journeys` from `tests/workshop` to include the separate full browser grid. The ordinary `npm test` suite remains separate. Use the Workshop browser test setup and an installed Playwright Chromium, or point `CHROME` at a compatible browser. The checker uses Java 25 and TLC 1.7.4 from mise. To supply them directly set `TLA2TOOLS` to the absolute path of tla2tools.jar and optionally `JAVA` to a Java executable. The checker does not install Java or TLC.
 
-The models and tests use synthetic inputs. No hosted model, Figma credentials, publication, merge, or live user session is required. The launcher may prepare the usual Workshop dependencies on first use. For a short run use `node journeys/check.mjs` for TLC plus witness replays, `node --test journeys/receipts.mjs` for late feedback and altered handoffs, or `node journeys/matrix.mjs` for the browser grid.
+The models and tests use synthetic inputs. No hosted model, Figma credentials, publication, merge, or live user session is required. The checks explicitly prepare the Workshop cache. Dependency installation uses npm through mise when available on PATH. For a short run use `node journeys/check.mjs` for TLC plus witness replays, `node --test journeys/receipts.mjs` for late feedback and altered handoffs, or `node journeys/matrix.mjs` for the browser grid.
 
 ## What the checker covers
 

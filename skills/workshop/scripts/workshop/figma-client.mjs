@@ -1,3 +1,4 @@
+import { hostEnv } from './host.mjs'
 import { canvasCode } from './figma-canvas.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -11,9 +12,8 @@ const allowed = new Set([
 // Codex owns OAuth and the MCP transport. Never start a model turn or accept server requests.
 export async function connectFigma() {
   // Lavish uses a session-local HOME. Only the Codex transport uses the signed-in host profile.
-  const env = process.env.WORKSHOP_CONNECTOR_HOME
-    ? { PATH: process.env.PATH, HOME: process.env.WORKSHOP_CONNECTOR_HOME }
-    : process.env
+  const env = hostEnv('CODEX_HOME')
+  if (process.env.WORKSHOP_CONNECTOR_HOME) env.HOME = process.env.WORKSHOP_CONNECTOR_HOME
   let servers
   try {
     servers = JSON.parse(execFileSync('codex', ['mcp', 'list', '--json'], {

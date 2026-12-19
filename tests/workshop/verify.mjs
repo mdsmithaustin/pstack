@@ -40,15 +40,13 @@ assert.throws(() => parseRoute(['--harness', 'fx', '--model', 'example']), /prov
 assert.throws(() => parseRoute(['--harness', 'codex', '--model', '--help']))
 assert.throws(() => parseRoute(['--harness', 'codex', '--provider', 'claude']), /direct provider/)
 for (const harness of ['codex', 'claude-code', 'fx', 'pi', 'hermes', 'grok']) {
-  const [bin, args, stdin] = command(
-    { harness, provider: 'test', model: 'model-name', effort: 'high' },
-    'feedback',
-  )
+  const [bin, args] = command({ harness, provider: 'test', model: 'model-name', effort: 'high' })
   assert.equal(bin, harness === 'claude-code' ? 'claude' : harness)
   assert.equal(args[args.indexOf('--model') + 1], 'model-name')
   assert.ok(args.some((s) => s.includes('high')))
   assert.equal(args.includes('--provider'), ['fx', 'hermes', 'pi'].includes(harness))
-  assert.equal(stdin ?? args.at(-1), 'feedback')
+  if (harness === 'hermes') assert.deepEqual(args.slice(-2), ['--query-file', '-'])
+  if (harness === 'grok') assert.equal(args.at(-1), '-p')
 }
 const { engine, briefs, route, candidates, distinguish, probes } = await import(root + '/policy.mjs')
 const { simulate, handoff } = await import(root + '/sequence.mjs')

@@ -4,6 +4,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { executable, hostEnv } from './workshop/host.mjs'
 import { pathToFileURL } from 'node:url'
 
 process.umask(0o077)
@@ -18,19 +19,22 @@ function buildPlan() {
     .filter((f) => /\.(jsx|css|mjs|json|txt)$/.test(f))
     .sort()
   for (const file of files) hash.update(file).update(fs.readFileSync(path.join(source, file)))
-  const root = path.resolve(
-    process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'),
-    'pstack',
-    'workshop',
-  )
+  const base = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache')
+  if (!path.isAbsolute(base)) throw Error('Use an absolute path for XDG_CACHE_HOME.')
+  const root = path.join(base, 'pstack', 'workshop')
   const target = path.join(root, hash.digest('hex').slice(0, 24))
   return { source, files, grilling, root, target }
 }
 
 function inspectCache({ files, target }) {
-  const dir = fs.lstatSync(target, { throwIfNoEntry: false })
-  if (!dir) return { status: 'not-prepared' }
-  if (!dir.isDirectory()) return { status: 'incomplete', missing: ['cache directory'] }
+  const root = path.dirname(target)
+  const suite = path.dirname(root)
+  for (const dir of [path.dirname(suite), suite, root, target]) {
+    const stat = fs.lstatSync(dir, { throwIfNoEntry: false })
+    if (!stat) return { status: 'not-prepared' }
+    if (!stat.isDirectory() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o022))))
+      throw Error(`Use a private cache. Check ownership, permissions and symlinks at ${dir}.`)
+  }
   const required = [
     ...files.filter((name) => name.endsWith('.mjs')),
     'grilling.md',
@@ -47,7 +51,7 @@ function inspectCache({ files, target }) {
     'node_modules/zod/v4/index.js',
   ]
   const missing = required.filter((file) => {
-    const stat = fs.statSync(path.join(target, file), { throwIfNoEntry: false })
+    const stat = fs.lstatSync(path.join(target, file), { throwIfNoEntry: false })
     return !stat?.isFile() || !stat.size
   })
   return missing.length ? { status: 'incomplete', missing } : { status: 'ready' }
@@ -55,17 +59,10 @@ function inspectCache({ files, target }) {
 
 function readiness() {
   const plan = buildPlan()
-  const npm = (process.env.PATH || '').split(path.delimiter).some((dir) => {
-    if (!dir) return false
-    const file = path.join(dir, process.platform === 'win32' ? 'npm.cmd' : 'npm')
-    try {
-      fs.accessSync(file, fs.constants.X_OK)
-      return fs.statSync(file).isFile()
-    } catch {
-      return false
-    }
-  })
-  return { ...inspectCache(plan), cache: plan.target, node: process.version, npm }
+  return {
+    ...inspectCache(plan), cache: plan.target, node: process.version,
+    mise: Boolean(executable('mise')), npm: Boolean(executable('npm')),
+  }
 }
 
 function checkedCache(files, target) {
@@ -73,6 +70,12 @@ function checkedCache(files, target) {
   if (result.status === 'incomplete')
     throw Error(`Workshop cache incomplete at ${target}. Check ${result.missing.join(', ')}.`)
   return result.status === 'ready'
+}
+
+function preparedCache() {
+  const { files, target } = buildPlan()
+  if (!checkedCache(files, target)) throw Error('Run workshop.mjs prepare before starting a visual workshop.')
+  return target
 }
 
 function prepare() {
@@ -83,8 +86,19 @@ function prepare() {
     try {
       for (const file of files) fs.copyFileSync(path.join(source, file), path.join(tmp, file))
       fs.writeFileSync(path.join(tmp, 'grilling.md'), grilling)
-      const opts = { cwd: tmp, stdio: ['ignore', 2, 2] }
-      execFileSync('npm', ['ci', '--ignore-scripts', '--prefer-offline', '--no-fund', '--no-audit'], opts)
+      const opts = { cwd: tmp, stdio: ['ignore', 2, 2], env: hostEnv() }
+      const mise = executable('mise')
+      const installer = mise || executable('npm')
+      if (!installer) throw Error('Preparation needs npm on PATH or available through mise.')
+      const args = ['ci', '--ignore-scripts', '--prefer-offline', '--no-fund', '--no-audit']
+      if (mise) args.unshift('exec', '--', 'npm')
+      execFileSync(installer, args, {
+        ...opts,
+        env: {
+          ...hostEnv('MISE_DATA_DIR', 'MISE_CONFIG_DIR', 'MISE_CACHE_DIR', 'NPM_CONFIG_CACHE', 'npm_config_cache'),
+          MISE_AUTO_INSTALL: '0', MISE_EXEC_AUTO_INSTALL: '0',
+        },
+      })
       execFileSync(process.execPath, ['build.mjs'], opts)
       if (!checkedCache(files, tmp)) throw Error('Workshop build directory disappeared')
       try {
@@ -101,8 +115,8 @@ function prepare() {
 const [cmd, folder, ...args] = process.argv.slice(2)
 try {
   if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
-  if (cmd === 'readiness' && !folder) console.log(JSON.stringify(readiness()))
-  else if (cmd === 'prepare') console.log(prepare())
+  if (cmd === 'readiness' && folder === undefined) console.log(JSON.stringify(readiness()))
+  else if (cmd === 'prepare' && folder === undefined) console.log(prepare())
   else if (
     folder &&
     [
@@ -125,7 +139,7 @@ try {
       'exchange',
     ].includes(cmd)
   ) {
-    const root = prepare()
+    const root = preparedCache()
     const { run } = await import(pathToFileURL(path.join(root, 'session.mjs')))
     const { route, listener, launch, pause, checkHost } = await import(
       pathToFileURL(path.join(root, 'responder.mjs'))
@@ -166,7 +180,7 @@ try {
       process.exit(0)
     }
     if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
-    result.listener = live || (opening && target ? await launch(dir, target) : null)
+    result.listener = live || (opening && target ? await launch(dir, target, result.investigator) : null)
     console.log(JSON.stringify(result))
   } else
     throw Error(
