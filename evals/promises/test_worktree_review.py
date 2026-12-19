@@ -13,6 +13,8 @@ from pathlib import Path
 PLAYBOOK = Path(__file__).resolve().parents[2] / "skills/poteto-mode/playbooks/worktree-cleanup.md"
 STATE_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-review-state.py"
 AUDIT_SCRIPT = PLAYBOOK.parent.parent / "scripts/worktree-audit.sh"
+LIVE_GIT = "git -C <wt> --no-optional-locks -c core.sparseCheckout=false"
+RETAINED_GIT = "git --git-dir=<admin> --work-tree=<safe-existing-directory> --no-optional-locks -c core.sparseCheckout=false"
 
 
 class WorktreeReviewExamples(unittest.TestCase):
@@ -86,7 +88,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         return json.loads(result.stdout)
 
     def flagged_diff(self, name):
-        template = next(example for example in self.examples if example.startswith("git -C <wt> show :0:<path> |"))
+        template = next(example for example in self.examples if example.startswith(f"{LIVE_GIT} show :0:<path> |"))
         left, right = [
             [arg.replace("<wt>", str(self.live)).replace("<path>", name) for arg in command.split()]
             for command in template.split(" | ")
@@ -96,6 +98,19 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(diff.returncode, 1, diff.stderr)
         return index, diff.stdout
 
+    def audit_environment(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        for tool in ("origin", "gh"):
+            stub = bin_dir / tool
+            stub.write_text("#!/bin/sh\nexit 1\n")
+            stub.chmod(0o755)
+        return dict(self.env, PATH=str(bin_dir) + os.pathsep + self.env["PATH"])
+
+    def audit_row(self, env):
+        output = subprocess.check_output(["bash", AUDIT_SCRIPT, "-b", "main", self.repo], cwd=self.root, env=env)
+        return next(row for row in (line.split(b"\t") for line in output.splitlines()) if len(row) == 9 and row[-1] == os.fsencode(self.live))
+
     def test_live_metadata_and_private_review(self):
         self.examples += self.examples
         self.add_worktrees()
@@ -104,16 +119,16 @@ class WorktreeReviewExamples(unittest.TestCase):
         for name in self.paths[:-1]:
             (self.live / name).write_bytes(self.canary(name) + b"\n")
         self.git(self.live, "add", "staged.txt")
-        status = self.example("git -C <wt> status --porcelain -z")
-        flags = self.example("git -C <wt> ls-files -v -z")
+        status = self.example(f"{LIVE_GIT} status --porcelain -z")
+        flags = self.example(f"{LIVE_GIT} ls-files -v -z")
         self.assertEqual(set(status.split(b"\0")) - {b""}, {b" M unstaged.txt", b"M  staged.txt"})
         self.assertIn(b"S skip.txt\0", flags)
         self.assertIn(b"h assume.txt\0", flags)
         self.assert_metadata(status + flags)
         reviewed = {name: self.review_state(self.live, name)["fingerprint"] for name in self.paths[:-1]}
 
-        staged = self.example("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --cached")
-        unstaged = self.example("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --binary")
+        staged = self.example(f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --cached")
+        unstaged = self.example(f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --binary")
         self.assertIn(self.canary("staged.txt"), staged)
         self.assertIn(self.canary("unstaged.txt"), unstaged)
         for name in ("skip.txt", "assume.txt"):
@@ -121,7 +136,7 @@ class WorktreeReviewExamples(unittest.TestCase):
                 index, diff = self.flagged_diff(name)
                 self.assertEqual(index, b"base\n")
                 self.assertIn(self.canary(name), diff)
-        self.assertEqual(self.example("git -C <wt> ls-files -v -z"), flags)
+        self.assertEqual(self.example(f"{LIVE_GIT} ls-files -v -z"), flags)
         for name, fingerprint in reviewed.items():
             self.review_state("--expect", fingerprint, self.live, name)
 
@@ -130,15 +145,15 @@ class WorktreeReviewExamples(unittest.TestCase):
         (self.gone / "retained.txt").write_bytes(self.canary("retained.txt"))
         self.git(self.gone, "add", "retained.txt")
         shutil.rmtree(self.gone)
-        index = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> ls-files --stage -z")
-        paths = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --name-status")
+        index = self.example(f"{RETAINED_GIT} ls-files --stage -z")
+        paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertTrue((self.admin / "index").is_file())
         self.assertIn(b"retained.txt\0", index)
         self.assertEqual(paths, b"M\0retained.txt\0")
-        quiet = "git --git-dir=<admin> --work-tree=<safe-existing-directory> diff --cached --quiet"
+        quiet = f"{RETAINED_GIT} diff --cached --quiet"
         self.assertEqual(self.example(quiet, expected=1), b"")
         self.assert_metadata(index + paths)
-        patch = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --no-ext-diff")
+        patch = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --no-ext-diff")
         self.assertIn(self.canary("retained.txt"), patch)
 
         self.git(self.root, f"--git-dir={self.admin}", f"--work-tree={self.root}", "read-tree", "HEAD")
@@ -159,9 +174,9 @@ class WorktreeReviewExamples(unittest.TestCase):
             self.git(checkout, "update-index", "--index-info", input=b"\n".join(sorted(stage_records)) + b"\n")
         shutil.rmtree(self.gone)
 
-        status = self.example("git -C <wt> status --porcelain -z")
-        live_stages = self.example("git -C <wt> ls-files --unmerged -z")
-        retained_stages = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> ls-files --stage -z")
+        status = self.example(f"{LIVE_GIT} status --porcelain -z")
+        live_stages = self.example(f"{LIVE_GIT} ls-files --unmerged -z")
+        retained_stages = self.example(f"{RETAINED_GIT} ls-files --stage -z")
         self.assertEqual(set(status.split(b"\0")) - {b""}, {b"UU staged.txt", b"DU retained.txt"})
         self.assertEqual(set(live_stages.split(b"\0")) - {b""}, stage_records)
         retained_conflicts = {
@@ -169,9 +184,9 @@ class WorktreeReviewExamples(unittest.TestCase):
             if record and record.split(b"\t")[0].split()[-1] != b"0"
         }
         self.assertEqual(retained_conflicts, stage_records)
-        retained_paths = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --name-status")
+        retained_paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertEqual(retained_paths, b"U\0retained.txt\0U\0staged.txt\0")
-        self.assertEqual(self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> diff --cached --quiet", expected=1), b"")
+        self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
         self.assert_metadata(status + live_stages + retained_stages + retained_paths)
 
         for name, stages in conflicts.items():
@@ -180,7 +195,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         retained_state = self.review_state("--retained-admin", self.admin, self.root)
         self.review_state("--retained-admin", self.admin, "--expect", retained_state["fingerprint"], self.root)
 
-        for prefix in ("git -C <wt> cat-file blob :<stage>:<path>", "git --git-dir=<admin> --work-tree=<safe-existing-directory> cat-file blob :<stage>:<path>"):
+        for prefix in (f"{LIVE_GIT} cat-file blob :<stage>:<path>", f"{RETAINED_GIT} cat-file blob :<stage>:<path>"):
             for path, stages in conflicts.items():
                 for stage in stages:
                     with self.subTest(prefix=prefix, path=path, stage=stage):
@@ -208,17 +223,17 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.git(self.repo, "config", "diff.ignoreSubmodules", "all")
         shutil.rmtree(self.gone)
 
-        status = self.example("git -C <wt> status --porcelain -z")
-        paths = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --name-status")
+        status = self.example(f"{LIVE_GIT} status --porcelain -z")
+        paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status")
         self.assertEqual(status, b"MM module\0")
         self.assertEqual(paths, b"M\0module\0")
-        self.assertEqual(self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> diff --cached --quiet", expected=1), b"")
+        self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet", expected=1), b"")
         self.assertNotIn(self.canary("module"), status + paths)
 
         for prefix, before, after in (
-            ("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --cached", old, staged),
-            ("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --binary", staged, unstaged),
-            ("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --no-ext-diff", old, staged),
+            (f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --cached", old, staged),
+            (f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --binary", staged, unstaged),
+            (f"{RETAINED_GIT} --literal-pathspecs diff --cached --no-ext-diff", old, staged),
         ):
             with self.subTest(prefix=prefix):
                 patch = self.example(prefix)
@@ -243,7 +258,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         (self.live / "skip.txt").unlink()
         (self.live / "skip.txt").write_text(link_target)
 
-        self.assertEqual(self.example("git -C <wt> status --porcelain -z"), b"")
+        self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
         mode = self.review_state(self.live, "assume.txt")
         replacement = self.review_state(self.live, "skip.txt")
         self.assertEqual(mode["index"][0].split()[0], "100644")
@@ -256,7 +271,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(original_link["worktree"]["digest"], replacement["worktree"]["digest"])
         for name, original in (("assume.txt", original_mode), ("skip.txt", original_link)):
             self.review_state("--expect", original["fingerprint"], self.live, name, expected=1)
-        flags = self.example("git -C <wt> ls-files -v -z")
+        flags = self.example(f"{LIVE_GIT} ls-files -v -z")
         self.assertIn(b"S skip.txt\0", flags)
         self.assertIn(b"h assume.txt\0", flags)
 
@@ -277,19 +292,19 @@ class WorktreeReviewExamples(unittest.TestCase):
         shutil.rmtree(self.gone)
 
         for prefix, layer in (
-            ("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --cached", ":staged"),
-            ("git -C <wt> --literal-pathspecs diff --no-ext-diff --no-textconv --binary", ":unstaged"),
-            ("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --no-ext-diff", ":staged"),
+            (f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --cached", ":staged"),
+            (f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --binary", ":unstaged"),
+            (f"{RETAINED_GIT} --literal-pathspecs diff --cached --no-ext-diff", ":staged"),
         ):
             with self.subTest(prefix=prefix):
                 patch = self.example(prefix, paths=(selected,))
                 self.assertIn(self.canary(selected + layer), patch)
                 self.assertNotIn(self.canary(sibling + layer), patch)
-        retained_paths = self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --name-status", paths=(selected,))
+        retained_paths = self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --name-status", paths=(selected,))
         self.assertEqual(retained_paths, b"M\0routes/[id].ts\0")
         reviewed = self.review_state(self.live, selected)
         self.review_state("--expect", reviewed["fingerprint"], self.live, selected)
-        self.example("git -C <wt> --literal-pathspecs restore --staged --worktree", path=selected)
+        self.example(f"{LIVE_GIT} --literal-pathspecs restore --staged --worktree", path=selected)
         self.assertEqual((self.live / selected).read_bytes(), b"base\n")
         self.assertEqual(self.git(self.live, "show", f":{selected}"), b"base\n")
         self.assertEqual((self.live / sibling).read_bytes(), self.canary(sibling + ":unstaged"))
@@ -299,7 +314,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(deletion["worktree"]["git_mode"], "missing")
         self.assertEqual(deletion["index"], [])
         self.review_state("--expect", deletion["fingerprint"], self.live, "retained.txt")
-        self.example("git -C <wt> --literal-pathspecs restore --staged --worktree", path="retained.txt")
+        self.example(f"{LIVE_GIT} --literal-pathspecs restore --staged --worktree", path="retained.txt")
         self.assertEqual((self.live / "retained.txt").read_bytes(), b"base\n")
         self.review_state(self.live, "routes", expected=2)
         (self.live / "routes").rename(self.live / "old-routes")
@@ -321,7 +336,7 @@ class WorktreeReviewExamples(unittest.TestCase):
             with self.subTest(scope=options):
                 reviewed = self.review_state(self.live, name)
                 self.review_state("--expect", reviewed["fingerprint"], self.live, name)
-                self.example(f"git -C <wt> --literal-pathspecs restore {options} --no-recurse-submodules", path=name)
+                self.example(f"{LIVE_GIT} --literal-pathspecs restore {options} --no-recurse-submodules", path=name)
                 self.assertEqual(self.git(self.live, "show", f":0:{name}"), expected_index)
                 self.assertEqual((self.live / name).read_bytes(), expected_worktree)
                 self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
@@ -332,17 +347,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.git(self.repo, "add", ".gitignore")
         self.git(self.repo, "commit", "-qm", "ignore build output")
         self.add_worktrees()
-        bin_dir = self.root / "bin"
-        bin_dir.mkdir()
-        for tool in ("origin", "gh"):
-            stub = bin_dir / tool
-            stub.write_text("#!/bin/sh\nexit 1\n")
-            stub.chmod(0o755)
-        audit_env = dict(self.env, PATH=str(bin_dir) + os.pathsep + self.env["PATH"])
-
-        def audit_row():
-            output = subprocess.check_output(["bash", AUDIT_SCRIPT, "-b", "main", self.repo], cwd=self.root, env=audit_env)
-            return next(row for row in (line.split(b"\t") for line in output.splitlines()) if len(row) == 9 and row[-1] == os.fsencode(self.live))
+        audit_env = self.audit_environment()
 
         path = "dist/preserved.txt"
         file = self.live / path
@@ -351,18 +356,87 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.git(self.live, "add", "-f", "--", path)
         preserved = self.canary(path + ":working")
         file.write_bytes(preserved)
-        self.assertEqual(audit_row()[3], b"wip:1")
+        self.assertEqual(self.audit_row(audit_env)[3], b"wip:1")
         reviewed = self.review_state(self.live, path)
         self.review_state("--expect", reviewed["fingerprint"], self.live, path)
-        self.example("git -C <wt> --literal-pathspecs restore --staged --no-recurse-submodules", path=path)
+        self.example(f"{LIVE_GIT} --literal-pathspecs restore --staged --no-recurse-submodules", path=path)
 
-        row = audit_row()
+        row = self.audit_row(audit_env)
         self.assertEqual(row[3], b"clean")
         self.assertEqual(row[7], b"safe")
         self.assertEqual(self.git(self.live, "ls-files", "--stage", "--", path), b"")
         self.assertEqual(self.git(self.live, "check-ignore", "--", path), path.encode() + b"\n")
         self.review_state(self.live, path, expected=2)
         self.assertEqual(file.read_bytes(), preserved)
+
+    @unittest.skipUnless(shutil.which("rg") and shutil.which("jq"), "worktree-audit.sh shells out to rg and jq")
+    def test_audit_and_review_preserve_present_skip_flags_in_sparse_checkouts(self):
+        for name in ("included/visible.txt", "outside/skip.txt", "outside/absent.txt"):
+            file = self.repo / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(b"base\n")
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-qm", "tracked cone directories")
+        self.add_worktrees()
+        sparse_index_checkout = self.root / "sparse-index"
+        self.git(self.repo, "worktree", "add", "-qb", "sparse-index", str(sparse_index_checkout))
+        audit_env = self.audit_environment()
+        cases = ((self.live, None), (self.gone, "--no-sparse-index"), (sparse_index_checkout, "--sparse-index"))
+        for checkout, sparse_option in cases:
+            with self.subTest(sparse_option=sparse_option):
+                self.live = checkout
+                present = self.live / "outside/skip.txt"
+                absent = self.live / "outside/absent.txt"
+                if sparse_option is None:
+                    self.git(self.live, "update-index", "--skip-worktree", "--", "outside/skip.txt", "outside/absent.txt")
+                    absent.unlink()
+                else:
+                    self.git(self.live, "sparse-checkout", "set", "--cone", sparse_option, "included")
+                    self.assertFalse(present.exists())
+                    sparse_listing = self.git(self.live, "--no-optional-locks", "ls-files", "--sparse", "-v", "-z")
+                    expected_sparse_entry = b"S outside/\0" if sparse_option == "--sparse-index" else b"S outside/skip.txt\0"
+                    self.assertIn(expected_sparse_entry, sparse_listing)
+                self.assertFalse(absent.exists())
+                index = Path(os.fsdecode(self.git(self.live, "rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n")))
+                self.assertTrue(index.resolve(strict=True).is_relative_to(self.root))
+                original_index = index.read_bytes()
+                present.parent.mkdir(exist_ok=True)
+                edited = self.canary("outside/skip.txt")
+                present.write_bytes(edited)
+
+                row = self.audit_row(audit_env)
+                self.assertEqual((row[3], row[7]), (b"wip:1", b"hold-wip"))
+                self.assertEqual(index.read_bytes(), original_index)
+                flags = self.example(f"{LIVE_GIT} ls-files -v -z")
+                self.assertIn(b"S outside/skip.txt\0", flags)
+                self.assertIn(b"S outside/absent.txt\0", flags)
+                self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
+                state = self.review_state(self.live, "outside/skip.txt")
+                self.assertEqual(state["flags"], ["S"])
+                self.assertEqual(state["worktree"]["digest"], hashlib.sha256(edited).hexdigest())
+                self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --cached"), b"")
+                self.assertEqual(self.example(f"{LIVE_GIT} --literal-pathspecs diff --no-ext-diff --no-textconv --binary"), b"")
+                index_content, diff = self.flagged_diff("outside/skip.txt")
+                self.assertEqual(index_content, b"base\n")
+                self.assertIn(edited, diff)
+                self.review_state("--expect", state["fingerprint"], self.live, "outside/skip.txt")
+                self.assertEqual(index.read_bytes(), original_index)
+                repeated = self.audit_row(audit_env)
+                self.assertEqual((repeated[3], repeated[7]), (b"wip:1", b"hold-wip"))
+                self.assertEqual(index.read_bytes(), original_index)
+                self.assertEqual(self.example(f"{LIVE_GIT} ls-files -v -z"), flags)
+                self.assertEqual(present.read_bytes(), edited)
+                self.assertFalse(absent.exists())
+                if sparse_option is not None:
+                    self.assertEqual(self.git(self.live, "config", "--bool", "--get", "core.sparseCheckout"), b"true\n")
+                    self.assertEqual(self.git(self.live, "config", "--bool", "--default", "false", "--get", "index.sparse"), b"true\n" if sparse_option == "--sparse-index" else b"false\n")
+                if sparse_option == "--sparse-index":
+                    self.admin = index.parent
+                    self.live.rename(self.root / "moved-sparse-checkout")
+                    retained = self.review_state("--retained-admin", self.admin, self.root)
+                    self.assertEqual(retained["flags"], hashlib.sha256(flags).hexdigest())
+                    self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet"), b"")
+                    self.assertEqual(index.read_bytes(), original_index)
 
     def test_flagged_review_selects_literal_stage_zero_paths(self):
         regular_paths = ("0:notes", ":0:notes")
@@ -390,10 +464,10 @@ class WorktreeReviewExamples(unittest.TestCase):
                 (self.live / name).unlink()
                 (self.live / name).symlink_to(self.canary(name + ":new").decode())
                 self.review_state(self.live, name)
-                index = self.example("git -C <wt> cat-file blob :0:<path>", path=name)
+                index = self.example(f"{LIVE_GIT} cat-file blob :0:<path>", path=name)
                 self.assertEqual(index, self.canary(name + ":old"))
                 self.assertEqual(os.fsencode(os.readlink(self.live / name)), self.canary(name + ":new"))
-        self.assertEqual(self.example("git -C <wt> status --porcelain -z"), b"")
+        self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
 
     def test_review_helper_preserves_config_isolation_without_git_redirects(self):
         self.add_worktrees()
@@ -451,7 +525,7 @@ class WorktreeReviewExamples(unittest.TestCase):
         blob = self.git(self.repo, "hash-object", "-w", "--stdin", input=self.canary("retained.txt:new")).strip().decode()
         self.git(self.root, f"--git-dir={self.admin}", f"--work-tree={self.root}", "update-index", "--cacheinfo", f"100644,{blob},retained.txt")
         self.review_state("--expect", retained_fingerprint, *retained, expected=1)
-        self.assertIn(self.canary("retained.txt:new"), self.example("git --git-dir=<admin> --work-tree=<safe-existing-directory> --literal-pathspecs diff --cached --no-ext-diff"))
+        self.assertIn(self.canary("retained.txt:new"), self.example(f"{RETAINED_GIT} --literal-pathspecs diff --cached --no-ext-diff"))
         updated = self.review_state(*retained)["fingerprint"]
         self.review_state("--expect", updated, *retained)
         (self.admin / "index").unlink()

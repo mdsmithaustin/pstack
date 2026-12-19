@@ -131,8 +131,8 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 
 	wip=0 kept=0 dirty=""
 	covering=()
-	if git -C "$wt" status --porcelain -z --ignored=matching --untracked-files=normal --ignore-submodules=none > "$status_out" 2>/dev/null \
-		&& git -C "$wt" ls-files -v -z > "$index_out" 2>/dev/null \
+	if git -C "$wt" --no-optional-locks -c core.sparseCheckout=false ls-files -v -z > "$index_out" 2>/dev/null \
+		&& git -C "$wt" --no-optional-locks -c core.sparseCheckout=false status --porcelain -z --ignored=matching --untracked-files=normal --ignore-submodules=none > "$status_out" 2>/dev/null \
 		&& find "$wt" -mindepth 2 -name .git -prune -print0 > "$nested_out" 2>/dev/null; then
 		while IFS= read -r -d '' entry; do
 			case "${entry:0:2}" in

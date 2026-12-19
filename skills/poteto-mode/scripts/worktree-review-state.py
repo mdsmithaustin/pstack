@@ -64,8 +64,7 @@ def exact_records(payload, separator, path):
 def review_state(directory, path, retained_admin):
     config_keys = {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"}
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_") or key in config_keys}
-    env["GIT_OPTIONAL_LOCKS"] = "0"
-    command = ["git", "--literal-pathspecs", "-C", str(directory)]
+    command = ["git", "--no-optional-locks", "-c", "core.sparseCheckout=false", "--literal-pathspecs", "-C", str(directory)]
     if retained_admin is not None:
         command += [f"--git-dir={retained_admin}", f"--work-tree={directory}"]
 
