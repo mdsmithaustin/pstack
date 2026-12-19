@@ -40,9 +40,9 @@ class ToolSettingsTest(unittest.TestCase):
         path.write_text(content, encoding="utf-8", newline="")
 
     def run_probe(self, action, expected, *, windows=False, codex_args=("features", "list"), returncode=0):
-        command = [sys.executable, str(PROBE), action]
+        command = [sys.executable, "-I", str(PROBE), action]
         if windows and os.name != "nt":
-            command = [sys.executable, "-c", (
+            command = [sys.executable, "-I", "-c", (
                 "import runpy, shutil, sys\n"
                 "from unittest.mock import patch\n"
                 "probe, action = sys.argv[1:]\n"
@@ -160,10 +160,10 @@ class ToolSettingsTest(unittest.TestCase):
             f"sys.exit({exit_code})\n"
         ))
         if os.name == "nt":
-            self.write(directory / "codex.cmd", f'@echo off\r\n"{sys.executable}" "{script}" %*\r\nexit /b %errorlevel%\r\n')
+            self.write(directory / "codex.cmd", f'@echo off\r\n"{sys.executable}" -I "{script}" %*\r\nexit /b %errorlevel%\r\n')
         else:
             stub = directory / ("codex.cmd" if windows else "codex")
-            self.write(stub, f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n')
+            self.write(stub, f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I {shlex.quote(str(script))} "$@"\n')
             stub.chmod(0o700)
 
     def stub_windows_codex(self, output, exit_code=0):
@@ -215,6 +215,21 @@ class ToolSettingsTest(unittest.TestCase):
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"], windows=True)
         for action, args in APPROVED_COMMANDS:
             self.run_probe(action, ["success"], windows=True, codex_args=args)
+
+    def test_probe_ignores_project_pythonpath(self):
+        self.write(self.project / "json.py", (
+            f"print({CANARY!r})\n"
+            f"raise RuntimeError({CANARY!r})\n"
+        ))
+        self.env["PYTHONPATH"] = "."
+        self.write(self.home / ".claude/settings.json", json.dumps({"env": {FLAG: "1"}}))
+        self.run_probe("claude", [f"{FLAG} on"])
+
+        self.write(self.home / ".codex/config.toml", "[tools.update_plan]\nenabled = true\n")
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"])
+        for action, args in APPROVED_COMMANDS:
+            self.run_probe(action, ["success"], codex_args=args)
 
     @unittest.skipIf(os.name == "nt", "POSIX symlink lookup requires POSIX")
     def test_codex_symlink_path(self):
