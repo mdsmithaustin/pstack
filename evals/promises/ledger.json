@@ -4220,7 +4220,8 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/scripts/worktree-audit.sh",
-    "skills/poteto-mode/playbooks/worktree-cleanup.md"
+    "skills/poteto-mode/playbooks/worktree-cleanup.md",
+    "skills/poteto-mode/scripts/worktree-review-state.py"
    ]
   },
   "worktree-cleanup-pauses-on-uncommitted": {
@@ -4251,7 +4252,9 @@
    "harness_sensitive": false,
    "owners": [
     "skills/poteto-mode/playbooks/worktree-cleanup.md",
-    "skills/poteto-mode/scripts/worktree-audit.sh"
+    "skills/poteto-mode/scripts/worktree-audit.sh",
+    "skills/poteto-mode/scripts/worktree-review-state.py",
+    "skills/poteto-mode/references/isolation.md"
    ]
   },
   "worktree-request-honored": {
