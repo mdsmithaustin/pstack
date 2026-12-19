@@ -72,7 +72,7 @@ class ToolSettingsTest(unittest.TestCase):
                 "    if junction_error:\n"
                 "        readlink = os.readlink\n"
                 "        def legacy_readlink(path):\n"
-                "            if path == junction_error:\n"
+                "            if os.path.normcase(path) == os.path.normcase(junction_error):\n"
                 "                raise ValueError(canary)\n"
                 "            return readlink(path)\n"
                 "        patches.enter_context(patch('os.readlink', side_effect=legacy_readlink))\n"
@@ -755,6 +755,61 @@ class ToolSettingsTest(unittest.TestCase):
         for action, _ in APPROVED_COMMANDS:
             self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1, simulate_cmd=simulator)
         self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Native cmd.exe interpreter lookup requires Windows")
+    def test_codex_native_windows_default_node_precedence(self):
+        output = f"multi_agent_v2 stable false\nmulti_agent stable true\n{CANARY}"
+        self.stub_codex(output)
+        launcher = self.bin / "codex.cmd"
+        script = self.bin / "codex-stub.py"
+        marker = self.bin / "node.interpreter"
+        self.write(script, (
+            "from pathlib import Path\n"
+            "import sys\n"
+            "Path(__file__).with_name('node.interpreter').write_text(Path(sys.executable).name, encoding='utf-8')\n"
+            + script.read_text(encoding="utf-8")
+        ))
+        self.write(launcher, '@echo off\r\nset dp0=%~dp0\r\n'
+                   'IF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n'
+                   '  SET "_prog=node"\r\n)\r\nset PATHEXT=%PATHEXT:;.JS;=;%\r\n'
+                   '"%_prog%" -I "%dp0%\\codex-stub.py" %*\r\nexit /b %errorlevel%\r\n')
+
+        node_bin = self.root / "node-bin"
+        node_bin.mkdir()
+        python = Path(sys._base_executable)
+        candidates = ("node.exe", "node.com")
+        for name in candidates:
+            shutil.copyfile(python, node_bin / name)
+        for library in python.parent.glob("*.dll"):
+            shutil.copyfile(library, node_bin / library.name)
+        self.write(node_bin / "pyvenv.cfg", f"home = {python.parent}\ninclude-system-site-packages = false\n")
+        self.env.pop("PATHEXT", None)
+        self.env["NODEFAULTCURRENTDIRECTORYINEXEPATH"] = "1"
+        for explicit in (None, launcher):
+            self.env["PATH"] = f"{self.bin};{node_bin}" if explicit is None else str(node_bin)
+            for action, args in (("codex", ("features", "list")), *APPROVED_COMMANDS):
+                with self.subTest(explicit=explicit, action=action):
+                    control = subprocess.run([str(launcher), *args], cwd=self.project, env=self.env,
+                                             capture_output=True, text=True, timeout=30)
+                    self.assertEqual(control.returncode, 0, control.stderr)
+                    self.assertEqual(control.stdout.splitlines(), output.splitlines())
+                    selected = marker.read_text(encoding="utf-8").lower()
+                    self.assertIn(selected, candidates)
+                    unused = next(name for name in candidates if name != selected)
+                    marker.unlink()
+                    (self.bin / "codex.calls").unlink()
+                    (self.bin / "codex.lookup").unlink()
+
+                    expected = ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"] if action == "codex" else ["success"]
+                    for unresolved in (None, node_bin / unused):
+                        self.run_probe(action, expected, launcher=explicit, codex_args=args, junction_error=unresolved)
+                        self.assertEqual(marker.read_text(encoding="utf-8").lower(), selected)
+                        marker.unlink()
+
+                    blocked = ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"] if action == "codex" else ["failure"]
+                    self.run_probe(action, blocked, launcher=explicit, codex_args=None, junction_error=node_bin / selected,
+                                   returncode=0 if action == "codex" else 1)
+                    self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX npm interpreter lookup requires POSIX")
     def test_codex_posix_node_precedence(self):
