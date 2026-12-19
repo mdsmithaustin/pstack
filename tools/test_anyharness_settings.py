@@ -60,6 +60,12 @@ class ToolSettingsTest(unittest.TestCase):
             self.project / ".claude/settings.local.json",
         ):
             with self.subTest(path=path.name):
+                for settings in (
+                    {"UNRELATED_TOKEN": CANARY},
+                    {"env": {"UNRELATED_TOKEN": CANARY}},
+                ):
+                    self.write(path, json.dumps(settings))
+                    self.run_probe("claude", [f"{FLAG} off"])
                 self.write(path, json.dumps({"env": {FLAG: "1", "UNRELATED_TOKEN": CANARY}}))
                 self.run_probe("claude", [f"{FLAG} on"])
                 path.unlink()
@@ -124,6 +130,18 @@ class ToolSettingsTest(unittest.TestCase):
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent on"])
         (override / "config.toml").unlink()
         self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent on"])
+
+    def test_codex_missing_plan_key(self):
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        default_home = self.home / ".codex"
+        for config_home in (default_home, self.root / "override"):
+            if config_home != default_home:
+                self.write(default_home / "config.toml", "[tools.update_plan]\nenabled = true\n")
+                self.env["CODEX_HOME"] = str(config_home)
+            for section in ("", "[tools]\n", "[tools.update_plan]\n"):
+                with self.subTest(config_home=config_home, section=section):
+                    self.write(config_home / "config.toml", f'{section}unrelated = "{CANARY}"\n')
+                    self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 on", "multi_agent off"])
 
     def test_codex_malformed_and_failed_features(self):
         config = self.home / ".codex/config.toml"
