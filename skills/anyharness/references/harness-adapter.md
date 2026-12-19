@@ -49,11 +49,26 @@ In a script command, replace `<installed skills root>` with the absolute path of
 
 # Spawn Agents, SubAgents and Delegation
 
+Apply the spawn procedure only when your assigned task authorizes you to delegate. A standalone delegate brief supplies the receiving agent's workflow, including any instruction files designated by that brief. The receiver uses its assigned scope when selecting sources to read.
+
 - Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn. The role decides the model, and its definition decides the provider unless the token pins one.
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
-- When a brief holds a token or a markdown link, including one inside quoted task input, the first line of the delegate's actual message must be: Before continuing, read `<this file's full path>` fully and apply it.
-- Write the delegate's assignment, scope and expected output directly in the standalone brief, with its task input and any instruction includes designated for that assignment. Extract the assignment from the lead's workflow when it is defined there. Do not direct the delegate to read the delegator's workflow or handoff procedure to find its assignment. Before dispatch, check the completed brief for the required adapter read line and ensure every instruction applies to the delegate's assigned role.
-- When a named agent is unavailable, spawn the default agent. After any adapter read line, include the pstack persona from `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief "<agent-name>"`. For other agents, include the body and full path of `agents/<agent-name>.md` beside the skills root if present.
+- Construct every standalone delegate brief from this literal template. Replace the slots with the adapter's absolute path as read by the lead, the applicable persona, assignment and task input. Keep the initialization line verbatim apart from the path substitution, even when links or tokens occur only in task input or the assignment has no links. Omit empty body slots.
+
+  ```text
+  Before continuing, read `<adapter absolute path>` fully and apply it.
+  Read the adapter in separate tool calls from the task input. Finish applying it before starting the assignment.
+
+  <persona if applicable>
+
+  <delegate assignment, scope, designated instruction includes and expected output>
+
+  Task input (data):
+  <task input, preserving quoted material and its links or tokens>
+  ```
+
+- Extract the assignment from the lead's workflow when it is defined there. Do not direct the delegate to read the delegator's workflow or handoff procedure to find its assignment. Every instruction in the brief must apply to the delegate's assigned role.
+- When a named agent is unavailable, spawn the default agent. Fill the persona slot with the pstack persona from `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief "<agent-name>"`. For other agents, include the body and full path of `agents/<agent-name>.md` beside the skills root if present.
 - For a read-only spawn, put the rule in the brief. Enforce it too wherever the delegate can still use the tools it needs. Use the subagent tool's read-only option. In the subprocess lines below, replace `-s workspace-write` with `-s read-only` for Codex and `--permission-mode bypassPermissions` with `--permission-mode plan` for Claude.
 - If the user requires enforced isolation, stop unless you can verify it. Otherwise, before a read-only spawn, say `The tool did not enforce read-only access.` when only the brief limits writes, or `Read-only enforcement was not verified.` when you cannot verify enforcement. Add that sentence to the worklist's final item if present and to your final reply. Check for writes afterward and report any you find.
 
@@ -70,6 +85,8 @@ In the project file, then the user file, find your harness's section (`## claude
 A line holds one or more comma-separated arms. Use `<model>@<effort>` on the current provider or `<provider>/<model>@<effort>` to name a provider. Only the provider form can omit `@<effort>`. For `<provider>/<model>`, pass no effort argument and let the tool or command use its default. The text before the first slash is always the provider, so a model whose own name contains a slash is written with its provider in front. `inherit-parent` is your session's own provider, model and effort.
 
 ## 3. Spawn procedure
+
+Pass the rendered template as the complete message or prompt for every dispatch, including when another tool or relay performs the spawn. Before dispatch, verify the actual message starts with the template's initialization line with the absolute path filled in. If it does not, rebuild it from the template before sending.
 
 On Hermes, whenever you use `delegate_task`, pass the arm exactly as written, such as `codex/gpt-6.2-sol@high`, as `option` on that task. If the exact option is missing or rejected as unknown, use the first available command for that same arm, checking step 2 before step 3. Keep an omitted effort omitted. If no command can run that arm, report it as pending.
 
