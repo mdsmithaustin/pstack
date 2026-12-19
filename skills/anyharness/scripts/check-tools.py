@@ -1,4 +1,5 @@
 import argparse
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ except ImportError:
 
 def setting_status(path, parse, keys, enabled):
     try:
-        value = parse(path.read_text(encoding="utf-8"))
+        value = parse(path.read_bytes().decode("utf-8"))
     except FileNotFoundError:
         return "off"
     except (OSError, ValueError, RecursionError, OverflowError):
@@ -28,6 +29,10 @@ def setting_status(path, parse, keys, enabled):
     return "on" if value == enabled else "off"
 
 
+def reject_json_constant(_value):
+    raise ValueError("Invalid JSON constant")
+
+
 def claude_status():
     flag = "CLAUDE_CODE_ENABLE_TODO_TOOLS"
     if os.environ.get(flag) == "1":
@@ -37,7 +42,8 @@ def claude_status():
         Path(".claude/settings.json"),
         Path(".claude/settings.local.json"),
     )
-    statuses = [setting_status(path, json.loads, ("env", flag), "1") for path in paths]
+    parse = partial(json.loads, parse_constant=reject_json_constant)
+    statuses = [setting_status(path, parse, ("env", flag), "1") for path in paths]
     if "on" in statuses:
         return "on"
     return "unknown" if "unknown" in statuses else "off"

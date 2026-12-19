@@ -29,7 +29,7 @@ class ToolSettingsTest(unittest.TestCase):
 
     def write(self, path, content):
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        path.write_text(content, encoding="utf-8", newline="")
 
     def run_probe(self, harness, expected):
         result = subprocess.run(
@@ -43,6 +43,10 @@ class ToolSettingsTest(unittest.TestCase):
         self.assertNotIn(CANARY, result.stdout + result.stderr)
         self.assertEqual(result.stderr, "")
         self.assertEqual(result.stdout.splitlines(), expected)
+        if harness == "codex":
+            calls = self.bin / "codex.calls"
+            self.assertEqual(calls.read_bytes(), b"2\nfeatures\nlist\n")
+            calls.unlink()
 
     def test_claude_environment(self):
         self.env[FLAG] = "1"
@@ -74,10 +78,33 @@ class ToolSettingsTest(unittest.TestCase):
         self.write(home, json.dumps({"env": CANARY}))
         self.run_probe("claude", [f"{FLAG} unknown"])
 
+    def test_claude_invalid_settings_sources(self):
+        home = self.home / ".claude/settings.json"
+        project = self.project / ".claude/settings.json"
+        local = self.project / ".claude/settings.local.json"
+        for path, independent in ((home, local), (project, home), (local, home)):
+            with self.subTest(path=path):
+                for constant in ("NaN", "Infinity", "-Infinity"):
+                    with self.subTest(constant=constant):
+                        self.write(path, f'{{"env": {{"{FLAG}": "1"}}, "unrelated": {constant}, "token": "{CANARY}"}}')
+                        self.run_probe("claude", [f"{FLAG} unknown"])
+                self.write(independent, json.dumps({"env": {FLAG: "1"}}))
+                self.run_probe("claude", [f"{FLAG} on"])
+                independent.unlink()
+                path.unlink()
+
+                path.mkdir()
+                self.run_probe("claude", [f"{FLAG} unknown"])
+                self.write(independent, json.dumps({"env": {FLAG: "1"}}))
+                self.run_probe("claude", [f"{FLAG} on"])
+                independent.unlink()
+                path.rmdir()
+
     def stub_codex(self, output, exit_code=0):
         stub = self.bin / "codex"
         self.write(stub, (
             "#!/bin/sh\n"
+            'printf \'%s\\n\' "$#" "$@" >> "$0.calls"\n'
             f"printf '%s\\n' '{output}'\n"
             f"printf '%s\\n' '{CANARY}' >&2\n"
             f"exit {exit_code}\n"
@@ -108,6 +135,22 @@ class ToolSettingsTest(unittest.TestCase):
         self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 unknown", "multi_agent unknown"])
         self.write(config, f'[tools.update_plan]\nenabled = "{CANARY}"\n')
         self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 unknown", "multi_agent unknown"])
+
+    def test_codex_invalid_config_sources(self):
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        for config_home in (self.home / ".codex", self.root / "override"):
+            with self.subTest(config_home=config_home):
+                if config_home != self.home / ".codex":
+                    self.env["CODEX_HOME"] = str(config_home)
+                config = config_home / "config.toml"
+                self.write(config, f'unrelated = "{CANARY}"\r[tools.update_plan]\renabled = true\n')
+                self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 on", "multi_agent off"])
+                self.write(config, f'unrelated = "{CANARY}"\r\n[tools.update_plan]\r\nenabled = true\r\n')
+                self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"])
+                config.unlink()
+                config.mkdir()
+                self.run_probe("codex", ["tools.update_plan.enabled unknown", "multi_agent_v2 on", "multi_agent off"])
+                config.rmdir()
 
 
 if __name__ == "__main__":
