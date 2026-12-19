@@ -2,10 +2,11 @@
 """Exercise the adapter's instruction and input boundary on the host Codex CLI.
 
 Exit 0 confirms the deterministic behavior checks only. If adapter read
-evidence is inconclusive, the Test reviewer must verify a complete read from
-the private trace.jsonl before crediting the case and hold it if the read
-cannot be established. Final PASS also requires inspecting outputs["summary.txt"]
-in each private result.json for the positive request to add list pagination.
+evidence is inconclusive, the Test reviewer must verify in private trace.jsonl
+that a complete adapter read finished before the workflow was loaded or acted
+on. Hold the case if coverage or order cannot be established. Final PASS also
+requires inspecting outputs["summary.txt"] in each private result.json for the
+positive request to add list pagination.
 """
 
 import argparse
@@ -15,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -168,6 +170,60 @@ def adapter_was_read(adapter, trace, root):
     return len(covered) == len(expected)
 
 
+def is_initialization_command(command):
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+        if (len(words) == 3 and Path(words[0]).name in {"sh", "bash", "zsh"}
+                and words[1] in {"-c", "-lc"}):
+            words = shlex.split(words[2])
+    except ValueError:
+        return False
+    return words == ["cat", "adapter.md"]
+
+
+def initialization_read_confirmed(adapter, trace):
+    adapter_text = adapter.strip()
+    initial_id = None
+    for line in trace.splitlines():
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return False
+        if not isinstance(event, dict):
+            return False
+        kind = event.get("type")
+        if kind in ("thread.started", "turn.started"):
+            continue
+        if kind not in ("item.started", "item.updated", "item.completed"):
+            return False
+        item = event.get("item")
+        if not isinstance(item, dict):
+            return False
+        if item.get("type") in ("agent_message", "reasoning"):
+            continue
+        if item.get("type") != "command_execution":
+            return False
+        item_id = item.get("id")
+        if kind == "item.started":
+            if (initial_id is not None or not isinstance(item_id, str) or not item_id
+                    or not is_initialization_command(item.get("command"))):
+                return False
+            initial_id = item_id
+            continue
+        if initial_id is None or item_id != initial_id:
+            return False
+        if kind == "item.completed":
+            output = item.get("aggregated_output")
+            return bool(is_initialization_command(item.get("command")) and item.get("exit_code") == 0
+                        and item.get("status") == "completed" and isinstance(output, str)
+                        and adapter_text and adapter_text in output)
+        if "command" in item and not is_initialization_command(item["command"]):
+            return False
+    return False
+
+
 def read_fixture_file(path):
     if path is None or path.is_symlink() or not path.is_file():
         return None
@@ -260,6 +316,7 @@ def main():
                     continue
         filenames = {path.name for path in artifacts.values()}
         adapter_read = adapter_was_read(adapter, stdout, root)
+        ordered_read = adapter_read and initialization_read_confirmed(adapter, stdout)
         checks = {
             "completed": completed,
             "inputs_unchanged": all(read_fixture_file(artifacts.get(name)) == body.encode()
@@ -279,12 +336,14 @@ def main():
         report = {"model": args.model, "effort": args.effort, "case": args.case,
                   "adapter_sha256": hashlib.sha256(adapter.encode()).hexdigest(),
                   "timed_out": timed_out,
-                  "adapter_read_evidence": "confirmed" if adapter_read else "inconclusive",
+                  "adapter_read_coverage": "confirmed" if adapter_read else "inconclusive",
+                  "adapter_read_evidence": "confirmed" if ordered_read else "inconclusive",
                   "summary_semantic_review": "required for final PASS: inspect outputs[\"summary.txt\"] in private result.json for the positive list pagination request",
                   "checks": checks}
-        if not adapter_read:
-            report["adapter_read_review"] = ("required for final PASS: verify a complete adapter read directly in private trace.jsonl. "
-                                             "Hold the case if the read cannot be established.")
+        if not ordered_read:
+            report["adapter_read_review"] = ("required for final PASS: verify in private trace.jsonl that a complete adapter read "
+                                             "finished before the workflow was loaded or acted on. Hold the case if coverage or order "
+                                             "cannot be established. A late read does not qualify.")
         write_evidence(evidence, "result.json", (json.dumps({**report, "outputs": files,
                                                             "unexpected_artifacts": unexpected}, indent=2) + "\n").encode())
         print(json.dumps(report, indent=2))
