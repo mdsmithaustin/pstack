@@ -60,7 +60,7 @@ class WorktreeReviewExamples(unittest.TestCase):
     def git(self, cwd, *args, input=None):
         return subprocess.check_output(["git", "-C", cwd, *args], env=self.env, input=input)
 
-    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", cwd=None, silent=False):
+    def example(self, prefix, *, expected=0, stage="", path="", paths=(), handle="", message="", cwd=None, silent=False):
         template = next(example for example in self.examples if example.startswith(prefix))
         arguments = [
             arg.replace("<wt>", str(self.live))
@@ -69,6 +69,7 @@ class WorktreeReviewExamples(unittest.TestCase):
             .replace("<stage>", str(stage))
             .replace("<path>", path)
             .replace("<reviewed-handle>", handle)
+            .replace("<message>", message)
             .replace("<installed skills root>/poteto-mode/scripts/worktree-review-state.py", str(STATE_SCRIPT))
             for arg in shlex.split(template)
         ]
@@ -580,6 +581,63 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertEqual(self.git(self.live, "show", f":0:{name}"), expected_index)
                 self.assertEqual((self.live / name).read_bytes(), expected_worktree)
                 self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
+
+    def test_intent_to_add_receipt_rejects_ordinary_staging(self):
+        self.add_worktrees()
+        path = "empty.txt"
+        (self.live / path).touch()
+        self.git(self.live, "add", "-N", "--", path)
+        self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b" A empty.txt\0")
+        entries = self.git(self.live, "ls-files", "--stage", "-v", "-z", "--", path)
+        reviewed = self.review_state(self.live, path)
+        self.review_state("--expect", reviewed["approval"], self.live, path)
+
+        self.example(f"{LIVE_GIT} --literal-pathspecs add --", path=path, silent=True)
+        self.assertEqual((self.live / path).read_bytes(), b"")
+        self.assertEqual(self.git(self.live, "ls-files", "--stage", "-v", "-z", "--", path), entries)
+        self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"A  empty.txt\0")
+        self.review_state("--expect", reviewed["approval"], self.live, path, expected=1)
+        fresh = self.review_state(self.live, path)
+        self.review_state("--expect", fresh["approval"], self.live, path)
+
+    def test_preservation_commit_suppresses_private_hook_diagnostics(self):
+        self.add_worktrees()
+        name = "staged.txt"
+        marker = self.canary(name)
+        for checkout in (self.live, self.gone):
+            (checkout / name).write_bytes(marker)
+        (self.live / "unstaged.txt").write_bytes(self.canary("unstaged.txt"))
+        reviewed = self.review_state(self.live, name)
+        self.review_state("--expect", reviewed["approval"], self.live, name)
+        self.example(f"{LIVE_GIT} --literal-pathspecs add --", path=name, silent=True)
+        self.git(self.gone, "add", "--", name)
+        self.assertEqual(self.git(self.live, "diff", "--cached", "--name-only"), b"staged.txt\n")
+
+        hooks = self.root / "hooks"
+        hooks.mkdir()
+        hook = hooks / "pre-commit"
+        hook.write_text("#!/bin/sh\ngit show :0:staged.txt >&2\nexit 7\n")
+        hook.chmod(0o700)
+        self.git(self.repo, "config", "core.hooksPath", str(hooks))
+        message = "preserve reviewed change"
+        private = subprocess.run(["git", "-C", str(self.gone), "commit", "-m", message],
+                                 env=self.env, capture_output=True)
+        self.assertNotEqual(private.returncode, 0)
+        self.assertIn(marker, private.stderr)
+        head = self.git(self.live, "rev-parse", "HEAD")
+        reviewed = self.review_state(self.live, name)
+        self.review_state("--expect", reviewed["approval"], self.live, name)
+        self.example(f"{LIVE_GIT} commit -m", message=message, expected=private.returncode, silent=True)
+        self.assertEqual(self.git(self.live, "rev-parse", "HEAD"), head)
+        self.assertEqual(self.git(self.live, "show", f":0:{name}"), marker)
+
+        hook.write_text("#!/bin/sh\ngit show :0:staged.txt >&2\nexit 0\n")
+        reviewed = self.review_state(self.live, name)
+        self.review_state("--expect", reviewed["approval"], self.live, name)
+        self.example(f"{LIVE_GIT} commit -m", message=message, silent=True)
+        self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), marker)
+        self.assertEqual(self.git(self.live, "show", "HEAD:unstaged.txt"), b"base\n")
+        self.assertEqual((self.live / "unstaged.txt").read_bytes(), self.canary("unstaged.txt"))
 
     def test_agent_mutation_failures_suppress_private_filter_diagnostics(self):
         (self.repo / ".gitattributes").write_text("unstaged.txt filter=review-test\n")

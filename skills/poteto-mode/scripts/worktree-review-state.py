@@ -131,6 +131,8 @@ def review_state(directory, path, retained_admin):
             "index": entries,
             "flags": exact_records(git("ls-files", "-v", "-z", "--", path), b" ", path),
             "worktree": entry_state(directory, path),
+            "status": git("status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+                          "--ignore-submodules=none", "--", path).hex(),
         }
 
     current_head = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
