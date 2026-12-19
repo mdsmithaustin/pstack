@@ -2,8 +2,11 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import secrets
 import stat
 import subprocess
+import tempfile
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -105,12 +108,67 @@ def review_state(directory, path, retained_admin):
     snapshot["path"] = path
     snapshot["directory"] = str(directory)
     snapshot["retained_admin"] = str(retained_admin) if retained_admin is not None else None
-    snapshot["fingerprint"] = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-    return snapshot
+    common = Path(os.fsdecode(git("rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix(b"\n"))).resolve(strict=True)
+    snapshot["common_directory"] = str(common)
+    roots = [common, index.parent.resolve(strict=True)]
+    if retained_admin is None:
+        roots.append(directory.resolve(strict=True))
+    roots.extend(Path(os.fsdecode(record.removeprefix(b"worktree "))).resolve()
+                 for record in git("worktree", "list", "--porcelain", "-z").split(b"\0")
+                 if record.startswith(b"worktree "))
+    return snapshot, roots
+
+
+def validate_receipt(info):
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+        raise ValueError("unsafe receipt")
+
+
+def review_receipt(state, roots, expected):
+    temporary = Path(tempfile.gettempdir()).resolve(strict=True)
+    if any(temporary.is_relative_to(root) for root in roots):
+        raise ValueError("receipt must be outside the repository")
+    digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).digest()
+    handle = secrets.token_hex(16) if expected is None else expected
+    if not re.fullmatch(r"[0-9a-f]{32}", handle):
+        raise ValueError("invalid receipt handle")
+    name = f"pstack-worktree-review-{handle}"
+
+    with ExitStack() as stack:
+        directory = os.open(temporary, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, directory)
+        info = os.fstat(directory)
+        if info.st_uid not in (0, os.getuid()) or (info.st_mode & 0o022 and not info.st_mode & stat.S_ISVTX):
+            raise ValueError("unsafe temporary directory")
+        if expected is None:
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            with os.fdopen(fd, "wb") as stream:
+                validate_receipt(os.fstat(stream.fileno()))
+                stream.write(digest)
+            return handle, True
+
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as stream:
+            validate_receipt(os.fstat(stream.fileno()))
+            stored = stream.read(len(digest) + 1)
+        if len(stored) != len(digest):
+            raise ValueError("invalid receipt")
+        return handle, secrets.compare_digest(stored, digest)
+
+
+def review_metadata(state):
+    if state["retained_admin"] is not None:
+        return {}
+    return {
+        "index": [{"mode": mode, "stage": int(stage)} for mode, _, stage in (entry.split() for entry in state["index"])],
+        "flags": state["flags"],
+        "worktree": {key: value for key, value in state["worktree"].items() if key in ("git_mode", "permissions")},
+    }
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Report metadata and fingerprint for private worktree review")
+    parser = argparse.ArgumentParser(description="Report metadata and compare private worktree review state")
     parser.add_argument("directory", type=Path)
     parser.add_argument("path", nargs="?")
     parser.add_argument("--retained-admin", type=Path)
@@ -119,12 +177,16 @@ def main():
     if (args.path is None) == (args.retained_admin is None):
         parser.error("supply either a tracked path or --retained-admin")
     try:
-        state = review_state(args.directory, args.path, args.retained_admin)
-    except (OSError, ValueError, subprocess.CalledProcessError):
+        state, roots = review_state(args.directory, args.path, args.retained_admin)
+        handle, matches = review_receipt(state, roots, args.expect)
+        result = {"status": "match"} if args.expect is not None else {
+            "status": "recorded", "approval": handle, **review_metadata(state),
+        }
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
         parser.exit(2, "Cannot establish review state; hold the worktree.\n")
-    if args.expect is not None and state["fingerprint"] != args.expect:
+    if not matches:
         parser.exit(1, "Review state changed; hold for renewed review.\n")
-    print(json.dumps(state, sort_keys=True))
+    print(json.dumps(result, sort_keys=True))
 
 
 if __name__ == "__main__":
