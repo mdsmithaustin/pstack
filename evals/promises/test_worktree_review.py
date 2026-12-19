@@ -147,10 +147,9 @@ class WorktreeReviewExamples(unittest.TestCase):
             (self.live / name).write_bytes(self.canary(name) + b"\n")
         self.git(self.live, "add", "staged.txt")
         status = self.example(f"{LIVE_GIT} status --porcelain -z")
-        flags = self.example(f"{LIVE_GIT} ls-files -v -z")
+        flags = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
         self.assertEqual(set(status.split(b"\0")) - {b""}, {b" M unstaged.txt", b"M  staged.txt"})
-        self.assertIn(b"S skip.txt\0", flags)
-        self.assertIn(b"h assume.txt\0", flags)
+        self.assertEqual(json.loads(flags), [{"path": "assume.txt", "flag": "h"}, {"path": "skip.txt", "flag": "S"}])
         self.assert_metadata(status + flags)
         reviewed = {name: self.review_state(self.live, name)["approval"] for name in self.paths[:-1]}
 
@@ -163,7 +162,7 @@ class WorktreeReviewExamples(unittest.TestCase):
                 index, diff = self.flagged_diff(name)
                 self.assertEqual(index, b"base\n")
                 self.assertIn(self.canary(name), diff)
-        self.assertEqual(self.example(f"{LIVE_GIT} ls-files -v -z"), flags)
+        self.assertEqual(self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>"), flags)
         for name, handle in reviewed.items():
             self.review_state("--expect", handle, self.live, name)
 
@@ -313,6 +312,31 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertIn(b"-Subproject commit " + before, patch)
                 self.assertIn(b"+Subproject commit " + after, patch)
 
+    def test_flag_inventory_reports_only_present_flagged_paths(self):
+        unusual = "flagged\tline\n.txt"
+        (self.repo / unusual).write_bytes(b"base\n")
+        self.git(self.repo, "add", "--", unusual)
+        self.git(self.repo, "commit", "-qm", "track unusual path")
+        self.add_worktrees()
+        self.git(self.live, "update-index", "--skip-worktree", "skip.txt", "assume.txt", "retained.txt")
+        self.git(self.live, "update-index", "--assume-unchanged", "assume.txt", unusual)
+        (self.live / "retained.txt").unlink()
+        (self.live / "skip.txt").unlink()
+        (self.live / "skip.txt").symlink_to("missing-target")
+        self.assertFalse((self.live / "skip.txt").exists())
+        self.assertTrue((self.live / "skip.txt").is_symlink())
+        index = Path(os.fsdecode(self.git(self.live, "rev-parse", "--path-format=absolute", "--git-path", "index").removesuffix(b"\n")))
+        before = index.read_bytes()
+        inventory = f"{REVIEW_EXAMPLE} --flagged -- <wt>"
+        flags = self.example(inventory)
+        self.assertEqual(json.loads(flags), [{"path": "assume.txt", "flag": "s"},
+                                            {"path": unusual, "flag": "h"},
+                                            {"path": "skip.txt", "flag": "S"}])
+        self.assert_metadata(flags)
+        self.assertEqual(index.read_bytes(), before)
+        index.write_bytes(b"invalid index")
+        self.assertEqual(self.example(inventory, expected=2), b"")
+
     def test_flagged_mode_and_symlink_replacement_are_visible(self):
         self.git(self.repo, "config", "core.fileMode", "true")
         link = self.repo / "skip.txt"
@@ -344,9 +368,8 @@ class WorktreeReviewExamples(unittest.TestCase):
         self.assertEqual(self.example(f"{LIVE_GIT} cat-file blob :0:<path>", path="skip.txt"), link_target.encode())
         for name, original in (("assume.txt", original_mode), ("skip.txt", original_link)):
             self.review_state("--expect", original["approval"], self.live, name, expected=1)
-        flags = self.example(f"{LIVE_GIT} ls-files -v -z")
-        self.assertIn(b"S skip.txt\0", flags)
-        self.assertIn(b"h assume.txt\0", flags)
+        flags = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
+        self.assertEqual(json.loads(flags), [{"path": "assume.txt", "flag": "h"}, {"path": "skip.txt", "flag": "S"}])
 
     def test_flagged_binary_inequality_has_private_versions_for_review(self):
         paths = ("skip.txt", "assume.txt")
@@ -374,9 +397,8 @@ class WorktreeReviewExamples(unittest.TestCase):
                 self.assertEqual((self.live / name).read_bytes(), after)
                 self.review_state("--expect", reviewed["approval"], self.live, name)
         self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
-        flags = self.example(f"{LIVE_GIT} ls-files -v -z")
-        self.assertIn(b"S skip.txt\0", flags)
-        self.assertIn(b"h assume.txt\0", flags)
+        flags = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
+        self.assertEqual(json.loads(flags), [{"path": "assume.txt", "flag": "h"}, {"path": "skip.txt", "flag": "S"}])
 
     def test_private_state_output_uses_opaque_handles_for_low_entropy_values(self):
         link = self.repo / "assume.txt"
@@ -599,6 +621,38 @@ class WorktreeReviewExamples(unittest.TestCase):
         fresh = self.review_state(self.live, path)
         self.review_state("--expect", fresh["approval"], self.live, path)
 
+    def test_operator_preservation_saves_staged_version_before_replacing_it(self):
+        self.add_worktrees()
+        name = "staged.txt"
+        staged = self.canary(name + ":index")
+        working = self.canary(name + ":working")
+        (self.live / name).write_bytes(staged)
+        self.git(self.live, "add", "--", name)
+        (self.live / name).write_bytes(working)
+        self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"MM staged.txt\0")
+        self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), b"base\n")
+        reviewed = self.review_state(self.live, name)
+        self.review_state("--expect", reviewed["approval"], self.live, name)
+
+        saved = self.root / "preserved-versions"
+        saved.mkdir(mode=0o700)
+        saved_index = saved / "index-version"
+        saved_working = saved / "working-version"
+        saved_index.write_bytes(self.example(f"{LIVE_GIT} cat-file blob :0:<path>", path=name))
+        saved_working.write_bytes((self.live / name).read_bytes())
+        self.assertEqual(saved_index.read_bytes(), staged)
+        self.assertEqual(saved_working.read_bytes(), working)
+
+        self.git(self.live, "add", "--", name)
+        self.assertEqual(self.git(self.live, "show", f":0:{name}"), working)
+        self.assertEqual(saved_index.read_bytes(), staged)
+        self.git(self.live, "commit", "-qm", "preserve working version")
+        self.assertEqual(self.git(self.live, "show", f"HEAD:{name}"), working)
+        self.git(self.repo, "worktree", "remove", str(self.live))
+        self.assertEqual(saved_index.read_bytes(), staged)
+        self.assertEqual(saved_working.read_bytes(), working)
+        self.assertEqual(self.git(self.repo, "show", f"live:{name}"), working)
+
     def test_operator_preservation_requires_confirmation_after_hooks(self):
         self.add_worktrees()
         name = "staged.txt"
@@ -748,9 +802,11 @@ class WorktreeReviewExamples(unittest.TestCase):
                 row = self.audit_row(audit_env)
                 self.assertEqual((row[3], row[7]), (b"wip:1", b"hold-wip"))
                 self.assertEqual(index.read_bytes(), original_index)
-                flags = self.example(f"{LIVE_GIT} ls-files -v -z")
-                self.assertIn(b"S outside/skip.txt\0", flags)
-                self.assertIn(b"S outside/absent.txt\0", flags)
+                flags = self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>")
+                self.assertEqual(json.loads(flags), [{"path": "outside/skip.txt", "flag": "S"}])
+                raw_flags = self.git(self.live, "--no-optional-locks", "-c", "core.sparseCheckout=false", "ls-files", "-v", "-z")
+                self.assertIn(b"S outside/skip.txt\0", raw_flags)
+                self.assertIn(b"S outside/absent.txt\0", raw_flags)
                 self.assertEqual(self.example(f"{LIVE_GIT} status --porcelain -z"), b"")
                 state = self.review_state(self.live, "outside/skip.txt")
                 self.assertEqual(state["flags"], ["S"])
@@ -765,7 +821,7 @@ class WorktreeReviewExamples(unittest.TestCase):
                 repeated = self.audit_row(audit_env)
                 self.assertEqual((repeated[3], repeated[7]), (b"wip:1", b"hold-wip"))
                 self.assertEqual(index.read_bytes(), original_index)
-                self.assertEqual(self.example(f"{LIVE_GIT} ls-files -v -z"), flags)
+                self.assertEqual(self.example(f"{REVIEW_EXAMPLE} --flagged -- <wt>"), flags)
                 self.assertEqual(present.read_bytes(), edited)
                 self.assertFalse(absent.exists())
                 if sparse_option is not None:
@@ -778,7 +834,7 @@ class WorktreeReviewExamples(unittest.TestCase):
                     self.assertEqual(set(retained), {"status", "approval"})
                     retained_flags = self.git(self.root, f"--git-dir={self.admin}", f"--work-tree={self.root}",
                                               "--no-optional-locks", "-c", "core.sparseCheckout=false", "ls-files", "-v", "-z")
-                    self.assertEqual(retained_flags, flags)
+                    self.assertEqual(retained_flags, raw_flags)
                     self.review_state("--expect", retained["approval"], "--retained-admin", self.admin, self.root)
                     self.assertEqual(self.example(f"{RETAINED_GIT} diff --cached --quiet"), b"")
                     self.assertEqual(index.read_bytes(), original_index)

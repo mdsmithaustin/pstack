@@ -111,6 +111,29 @@ def stage_inventory(directory, retained_admin):
     return entries
 
 
+def flagged_inventory(directory):
+    git = git_reader(directory, None)
+    index, before = index_info(git)
+    payload = git("ls-files", "-v", "-z")
+    if payload and not payload.endswith(b"\0"):
+        raise ValueError("incomplete flag metadata")
+    entries = []
+    for record in payload.split(b"\0")[:-1]:
+        raw_flag, raw_path = record.split(b" ", 1)
+        flag = raw_flag.decode("ascii")
+        if flag != "S" and not flag.islower():
+            continue
+        path = os.fsdecode(raw_path)
+        try:
+            (directory / path).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        entries.append({"path": path, "flag": flag})
+    if stat_identity(index.lstat()) != stat_identity(before):
+        raise ValueError("index changed")
+    return entries
+
+
 def review_state(directory, path, retained_admin):
     git = git_reader(directory, retained_admin)
     head = git("rev-parse", "--verify", "HEAD^{commit}").strip().decode("ascii")
@@ -236,6 +259,7 @@ def main():
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--expect")
     action.add_argument("--inventory", action="store_true")
+    action.add_argument("--flagged", action="store_true")
     action.add_argument("--retire")
     args = parser.parse_args()
     if args.retire is not None:
@@ -243,6 +267,9 @@ def main():
             parser.error("retire accepts only an approval handle")
     elif args.directory is None:
         parser.error("supply a directory")
+    elif args.flagged:
+        if args.path is not None or args.retained_admin is not None:
+            parser.error("flagged inventory accepts only a checkout directory")
     elif args.inventory:
         if args.path is not None:
             parser.error("inventory accepts a directory, with optional retained admin")
@@ -254,6 +281,8 @@ def main():
             result = {"status": "retired"}
         elif args.inventory:
             result = stage_inventory(args.directory, args.retained_admin)
+        elif args.flagged:
+            result = flagged_inventory(args.directory)
         else:
             state, roots = review_state(args.directory, args.path, args.retained_admin)
             handle, matches = review_receipt(state, roots, args.expect)
