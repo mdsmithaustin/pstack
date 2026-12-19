@@ -190,7 +190,7 @@ def npm_launcher_lookup(launcher):
     ):
         sibling = launcher.parent / "node.exe"
         if sibling.is_file():
-            return sibling, ("node",), None
+            return sibling, (), None
         if sys.platform == "win32":
             pathext = os.environ.get("PATHEXT") or ".EXE;.COM;.BAT;.CMD"
             if b"%pathext:;.js;=;%" in prefix.lower():

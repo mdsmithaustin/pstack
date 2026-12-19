@@ -661,6 +661,9 @@ class ToolSettingsTest(unittest.TestCase):
                 uppercase.symlink_to(candidate.name)
         simulator = self.bin / "codex-simulation"
         self.write(simulator, '#!/bin/sh\nset -f\nIFS=";"\n'
+                   f'if [ -f {shlex.quote(str(self.bin / "node.exe"))} ]; then\n'
+                   f'  exec {shlex.quote(str(self.bin / "node.exe"))} {shlex.quote(str(script))} "$@"\n'
+                   'fi\n'
                    'extensions="${PATHEXT:-.exe;.com;.bat;.cmd}"\n'
                    'case "$extensions" in *";.js;"*) skip_js=1;; esac\n'
                    'for directory in $PATH; do\n'
@@ -725,6 +728,33 @@ class ToolSettingsTest(unittest.TestCase):
                 for action, args in APPROVED_COMMANDS:
                     self.run_probe(action, ["success"], windows=True, launcher=explicit, codex_args=args, simulate_cmd=simulator)
                 self.assertFalse(marker.exists())
+
+        bundled_node = self.bin / "node.exe"
+        bundled_log = self.root / "bundled-node.calls"
+        self.write(bundled_node, f'#!/bin/sh\nprintf "bundled\\n" >> {shlex.quote(str(bundled_log))}\n'
+                   f'exec {shlex.quote(sys.executable)} -I "$@"\n')
+        bundled_node.chmod(0o700)
+        for explicit in (None, launcher):
+            with self.subTest(bundled_node=True, explicit=explicit):
+                launcher_bins = (self.bin,) if explicit is None else ()
+                self.env["PATH"] = ";".join(map(str, (self.project, *launcher_bins, unsafe_cmd_bin, trusted_cmd_bin)))
+                self.expected_launcher_path = ";".join(map(str, (*launcher_bins, unsafe_cmd_bin, trusted_cmd_bin)))
+                self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 off", "multi_agent on"],
+                               windows=True, launcher=explicit, simulate_cmd=simulator)
+                for action, args in APPROVED_COMMANDS:
+                    self.run_probe(action, ["success"], windows=True, launcher=explicit, codex_args=args, simulate_cmd=simulator)
+                self.assertEqual(bundled_log.read_text().splitlines(), ["bundled"] * 3)
+                bundled_log.unlink()
+                self.assertFalse(marker.exists())
+
+        bundled_node.unlink()
+        bundled_node.symlink_to(decoy)
+        self.env["PATH"] = ";".join(map(str, (self.bin, unsafe_cmd_bin, trusted_cmd_bin)))
+        self.run_probe("codex", ["tools.update_plan.enabled off", "multi_agent_v2 unknown", "multi_agent unknown"],
+                       windows=True, codex_args=None, simulate_cmd=simulator)
+        for action, _ in APPROVED_COMMANDS:
+            self.run_probe(action, ["failure"], windows=True, codex_args=None, returncode=1, simulate_cmd=simulator)
+        self.assertFalse(marker.exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX npm interpreter lookup requires POSIX")
     def test_codex_posix_node_precedence(self):
