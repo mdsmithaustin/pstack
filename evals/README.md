@@ -45,6 +45,7 @@ Raw execution evidence stays outside Git.
 | `runtime-probes/`, `spec-probes/`, `unslop/` | Small development corpora. Findings, scope restraint, and preservation matter more than requested vocabulary or loading alone. |
 | `canon/` | Native application capture and supported outcome-grader controls. Historical screens and process census are in the [archive index](archive/README.md). |
 | `harness-routing/` | Targeted read/routing instrumentation with separate unresolved validity axes. |
+| `anyharness/` | Host Codex CLI regression check of the adapter's instruction and task-input boundary using synthetic fixtures. See the [check's private evidence review requirements](anyharness/check_include_boundary.py) for the final verdict. |
 | `skill-recovery/` | Offline evaluator for recovery reads in saved native Codex JSONL. A result covers only its reviewed manifest and recording, not model obedience. |
 | `port-value/` and pipeline-exit | Completed comparisons and reproducibility records. Exposed ceiling cases can protect regressions, but repeated results are not fresh efficacy evidence. |
 
