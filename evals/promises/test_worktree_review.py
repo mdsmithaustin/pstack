@@ -688,6 +688,68 @@ module.main()
                 self.assertEqual(existing.read_bytes(), before)
         self.review_state("--expect", existing_handle, self.live, "staged.txt")
 
+    def test_undelivered_handle_retires_only_matching_new_receipt(self):
+        self.add_worktrees()
+        existing_handle = self.review_state(self.live, "staged.txt")["approval"]
+        existing = self.root / f"pstack-worktree-review-{existing_handle}"
+        before = existing.read_bytes()
+        new_handle = "1" * 32 if existing_handle != "1" * 32 else "2" * 32
+        receipt = self.root / f"pstack-worktree-review-{new_handle}"
+        shutil.rmtree(self.gone)
+        program = '''import importlib.util, sys, tempfile
+from pathlib import Path
+
+script, handle, replace = sys.argv[1:4]
+sys.argv = [script, *sys.argv[4:]]
+spec = importlib.util.spec_from_file_location("review_state", script)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.secrets.token_hex = lambda size: handle
+receipt = Path(tempfile.gettempdir()) / module.receipt_name(handle)
+output = sys.stdout
+
+class ReceiptDelivery:
+    def __init__(self):
+        self.checked = False
+
+    def write(self, value):
+        return output.write(value)
+
+    def flush(self):
+        if not self.checked:
+            self.checked = True
+            payload = receipt.read_bytes()
+            header, digest = payload.split(b"\\0", 1)
+            assert header.startswith(b"pstack-worktree-review-v1:") and len(digest) == 32
+            if replace == "changed":
+                receipt.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
+            sys.stderr.write("Synthetic receipt recorded before response flush.\\n")
+        output.flush()
+
+sys.stdout = ReceiptDelivery()
+module.main()
+'''
+        for args, change in (((self.live, "staged.txt"), "unchanged"),
+                             (("--retained-admin", self.admin, self.root), "unchanged"),
+                             ((self.live, "staged.txt"), "changed")):
+            with self.subTest(args=args, change=change):
+                with subprocess.Popen([sys.executable, "-c", program, STATE_SCRIPT, new_handle, change, *args],
+                                      cwd=self.root, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                    process.stdout.close()
+                    diagnostics = process.stderr.read()
+                    self.assertNotEqual(process.wait(), 0)
+                self.assertIn(b"Synthetic receipt recorded before response flush.\n", diagnostics)
+                self.assertIn(b"Cannot establish review state; hold the worktree.\n", diagnostics)
+                self.assert_metadata(diagnostics)
+                if change == "changed":
+                    self.assertTrue(receipt.is_file())
+                    self.review_state("--expect", new_handle, self.live, "staged.txt", expected=1)
+                    receipt.unlink()
+                self.assertFalse(os.path.lexists(receipt))
+                self.assertEqual(list(self.root.glob("pstack-worktree-review-*")), [existing])
+                self.assertEqual(existing.read_bytes(), before)
+        self.review_state("--expect", existing_handle, self.live, "staged.txt")
+
     def test_review_receipts_reject_unsafe_paths_and_permissions(self):
         self.add_worktrees()
         handle = self.review_state(self.live, "staged.txt")["approval"]

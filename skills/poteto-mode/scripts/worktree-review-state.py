@@ -275,6 +275,7 @@ def read_receipt(directory, header, name):
     return stored[len(header):], info
 
 
+@contextmanager
 def review_receipt(state, roots, expected):
     digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).digest()
     handle = secrets.token_hex(16) if expected is None else expected
@@ -301,19 +302,30 @@ def review_receipt(state, roots, expected):
                             and current.st_uid == os.getuid()):
                         os.unlink(name, dir_fd=directory)
                 raise
-            return handle, True
+            try:
+                yield handle, True
+            except BaseException:
+                stored, before = read_receipt(directory, header, name)
+                if os.path.samestat(created, before) and secrets.compare_digest(stored, digest):
+                    unlink_verified_receipt(directory, name, before)
+                raise
+            return
 
         stored, _ = read_receipt(directory, header, name)
-        return handle, secrets.compare_digest(stored, digest)
+        yield handle, secrets.compare_digest(stored, digest)
+
+
+def unlink_verified_receipt(directory, name, before):
+    if stat_identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != stat_identity(before):
+        raise ValueError("receipt changed")
+    os.unlink(name, dir_fd=directory)
 
 
 def retire_receipt(handle):
     name = receipt_name(handle)
     with receipt_directory(()) as (directory, header):
         _, before = read_receipt(directory, header, name)
-        if stat_identity(os.stat(name, dir_fd=directory, follow_symlinks=False)) != stat_identity(before):
-            raise ValueError("receipt changed")
-        os.unlink(name, dir_fd=directory)
+        unlink_verified_receipt(directory, name, before)
 
 
 def review_metadata(state):
@@ -361,12 +373,13 @@ def main():
         else:
             state, roots = review_state(args.directory, args.path, args.retained_admin)
             metadata = review_metadata(state) if args.expect is None else {}
-            handle, matches = review_receipt(state, roots, args.expect)
-            if not matches:
-                parser.exit(1, "Review state changed; hold for renewed review.\n")
-            result = {"status": "match"} if args.expect is not None else {
-                "status": "recorded", "approval": handle, **metadata,
-            }
+            with review_receipt(state, roots, args.expect) as (handle, matches):
+                if not matches:
+                    parser.exit(1, "Review state changed; hold for renewed review.\n")
+                if args.expect is None:
+                    print(json.dumps({"status": "recorded", "approval": handle, **metadata}, sort_keys=True), flush=True)
+                    return
+                result = {"status": "match"}
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):
         parser.exit(2, "Cannot retire review receipt.\n" if args.retire is not None else "Cannot establish review state; hold the worktree.\n")
     print(json.dumps(result, sort_keys=True))
