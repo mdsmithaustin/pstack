@@ -59,6 +59,8 @@ def home_settings_path(relative):
         profile = os.environ.get("USERPROFILE")
         if profile:
             return Path(profile) / relative
+    elif os.environ.get("HOME") == "":
+        return None
     try:
         return Path.home() / relative
     except (RuntimeError, KeyError):

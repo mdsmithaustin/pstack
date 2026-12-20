@@ -44,19 +44,20 @@ class ToolSettingsTest(unittest.TestCase):
     def run_probe(
         self, action, expected, *, windows=False, codex_args=("features", "list"),
         returncode=0, home_error=None, cwd=None, launcher=None, launcher_dir=None, default_path=None,
-        junction_error=None, simulate_cmd=None, system_identity=None, timeout=None,
+        junction_error=None, simulate_cmd=None, system_identity=None, timeout=None, resolved_home=None,
     ):
         probe_args = [action]
         if launcher is not None:
             probe_args.extend(("--codex-launcher", str(launcher)))
         command = [sys.executable, "-I", str(PROBE), *probe_args]
         simulate_windows = windows and os.name != "nt"
-        if simulate_windows or home_error is not None or default_path is not None or junction_error is not None or simulate_cmd is not None or system_identity is not None:
+        if simulate_windows or home_error is not None or resolved_home is not None or default_path is not None or junction_error is not None or simulate_cmd is not None or system_identity is not None:
             command = [sys.executable, "-I", "-c", (
                 "import json, os, runpy, shutil, subprocess, sys\n"
                 "from contextlib import ExitStack\n"
+                "from pathlib import Path\n"
                 "from unittest.mock import patch\n"
-                "probe, windows, home_error, canary, default_path, junction_error, simulate_cmd, system_identity, *probe_args = sys.argv[1:]\n"
+                "probe, windows, home_error, resolved_home, canary, default_path, junction_error, simulate_cmd, system_identity, *probe_args = sys.argv[1:]\n"
                 "sys.argv = [probe, *probe_args]\n"
                 "main = runpy.run_path(probe)['main']\n"
                 "with ExitStack() as patches:\n"
@@ -67,6 +68,8 @@ class ToolSettingsTest(unittest.TestCase):
                 "    if home_error:\n"
                 "        error = {'RuntimeError': RuntimeError, 'KeyError': KeyError}[home_error](canary)\n"
                 "        patches.enter_context(patch('pathlib.Path.home', side_effect=error))\n"
+                "    if resolved_home:\n"
+                "        patches.enter_context(patch('pathlib.Path.home', return_value=Path(resolved_home)))\n"
                 "    if default_path:\n"
                 "        patches.enter_context(patch('os.defpath', default_path))\n"
                 "    if junction_error:\n"
@@ -87,7 +90,8 @@ class ToolSettingsTest(unittest.TestCase):
                 "    if system_identity:\n"
                 "        patches.enter_context(patch('os.uname', return_value=json.loads(system_identity), create=True))\n"
                 "    sys.exit(main())\n"
-            ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "", CANARY,
+            ), str(PROBE), "1" if simulate_windows else "", home_error.__name__ if home_error else "",
+                str(resolved_home) if resolved_home is not None else "", CANARY,
                 str(default_path) if default_path is not None else "", str(junction_error) if junction_error is not None else "",
                 str(simulate_cmd) if simulate_cmd is not None else "", json.dumps(system_identity) if system_identity is not None else "", *probe_args]
         cwd = self.project if cwd is None else cwd
@@ -214,6 +218,39 @@ class ToolSettingsTest(unittest.TestCase):
                 self.env["CODEX_HOME"] = str(override)
                 self.run_probe("codex", ["tools.update_plan.enabled on", "multi_agent_v2 on", "multi_agent off"], home_error=error)
                 del self.env["CODEX_HOME"]
+
+    @unittest.skipIf(os.name == "nt", "Empty HOME resolution requires POSIX")
+    def test_empty_posix_home(self):
+        self.env["HOME"] = ""
+        self.stub_codex(f"multi_agent_v2 stable true\nmulti_agent stable false\n{CANARY}")
+        features = ["multi_agent_v2 on", "multi_agent off"]
+        self.run_probe("claude", [f"{FLAG} unknown"], resolved_home=self.home)
+        self.run_probe("codex", ["tools.update_plan.enabled unknown", *features], resolved_home=self.home)
+
+        claude_enabled = json.dumps({"env": {FLAG: "1"}, "unrelated": CANARY})
+        self.write(self.home / ".claude/settings.json", claude_enabled)
+        self.write(self.home / ".codex/config.toml", f'unrelated = "{CANARY}"\n[tools.update_plan]\nenabled = true\n')
+
+        self.run_probe("claude", [f"{FLAG} unknown"], resolved_home=self.home)
+        for name in ("settings.json", "settings.local.json"):
+            config = self.project / ".claude" / name
+            self.write(config, claude_enabled)
+            self.run_probe("claude", [f"{FLAG} on"], resolved_home=self.home)
+            config.unlink()
+        self.env[FLAG] = "1"
+        self.run_probe("claude", [f"{FLAG} on"], resolved_home=self.home)
+        del self.env[FLAG]
+
+        self.run_probe("codex", ["tools.update_plan.enabled unknown", *features], resolved_home=self.home)
+        override = self.root / "override"
+        self.write(override / "config.toml", f'unrelated = "{CANARY}"\n[tools.update_plan]\nenabled = false\n')
+        self.env["CODEX_HOME"] = str(override)
+        self.run_probe("codex", ["tools.update_plan.enabled off", *features], resolved_home=self.home)
+        del self.env["CODEX_HOME"]
+
+        del self.env["HOME"]
+        self.run_probe("claude", [f"{FLAG} on"], resolved_home=self.home)
+        self.run_probe("codex", ["tools.update_plan.enabled on", *features], resolved_home=self.home)
 
     def test_claude_malformed_and_off_settings(self):
         home = self.home / ".claude/settings.json"
