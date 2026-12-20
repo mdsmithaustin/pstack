@@ -1,8 +1,10 @@
 # Rebuild PStack Gatekeeper from local inputs
 
 Use this pilot recipe from the PStack checkout on Linux amd64 or macOS arm64.
-Put Python 3.12 or later, Git, curl and Go 1.25.0 on your path.
-Use a new directory for each output. Its parent must exist.
+Put Python 3.12 or later, Git and exactly Go 1.25.0 on `PATH`.
+Online collection also needs curl.
+Use a new directory for each output. Its parent must exist. Keep the build
+output outside the input directory.
 
 ## Collect while online
 
@@ -39,8 +41,10 @@ registration alone. It does not qualify a release.
 
 ## Test with retained archives
 
-Set `PSTACK_GATE_MEDIA` to a directory containing `no-mistakes.tar.gz` and
-`modules.tar.gz`. The module archive must have the proxy entries at its root.
+Export `PSTACK_GATE_MEDIA` with the path to a directory containing
+`no-mistakes.tar.gz` and `modules.tar.gz`. To create these from a collection,
+copy `inputs/no-mistakes.tar.gz` and archive the contents of `inputs/proxy`
+at the root of `modules.tar.gz`.
 The tests unpack a copy and use `collect --archive FILE --proxy DIRECTORY`
 to replace both online sources. Supply both options together or omit both.
 
