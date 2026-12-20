@@ -321,6 +321,7 @@ def inventory(root):
     workshop_files = file_hashes(root, tracked, recipe_files + copied_files + required_files + (
         WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
+              "tools/test_rebase_integrations.py", "tools/test_integration_ci.py",
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
@@ -328,7 +329,7 @@ def inventory(root):
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
     common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
-        REBUILD, REFERENCE,
+        REBUILD, REFERENCE, "tools/test_rebuild_workshop.py",
         "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
         common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
@@ -359,6 +360,7 @@ def inventory(root):
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
+                   "tools/test_gate_readiness.py", "tools/test_gate_review.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
                "tools": {"skills": installer, "node": node}},

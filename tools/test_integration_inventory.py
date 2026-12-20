@@ -729,6 +729,27 @@ class InventoryTest(unittest.TestCase):
         files[path] = original[GATE]["evidence"]["files"][path]
         self.assertEqual(components, original)
 
+    def test_verification_sources_only_change_expected_evidence(self):
+        original = self.baseline["components"]
+        for path, owners in (
+                ("tools/test_rebase_integrations.py", (GATE, WORKSHOP)),
+                ("tools/test_integration_ci.py", (GATE, WORKSHOP)),
+                ("tools/test_gate_readiness.py", (GATE,)),
+                ("tools/test_gate_review.py", (GATE,)),
+                ("tools/test_rebuild_workshop.py", (WORKSHOP,))):
+            with self.subTest(path=path):
+                source = self.root / path
+                contents = source.read_bytes()
+                source.write_bytes(contents + b"\n")
+                components = self.read()
+                source.write_bytes(contents)
+                for owner in owners:
+                    files = components[owner]["evidence"]["files"]
+                    self.assertEqual(files[path], hashlib.sha256(contents + b"\n").hexdigest())
+                    self.assertNotEqual(files[path], original[owner]["evidence"]["files"][path])
+                    files[path] = original[owner]["evidence"]["files"][path]
+                self.assertEqual(components, original)
+
     def test_patch_changes_gate_recipe(self):
         with (self.root / PATCH).open("a") as output:
             output.write("\n")
