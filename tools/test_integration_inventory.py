@@ -159,13 +159,49 @@ class InventoryTest(unittest.TestCase):
                     shutil.copyfile(self.template / file, self.root / file)
 
     def test_missing_transitive_packages(self):
-        for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+        for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core"),
+                           (WORKSHOP_LOCK, "@esbuild/linux-x64"), (WORKSHOP_LOCK, "@esbuild/darwin-arm64"),
+                           (WORKSHOP_LOCK, "axi-sdk-js/node_modules/@toon-format/toon"),
+                           (WORKSHOP_LOCK, "markdown-it/node_modules/entities")):
             with self.subTest(name=name):
                 data = json.loads((self.template / path).read_text())
                 del data["packages"]["node_modules/" + name]
                 (self.root / path).write_text(json.dumps(data))
-                self.assert_rejected(f"Unresolved {name}".encode())
+                dependency = name.rpartition("node_modules/")[2]
+                self.assert_rejected(f"Unresolved {dependency}".encode())
                 shutil.copyfile(self.template / path, self.root / path)
+
+    def test_esbuild_requires_matching_native_pins(self):
+        for binary in ("@esbuild/linux-x64", "@esbuild/darwin-arm64"):
+            with self.subTest(binary=binary):
+                data = json.loads((self.template / WORKSHOP_LOCK).read_text())
+                packages = data["packages"]
+                packages["node_modules/" + binary]["version"] = "0.28.3"
+                (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+                self.assert_rejected(f"Unresolved {binary}".encode())
+                packages["node_modules/esbuild"]["optionalDependencies"][binary] = "0.28.3"
+                (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+                self.assert_rejected(b"Expected exact esbuild pin")
+
+    def test_incompatible_ranges_and_override(self):
+        for name, version in (("cross-spawn", "7.0.6"), ("@openuidev/observability", "0.1.0"),
+                              ("axi-sdk-js", "0.2.0"), ("iconv-lite", "0.8.0"),
+                              ("markdown-it", "16.0.0")):
+            with self.subTest(name=name):
+                data = json.loads((self.template / WORKSHOP_LOCK).read_text())
+                data["packages"]["node_modules/" + name]["version"] = version
+                (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+                self.assert_rejected(f"Unresolved {name}".encode())
+
+    def test_required_peer_and_unsupported_alternative(self):
+        data = json.loads((self.template / WORKSHOP_LOCK).read_text())
+        peers = data["packages"]["node_modules/lucide-react"]["peerDependencies"]
+        peers["react"] = "^17.0.0 || ^18.0.0"
+        (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+        self.assert_rejected(b"Unresolved react")
+        peers["react"] = "^19.0.0 || latest"
+        (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+        self.assert_rejected(b"Unsupported npm range")
 
     def test_duplicate_toolchain_keys(self):
         path = self.root / TOOLCHAIN

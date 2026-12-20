@@ -20,6 +20,9 @@ WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
+ESBUILD_BINARIES = ("@esbuild/linux-x64", "@esbuild/darwin-arm64")
+NUMBER = r"(?:0|[1-9][0-9]*)"
+VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 WORKSHOP_DEPENDENCIES = {
     "@openuidev/react-lang", "@toon-format/toon", "esbuild", "jsep", "lavish-axi", "mermaid",
     "prosemirror-commands", "prosemirror-history", "prosemirror-inputrules", "prosemirror-keymap",
@@ -106,6 +109,38 @@ def unique_object(pairs):
     return result
 
 
+def satisfies(version, spec):
+    if not re.fullmatch(VERSION, version):
+        return False
+    actual = tuple(map(int, version.split(".")))
+    matches = False
+    for alternative in spec.split("||"):
+        term = alternative.strip()
+        if term == "*":
+            valid = True
+        elif re.fullmatch(NUMBER, term):
+            valid = actual[0] == int(term)
+        elif re.fullmatch(VERSION, term):
+            valid = version == term
+        elif re.fullmatch(rf"[~^]{VERSION}", term):
+            lower = tuple(map(int, term[1:].split(".")))
+            width = 2
+            if term[0] == "^":
+                width = next((i for i, part in enumerate(lower, 1) if part), 3)
+            valid = actual >= lower and actual[:width] == lower[:width]
+        elif bounds := re.fullmatch(rf">=\s*({VERSION})(?:\s+<\s*({VERSION}))?", term):
+            lower, upper = bounds.groups()
+            valid = actual >= tuple(map(int, lower.split(".")))
+            if upper:
+                valid = valid and actual < tuple(map(int, upper.split(".")))
+        elif bounds := re.fullmatch(rf">=\s*({NUMBER})\s+<=\s*({NUMBER})", term):
+            valid = int(bounds[1]) <= actual[0] <= int(bounds[2])
+        else:
+            raise ValueError(f"Unsupported npm range: {spec}")
+        matches |= valid
+    return matches
+
+
 def npm_lock(root, path, group_name, required):
     lock = json.loads((root / path).read_text(), object_pairs_hook=unique_object)
     manifest = json.loads((root / Path(path).with_name("package.json")).read_text(), object_pairs_hook=unique_object)
@@ -128,23 +163,29 @@ def npm_lock(root, path, group_name, required):
             continue
         parent = name.rpartition("node_modules/")[0]
         overrides = manifest.get("overrides", {}).get(name.removeprefix("node_modules/"), {})
-        for group in ("dependencies", "peerDependencies"):
-            for dependency, spec in package.get(group, {}).items():
-                if group == "peerDependencies" and package.get("peerDependenciesMeta", {}).get(
-                        dependency, {}).get("optional"):
+        dependencies = dict(package.get("dependencies", {}))
+        if name == "node_modules/esbuild":
+            for binary in ESBUILD_BINARIES:
+                pin = package.get("optionalDependencies", {}).get(binary)
+                if pin != package["version"] or overrides.get(binary, pin) != pin:
+                    raise ValueError(f"Expected exact esbuild pin for {binary} in {path}")
+                dependencies[binary] = pin
+        for peers, declarations in ((False, dependencies), (True, package.get("peerDependencies", {}))):
+            for dependency, spec in declarations.items():
+                if peers and package.get("peerDependenciesMeta", {}).get(dependency, {}).get("optional"):
                     continue
-                prefix = parent if group == "peerDependencies" else name + "/"
+                prefix = parent if peers else name + "/"
                 while prefix and prefix + "node_modules/" + dependency not in packages:
                     prefix = prefix.rpartition("node_modules/")[0]
                 pinned = packages.get(prefix + "node_modules/" + dependency)
                 spec = overrides.get(dependency, spec)
-                if pinned is None or (re.fullmatch(r"\d+\.\d+\.\d+", spec) and pinned.get("version") != spec):
+                if pinned is None or not satisfies(pinned.get("version", ""), spec):
                     raise ValueError(f"Unresolved {dependency} for {name} in {path}")
         version = package.get("version", "")
         resolved = package.get("resolved", "")
         integrity = package.get("integrity", "")
         url = urlsplit(resolved)
-        if (not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version)
+        if (not re.fullmatch(VERSION, version)
                 or url.scheme != "https" or url.netloc != "registry.npmjs.org"
                 or not url.path.endswith(".tgz") or url.query or url.fragment):
             raise ValueError(f"Expected exact registry tarball: {path} {name}")
