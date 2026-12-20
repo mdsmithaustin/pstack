@@ -17,6 +17,8 @@ GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 REBUILD = "tools/rebuild_workshop.py"
+REFERENCE = "tools/rebuild_workshop_inputs.json"
+SHA256_PATTERN = r"[0-9a-f]{64}"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
@@ -116,7 +118,7 @@ def literal_pins(root, path, patterns):
 
 
 def gate_source(root):
-    pins = literal_pins(root, WRAPPER, {"REV": r"[0-9a-f]{40}", "SHA256": r"[0-9a-f]{64}"})
+    pins = literal_pins(root, WRAPPER, {"REV": r"[0-9a-f]{40}", "SHA256": SHA256_PATTERN})
     return {"revision": pins["REV"], "sha256": pins["SHA256"],
             "url": f"https://codeload.github.com/{PRODUCTS[GATE]['upstream']}/tar.gz/{pins['REV']}"}
 
@@ -299,13 +301,22 @@ def inventory(root):
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
     common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
-        REBUILD, "tools/rebuild_workshop_inputs.json",
+        REBUILD, REFERENCE,
         "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
         common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
     test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
+    reference = json.loads((root / REFERENCE).read_text(), object_pairs_hook=unique_object)
+    required = {"tests/package.json", "tests/package-lock.json", "workshop/package.json",
+                "workshop/package-lock.json", "workshop/build.mjs"}
+    if not isinstance(reference, dict) or not required.issubset(reference):
+        raise ValueError(f"Missing required reference inputs in {REFERENCE}")
+    for path, digest in reference.items():
+        if not isinstance(digest, str) or not re.fullmatch(SHA256_PATTERN, digest):
+            raise ValueError(f"Invalid reference SHA-256 for {path}")
     rebuild = literal_pins(root, REBUILD, {
-        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": r"[0-9a-f]{64}",
+        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": SHA256_PATTERN,
+        "NODE_VERSION": "v" + VERSION, "RELEASE_SHA256": SHA256_PATTERN, "REBUILT_SHA256": SHA256_PATTERN,
         "LAVISH_VERSION": VERSION, "PNPM_VERSION": VERSION, "PNPM_INTEGRITY": r"sha512-.+",
     })
     check_integrity(rebuild["PNPM_INTEGRITY"], REBUILD)
@@ -321,6 +332,8 @@ def inventory(root):
                              "lavish_source": {"revision": rebuild["REVISION"], "sha256": rebuild["SOURCE_SHA256"],
                                                "version": rebuild["LAVISH_VERSION"]},
                              "pnpm": {"version": rebuild["PNPM_VERSION"], "integrity": rebuild["PNPM_INTEGRITY"]},
+                             "rebuild": {"node": rebuild["NODE_VERSION"], "release_sha256": rebuild["RELEASE_SHA256"],
+                                         "rebuilt_sha256": rebuild["REBUILT_SHA256"]},
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }

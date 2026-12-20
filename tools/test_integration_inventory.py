@@ -111,6 +111,8 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr.decode())
         self.assertEqual(first.stdout, second.stdout)
         self.assertEqual(json.loads(first.stdout), self.baseline)
+        canonical = json.dumps(self.baseline, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        self.assertEqual(first.stdout, canonical.encode("utf-8") + b"\n")
         components = self.read()
         for key, component in components.items():
             inputs = component["inputs"]
@@ -238,6 +240,35 @@ class InventoryTest(unittest.TestCase):
             "revision": pins["REVISION"], "sha256": pins["SOURCE_SHA256"], "version": pins["LAVISH_VERSION"]})
         self.assertEqual(evidence["tools"]["pnpm"], {
             "version": pins["PNPM_VERSION"], "integrity": pins["PNPM_INTEGRITY"]})
+        self.assertEqual(evidence["tools"]["rebuild"], {
+            "node": pins["NODE_VERSION"], "release_sha256": pins["RELEASE_SHA256"],
+            "rebuilt_sha256": pins["REBUILT_SHA256"]})
+
+    def test_rebuild_requires_node_and_archive_pins(self):
+        probe = "tools/rebuild_workshop.py"
+        pins = runpy.run_path(str(self.root / probe))
+        for name in ("NODE_VERSION", "RELEASE_SHA256", "REBUILT_SHA256"):
+            for replacement in ("", f'{name} = "latest"'):
+                with self.subTest(name=name, replacement=replacement):
+                    shutil.copyfile(self.template / probe, self.root / probe)
+                    self.mutate(probe, f'{name} = "{pins[name]}"', replacement)
+                    self.assert_rejected(f"Invalid pin in {probe}: {name}".encode())
+
+    def test_reference_requires_project_inputs_and_valid_digests(self):
+        path = self.root / "tools/rebuild_workshop_inputs.json"
+        pins = json.loads(path.read_text())
+        for name in ("tests/package.json", "tests/package-lock.json", "workshop/package.json",
+                     "workshop/package-lock.json", "workshop/build.mjs"):
+            with self.subTest(missing=name):
+                incomplete = pins.copy()
+                del incomplete[name]
+                path.write_text(json.dumps(incomplete))
+                self.assert_rejected(b"Missing required reference inputs")
+        for name, value in (("workshop/app.jsx", "z" * 64), ("tests/package.json", None),
+                            ("workshop/build.mjs", "a" * 63)):
+            with self.subTest(malformed=name):
+                path.write_text(json.dumps({**pins, name: value}))
+                self.assert_rejected(f"Invalid reference SHA-256 for {name}".encode())
 
     def test_missing_transitive_packages(self):
         for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core"),
