@@ -57,6 +57,8 @@ test("Workshop chrome retries a failed diagram read and ignores late revisions",
 
 for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"]]) {
   test(`Workshop chrome retries diagrams without changing the ${outcome} write receipt`, async () => {
+    const snapshot = Promise.withResolvers();
+    const diagram = Promise.withResolvers();
     let writes = 0;
     let reads = 0;
     const chrome = await createChromeHarness({
@@ -65,9 +67,9 @@ for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"
           writes++;
           return { ok: outcome === "accepted", json: async () => ({ error }) };
         }
-        if (url.endsWith("/snapshot.json")) return { ok: true, json: async () => ({ sequence: 1 }) };
+        if (url.endsWith("/snapshot.json")) return snapshot.promise;
         if (writes && url.endsWith("/mermaid-sources")) {
-          if (++reads === 1) return { ok: false };
+          if (++reads === 1) return diagram.promise;
           return { ok: true, json: async () => ({ sources: [{ index: 0, source: "A-->C", hash: "new" }] }) };
         }
         return whiteboardFetch(url);
@@ -77,7 +79,16 @@ for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"
     const receipts = () => chrome.postedToFrame.filter((m) => m.type === "workshop-saved").map((m) => [m.id, m.error]);
     chrome.sendFrameMessage({ type: "workshop-write", id: "save-1", request: { action: "save" } });
     await flushPromises();
+    assert.deepEqual(receipts(), error ? [["save-1", error]] : []);
+    snapshot.resolve({ ok: true, json: async () => ({ sequence: 1, key: "current" }) });
+    await flushPromises();
+    const messages = chrome.postedToFrame
+      .filter((m) => m.type === "workshop-update" || m.type === "workshop-saved")
+      .map((m) => m.type === "workshop-update" ? m.snapshot.key : m.id);
+    assert.deepEqual(messages, error ? ["save-1", "current"] : ["current", "save-1"]);
     assert.deepEqual(receipts(), [["save-1", error]]);
+    diagram.resolve({ ok: false });
+    await flushPromises();
     chrome.runTimers(800);
     await flushPromises();
     assert.equal(writes, 1);

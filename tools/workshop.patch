@@ -550,7 +550,7 @@
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4124,57 @@
+@@ -4344,2 +4124,64 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
@@ -603,12 +603,19 @@
 +      body: JSON.stringify(msg.request),
 +    })
 +      .then(async (response) => {
-+        reply(response.ok ? "" : (await response.json()).error || "Save refused.");
-+        refreshWorkshopWithRetry();
++        if (!response.ok) {
++          reply((await response.json()).error || "Save refused.");
++          reloadWorkshop();
++          return;
++        }
++        refreshWithRetry(refreshWorkshop).then(
++          () => reply(""),
++          () => reply("Saved. Reload to see the current revision before editing again."),
++        );
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4225,8 @@
+@@ -4390,4 +4232,8 @@
    }
 +  if (msg.type === "alignment-focus") {
 +    focusBrief = String(msg.focus || "");
@@ -618,7 +625,7 @@
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4507,2 @@
+@@ -4668,16 +4514,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -635,12 +642,12 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4545,2 @@
+@@ -4720,4 +4552,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4626,34 @@
+@@ -4803,7 +4633,43 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -656,7 +663,10 @@
 +    workshopSeq = sequence;
 +    postToFrame({ type: "workshop-update", snapshot });
 +  }
-+  if (snapshot.streaming || sequence !== workshopSeq || sequence <= whiteboardSeq) return;
++  if (!snapshot.streaming) refreshWithRetry(() => refreshDiagrams(sequence)).catch(showRefreshFailure);
++}
++async function refreshDiagrams(sequence) {
++  if (sequence !== workshopSeq || sequence <= whiteboardSeq) return;
 +  const sources = await fetchMermaidSources();
 +  if (sequence !== workshopSeq || sequence <= whiteboardSeq) return;
 +  for (const [index, record] of whiteboards) {
@@ -670,15 +680,21 @@
 +  }
 +  whiteboardSeq = sequence;
 +}
-+function refreshWorkshopWithRetry() {
-+  refreshWorkshop().catch(() => {
-+    setTimeout(
-+      () => refreshWorkshop().catch(() => setChromeOutdated(true, "Refresh to load the workshop update.")),
-+      800,
-+    );
-+  });
++async function refreshWithRetry(refresh) {
++  try {
++    await refresh();
++  } catch {
++    await new Promise((resolve) => setTimeout(resolve, 800));
++    await refresh();
++  }
 +}
-+events.set("reload", refreshWorkshopWithRetry);
++function showRefreshFailure() {
++  setChromeOutdated(true, "Refresh to load the workshop update.");
++}
++function reloadWorkshop() {
++  refreshWithRetry(refreshWorkshop).catch(showRefreshFailure);
++}
++events.set("reload", reloadWorkshop);
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));
 --- a/src/server.js
 +++ b/src/server.js
