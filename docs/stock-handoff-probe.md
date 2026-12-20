@@ -16,17 +16,21 @@ python3 -IB tools/check_stock_handoff.py --archive /path/to/pinned-source.tar.gz
 ```
 
 The container runs with networking disabled and with a read-only mount containing
-only the probe and its build outputs. It creates private homes and local Git
+the probe, wrapper and build outputs. It creates private homes and local Git
 remotes. It does not use the installed stock executable, its daemon, or live
-model credentials. A local agent executable fails if invoked. Receipt-only runs
-skip all validation and publication steps in the fixtures.
+model credentials. A local agent executable fails if invoked. For each completed
+fixture push, the probe matches the newest run to the submitted repository,
+branch and head and checks that every pipeline step was recorded as skipped.
+The stock `rerun` check verifies admission and retention of the previous run.
 
-The probe deliberately changes one disposable checkout's remote to test whether
-stock authority survives a remote change. It exercises linked worktrees, two
-stock repositories on one daemon, and a repository that starts with the managed
-gate. It checks whether the original stock registration can create runs and
-accept pushes through its old gate path, and whether stock can reclaim its
-registration with history intact.
+The probe exercises linked worktrees and repositories starting with either
+gate. It verifies that managed activation recognizes and refuses an upstream
+registration without changing its fetch or push URL. It then deliberately removes
+the stock remote in both handoff fixtures and checks whether the old stock
+gate can still accept pushes and create runs. It checks that stock can reclaim
+its registration with history intact and that a second stock repository remains
+active on the same daemon. It also checks that the retained managed binary and
+hook refuse requests after stock takes over.
 
 On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
 refuses to initialize over another home's remote. However, its `rerun` and old

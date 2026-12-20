@@ -107,7 +107,7 @@ By default, roles inherit your session’s model. You can [choose a different mo
 
 Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [private no-mistakes build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
 
-Before an attended run, `/poteto-mode` can offer a [switch from the upstream gate to a managed gate](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A switch applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
+Before an attended run, `/poteto-mode` can offer [upstream handoff planning](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
 
 ## usage
 
