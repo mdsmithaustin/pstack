@@ -1,4 +1,5 @@
 """Verify the inventory CLI against an isolated copy of tracked inputs."""
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -576,11 +577,21 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(b"Conflicting lock entries")
                 shutil.copyfile(self.template / path, self.root / path)
 
-        workshop = json.loads((self.template / WORKSHOP_LOCK).read_text())
-        tests = json.loads((self.template / TEST_LOCK).read_text())
-        workshop["packages"]["node_modules/playwright-core"] = tests["packages"]["node_modules/playwright-core"]
-        (self.root / WORKSHOP_LOCK).write_text(json.dumps(workshop))
-        self.read()
+        alternate = "sha512-" + base64.b64encode(hashlib.sha512(b"other archive").digest()).decode("ascii")
+        for path, source, name, duplicate in (
+                (WORKSHOP_LOCK, TEST_LOCK, "playwright-core", "playwright-core"),
+                (WORKSHOP_LOCK, WORKSHOP_LOCK, "react", "lavish-axi/node_modules/react"),
+                (TEST_LOCK, TEST_LOCK, "playwright-core", "playwright/node_modules/playwright-core")):
+            with self.subTest(path=path, duplicate=duplicate):
+                lock = json.loads((self.template / path).read_text())
+                entry = json.loads((self.template / source).read_text())["packages"]["node_modules/" + name]
+                lock["packages"]["node_modules/" + duplicate] = entry
+                (self.root / path).write_text(json.dumps(lock))
+                self.read()
+                entry["integrity"] = alternate
+                (self.root / path).write_text(json.dumps(lock))
+                self.assert_rejected(b"Conflicting lock entries")
+                shutil.copyfile(self.template / path, self.root / path)
 
     def test_optional_peers_are_checked_when_installed(self):
         data = json.loads((self.template / WORKSHOP_LOCK).read_text())
