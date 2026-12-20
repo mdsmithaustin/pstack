@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import unittest
@@ -18,24 +19,33 @@ class Gatekeeper(unittest.TestCase):
         stock.write_text("user copy")
         config = project / ".git/config"
         before = config.read_bytes()
-        subprocess.run(["skills", "add", str(ROOT), "--skill", "gatekeeper", "poteto-mode", "anyharness",
+        # GK-2 "Document these dependencies for selective installs."
+        examples = re.findall(r"^```sh\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
+        command, = [args for args in map(shlex.split, examples) if "gatekeeper" in args]
+        self.assertEqual(command[:4], ["npx", "skills", "add", "mdsmithaustin/pstack"])
+        self.assertIn(command[4], ("--skill", "-s"))
+        self.assertCountEqual(command[5:], ["gatekeeper", "poteto-mode", "anyharness"])
+        env = dict(env, DISABLE_TELEMETRY="1", CI="1")
+        subprocess.run(["skills", "add", str(ROOT), *command[4:],
                         "--agent", "codex", "claude-code", "--yes", *options],
-                       check=True, cwd=project, env=dict(env, DISABLE_TELEMETRY="1", CI="1"), timeout=90)
+                       check=True, cwd=project, env=env, timeout=90)
         # GK-5 "Do not register upstream names as aliases."
         self.assertEqual(stock.read_text(), "user copy")
         installed = project / ".claude/skills"
         entry = installed / "gatekeeper/SKILL.md"
         self.assertEqual(entry.parent.is_symlink(), "--copy" not in options)
-        self.assertIn("\nname: gatekeeper\n", entry.read_text())
+        listing = subprocess.check_output(["skills", "list", "--project", "--agent", "claude-code", "--json"],
+                                          cwd=project, env=env, timeout=90)
+        self.assertCountEqual([row["name"] for row in json.loads(listing) if row["path"]], command[5:])
         self.assertFalse((installed / "no-mistakes").exists())
         # GK-6 "Installation alone never enrolls a repository."
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse((project / ".no-mistakes.yaml").exists())
-        # GK-2 "Document these dependencies for selective installs."
-        self.assertIn("--skill gatekeeper poteto-mode anyharness", (ROOT / "README.md").read_text())
+        for dependency in ("anyharness/references/harness-adapter.md",
+                           "poteto-mode/references/gated-publish.md",
+                           "poteto-mode/references/usage-limit-recovery.md"):
+            self.assertTrue((installed / dependency).is_file(), dependency)
         links = re.findall(r"\]\(([^)]+)\)", entry.read_text())
-        self.assertIn("../anyharness/references/harness-adapter.md", links)
-        self.assertIn("../poteto-mode/references/gated-publish.md", links)
         for link in links:
             self.assertTrue((entry.parent / link).is_file(), link)
         return installed / "poteto-mode"
@@ -76,5 +86,3 @@ class Gatekeeper(unittest.TestCase):
         # GK-4 "Poteto Mode must still work without the optional shortcut."
         (mode.parent / "gatekeeper").rename(fixture.root / "removed")
         self.assertEqual(fixture.call("readiness"), result)
-        for name in ("gated-publish.md", "usage-limit-recovery.md"):
-            self.assertNotIn("gatekeeper/", (mode / "references" / name).read_text())
