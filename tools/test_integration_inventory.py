@@ -270,6 +270,33 @@ class InventoryTest(unittest.TestCase):
                 path.write_text(json.dumps({**pins, name: value}))
                 self.assert_rejected(f"Invalid reference SHA-256 for {name}".encode())
 
+    def test_required_workshop_files_in_recipe_and_reference(self):
+        reference = self.root / "tools/rebuild_workshop_inputs.json"
+        pins = json.loads(reference.read_text())
+        for name in ("app.jsx", "Interview.jsx", "host.mjs", "session.mjs", "style.css",
+                     "example.json", "bridge.mjs", "NOTICE.txt"):
+            path = Path(WORKSHOP_LOCK).with_name(name)
+            with self.subTest(untracked=name):
+                subprocess.run(["git", "rm", "--cached", "-q", path], cwd=self.root, check=True)
+                result = cli(self.root, "--write")
+                subprocess.run(["git", "add", path], cwd=self.root, check=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(str(path).encode(), result.stderr)
+            with self.subTest(missing_reference=name):
+                incomplete = pins.copy()
+                del incomplete[f"workshop/{name}"]
+                reference.write_text(json.dumps(incomplete))
+                result = cli(self.root, "--check")
+                reference.write_text(json.dumps(pins))
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"Missing required reference inputs", result.stderr)
+
+    def test_additional_tracked_workshop_file_changes_recipe(self):
+        path = Path(WORKSHOP_LOCK).with_name("additional.jsx")
+        (self.root / path).write_text("export default 1\n")
+        subprocess.run(["git", "add", path], cwd=self.root, check=True)
+        self.assert_recipe_changes(WORKSHOP)
+
     def test_missing_transitive_packages(self):
         for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core"),
                            (WORKSHOP_LOCK, "@esbuild/linux-x64"), (WORKSHOP_LOCK, "@esbuild/darwin-arm64"),
@@ -452,6 +479,15 @@ class InventoryTest(unittest.TestCase):
                 token = json.dumps(key) + ":"
                 path.write_text(original.replace(token, token + ' null, ' + token, 1))
                 self.assert_rejected(b"Duplicate key")
+
+    def test_platform_cannot_declare_node_abi(self):
+        for name in ("linux-amd64", "darwin-arm64"):
+            for abi in ("146", "147"):
+                with self.subTest(target=name, abi=abi):
+                    data = json.loads((self.template / TOOLCHAIN).read_text())
+                    data["targets"][name]["node_abi"] = abi
+                    (self.root / TOOLCHAIN).write_text(json.dumps(data))
+                    self.assert_rejected(b"Unsupported or ambiguous target")
 
     def test_floating_baselines(self):
         for name, baseline in (("linux-amd64", None), ("linux-amd64", "ubuntu-latest"),

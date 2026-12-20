@@ -21,6 +21,20 @@ REFERENCE = "tools/rebuild_workshop_inputs.json"
 SHA256_PATTERN = r"[0-9a-f]{64}"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
+REQUIRED_WORKSHOP_FILES = {
+    "app.jsx", "Architecture.jsx", "Brief.jsx", "Canvas.jsx", "Comparison.jsx", "Delivery.jsx",
+    "Exchange.jsx", "Experiment.jsx", "Flow.jsx", "FocusedGrill.jsx", "FrameChange.jsx", "FrameReview.jsx",
+    "Ideas.jsx", "Interview.jsx", "Labs.jsx", "LiveMap.jsx", "NativeExchange.jsx", "Poll.jsx",
+    "ReturnReview.jsx", "StartingPoint.jsx", "Writer.jsx", "bridge.mjs", "brief.mjs", "build.mjs",
+    "compare.mjs", "delivery.mjs", "experiment.mjs", "fields.mjs", "figma-canvas.mjs", "figma-client.mjs",
+    "figma-content.mjs", "figma.mjs", "focused.mjs", "grilling.mjs", "host.mjs", "ideas.mjs",
+    "illustrations.mjs", "investigation.mjs", "model.mjs", "modules.mjs", "native-figma.mjs",
+    "palette.mjs", "patches.mjs", "player.mjs", "policy.mjs", "polls.mjs", "rebase.mjs", "reconcile.mjs",
+    "recovery.mjs", "responder.mjs", "scenario.mjs", "sections.mjs", "sequence.mjs", "session.mjs",
+    "simulation.mjs", "snapshots.mjs", "subjects.mjs", "walkthrough.mjs", "brief.css", "canvas.css",
+    "comparison.css", "ideas.css", "style.css", "walkthrough.css", "example.json", "package.json",
+    "package-lock.json", "NOTICE.txt",
+}
 TEST_LOCK = "tests/workshop/package-lock.json"
 ESBUILD_BINARIES = ("@esbuild/linux-x64", "@esbuild/darwin-arm64")
 NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -289,10 +303,9 @@ def inventory(root):
     copied_files = tuple(path for path in tracked if Path(path).parent.as_posix() == WORKSHOP_DIR
                          and Path(path).suffix in (".jsx", ".css", ".mjs", ".json", ".txt")
                          and Path(path).name not in GENERATED)
-    workshop_files = file_hashes(root, tracked, recipe_files + copied_files + (
-        WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md",
-        WORKSHOP_LOCK, WORKSHOP_DIR + "/package.json", WORKSHOP_DIR + "/build.mjs",
-        WORKSHOP_DIR + "/bridge.mjs", WORKSHOP_DIR + "/NOTICE.txt"))
+    required_files = tuple(f"{WORKSHOP_DIR}/{name}" for name in REQUIRED_WORKSHOP_FILES)
+    workshop_files = file_hashes(root, tracked, recipe_files + copied_files + required_files + (
+        WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
@@ -307,8 +320,8 @@ def inventory(root):
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
     test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
     reference = json.loads((root / REFERENCE).read_text(), object_pairs_hook=unique_object)
-    required = {"tests/package.json", "tests/package-lock.json", "workshop/package.json",
-                "workshop/package-lock.json", "workshop/build.mjs"}
+    required = {"tests/package.json", "tests/package-lock.json"}
+    required.update(f"workshop/{name}" for name in REQUIRED_WORKSHOP_FILES)
     if not isinstance(reference, dict) or not required.issubset(reference):
         raise ValueError(f"Missing required reference inputs in {REFERENCE}")
     for path, digest in reference.items():
@@ -342,6 +355,14 @@ def inventory(root):
         WORKSHOP: (workshop_tarballs["node_modules/lavish-axi"], workshop_files,
                    {"node": node}, manifest["engines"]),
     }
+    if not isinstance(lock["targets"], dict) or lock["targets"].keys() != baselines.keys():
+        raise ValueError("Missing or unsupported planned target")
+    for target, platform in lock["targets"].items():
+        if (not isinstance(platform, dict) or platform.keys() != {"os", "arch", "baseline"}
+                or target != f"{platform['os']}-{platform['arch']}"):
+            raise ValueError(f"Unsupported or ambiguous target: {target}")
+        if platform["baseline"] != baselines[target]:
+            raise ValueError(f"Unreviewed OS baseline for {target}")
     components = {}
     for component, (source, files, toolchain, runtime) in descriptions.items():
         inputs = {"schema_version": SCHEMA_VERSION, "component": component, "source": source,
@@ -349,10 +370,6 @@ def inventory(root):
         recipe = sha256(canonical(inputs))
         targets = {}
         for target, platform in lock["targets"].items():
-            if target != f"{platform['os']}-{platform['arch']}" or target not in baselines:
-                raise ValueError(f"Unsupported or ambiguous target: {target}")
-            if platform["baseline"] != baselines[target]:
-                raise ValueError(f"Unreviewed OS baseline for {target}")
             target_inputs = dict(platform)
             if component == WORKSHOP:
                 abi = lock["node_abi"].get(node, "")
@@ -369,8 +386,6 @@ def inventory(root):
                 digest = sha256(canonical(identity))
                 target_record["identities"][mode] = {"input_sha256": digest, "build_id": digest[:24]}
             targets[target] = target_record
-        if targets.keys() != baselines.keys():
-            raise ValueError("Missing planned target")
         components[component] = {"product": PRODUCTS[component], "inputs": inputs, "recipe_sha256": recipe,
                                  "targets": targets, "evidence": evidence[component]}
     return {"schema_version": SCHEMA_VERSION, "components": components}
