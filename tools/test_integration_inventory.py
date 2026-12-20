@@ -222,6 +222,94 @@ class InventoryTest(unittest.TestCase):
             for file in (manifest, path):
                 shutil.copyfile(self.template / file, self.root / file)
 
+    def test_root_pin_groups_require_exact_locked_versions_and_agree(self):
+        absent = object()
+        for path, dependency in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            manifest_path = Path(path).with_name("package.json")
+            original_lock = json.loads((self.template / path).read_text())
+            version = original_lock["packages"]["node_modules/" + dependency]["version"]
+            for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+                for name, manifest_pin, lock_pin, message in (
+                        ("left-pad", "latest", "latest", b"Expected exact locked version"),
+                        ("left-pad", "1.3.0", "1.3.0", b"Expected exact locked version"),
+                        (dependency, None, None, b"Expected exact locked version"),
+                        (dependency, "^" + version, "^" + version, b"Expected exact locked version"),
+                        (dependency, "99.0.0", "99.0.0", b"Expected exact locked version"),
+                        (dependency, version, absent, b"Manifest and lock disagree"),
+                        (dependency, absent, version, b"Manifest and lock disagree"),
+                        (dependency, version, "99.0.0", b"Manifest and lock disagree"),
+                        (dependency, version, version, None)):
+                    with self.subTest(path=path, group=group, name=name,
+                                      manifest="<absent>" if manifest_pin is absent else manifest_pin,
+                                      locked="<absent>" if lock_pin is absent else lock_pin):
+                        manifest = json.loads((self.template / manifest_path).read_text())
+                        lock = json.loads((self.template / path).read_text())
+                        if manifest_pin is not absent:
+                            manifest.setdefault(group, {})[name] = manifest_pin
+                        if lock_pin is not absent:
+                            lock["packages"][""].setdefault(group, {})[name] = lock_pin
+                        (self.root / manifest_path).write_text(json.dumps(manifest))
+                        (self.root / path).write_text(json.dumps(lock))
+                        if message is None:
+                            self.read()
+                        else:
+                            self.assert_rejected(message)
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
+    def test_unlocked_root_peers_block_metadata_and_optional_override(self):
+        for path, dependency in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            manifest_path = Path(path).with_name("package.json")
+            data = json.loads((self.template / manifest_path).read_text())
+            lock = json.loads((self.template / path).read_text())
+            root = lock["packages"][""]
+            data["peerDependencies"] = root["peerDependencies"] = {"left-pad": "latest"}
+            (self.root / manifest_path).write_text(json.dumps(data))
+            (self.root / path).write_text(json.dumps(lock))
+            for mode in ("--write", "--check"):
+                with self.subTest(path=path, mode=mode):
+                    result = cli(self.root, mode)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Expected exact locked version: left-pad", result.stderr)
+                    for metadata in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / metadata).read_bytes(), (self.template / metadata).read_bytes())
+            for metadata in (GATE_META, WORKSHOP_META):
+                shutil.copyfile(self.template / metadata, self.root / metadata)
+            pin = lock["packages"]["node_modules/" + dependency]["version"]
+            data["peerDependencies"] = root["peerDependencies"] = {dependency: pin}
+            data["optionalDependencies"] = root["optionalDependencies"] = {dependency: pin}
+            (self.root / manifest_path).write_text(json.dumps(data))
+            (self.root / path).write_text(json.dumps(lock))
+            with self.subTest(path=path, conflict=True):
+                self.assert_rejected(b"Optional declarations override direct pins")
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
+    def test_root_peer_metadata_agrees_without_waiving_pins(self):
+        for path, dependency in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            manifest_path = Path(path).with_name("package.json")
+            manifest = json.loads((self.template / manifest_path).read_text())
+            lock = json.loads((self.template / path).read_text())
+            root = lock["packages"][""]
+            version = lock["packages"]["node_modules/" + dependency]["version"]
+            manifest["peerDependencies"] = root["peerDependencies"] = {dependency: version}
+            manifest["peerDependenciesMeta"] = {dependency: {"optional": True}}
+            (self.root / manifest_path).write_text(json.dumps(manifest))
+            (self.root / path).write_text(json.dumps(lock))
+            with self.subTest(path=path, agreement=False):
+                self.assert_rejected(b"Manifest and lock disagree")
+            root["peerDependenciesMeta"] = manifest["peerDependenciesMeta"]
+            (self.root / path).write_text(json.dumps(lock))
+            self.read()
+            manifest["peerDependencies"] = root["peerDependencies"] = {"left-pad": "1.3.0"}
+            manifest["peerDependenciesMeta"] = root["peerDependenciesMeta"] = {"left-pad": {"optional": True}}
+            (self.root / manifest_path).write_text(json.dumps(manifest))
+            (self.root / path).write_text(json.dumps(lock))
+            with self.subTest(path=path, absent_optional_peer=True):
+                self.assert_rejected(b"Expected exact locked version: left-pad")
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
     def test_workshop_source_rebuild_evidence(self):
         probe = "tools/rebuild_workshop.py"
         reference = "tools/rebuild_workshop_inputs.json"

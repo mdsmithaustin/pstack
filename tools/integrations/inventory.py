@@ -215,10 +215,11 @@ def npm_lock(root, path, group_name, required):
                 raise ValueError(f"Expected exact override for {dependency} in {path}")
     for source in (manifest, packages[""]):
         direct = set(source.get("dependencies", {})) | set(source.get("devDependencies", {}))
+        direct.update(source.get("peerDependencies", {}))
         conflicts = direct.intersection(source.get("optionalDependencies", {}))
         if conflicts:
             raise ValueError(f"Optional declarations override direct pins in {path}: {sorted(conflicts)}")
-    for group in ("dependencies", "devDependencies", "optionalDependencies"):
+    for group in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
         declared = manifest.get(group, {})
         if not isinstance(declared, dict) or packages[""].get(group, {}) != declared:
             raise ValueError(f"Manifest and lock disagree: {path} {group}")
@@ -227,6 +228,9 @@ def npm_lock(root, path, group_name, required):
             if (not isinstance(version, str) or not re.fullmatch(VERSION, version)
                     or not isinstance(pinned, dict) or pinned.get("version") != version):
                 raise ValueError(f"Expected exact locked version: {name} in {path}")
+    peer_metadata = manifest.get("peerDependenciesMeta", {})
+    if not isinstance(peer_metadata, dict) or packages[""].get("peerDependenciesMeta", {}) != peer_metadata:
+        raise ValueError(f"Manifest and lock disagree: {path} peerDependenciesMeta")
     for name, package in sorted(packages.items()):
         if not name:
             continue
