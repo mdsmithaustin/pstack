@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Disprove an unsafe stock-to-managed handoff using the actual pinned engines."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+WRAPPER = ROOT / "skills/poteto-mode/scripts/no-mistakes.py"
+IMAGE = "python:3.12-bookworm"
+FIXTURE = Path("/fixture")
+SKIP = "intent,rebase,review,test,document,lint,push,pr,ci"
+
+
+def command(cwd, env, *args, expected=0, timeout=90):
+    args = [str(arg) for arg in args]
+    print(f"\n{cwd} $ {' '.join(args)}", flush=True)
+    result = subprocess.run(args, cwd=cwd, env=env, text=True, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    print(result.stdout, end="", flush=True)
+    print(f"exit={result.returncode}", flush=True)
+    if result.returncode != expected:
+        raise RuntimeError(f"Expected exit {expected}, got {result.returncode}: {args}")
+    return result.stdout
+
+
+def require(condition, reason):
+    if not condition:
+        raise RuntimeError(reason)
+
+
+def build_inputs(archive, work, bundle):
+    wrapper = runpy.run_path(str(WRAPPER))
+    retained = work / "upstream.tar.gz"
+    shutil.copyfile(archive, retained)
+    source = wrapper["unpack"](retained, work)
+    print(f"Stock archive SHA-256 {wrapper['SHA256']}, revision {wrapper['REV']}", flush=True)
+    go = shutil.which("go")
+    if not go:
+        raise RuntimeError("Go 1.25.0 is required")
+    home = work / "home"
+    home.mkdir()
+    env = dict(HOME=str(home), PATH=f"{Path(go).parent}:/usr/bin:/bin",
+               GOENV="off", GOTOOLCHAIN="local", GOWORK="off", CGO_ENABLED="0",
+               GOCACHE=str(work / "go-cache"), GOMODCACHE=str(work / "go-mod"),
+               GOOS="linux", GOARCH="amd64", GOPROXY="https://proxy.golang.org",
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    version = command(source, env, go, "version")
+    require("go1.25.0 " in version, "Expected Go 1.25.0")
+    command(source, env, go, "build", "-mod=readonly", "-trimpath",
+            "-o", bundle / "stock", "./cmd/no-mistakes", timeout=600)
+    patch = wrapper["PATCH"]
+    command(source, env, "git", "apply", "--no-index", "--unidiff-zero", patch)
+    digest = hashlib.sha256(f"Linux x86_64 {wrapper['SHA256']}".encode())
+    digest.update(patch.read_bytes())
+    build = digest.hexdigest()[:24]
+    command(source, env, go, "build", "-mod=readonly", "-trimpath", "-ldflags",
+            f"-X github.com/kunchenguid/no-mistakes/internal/ipc.PstackBuild={build}",
+            "-o", bundle / "managed", "./cmd/no-mistakes", timeout=600)
+    shutil.copyfile(source / "LICENSE", bundle / "LICENSE")
+    shutil.copyfile(WRAPPER, bundle / WRAPPER.name)
+    scripts = bundle / WRAPPER.stem
+    scripts.mkdir()
+    for name in ("managed.py", "anyharness.patch"):
+        shutil.copyfile(WRAPPER.with_suffix("") / name, scripts / name)
+    shutil.copyfile(__file__, bundle / "probe.py")
+    for name in ("stock", "managed"):
+        with (bundle / name).open("rb") as stream:
+            print(f"{name} SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}", flush=True)
+
+
+def inventory(text):
+    require(text.startswith("schema: branch-publication.v1\n") and "inventory_complete: true" in text,
+            "Expected a complete stock branch inventory")
+    match = re.search(r'^newest_run_id: "([A-Z0-9]+)"$', text, re.M)
+    status = re.search(r"^  status: ([a-z_]+)$", text, re.M)
+    require(match and status, "Expected a durable stock run")
+    return match[1], status[1]
+
+
+def inside():
+    require(Path("/.dockerenv").is_file(), "Run the probe in Docker with networking disabled")
+    require(len(Path("/proc/net/route").read_text().splitlines()) == 1 and
+            all(line.split()[-1] == "lo" for line in Path("/proc/net/ipv6_route").read_text().splitlines()),
+            "Refusing to probe with external network routes")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="nm-") as tmp:
+        probe(Path(tmp))
+
+
+def probe(root):
+    home = root / "home"
+    stock_home = root / "stock"
+    home.mkdir()
+    stock_home.mkdir()
+    env = dict(PATH="/usr/local/bin:/usr/bin:/bin", HOME=str(home), NM_HOME=str(stock_home),
+               XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "cache"),
+               GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
+               GIT_TERMINAL_PROMPT="0", NO_MISTAKES_TELEMETRY="0", NO_MISTAKES_NO_UPDATE_CHECK="1")
+    agent = root / "claude"
+    agent.write_text("#!/bin/sh\necho 'Model invocation disabled in handoff probe' >&2\nexit 88\n")
+    agent.chmod(0o700)
+    (stock_home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
+    stock = FIXTURE / "stock"
+    wrapper = FIXTURE / WRAPPER.name
+    build = runpy.run_path(str(wrapper))
+    os.environ["XDG_CACHE_HOME"] = env["XDG_CACHE_HOME"]
+    cache = build["runtime"]()
+    cache.mkdir(parents=True)
+    shutil.copyfile(FIXTURE / "managed", cache / "no-mistakes")
+    (cache / "no-mistakes").chmod(0o700)
+    shutil.copyfile(FIXTURE / "LICENSE", cache / "LICENSE")
+
+    def run(cwd, *args, expected=0, extra=None):
+        return command(cwd, env | (extra or {}), *args, expected=expected).strip()
+
+    def git(cwd, *args, expected=0):
+        return run(cwd, "git", *args, expected=expected)
+
+    def call(cwd, *args, expected=0):
+        return json.loads(run(cwd, sys.executable, "-IB", wrapper, *args, expected=expected))
+
+    def switch(cwd, action):
+        preview = call(cwd, action)
+        require(preview["status"] == "preview", f"Expected {action} preview")
+        return call(cwd, action, "--accept", preview["digest"])
+
+    def repository(name):
+        origin = root / f"{name}.git"
+        checkout = root / name
+        git(root, "init", "--bare", "-q", "-b", "main", origin)
+        git(root, "clone", "-q", origin, checkout)
+        git(checkout, "config", "user.name", "fixture")
+        git(checkout, "config", "user.email", "fixture")
+        git(checkout, "commit", "-qm", "base", "--allow-empty")
+        git(checkout, "push", "-q", "origin", "main")
+        git(checkout, "remote", "set-head", "origin", "main")
+        git(checkout, "checkout", "-qb", "task")
+        git(checkout, "commit", "-qm", "task", "--allow-empty")
+        return checkout
+
+    def init(cwd):
+        run(cwd, stock, "init", "--skip-user-skill")
+        return git(cwd, "remote", "get-url", "no-mistakes")
+
+    def status(cwd, branch):
+        return run(cwd, stock, "axi", "status", "--branch", branch)
+
+    def completed(cwd, branch, target):
+        git(cwd, "push", "-o", "no-mistakes.skip=" + SKIP, target, branch)
+        until = time.monotonic() + 45
+        while True:
+            text = status(cwd, branch)
+            run_id, state = inventory(text)
+            if state == "completed":
+                return run_id
+            require(state in ("pending", "running") and time.monotonic() < until,
+                    f"Fixture run did not complete: {run_id} {state}")
+            time.sleep(1)
+
+    def managed(cwd, linked):
+        require(switch(linked, "activate")["status"] == "managed", "Managed activation failed")
+        info = call(cwd, "readiness")
+        other = call(linked, "readiness")
+        require(info["status"] == other["status"] == "managed" and info["gate"] == other["gate"],
+                "Worktrees disagree about managed ownership")
+        return info
+
+    def reject_stock(cwd, gate):
+        text = run(cwd, stock, "init", "--skip-user-skill", expected=1)
+        require("another no-mistakes home" in text, "Stock init refused for an unexpected reason")
+        require(git(cwd, "remote", "get-url", "no-mistakes") == gate, "Stock init changed the gate URL")
+
+    def reject_managed(cwd):
+        result = call(cwd, "activate", expected=2)
+        require(result["route"] == "hold", "Managed activation did not hold")
+
+    def linked_checkout(repo, name):
+        path = root / name
+        git(repo, "worktree", "add", "-qb", "linked", path)
+        return path
+
+    def stale_push(cwd, gate):
+        run_id = completed(cwd, "linked", gate)
+        require(git(cwd, "--git-dir=" + gate, "rev-parse", "refs/heads/linked") ==
+                git(cwd, "rev-parse", "HEAD"), "Stock hook did not accept the stale path")
+        print(f"BLOCKER: inactive stock accepted a ref and completed run {run_id}", flush=True)
+
+    run(root, "uname", "-m")
+    run(root, "git", "--version")
+    run(root, stock, "--version")
+    run(root, stock, "--help")
+    run(root, stock, "eject", "--help")
+    first = repository("first")
+    second = repository("second")
+    first_gate = init(first)
+    second_gate = init(second)
+    prior = completed(first, "task", "no-mistakes")
+    completed(second, "task", "no-mistakes")
+    daemon_pid = (stock_home / "daemon.pid").read_text()
+    linked = linked_checkout(first, "first-linked")
+    reject_managed(linked)
+
+    print("TEST ONLY: change the fixture remote while retaining the stock registration", flush=True)
+    git(first, "remote", "remove", "no-mistakes")
+    first_managed = managed(first, linked)
+    reject_stock(linked, first_managed["gate"])
+    run(first, stock, "rerun", "--intent", "Disposable fixture")
+    replacement, _ = inventory(status(first, "task"))
+    require(replacement != prior, "Rerun did not create a new stock run")
+    stale_push(linked, first_gate)
+    git(second, "checkout", "-qb", "after")
+    git(second, "commit", "-qm", "after", "--allow-empty")
+    completed(second, "after", "no-mistakes")
+    require(git(second, "remote", "get-url", "no-mistakes") == second_gate and
+            (stock_home / "daemon.pid").read_text() == daemon_pid,
+            "The unrelated stock repository or its daemon changed")
+
+    require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
+    require(init(linked) == first_gate, "Stock did not reclaim the saved registration")
+    require(prior in status(first, "task"), "Stock history was lost")
+
+    fresh = repository("fresh")
+    fresh_linked = linked_checkout(fresh, "fresh-linked")
+    fresh_managed = managed(fresh, fresh_linked)
+    reject_stock(fresh_linked, fresh_managed["gate"])
+    require(switch(fresh_linked, "deactivate")["status"] == "off", "Managed deactivation failed")
+    fresh_gate = init(fresh_linked)
+    completed(fresh, "task", "no-mistakes")
+    text = run(fresh, fresh_managed["binary"], "axi", "status", "--branch", "task",
+               extra=fresh_managed["environment"], expected=2)
+    require("inactive managed generation" in text, "Retained managed binary refused for another reason")
+    text = run(fresh_linked, "git", "push", fresh_managed["gate"], "linked", expected=1,
+               extra={"NM_HOME": ""})
+    require("inactive managed generation" in text, "Retained managed hook refused for another reason")
+    git(fresh_linked, "--git-dir=" + fresh_managed["gate"], "show-ref", "--verify", "--quiet",
+        "refs/heads/linked", expected=1)
+    reject_managed(fresh_linked)
+    git(fresh, "remote", "remove", "no-mistakes")
+    managed(fresh, fresh_linked)
+    stale_push(fresh_linked, fresh_gate)
+
+    require(all(not (home / name / "skills").exists() for name in (".agents", ".claude")),
+            "An agent skill directory was written")
+    run(root, stock, "daemon", "stop")
+    print("RESULT blocked: the pinned stock engine has no proven reversible repository exclusion", flush=True)
+
+
+def docker_probe(bundle):
+    result = subprocess.run(["docker", "run", "--rm", "--pull=never", "--platform", "linux/amd64",
+                             "--network", "none", "--mount", f"type=bind,source={bundle},target=/fixture,readonly",
+                             IMAGE, "env", "-i", "PATH=/usr/local/bin:/usr/bin:/bin",
+                             "python3", "-IB", "/fixture/probe.py", "--inside"], check=False)
+    if result.returncode != 10:
+        raise RuntimeError(f"Container did not complete the blocker experiment (exit {result.returncode})")
+    return 1
+
+
+def main():
+    if sys.argv[1:] == ["--inside"]:
+        inside()
+        return 10
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, required=True, help="Pinned upstream tar.gz")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="stock-handoff-") as tmp:
+        work = Path(tmp)
+        bundle = work / "bundle"
+        bundle.mkdir()
+        build_inputs(args.archive, work, bundle)
+        return docker_probe(bundle)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Probe incomplete: {error}", file=sys.stderr)
+        sys.exit(2)
