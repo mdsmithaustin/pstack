@@ -305,25 +305,25 @@ def check_guidance(text, value_options):
         args = iter(shlex.split(command.match(text, start.end()).group()))
         selected = False
         for arg in args:
-            option = re.match(r"^(?:--package(?:=|$)|-p=?)(.*)", arg)
-            if option:
+            if arg.startswith("-") and arg != "--":
+                key, separator, value = arg.lstrip("-").partition("=")
+                if key not in ("p", "package"):
+                    if not separator and key in value_options:
+                        next(args, None)
+                    continue
                 selected = True
-                package = option[1] or next(args, "")
-            elif arg.startswith("-"):
-                if arg.lstrip("-") in value_options:
-                    next(args, None)
-                continue
+                package = value if separator else next(args, "")
             elif selected:
                 break
             else:
-                package = arg
+                package = next(args, "") if arg == "--" else arg
             target = re.sub(r"^(?:@?[^@\s]+@)?npm:", "", package)
             if re.match(r"lavish-axi(?![\w-])", target) or re.match(
                 r"(?:@?[^@\s/]+(?:/[^@\s/]+)?@)?(?i:https?://registry\.npmjs\.org)(?::\d+)?"
                 r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#\x60),])", target
             ):
                 raise ValueError("Unexpected upstream command in Workshop package")
-            if not option:
+            if not selected:
                 break
 
 
