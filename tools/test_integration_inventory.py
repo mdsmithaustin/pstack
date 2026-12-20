@@ -368,8 +368,9 @@ class InventoryTest(unittest.TestCase):
     def test_shared_toolchain_gaps(self):
         for component in self.read().values():
             for record in component["targets"].values():
-                for tool in ("curl", "jq"):
-                    self.assertIn(f"{tool} version and download digest", record["unresolved"])
+                for gap in ("curl version and download digest", "jq version and download digest",
+                            "Node target download digests", "npm version and download digest"):
+                    self.assertEqual(record["unresolved"].count(gap), 1, gap)
 
     def test_metadata_rejects_links_before_accessing_either_record(self):
         for path, other in ((GATE_META, WORKSHOP_META), (WORKSHOP_META, GATE_META)):
