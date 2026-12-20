@@ -125,11 +125,13 @@ class RebuildWorkshop(unittest.TestCase):
                 def fail(*values):
                     destination = values[output_index]
                     (destination / "partial").write_bytes(b"incomplete")
+                    self.assertFalse(output.exists())
                     raise ValueError("trial failed")
 
                 def succeed(*values):
                     destination = values[output_index]
                     (destination / "complete").write_bytes(b"complete")
+                    self.assertFalse(output.exists())
 
                 with (patch.object(sys, "argv", invocation),
                       patch.object(workshop, "environment", return_value={}),
@@ -228,6 +230,34 @@ class RebuildWorkshop(unittest.TestCase):
                 self.assertEqual({p.name for p in output.iterdir()}, expected)
                 if contents is not None:
                     self.assertEqual((output / "keep").read_bytes(), contents)
+
+    def test_cli_preserves_empty_directory_created_at_publication(self):
+        output = self.root / "race"
+        existing = set(self.root.iterdir())
+        invocation = ["rebuild_workshop.py", "collect", str(output)]
+        rename = workshop.rename_exclusive
+        competitor = None
+
+        def collect(staged, scratch, env, identity):
+            (staged / "complete").write_bytes(b"trial")
+
+        def compete(staged, target):
+            nonlocal competitor
+            self.assertFalse(output.exists())
+            output.mkdir()
+            competitor = output.stat()
+            rename(staged, target)
+
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "environment", return_value={}),
+              patch.object(workshop, "toolchain", return_value={}),
+              patch.object(workshop, "collect", side_effect=collect),
+              patch.object(workshop, "rename_exclusive", side_effect=compete)):
+            with self.assertRaises(FileExistsError):
+                workshop.main()
+        self.assertEqual(set(self.root.iterdir()), existing | {output})
+        self.assertEqual(output.stat().st_ino, competitor.st_ino)
+        self.assertEqual(list(output.iterdir()), [])
 
     def test_reference_tarball_requires_the_locked_integrity(self):
         reference = self.reference_package({"dist/cli.mjs": b"cli"})

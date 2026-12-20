@@ -2,6 +2,7 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import hashlib
 import json
 import os
@@ -391,6 +392,22 @@ def compare(reference, rebuilt, output):
         raise ValueError("Unexplained package differences")
 
 
+def rename_exclusive(staged, output):
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(staged), os.fsencode(output)
+    if sys.platform == "darwin":
+        RENAME_EXCL = 4
+        result = libc.renamex_np(source, target, RENAME_EXCL)
+    elif sys.platform == "linux":
+        AT_FDCWD, RENAME_NOREPLACE = -100, 1
+        result = libc.renameat2(AT_FDCWD, source, AT_FDCWD, target, RENAME_NOREPLACE)
+    else:
+        raise NotImplementedError("Exclusive rename requires macOS or Linux")
+    if result != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), output)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -425,12 +442,7 @@ def main():
                     rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest)
                 else:
                     build_reference(args.inputs.resolve(), staged, scratch, env, identity, args.reference_digest)
-        output.mkdir()
-        try:
-            staged.rename(output)
-        except OSError:
-            output.rmdir()
-            raise
+        rename_exclusive(staged, output)
 
 
 if __name__ == "__main__":
