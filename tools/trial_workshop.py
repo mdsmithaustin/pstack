@@ -16,17 +16,17 @@ import rebuild_workshop as pilot
 
 def prepare(root, env, archive, tarballs):
     for name in subprocess.check_output(
-        ["git", "ls-files", "-z", "skills", "tests/workshop"], cwd=pilot.ROOT, text=True
+        ["git", "ls-files", "-z", "skills/workshop/scripts/workshop.mjs", "skills/workshop/scripts/workshop",
+         "skills/workshop/references/grilling.md", "tests/workshop/press.json"], cwd=pilot.ROOT, text=True
     ).split("\0"):
         if name:
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(pilot.ROOT / name, root / name)
     project = root / pilot.WORKSHOP.relative_to(pilot.ROOT)
-    tests = root / "tests/workshop"
     lock = json.loads((project / "package-lock.json").read_text())
     packages = lock["packages"]
     editor = packages["node_modules/lavish-axi"]
-    dependencies = pilot.locked_tarballs((project, tests))
+    dependencies = pilot.locked_tarballs((project,))
     del dependencies[pilot.integrity_digest(editor["integrity"]).hex() + ".tgz"]
     batch = []
     for name, (_, integrity) in dependencies.items():
@@ -115,7 +115,6 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--sha256", required=True)
     parser.add_argument("--tarballs", type=Path, required=True)
-    parser.add_argument("--chrome", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory).resolve()
@@ -130,11 +129,6 @@ def main():
         launcher = prepare(root, env, archive, args.tarballs.resolve())
         routes(root, env, launcher)
         print("Packed Workshop listener, brief and Figma routes passed.")
-        if args.chrome:
-            env["CHROME"] = str(args.chrome.resolve(strict=True))
-            tests = root / "tests/workshop"
-            pilot.run(tests, env, "npm", "ci", "--offline", "--ignore-scripts", "--no-fund", "--no-audit")
-            pilot.run(tests, env, "npm", "test")
 
 
 if __name__ == "__main__":

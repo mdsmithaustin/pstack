@@ -106,7 +106,7 @@ runtime dependencies. Installed sessions continue to use the existing bridge.
 Run this separate trial from the PStack checkout with external networking
 disabled and loopback available. Use the pilot archive SHA-256 recorded
 from the trusted build report as `pilot_digest`. Supply the digest-named
-tarballs collected for both Workshop npm locks under `inputs/reference`.
+tarballs for the Workshop runtime lock under `inputs/reference`.
 The published editor tarball is unnecessary. Keep logs and inputs private.
 
 ```sh
@@ -114,8 +114,9 @@ python3 tools/trial_workshop.py "$work/workshop/lavish-axi-0.1.100.tgz" \
   --sha256 "$pilot_digest" --tarballs "$work/inputs/reference"
 ```
 
-The trial copies the tracked skills and Workshop tests into a temporary
-directory with a private home and offline npm cache. Only in that copy, it
+The trial copies the Workshop launcher, its modules, the grilling reference
+and `tests/workshop/press.json` into a temporary directory with a private
+home and offline npm cache. Only in that copy, it
 pins the editor dependency and lock to the verified local archive with
 SHA-512 integrity and replaces the bridge's editor build with a package copy.
 It runs launcher preparation and compares the prepared CLI, client and server
@@ -124,10 +125,8 @@ and live listener responses, a saved brief and its revision on disk, and
 same-origin and forbidden cross-origin Figma status requests. No account
 or model login is needed.
 
-Append `--chrome "$CHROME"` with the absolute path to the Chromium binary
-pinned for the locked Playwright version to also run the full
-`tests/workshop` npm test command offline. The trial discards the session,
-cache and copy on exit. It runs independently of source package publication.
+The trial discards the session, cache and copy on exit. Source package
+publication and full browser verification run separately.
 
 ## Compare against the npm reference
 
