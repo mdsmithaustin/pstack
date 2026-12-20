@@ -1,4 +1,4 @@
-# Rebuild the Workshop editor from source
+# Rebuild the PStack Workshop editor from source
 
 This probe exercises Lavish 0.1.100 at its npm release commit.
 Use Python 3.12 or later, Node 26.13.1 with npm, and curl.
@@ -79,11 +79,12 @@ the patch digest before applying it to the temporary source tree. It removes
 the single upstream setup help entry in that tree before the build. The pilot
 builds from source without the published npm reference archive and omits
 upstream `plugin.json` and `skills/` from its package. The recipe compares
-the packed `dist` files with the build before publication. It checks that
-the packed README and CLI help describe the pilot without advertising the
-hidden layout inbox. It rejects instructions to invoke `/lavish` or run
-`npx lavish-axi` in the README, top-level help, poll help and packed
-JavaScript under `dist`. The CLI rejects
+the packed `dist` files with the build before publication. It requires the
+PStack Workshop name in the packed README and top-level help and rejects
+the former `Lavish Editor` name in both help outputs. It checks the README,
+top-level help, and poll help for the hidden layout inbox. It also scans
+that guidance and packed JavaScript under `dist` for `/lavish` invocations and
+`npx` commands that select the upstream `lavish-axi` package. The CLI rejects
 `setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.

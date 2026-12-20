@@ -27,7 +27,7 @@ Start with an idea, an issue or a spec you already have. You decide how much to 
 - **Six harnesses.** [Anyharness](./skills/anyharness/SKILL.md) uses one models file and a shared [adapter](./skills/anyharness/references/harness-adapter.md). Our [live trials](./evals/promises/README.md#harness-coverage) span all six, from a single Workshop request to multi-step coding tasks.
 - **Other additions.** [`/deslop`](./skills/deslop/SKILL.md), [`/pr-recap`](./skills/pr-recap/SKILL.md), [`/documentation-impact`](./skills/documentation-impact/SKILL.md), [`/verify-commands`](./skills/verify-commands/SKILL.md), [`/spec-probes`](./skills/spec-probes/SKILL.md), and [`/runtime-probes`](./skills/runtime-probes/SKILL.md).
 - **Additional playbooks.** [Alignment](./skills/poteto-mode/playbooks/alignment.md) turns open questions into a working brief. [Research](./skills/poteto-mode/playbooks/research.md) gathers outside evidence for a decision. [Code review](./skills/poteto-mode/playbooks/code-review.md) reviews someone else's branch without editing it.
-- **[Workshop](./skills/workshop/SKILL.md)** lets you compare outcomes, record disagreements and bring a draft back to Alignment for review.
+- **[Workshop](./skills/workshop/SKILL.md)** lets you compare outcomes and record disagreements in conversation or in the PStack Workshop editor, then bring the draft back to Alignment for review.
 - **Evidence for the guide.** The [ledger](./evals/promises/README.md) links each behavior promised in the [guide](./docs/guide/README.md) to a check. Most live checks have [no current run recorded](./evals/promises/README.md#keep-live-evidence-aligned-with-changes). The [evaluation framework](./evals/framework.md) explains what remains unmeasured.
 
 ## install
