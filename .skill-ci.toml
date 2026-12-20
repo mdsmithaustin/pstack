@@ -1,5 +1,5 @@
 # The skill-ci release this repository runs, here and in CI. skill-ci update moves it to the newest tag.
-version = "v1.5.0"
+version = "v1.6.0"
 skills_dir = "skills"
 invocation_policy = "paired"
 evals_dir = "evals"
