@@ -251,8 +251,8 @@ def inventory(root):
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
-              GATE_SKILL + "/references/subagents/roles.json")
-    common += tuple(path for path in tracked if Path(path).match("skills/*/SKILL.md"))
+              GATE_SKILL + "/references/subagents/roles.json", GATE_SKILL + "/references/subagents/effort-delegate.md")
+    common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
     common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
         "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),

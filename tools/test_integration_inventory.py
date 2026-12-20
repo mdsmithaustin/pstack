@@ -265,6 +265,7 @@ class InventoryTest(unittest.TestCase):
             "tools/probe-subagent-install.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
             "skills/poteto-mode/scripts/operator-request.py", "skills/poteto-mode/scripts/subagents.py",
             "skills/poteto-mode/references/subagents/roles.json", "skills/poteto-mode/scripts/gate-review.py",
+            "skills/poteto-mode/references/subagents/effort-delegate.md",
             "skills/poteto-mode/scripts/no-mistakes.py", "skills/poteto-mode/scripts/no-mistakes/managed.py",
             "skills/poteto-mode/scripts/figma.mjs", "skills/workshop/scripts/workshop.mjs",
         )
@@ -276,6 +277,18 @@ class InventoryTest(unittest.TestCase):
             files = components[key]["evidence"]["files"]
             for path in paths:
                 self.assertEqual(files[path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+
+    def test_installer_discovers_only_root_skills(self):
+        direct = "skills/example/SKILL.md"
+        nested = "automations/benny/skills/example/SKILL.md"
+        for path in (direct, nested):
+            (self.root / path).parent.mkdir(parents=True)
+            (self.root / path).write_text("Example skill\n")
+        subprocess.run(["git", "add", direct, nested], cwd=self.root, check=True)
+        for component in self.read().values():
+            files = component["evidence"]["files"]
+            self.assertIn(direct, files)
+            self.assertNotIn(nested, files)
 
     def test_duplicate_toolchain_keys(self):
         path = self.root / TOOLCHAIN
@@ -334,18 +347,30 @@ class InventoryTest(unittest.TestCase):
     def test_promotion_and_untracked_outputs_do_not_change_inventory(self):
         with (self.root / "README.md").open("a") as output:
             output.write("\nmore documentation\n")
-        for path in (GATE_META, WORKSHOP_META):
-            (self.root / path).write_text("{}")
         release = self.root / "skills/poteto-mode/scripts/no-mistakes/releases.json"
         release.write_text("{}")
         subprocess.run(["git", "add", str(release)], cwd=self.root, check=True)
         (self.root / "skills/workshop/scripts/workshop/untracked.mjs").write_text("unexpected cache file")
         self.assertEqual(self.read(), self.baseline["components"])
-        failure = cli(self.root, "--check")
-        self.assertNotEqual(failure.returncode, 0)
-        self.assertIn(b"Stale", failure.stderr)
-        self.assertEqual(cli(self.root, "--write").returncode, 0)
-        self.assertEqual(cli(self.root, "--check").returncode, 0)
+
+    def test_metadata_drift_and_regeneration(self):
+        expected = {}
+        for key, path in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
+            record = self.baseline["components"][key].copy()
+            del record["evidence"]
+            expected[path] = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode() + b"\n"
+        for path in expected:
+            with self.subTest(path=path):
+                (self.root / path).write_bytes(b"{}")
+                self.assertEqual(self.read(), self.baseline["components"])
+                failure = cli(self.root, "--check")
+                self.assertNotEqual(failure.returncode, 0)
+                self.assertIn(f"Stale {path}".encode(), failure.stderr)
+                self.assertEqual((self.root / path).read_bytes(), b"{}")
+                self.assertEqual(cli(self.root, "--write").returncode, 0)
+                for name, content in expected.items():
+                    self.assertEqual((self.root / name).read_bytes(), content)
+                self.assertEqual(cli(self.root, "--check").returncode, 0)
 
     def test_shipped_document_changes_workshop_recipe(self):
         with (self.root / "skills/workshop/references/grilling.md").open("a") as output:
