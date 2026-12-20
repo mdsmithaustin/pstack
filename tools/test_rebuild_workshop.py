@@ -11,6 +11,22 @@ from unittest.mock import patch
 import rebuild_workshop as workshop
 
 
+PUBLISHED = b"""function getBuildTimeUmamiHost() {
+  return "https://a.kunchenguid.com";
+}
+function getBuildTimeUmamiWebsiteID() {
+  return "ec110e22-c6db-4987-947c-3de184766708";
+}
+"""
+CLEAN = b"""function getBuildTimeUmamiHost() {
+  return "";
+}
+function getBuildTimeUmamiWebsiteID() {
+  return "";
+}
+"""
+
+
 def archive(path, contents):
     with tarfile.open(path, "w:gz") as tar:
         for name, data in contents.items():
@@ -38,7 +54,8 @@ class RebuildWorkshop(unittest.TestCase):
         digest = hashlib.sha512(path.read_bytes()).digest()
         integrity = "sha512-" + base64.b64encode(digest).decode()
         path.rename(self.reference / (digest.hex() + ".tgz"))
-        lock = self.source / "package-lock.json"
+        lock = self.reference / "project/workshop/package-lock.json"
+        lock.parent.mkdir(parents=True)
         lock.write_text(json.dumps({"packages": {
             "": {},
             "node_modules/lavish-axi": {
@@ -46,28 +63,45 @@ class RebuildWorkshop(unittest.TestCase):
                 "resolved": "https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
             },
         }}))
-        patcher = patch.object(workshop, "WORKSHOP", self.source)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         return path.with_name(digest.hex() + ".tgz")
 
+    def comparison_pair(self, cli=CLEAN, font=b"font"):
+        asset = {"dist/whiteboard/font.woff2": b"font"}
+        published = self.reference_package({"dist/cli.mjs": PUBLISHED, **asset})
+        archive(self.candidate, {"dist/cli.mjs": cli, "dist/whiteboard/font.woff2": font})
+        self.enterContext(patch.object(workshop, "RELEASE_SHA256", hashlib.sha256(published.read_bytes()).hexdigest()))
+        self.enterContext(patch.object(workshop, "REBUILT_SHA256", hashlib.sha256(self.candidate.read_bytes()).hexdigest()))
+
     def test_report_accepts_only_the_known_telemetry_difference(self):
-        text = "".join(f'function {name}() {{\n  return "{value}";\n}}\n'
-                       for name, value in workshop.TELEMETRY.items())
-        rebuilt = text
-        for value in workshop.TELEMETRY.values():
-            rebuilt = rebuilt.replace(value, "")
-        self.reference_package({"dist/cli.mjs": text.encode(), "dist/whiteboard/font.woff2": b"font"})
-        archive(self.candidate, {"dist/cli.mjs": rebuilt.encode(), "dist/whiteboard/font.woff2": b"font"})
+        self.comparison_pair()
         workshop.compare(self.reference, self.candidate, self.out)
         report = json.loads((self.out / "comparison.json").read_text())
         self.assertEqual(set(report["differences"]), {"dist/cli.mjs"})
         self.assertIn("analytics", report["differences"]["dist/cli.mjs"]["explanation"])
         self.assertEqual(report["published_headers"], report["rebuilt_headers"])
 
-    def test_report_rejects_missing_or_changed_asset(self):
-        self.reference_package({"dist/cli.mjs": b"cli", "dist/whiteboard/font.woff2": b"font"})
-        archive(self.candidate, {"dist/cli.mjs": b"modified"})
+    def test_unrelated_cli_edit_is_unexplained_even_with_matching_archive_pins(self):
+        self.comparison_pair(CLEAN + b"unexpected();")
+        with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(set(report["differences"]), {"dist/cli.mjs"})
+        self.assertNotIn("explanation", report["differences"]["dist/cli.mjs"])
+
+    def test_changed_gzip_timestamp_fails_despite_explained_contents(self):
+        self.comparison_pair()
+        data = bytearray(self.candidate.read_bytes())
+        data[4] ^= 1
+        self.candidate.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(report["published_headers"], report["rebuilt_headers"])
+        self.assertIn("analytics", report["differences"]["dist/cli.mjs"]["explanation"])
+        self.assertIn("Unexpected", report["archive_comparison"])
+
+    def test_report_rejects_changed_asset(self):
+        self.comparison_pair(font=b"modified")
         with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
             workshop.compare(self.reference, self.candidate, self.out)
         report = json.loads((self.out / "comparison.json").read_text())
@@ -79,6 +113,52 @@ class RebuildWorkshop(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Integrity mismatch"):
             workshop.compare(self.reference, self.candidate, self.out)
         self.assertFalse((self.out / "comparison.json").exists())
+
+    def test_reference_rejects_changed_project_before_installation(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test"}
+        workshop.collect_reference(self.reference, identity)
+        manifest = self.reference / "reference.json"
+        digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        project = self.reference / "project"
+        run = self.enterContext(patch.object(workshop, "run"))
+        for name in ("workshop/build.mjs", "workshop/app.jsx", "workshop/package-lock.json",
+                     "tests/package.json", "tests/package-lock.json"):
+            with self.subTest(name=name):
+                path = project / name
+                original = path.read_bytes()
+                path.write_bytes(b"changed")
+                out = self.out / path.parent.name / path.name
+                with self.assertRaisesRegex(ValueError, "Reference inputs are incomplete or changed"):
+                    workshop.build_reference(self.reference, out, self.root, {}, identity, digest)
+                path.write_bytes(original)
+        manifest.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
+        run.assert_not_called()
+
+    def test_reference_records_measured_target_and_editor(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test", "node": "pinned", "npm": "test"}
+        tests = self.root / "tests"
+        tests.mkdir()
+        for folder in (self.source, tests):
+            for name in ("package.json", "package-lock.json"):
+                (folder / name).write_text('{"packages":{}}')
+        (self.source / "build.mjs").write_text("build")
+        with patch.object(workshop, "WORKSHOP", self.source), patch.object(workshop, "TESTS", tests):
+            workshop.collect_reference(self.reference, identity)
+        digest = hashlib.sha256((self.reference / "reference.json").read_bytes()).hexdigest()
+
+        def execute(cwd, env, *args, prefix):
+            if args == ("node", "build.mjs"):
+                (cwd / "editor").mkdir()
+                (cwd / "editor/index.html").write_bytes(b"editor")
+
+        with patch.object(workshop, "offline_prefix", return_value=[]), patch.object(workshop, "run", execute):
+            workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
+        report = json.loads((self.out / "editor.json").read_text())
+        self.assertEqual(report["toolchain"], identity)
+        self.assertEqual(report["reference_inventory_sha256"], digest)
+        self.assertEqual(report["files"]["index.html"]["sha256"], hashlib.sha256(b"editor").hexdigest())
 
     def test_missing_and_substituted_store_fail_before_build(self):
         store = self.source / "store"
@@ -114,10 +194,10 @@ class RebuildWorkshop(unittest.TestCase):
 
     def test_lock_refuses_non_registry_tarball(self):
         self.reference_package({"dist/cli.mjs": b"cli"})
-        lock = self.source / "package-lock.json"
+        lock = self.reference / "project/workshop/package-lock.json"
         lock.write_text(lock.read_text().replace("registry.npmjs.org", "example.com"))
         with self.assertRaisesRegex(ValueError, "Expected a registry tarball"):
-            workshop.locked_tarballs((self.source,))
+            workshop.locked_tarballs((lock.parent,))
 
 
 if __name__ == "__main__":

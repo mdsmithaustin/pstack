@@ -26,6 +26,8 @@ LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
 PNPM = f"pnpm-{PNPM_VERSION}.tgz"
 PNPM_INTEGRITY = "sha512-0f319zxhe2T6GlaoHDyN/g6WbjOmAQqiVrUXrne+Idk+Ba/8DeGoOw5PKdVp9otEaujwaM1yR8C7PfD7TXvfmg=="
 NODE_VERSION = "v26.13.1"
+RELEASE_SHA256 = "6334dd84dde5cb83bb4bf07908af0b6e76fd46b9e0d59e8f40c94059d2cef923"
+REBUILT_SHA256 = "f146c40564dd04dfa214cf4d627d55a2b30d6a6456528265861a7aa5e7e518b5"
 TELEMETRY = {
     "getBuildTimeUmamiHost": "https://a.kunchenguid.com",
     "getBuildTimeUmamiWebsiteID": "ec110e22-c6db-4987-947c-3de184766708",
@@ -77,7 +79,7 @@ def locked_tarballs(folders):
 
 
 def reference_tarball(folder):
-    entry = json.loads((WORKSHOP / "package-lock.json").read_text())["packages"]["node_modules/lavish-axi"]
+    entry = json.loads((folder / "project/workshop/package-lock.json").read_text())["packages"]["node_modules/lavish-axi"]
     if entry["version"] != LAVISH_VERSION:
         raise ValueError("Review the source pin for the new Lavish version")
     path = folder / (integrity_digest(entry["integrity"]).hex() + ".tgz")
@@ -188,6 +190,18 @@ def source_inputs(folder, scratch):
     return source, scratch / "pnpm/package/bin/pnpm.cjs"
 
 
+def collect_reference(folder, identity):
+    project = folder / "project"
+    for source, dest in ((WORKSHOP, project / "workshop"), (TESTS, project / "tests")):
+        dest.mkdir(parents=True)
+        names = ("package.json", "package-lock.json") if source == TESTS else tuple(
+            p.name for p in source.iterdir() if p.is_file() and p.suffix in {".jsx", ".css", ".mjs", ".json", ".txt"})
+        for name in names:
+            shutil.copyfile(source / name, dest / name)
+    write_json(folder / "reference.json", {"toolchain": identity, "files": files(project)})
+    return locked_tarballs((project / "workshop", project / "tests"))
+
+
 def collect(output, scratch, env, identity):
     source_dir, ref_dir = output / "source", output / "reference"
     source_dir.mkdir()
@@ -201,7 +215,7 @@ def collect(output, scratch, env, identity):
     if release["gitHead"] != REVISION:
         raise ValueError("npm release gitHead differs from the pinned source revision")
 
-    tarballs = locked_tarballs((WORKSHOP, TESTS))
+    tarballs = collect_reference(ref_dir, identity)
 
     def fetch_tarball(item):
         filename, (url, integrity) = item
@@ -211,6 +225,7 @@ def collect(output, scratch, env, identity):
     with ThreadPoolExecutor(max_workers=12) as pool:
         list(pool.map(fetch_tarball, tarballs.items()))
     reference = reference_tarball(ref_dir)
+    require_sha256(reference, RELEASE_SHA256)
     verify_integrity(reference, release["dist"]["integrity"])
     extract(reference, scratch / "release")
     if (scratch / "release/package/package.json").read_bytes() != (source / "package.json").read_bytes():
@@ -226,7 +241,13 @@ def collect(output, scratch, env, identity):
         "lock_sha256": sha256(source / "pnpm-lock.yaml"), "files": files(store),
     })
     print(f"Collected {len(tarballs)} verified npm tarballs.")
+    print(f"Reference inventory SHA-256: {sha256(ref_dir / 'reference.json')}")
     print(f"Source store inventory SHA-256: {sha256(source_dir / 'store.json')}")
+
+
+def build_target(identity):
+    baseline = platform.mac_ver()[0] if identity["os"] == "darwin" else platform.freedesktop_os_release()["PRETTY_NAME"]
+    return {"toolchain": identity, "host": platform.platform(), "os_baseline": baseline}
 
 
 def rebuild(folder, output, scratch, env, identity, digest):
@@ -254,16 +275,25 @@ def rebuild(folder, output, scratch, env, identity, digest):
         raise ValueError(f"Unexpected rebuilt CLI version: {version}")
     run(source, env, "npm", "pack", "--offline", "--ignore-scripts", "--pack-destination", str(output),
         "--json", prefix=prefix)
-    baseline = platform.mac_ver()[0] if identity["os"] == "darwin" else platform.freedesktop_os_release()["PRETTY_NAME"]
     write_json(output / "build.json", {
-        "revision": REVISION, "toolchain": identity, "host": platform.platform(), "os_baseline": baseline,
+        "revision": REVISION, **build_target(identity),
         "store_inventory_sha256": digest, "archive_sha256": sha256(output / LAVISH),
         "files": files(source / "dist"),
     })
 
 
-def build_reference(folder, output, scratch, env):
-    tarballs = locked_tarballs((WORKSHOP, TESTS))
+def build_reference(folder, output, scratch, env, identity, digest):
+    manifest = folder / "reference.json"
+    require_sha256(manifest, digest)
+    inventory = json.loads(manifest.read_text())
+    if inventory["toolchain"] != identity:
+        raise ValueError("Restore with the collected toolchain and target")
+    for name in ("workshop", "tests"):
+        shutil.copytree(folder / "project" / name, output / name, symlinks=True)
+    if files(output) != inventory["files"]:
+        raise ValueError("Reference inputs are incomplete or changed")
+    projects = (output / "workshop", output / "tests")
+    tarballs = locked_tarballs(projects)
     for filename, (_, integrity) in tarballs.items():
         verify_integrity(folder / filename, integrity)
     prefix = offline_prefix()
@@ -273,15 +303,13 @@ def build_reference(folder, output, scratch, env):
         batch = filenames[offset:offset + 20]
         run(scratch, env, "npm", "cache", "add", "--offline", "--ignore-scripts",
             *(str(folder / name) for name in batch), prefix=prefix)
-    for source, dest in ((WORKSHOP, output / "workshop"), (TESTS, output / "tests")):
-        dest.mkdir()
-        names = ("package.json", "package-lock.json") if source == TESTS else tuple(
-            p.name for p in source.iterdir() if p.is_file() and p.suffix in {".jsx", ".css", ".mjs", ".json", ".txt"})
-        for name in names:
-            shutil.copyfile(source / name, dest / name)
+    for dest in projects:
         run(dest, env, "npm", "ci", "--offline", "--ignore-scripts", "--no-fund", "--no-audit", prefix=prefix)
     run(output / "workshop", env, "node", "build.mjs", prefix=prefix)
-    write_json(output / "editor.json", files(output / "workshop/editor"))
+    write_json(output / "editor.json", {
+        **build_target(identity), "reference_inventory_sha256": digest,
+        "files": files(output / "workshop/editor"),
+    })
 
 
 def package_headers(path):
@@ -319,17 +347,25 @@ def compare(reference, rebuilt, output):
         for function, value in TELEMETRY.items():
             before = f'function {function}() {{\n  return "{value}";\n}}'.encode()
             after = f'function {function}() {{\n  return "";\n}}'.encode()
+            if clean.count(before) != 1:
+                break
             clean = clean.replace(before, after)
-        if clean == (candidate / name).read_bytes() and expected[name]["mode"] == actual[name]["mode"]:
-            differences[name]["explanation"] = "Published release workflow embeds analytics defaults"
+        else:
+            if clean == (candidate / name).read_bytes() and expected[name]["mode"] == actual[name]["mode"]:
+                differences[name]["explanation"] = "Published release workflow embeds analytics defaults"
+    hashes = sha256(reference), sha256(rebuilt)
+    known_archives = hashes == (RELEASE_SHA256, REBUILT_SHA256)
     report = {
-        "published_sha256": sha256(reference), "rebuilt_sha256": sha256(rebuilt),
+        "published_sha256": hashes[0], "rebuilt_sha256": hashes[1],
+        "archive_comparison": ("Pinned npm release and reproducible clean build differ due to CLI analytics defaults"
+                               if known_archives else "Unexpected archive digest for release or clean build"),
         "published_headers": published_headers, "rebuilt_headers": rebuilt_headers,
         "published_files": expected, "rebuilt_files": actual, "differences": differences,
     }
     write_json(output / "comparison.json", report)
     print(f"Compared {len(expected)} published and {len(actual)} rebuilt files. Differences: {len(differences)}")
-    if published_headers != rebuilt_headers or any("explanation" not in d for d in differences.values()):
+    if (not known_archives or published_headers != rebuilt_headers or set(differences) != {name}
+            or "explanation" not in differences[name]):
         raise ValueError(f"Unexplained package differences; see {output / 'comparison.json'}")
 
 
@@ -342,6 +378,8 @@ def main():
             mode.add_argument("inputs", type=Path)
         if command == "source":
             mode.add_argument("--store-digest", required=True)
+        if command == "reference":
+            mode.add_argument("--reference-digest", required=True)
         if command == "compare":
             mode.add_argument("rebuilt", type=Path)
         mode.add_argument("output", type=Path)
@@ -363,7 +401,7 @@ def main():
         elif args.command == "source":
             rebuild(args.inputs.resolve(), output, scratch, env, identity, args.store_digest)
         else:
-            build_reference(args.inputs.resolve(), output, scratch, env)
+            build_reference(args.inputs.resolve(), output, scratch, env, identity, args.reference_digest)
 
 
 if __name__ == "__main__":
