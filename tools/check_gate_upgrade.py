@@ -81,10 +81,11 @@ def round_trip(previous, candidate, old, new, *, package=None):
             return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
 
         def call(wrapper, *args):
-            result = json.loads(run(sys.executable, "-IB", wrapper, *args))
-            if package and (sentinel.read_bytes() != b"operator edit" or os.path.lexists(root / ".claude/skills")):
-                raise ValueError("Agent skills changed")
-            return result
+            try:
+                return json.loads(run(sys.executable, "-IB", wrapper, *args))
+            finally:
+                if package and (sentinel.read_bytes() != b"operator edit" or os.path.lexists(root / ".claude/skills")):
+                    raise ValueError("Agent skills changed")
 
         def change(wrapper, action):
             preview = call(wrapper, action)
