@@ -1,4 +1,4 @@
-"""Exercise the installed candidate against the pull request's actual base suite."""
+"""Exercise managed gate upgrades and rollbacks in a disposable repository."""
 from contextlib import closing
 import filecmp
 import hashlib

@@ -22,7 +22,7 @@ toolchain together. Protect `inventory.json` with the rest of your trusted
 recovery media. Its hashes detect file changes. They cannot authenticate a
 replacement inventory.
 
-## Build offline
+## Rebuild the legacy gate offline
 
 Disconnect external networking. Allow local sockets for the wrapper tests.
 Set `work` to the directory that contains the restored `inputs` if you changed hosts.
@@ -31,17 +31,19 @@ Set `work` to the directory that contains the restored `inputs` if you changed h
 python3 -IB tools/integrations/gate.py build --inputs "$work/inputs" --output "$work/engine"
 ```
 
-A nonzero exit from either command means the operation failed.
+A nonzero exit means the operation failed.
 The build checks the inventory and uses fresh caches, the local file proxy
 and the native target with CGO disabled. The wrapper applies the patch and
 requires a passing `TestPstack` test in each of eight packages before compilation.
-Look for `pstack-gatekeeper`, `LICENSE` and the legacy IPC identifier in
-`build-id` under `engine`. This command leaves the installed cache and repository
-registration alone. It does not qualify a release.
+Look for `pstack-gatekeeper`, `LICENSE`, and `build-id` under `engine`.
+The `build-id` file contains the existing managed engine's legacy IPC
+identifier.
 
 ## Rehearse a Gatekeeper upgrade offline
 
-Use the same verified inputs for both builds. Keep the checkout with the
+The `candidate` command builds both the legacy gate and the Gatekeeper
+candidate from the same verified inputs. Both builds run the `TestPstack`
+checks above. Keep the checkout with the
 [Gatekeeper patch](gatekeeper.patch) and [temporary wrapper patch](candidate-wrapper.patch).
 
 ```sh
@@ -50,20 +52,33 @@ python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --outpu
 ```
 
 A nonzero exit from either command means the rehearsal failed. Check for
-`passed legacy upgrade and rollback`. Compare the version, build ID and
-upstream revision with `candidate/build.json`. That record also contains
-the target, input digest and SHA-256 hashes of the executable and `LICENSE`.
+`passed legacy upgrade and rollback`. The output directory contains
+`pstack-gatekeeper`, the original upstream `LICENSE`, and `build.json`.
+Compare the candidate's own version, build ID, and upstream revision from
+`--version` with `build.json`. The build ID is the first 24 hexadecimal
+characters of `input_sha256`. The digest covers the recorded build inputs,
+including the candidate version, upstream repository, revision and source
+hash, Go version, target, input inventory, recipe, patched wrapper, and
+combined source patch. Check the SHA-256 hashes in `files` against the
+packaged executable and license.
 
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
-It checks both worktrees, rolls back with an empty cache and compares the
-original database, executable and Git settings. After deactivation, it
-checks that an upstream registration blocks activation.
+It checks the branch inventory and active build in both worktrees, rolls back
+with an empty cache, and compares the original database, executable, and Git
+settings. After deactivation, it checks that an upstream registration blocks
+activation. Each wrapper call checks that the fixture's operator-edited
+`.agents/skills/no-mistakes/SKILL.md` stays intact and `.claude/skills` stays
+absent.
 
-Use the candidate for local tests only. The candidate omits the upstream
-skill installer and updater. The installed wrapper still selects the legacy
-build. Keep using the [existing setup procedure](../../docs/integration-build.md)
-for live repositories.
+The candidate omits automatic skill installation and refresh, the `skill`
+command, and the `update` command. Private trial initialization still requires
+`--skip-user-skill`.
+
+Use both offline outputs for local staging only. Both commands use temporary
+caches, and the rehearsal uses a disposable registration. For live repositories,
+the installed wrapper selects the legacy gate. Follow the
+[existing setup procedure](../../docs/integration-build.md).
 
 ## Test with retained archives
 
@@ -79,8 +94,11 @@ python3 -m unittest discover -s tools -p test_offline_gate.py -v
 python3 -m unittest discover -s tools -p test_gatekeeper_candidate.py -v
 ```
 
-The rehearsal activates a copy of the rebuilt binary in a disposable Git
-repository with a private cache. It verifies a complete inventory for `main`
-in that repository with no runs, then deactivates the copy.
+The legacy test activates a copy of the rebuilt binary and verifies a complete
+inventory for `main` in a disposable repository with no runs, then deactivates
+the copy. The candidate test checks that identical input inventories produce
+the same build ID and a distinct inventory produces a different ID. It runs
+the upgrade rehearsal for each build and checks attribution, the packaged
+license and file hashes, the removed commands, and the private trial guard.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
