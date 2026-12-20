@@ -8,6 +8,6 @@
   "unresolved": {
     "common": ["environment image and OS libraries", "Git version and download digest", "curl version and download digest", "jq version and download digest", "Node target download digests", "npm version and download digest", "Python patch version and download digest", "skills installer transitive lock and archive digests"],
     "pstack-gatekeeper": ["Go target download digests", "patched source Go module inventory"],
-    "pstack-workshop": ["Java patch version and download digest", "Playwright Chromium and native library digests", "Lavish source archive and source-build dependency lock"]
+    "pstack-workshop": ["mise version and download digest when using mise exec -- npm", "Java patch version and download digest", "Playwright Chromium and native library digests", "Lavish source archive and source-build dependency lock"]
   }
 }

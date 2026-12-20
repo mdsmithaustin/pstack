@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,24 @@ class InventoryTest(unittest.TestCase):
         text = path.read_text()
         self.assertIn(original, text)
         path.write_text(text.replace(original, replacement, 1))
+
+    def test_inventory_and_regenerated_sources_match_upstream_pins(self):
+        wrapper = runpy.run_path(str(self.root / WRAPPER))
+        lavish = json.loads((self.root / WORKSHOP_LOCK).read_text())["packages"]["node_modules/lavish-axi"]
+        sources = {
+            GATE: {"revision": wrapper["REV"], "sha256": wrapper["SHA256"],
+                   "url": f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{wrapper['REV']}"},
+            WORKSHOP: {"version": lavish["version"], "url": lavish["resolved"], "integrity": lavish["integrity"]},
+        }
+        components = self.read()
+        for path in (GATE_META, WORKSHOP_META):
+            (self.root / path).unlink()
+        result = cli(self.root, "--write")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        for key, path in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
+            self.assertEqual(components[key]["inputs"]["source"], sources[key])
+            metadata = json.loads((self.root / path).read_text())
+            self.assertEqual(metadata["inputs"]["source"], sources[key])
 
     def test_canonical_repeat_and_content(self):
         first = cli(self.root)
