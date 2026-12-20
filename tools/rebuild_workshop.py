@@ -26,7 +26,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "29b09f6ccfafefa722e33d84f742a0e98c9d56aff51d3777cb17a2404371551e"
+PATCH_SHA256 = "5a1c4b0c22aed964330cadfd0780497195663898ab5b168f4181e6a93d3db972"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -414,7 +414,16 @@ def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
         if len(setup) != 1:
             raise ValueError("Expected one upstream setup help entry")
         lines.remove(setup[0])
-        cli.write_text("".join(lines))
+        text = "".join(lines)
+        for before, after in (
+            ("Lavish Editor server connection failed", "PStack Workshop server connection failed"),
+            ("Check the Lavish Editor conversation for the reply", "Check the PStack Workshop conversation for the reply"),
+            ("Lavish Editor poll response was interrupted", "PStack Workshop poll response was interrupted"),
+            ("Run the local Lavish Editor server.", "Run the local PStack Workshop server."),
+            ("By default Lavish binds to 127.0.0.1", "By default PStack Workshop binds to 127.0.0.1"),
+        ):
+            text = text.replace(before, after)
+        cli.write_text(text)
     run(source, env, "node", str(pnpm), "install", "--offline", "--frozen-lockfile",
         "--ignore-scripts", "--store-dir", str(store), prefix=prefix)
     run(source, env, "node", "scripts/build.js", prefix=prefix)
