@@ -211,8 +211,9 @@
 +    workingBubble.innerHTML =
 +      '<span class="spinner"></span><span>Updating the design… You can add another message.</span>';
      chatLog.appendChild(workingBubble);
-@@ -1172,8 +1178,8 @@
+@@ -1172,8 +1178,9 @@
  function chromeOutdatedCopy(reason) {
++  if (reason === "workshop-refresh") return "Refresh to load the workshop update.";
 -  if (reason === "upgrade") return "Lavish was updated. This page is running the previous version.";
 +  if (reason === "upgrade") return "Alignment Workshop was updated. This page is running the previous version.";
    if (reason === "local-build") {
@@ -225,21 +226,21 @@
 +  if (reason === "stop") return "Alignment Workshop was stopped. Reload after you start it again.";
 +  return "The Alignment Workshop server this page was connected to is no longer running. Reloading will work once it is running again.";
  }
-@@ -1256,3 +1262,3 @@
+@@ -1256,3 +1263,3 @@
    el.innerHTML =
 -    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Lavish could not keep it open. Your text is kept here:</div>" +
 +    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Alignment Workshop could not keep it open. Your text is kept here:</div>" +
      '<div class="note-draft">' +
-@@ -1735,3 +1741,3 @@
+@@ -1735,3 +1742,3 @@
 
 -function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null) {
 +function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null, sendNow = false) {
    if ((preparation && !feedbackPreparations.has(preparation)) || (terminalSubmission && !preparation)) return false;
-@@ -1760,2 +1766,3 @@
+@@ -1760,2 +1767,3 @@
    persistQueuedPrompts();
 +  if (sendNow) requestSnapshot("submit", [prompt]);
    render();
-@@ -1767,2 +1774,11 @@
+@@ -1767,2 +1775,11 @@
    const clean = { ...prompt };
 +  if (focusBrief && !clean.prompt.startsWith("Workshop / ")) {
 +    const focus = JSON.parse(focusBrief);
@@ -251,28 +252,28 @@
 +    clean.prompt += "\n\nCanvas focus: " + JSON.stringify(focus);
 +  }
    delete clean[internalQueueKeyField];
-@@ -2358,3 +2374,4 @@
+@@ -2358,3 +2375,4 @@
    layoutGateTitle.innerHTML = "Checking layout.<br>One moment.";
 -  layoutGateCopy.textContent = "Lavish is waiting for fonts and final geometry before revealing this artifact.";
 +  layoutGateCopy.textContent =
 +    "Alignment Workshop is waiting for fonts and final geometry before revealing this artifact.";
  }
-@@ -2739,3 +2756,3 @@
+@@ -2739,3 +2757,3 @@
 
 -  warningsWrap.hidden = count === 0 || ended;
 +  warningsWrap.hidden = true;
    if (warningsWrap.hidden && warningsDrawerOpen) setWarningsDrawerOpen(false);
-@@ -3161,2 +3178,5 @@
+@@ -3161,2 +3179,5 @@
    ended = true;
 +  try {
 +    sessionStorage.removeItem("workshop:unsaved:" + key);
 +  } catch {}
    pendingAcknowledgements.clear();
-@@ -3167,3 +3187,2 @@
+@@ -3167,3 +3188,2 @@
    closeMenus();
 -  closeShareDialog();
    closeWarningsDrawer();
-@@ -3203,241 +3222,2 @@
+@@ -3203,241 +3223,2 @@
    requestSnapshot("copy");
 -}
 -
@@ -514,7 +515,7 @@
 -    sharePublishButton.disabled = false;
 -  }
  }
-@@ -3518,8 +3298,8 @@
+@@ -3518,8 +3299,8 @@
        setLayoutGateFailure(
 -        "Lavish could not load this artifact.",
 -        "The Lavish server did not answer this review's load request. It usually restarted while this page was opening. Check and reload to reconnect.",
@@ -527,7 +528,7 @@
 +          "Alignment Workshop could not load this artifact.",
 +          "Alignment Workshop is still not answering. Start it again with your agent, then use Check and reload.",
          ),
-@@ -4232,8 +4012,8 @@
+@@ -4232,8 +4013,8 @@
      setLayoutGateFailure(
 -      "Lavish is not running.",
 -      "The Lavish server restarted and did not come back. Start it again with your agent, then check and reload this page.",
@@ -540,17 +541,17 @@
 +        "Alignment Workshop is not running.",
 +        "Alignment Workshop is still not running. Start it again with your agent, then use Check and reload.",
        ),
-@@ -4285,3 +4065,3 @@
+@@ -4285,3 +4066,3 @@
              ? HEALTH_NO_ANSWER_COPY
 -            : "Lavish is still not running. Start it again, then use Check and reload.";
 +            : "Alignment Workshop is still not running. Start it again, then use Check and reload.";
        }
-@@ -4312,3 +4092,3 @@
+@@ -4312,3 +4093,3 @@
        .trim();
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4124,68 @@
+@@ -4344,2 +4125,68 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
@@ -619,7 +620,7 @@
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4236,8 @@
+@@ -4390,4 +4237,8 @@
    }
 +  if (msg.type === "alignment-focus") {
 +    focusBrief = String(msg.focus || "");
@@ -629,7 +630,7 @@
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4518,2 @@
+@@ -4668,16 +4519,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -646,12 +647,12 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4556,2 @@
+@@ -4720,4 +4557,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4637,61 @@
+@@ -4803,7 +4638,61 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -714,7 +715,7 @@
 +  }
 +}
 +function showRefreshFailure() {
-+  setChromeOutdated(true, "Refresh to load the workshop update.");
++  setChromeOutdated(true, "workshop-refresh");
 +}
 +events.set("reload", () => refreshWorkshop());
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));

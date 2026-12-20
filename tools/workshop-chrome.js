@@ -210,6 +210,7 @@ test("Workshop chrome warns when only an older snapshot request succeeds", async
     chrome.runTimers(800);
     await flushPromises();
     assert.equal(chrome.element("outdatedBanner").hidden, false, caller);
+    assert.equal(chrome.element("outdatedText").textContent, "Refresh to load the workshop update.", caller);
     const receipts = chrome.postedToFrame.filter((m) => m.type === "workshop-saved");
     assert.deepEqual(receipts.map((m) => m.error), caller === "refused" ? ["Conflict"] : []);
   }

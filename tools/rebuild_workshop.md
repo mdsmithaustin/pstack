@@ -65,23 +65,32 @@ or missing archive means the rebuild failed.
 
 Use the same source inputs and network restrictions. Install Git before
 you disconnect. Keep `tools/workshop.patch`, `tools/workshop-pins.js`, and
-`tools/workshop-chrome.js` beside the recipe. The pilot publishes its archive
-and build report in an owner-only directory.
+`tools/workshop-chrome.js` beside the recipe. Keep the working directory,
+recovery inputs, and evidence private. The pilot publishes its archive and
+build report in an owner-only directory.
 
 ```sh
 python3 tools/rebuild_workshop.py workshop "$work/inputs/source" \
   --store-digest "$digest" "$work/workshop"
 ```
 
-A nonzero exit or missing archive means the trial failed. Check
-`$work/workshop/build.json` for `patch_sha256` and the packed file inventory
-under `files`. The recipe verifies the patch before it applies the changes
-to the temporary source tree. It compares the packed `dist` files with
-the build and tests the client exports and annotation controls.
-Two upstream attachment assertions expect the stock queue call and a
-separate send of the whole queue. The SDK fixture checks pin controls
-and upload receipts. The chrome fixture checks that sending B leaves A
-queued and that whiteboards recover from failed and out-of-order reads.
+A nonzero exit or missing archive means the trial failed. The recipe verifies
+the patch digest before applying it to the temporary source tree. The pilot
+builds from source without the published npm reference archive and omits
+upstream `plugin.json` and `skills/` from its package. The recipe compares
+the packed `dist` files with the build before publication.
+Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
+file inventory under `files`.
+
+The recipe runs the SDK and packed-client tests. It appends the pilot chrome
+tests to the upstream fixture and selects only the `Workshop chrome` cases.
+Every named pilot test must pass before publication.
+The SDK fixture checks pin controls, keyboard shortcuts, and upload receipts.
+The chrome fixture checks that sending B leaves A queued, that accepted
+brief writes deliver the committed revision before their success receipts,
+and that diagram retries preserve both accepted and refused write receipts.
+It also checks snapshot and whiteboard retries, late reads, and warnings for
+unresolved refresh failures.
 
 Keep this package separate from the clean rebuild. Both archives use the
 same filename. The pilot still needs Workshop's surrounding modules and
