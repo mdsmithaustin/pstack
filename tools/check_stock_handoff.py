@@ -233,6 +233,7 @@ def probe(root):
         require(git(cwd, "--git-dir=" + gate, "rev-parse", "refs/heads/linked") ==
                 head, "Stock hook did not accept the stale path")
         print(f"BLOCKER: inactive stock accepted a ref and completed run {run_id}", flush=True)
+        return run_id, head
 
     run(root, "uname", "-m")
     run(root, "git", "--version")
@@ -273,13 +274,15 @@ def probe(root):
     reject_stock(linked, first_managed["gate"])
     run(first, stock, "rerun", "--intent", "Disposable fixture")
     replacement, _ = status(first, "task", first_gate, head, prior)
-    stale_push(linked, first_gate)
+    linked_run, linked_head = stale_push(linked, first_gate)
     second_midpoint = second_checkpoint("after", (second_initial,))
 
     require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
     require(init(linked) == first_gate, "Stock did not reclaim the saved registration")
     reclaimed, _ = status(first, "task", first_gate, head, prior)
     require(reclaimed == replacement, "Stock reclaim changed the newest run")
+    require(status(linked, "linked", first_gate, linked_head) == (linked_run, "completed"),
+            "Stock reclaim did not preserve the completed linked run")
 
     fresh = repository("fresh")
     fresh_linked = linked_checkout(fresh, "fresh-linked")
