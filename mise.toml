@@ -34,3 +34,7 @@ run = "skill-ci trigger"
 
 [tasks.skill-run]
 run = "skill-ci run"
+
+[tasks.integrations-inventory]
+description = "Inventory reviewed integration inputs"
+run = "python3 tools/integrations/inventory.py"

@@ -1,0 +1,232 @@
+"""Inventory the reviewed inputs to PStack's optional integrations."""
+import argparse
+import ast
+import base64
+import binascii
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[2]
+GATE = "pstack-gatekeeper"
+WORKSHOP = "pstack-workshop"
+GATE_SKILL = "skills/poteto-mode"
+WORKSHOP_SKILL = "skills/workshop"
+WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
+WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
+WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
+TEST_LOCK = "tests/workshop/package-lock.json"
+CI = ".github/workflows/integration-build.yml"
+TOOLCHAIN = "tools/integrations/toolchain-lock.json"
+SCHEMA_VERSION = 1
+PRODUCTS = {
+    GATE: {"name": "PStack Gatekeeper", "upstream": "kunchenguid/no-mistakes"},
+    WORKSHOP: {"name": "PStack Workshop", "upstream": "kunchenguid/lavish-axi"},
+}
+METADATA = {
+    GATE: GATE_SKILL + "/scripts/no-mistakes/build-inputs.json",
+    WORKSHOP: WORKSHOP_SKILL + "/scripts/build-inputs.json",
+}
+GENERATED = {"build-inputs.json", "releases.json"}
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def tracked_files(root):
+    raw = subprocess.check_output(["git", "ls-files", "-z", "--cached"], cwd=root)
+    return {path for path in raw.decode("utf-8").split("\0") if path}
+
+
+def file_hashes(root, tracked, required=(), directories=()):
+    missing = set(required) - tracked
+    if missing:
+        raise ValueError(f"Missing tracked inputs: {sorted(missing)}")
+    selected = set(required)
+    for directory in directories:
+        matches = {path for path in tracked if path.startswith(directory + "/")
+                   and Path(path).name not in GENERATED}
+        if not matches:
+            raise ValueError(f"Missing tracked inputs under {directory}")
+        selected.update(matches)
+    hashes = {}
+    for path in sorted(selected):
+        file = root / path
+        if not file.is_file() or file.is_symlink() or file.resolve() != file.absolute():
+            raise ValueError(f"Expected a regular tracked input: {path}")
+        hashes[path] = sha256(file.read_bytes())
+    return hashes
+
+
+def match_pin(root, file, pattern):
+    matches = re.findall(pattern, (root / file).read_text(), re.MULTILINE)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one pin in {file}: {pattern}")
+    return matches[0]
+
+
+def gate_source(root):
+    tree = ast.parse((root / WRAPPER).read_text())
+    pins = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id in ("REV", "SHA256"):
+                    if target.id in pins:
+                        raise ValueError(f"Duplicate gate pin: {target.id}")
+                    pins[target.id] = ast.literal_eval(node.value)
+    for name, length in (("REV", 40), ("SHA256", 64)):
+        if not isinstance(pins.get(name), str) or not re.fullmatch(rf"[0-9a-f]{{{length}}}", pins[name]):
+            raise ValueError(f"Invalid gate pin: {name}")
+    return {"revision": pins["REV"], "sha256": pins["SHA256"],
+            "url": f"https://codeload.github.com/{PRODUCTS[GATE]['upstream']}/tar.gz/{pins['REV']}"}
+
+
+def npm_lock(root, path):
+    lock = json.loads((root / path).read_text())
+    manifest = json.loads((root / Path(path).with_name("package.json")).read_text())
+    if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
+        raise ValueError(f"Expected npm lockfile v3: {path}")
+    packages = lock["packages"]
+    for group in ("dependencies", "devDependencies"):
+        declared = manifest.get(group, {})
+        if packages[""].get(group, {}) != declared:
+            raise ValueError(f"Manifest and lock disagree: {path} {group}")
+        for name, version in declared.items():
+            if packages.get("node_modules/" + name, {}).get("version") != version:
+                raise ValueError(f"Expected exact locked version: {name} in {path}")
+    tarballs = {}
+    for name, package in sorted(packages.items()):
+        if not name:
+            continue
+        version = package.get("version", "")
+        resolved = package.get("resolved", "")
+        integrity = package.get("integrity", "")
+        url = urlsplit(resolved)
+        if (not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version)
+                or url.scheme != "https" or url.netloc != "registry.npmjs.org"
+                or not url.path.endswith(".tgz") or url.query or url.fragment):
+            raise ValueError(f"Expected exact registry tarball: {path} {name}")
+        try:
+            digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True)
+        except binascii.Error as error:
+            raise ValueError(f"Invalid integrity: {path} {name}") from error
+        if (len(digest) != 64 or integrity != "sha512-" + base64.b64encode(digest).decode("ascii")):
+            raise ValueError(f"Expected SHA-512 integrity: {path} {name}")
+        tarballs[name] = {"version": version, "url": resolved, "integrity": integrity}
+    return manifest, tarballs
+
+
+def inventory(root):
+    tracked = tracked_files(root)
+    lock = json.loads((root / TOOLCHAIN).read_text())
+    if lock.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError("Unsupported toolchain lock schema")
+    python = match_pin(root, CI, r'^\s+python-version: "(\d+\.\d+(?:\.\d+)?)"$')
+    go = match_pin(root, CI, r'^\s+go-version: "(\d+\.\d+\.\d+)"$')
+    node = match_pin(root, CI, r'^\s+node-version: "(\d+\.\d+\.\d+)"$')
+    installer = match_pin(root, "tools/probe-subagent-install.py", r'^INSTALLER = "skills@(\d+\.\d+\.\d+)"$')
+    tlc_digest, tlc_version = match_pin(root, "skills/statechart/scripts/run.ts",
+                                       r"checksum=sha256:([0-9a-f]{64})\]@(\d+\.\d+\.\d+)")
+    java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
+    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK)
+    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK)
+    recipe_files = ("tools/rebase_integrations.py", "tools/integrations/inventory.py")
+    gate_files = file_hashes(root, tracked, recipe_files + (WRAPPER, WRAPPER.removesuffix(".py") + "/anyharness.patch",
+                                            WRAPPER.removesuffix(".py") + "/managed.py",
+                                            WRAPPER.removesuffix(".py") + "/LICENSE"),
+                             (WRAPPER.removesuffix(".py"),))
+    copied_files = tuple(path for path in tracked if Path(path).parent.as_posix() == WORKSHOP_DIR
+                         and Path(path).suffix in (".jsx", ".css", ".mjs", ".json", ".txt")
+                         and Path(path).name not in GENERATED)
+    workshop_files = file_hashes(root, tracked, recipe_files + copied_files + (
+        WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md",
+        WORKSHOP_LOCK, WORKSHOP_DIR + "/package.json", WORKSHOP_DIR + "/build.mjs",
+        WORKSHOP_DIR + "/bridge.mjs", WORKSHOP_DIR + "/NOTICE.txt"))
+    common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
+              "tools/integrations/inventory.py")
+    common_dirs = ("skills/anyharness",)
+    evidence = {
+        GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py",
+                   "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
+                   ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
+               "tools": {"skills": installer, "node": node}},
+        WORKSHOP: {"files": file_hashes(root, tracked, common + ("tools/ci-tlc.sh",
+                   "skills/statechart/scripts/run.ts", TEST_LOCK), common_dirs + (WORKSHOP_SKILL, "tests/workshop")),
+                   "tools": {"skills": installer, "playwright": test_manifest["devDependencies"]["playwright"],
+                             "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
+                   "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
+    }
+    descriptions = {
+        GATE: (gate_source(root), gate_files, {"go": go, "python": python}, {"python": ">=3.12"}),
+        WORKSHOP: (workshop_tarballs["node_modules/lavish-axi"], workshop_files,
+                   {"node": node}, manifest["engines"]),
+    }
+    components = {}
+    for component, (source, files, toolchain, runtime) in descriptions.items():
+        inputs = {"schema_version": SCHEMA_VERSION, "component": component, "source": source,
+                  "files": files, "toolchain": toolchain, "runtime": runtime, "packaging_revision": 1}
+        recipe = sha256(canonical(inputs))
+        targets = {}
+        for target, platform in lock["targets"].items():
+            if target != f"{platform['os']}-{platform['arch']}" or target not in ("linux-amd64", "darwin-arm64"):
+                raise ValueError(f"Unsupported or ambiguous target: {target}")
+            target_inputs = dict(platform)
+            if component == WORKSHOP:
+                abi = lock["node_abi"].get(node, "")
+                if not re.fullmatch(r"[1-9]\d*", abi):
+                    raise ValueError(f"Missing ABI pin for Node {node}")
+                target_inputs["node_abi"] = abi
+            missing = sorted(lock["unresolved"]["common"] + lock["unresolved"][component])
+            if platform["baseline"] is None:
+                missing.append("OS baseline")
+            target_record = {"target": target_inputs, "unresolved": missing, "identities": {}}
+            for mode in ("local", "prebuilt"):
+                identity = {"schema_version": SCHEMA_VERSION, "recipe_sha256": recipe,
+                            "target": target_inputs, "build_mode": mode}
+                digest = sha256(canonical(identity))
+                target_record["identities"][mode] = {"input_sha256": digest, "build_id": digest[:24]}
+            targets[target] = target_record
+        if set(targets) != {"linux-amd64", "darwin-arm64"}:
+            raise ValueError("Missing planned target")
+        components[component] = {"product": PRODUCTS[component], "inputs": inputs, "recipe_sha256": recipe,
+                                 "targets": targets, "evidence": evidence[component]}
+    return {"schema_version": SCHEMA_VERSION, "components": components}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT, help="PStack checkout with reviewed files")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--write", action="store_true", help="Regenerate installed skill metadata")
+    modes.add_argument("--check", action="store_true", help="Check installed skill metadata for drift")
+    args = parser.parse_args()
+    root = args.root.resolve()
+    try:
+        record = inventory(root)
+        if args.write or args.check:
+            for component, path in METADATA.items():
+                metadata = {key: value for key, value in record["components"][component].items() if key != "evidence"}
+                expected = canonical(metadata) + b"\n"
+                if args.write:
+                    (root / path).write_bytes(expected)
+                elif not (root / path).is_file() or (root / path).read_bytes() != expected:
+                    raise ValueError(f"Stale {path}. Run inventory.py --write and review the diff.")
+            print("Build input metadata " + ("generated" if args.write else "matches"))
+        else:
+            sys.stdout.buffer.write(canonical(record) + b"\n")
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Inventory failed: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
