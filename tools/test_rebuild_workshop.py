@@ -402,6 +402,31 @@ test.todo("pending");
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 workshop.run_workshop_tests(self.source, env, [], *options, fixture.name, expected={name})
 
+    def test_workshop_rejects_upstream_instructions_in_packed_guidance(self):
+        # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
+        env = workshop.environment(self.root)
+        for target in ("help", "poll", "chrome-client.js", "whiteboard/whiteboard.js"):
+            for command in ("/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest"):
+                with self.subTest(target=target, command=command):
+                    source = self.root / target / command.replace("/", "_")
+                    dist = source / "dist"
+                    dist.mkdir(parents=True)
+                    env["INSTRUCTION"] = "Run " + command
+                    cli = f"""
+const mode = process.argv.includes('poll') ? 'poll' : 'help'
+console.log('PStack Workshop: lavish-axi poll')
+if (mode === '{target}') console.log(process.env.INSTRUCTION)
+"""
+                    (dist / "cli.mjs").write_text(cli)
+                    if target.endswith(".js"):
+                        script = dist / target
+                        script.parent.mkdir(exist_ok=True)
+                        script.write_text(f"alert({json.dumps(env['INSTRUCTION'])})")
+                    payload = {"dist/" + name: (dist / name).read_bytes() for name in workshop.files(dist)}
+                    archive(self.candidate, {"README.md": b"PStack Workshop", **payload})
+                    with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
+                        workshop.check_workshop(source, self.candidate, env, [])
+
     def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
         (self.source / "dist").mkdir()
         (self.source / "dist/client.mjs").write_bytes(b"client")

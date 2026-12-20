@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -24,7 +25,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "0f9c8c81a5343994bb1364c13394f3282a0c0e538ea608b52252d11bb5c00557"
+PATCH_SHA256 = "2fb9a8078af51287c97b8bb9d74d365f4207e269f6ccd7fb44494aca19e93df3"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -288,11 +289,12 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Workshop guidance advertises the hidden layout inbox")
     if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
         raise ValueError("Missing Workshop guidance")
-    modules = (path.read_text() for path in (package / "dist").glob("*.mjs"))
-    for text in (readme, help_text, *modules):
-        if any(marker in text for marker in (
+    invocation = re.compile(r"(?<![\w./])/lavish(?![\w-])|\bnpx\s+(?:-\S+\s+)*lavish-axi(?![\w-])")
+    modules = (path.read_text() for path in (package / "dist").rglob("*") if path.suffix in {".mjs", ".js"})
+    for text in (readme, help_text, poll_help, *modules):
+        if invocation.search(text) or any(marker in text for marker in (
             "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
-            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npx lavish-axi", "npm install -g lavish-axi",
+            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npm install -g lavish-axi",
         )):
             raise ValueError("Unexpected upstream command or registration in Workshop package")
     for command in ("setup", "share", "export", "update"):

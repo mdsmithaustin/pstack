@@ -6,14 +6,14 @@ function ballot(poll, seat) {
   const { card: c, basis, version } = poll
   const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
- <title>Workshop · ${esc(c.id)}</title>
+ <title>PStack Workshop · ${esc(c.id)}</title>
  <style>
  *{box-sizing:border-box}body{background:#f6f8fc;color:#162238;margin:6vh auto;max-width:760px;padding:0 22px;font:17px/1.45 system-ui;overflow-wrap:anywhere}
  h1{font:700 2em/1.1 system-ui;letter-spacing:-.035em} small{color:#50637b} label{display:block;padding:14px 18px;border-radius:12px;margin:10px 0;background:white;border:1px solid #dce3ee;cursor:pointer}
  label:has(:checked){background:#edf2ff;outline:2px solid #214ee0}input{accent-color:#214ee0}label span{display:block;border-left:2px solid #a6c3ff;margin:8px;padding-left:15px}
  textarea{width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid #dce3ee}button{font:inherit;font-weight:600;color:white;background:#214ee0;padding:12px 18px;border:0;border-radius:9px;cursor:pointer}
  #error{color:#a74112}</style>
- <small>Alignment Workshop · v${version} · ${esc(c.id)} / ${esc(seat.reviewer)}</small>
+ <small>PStack Workshop · v${version} · ${esc(c.id)} / ${esc(seat.reviewer)}</small>
  <h1>${esc(c.prompt)}</h1><p>${esc(c.situation)}</p>
  <p>${esc([c.example, ...Object.entries(c.inputs || {}).map(([k, v]) => k + ' = ' + v)].filter(Boolean).join(' · '))}</p>
  ${c.reference ? '<small>' + esc(c.reference.label + ' · ' + revisionLabel(c.reference.revision)) + '</small>' : ''}

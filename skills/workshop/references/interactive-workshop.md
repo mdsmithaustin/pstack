@@ -1,4 +1,4 @@
-# Alignment Workshop
+# PStack Workshop
 
 Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session. For `not-prepared`, explain that preparation may download locked dependencies and runs a local build. Only with the operator’s authorization run `node "$W" prepare`, then confirm readiness. Preparation uses `mise exec -- npm ci` when mise is on PATH and direct `npm ci` otherwise, with install scripts disabled. If preparation is declined or fails, stay in conversation. Leave incomplete caches intact.
 

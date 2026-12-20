@@ -43,7 +43,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
   try {
     await p.goto(info.url)
     await f.locator('h1').waitFor()
-    assert.equal(await p.title(), 'Alignment Workshop')
+    assert.equal(await p.title(), 'PStack Workshop')
     assert.equal(await p.locator('#shareArtifact,#shareDialog,#exportArtifact').count(), 0)
     for (const [action, method] of [
       ['share', 'POST'],

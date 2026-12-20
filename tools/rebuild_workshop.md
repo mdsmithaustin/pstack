@@ -81,7 +81,9 @@ builds from source without the published npm reference archive and omits
 upstream `plugin.json` and `skills/` from its package. The recipe compares
 the packed `dist` files with the build before publication. It checks that
 the packed README and CLI help describe the pilot without advertising the
-hidden layout inbox. The CLI rejects
+hidden layout inbox. It rejects instructions to invoke `/lavish` or run
+`npx lavish-axi` in the README, top-level help, poll help and packed
+JavaScript under `dist`. The CLI rejects
 `setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.

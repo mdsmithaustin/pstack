@@ -45,8 +45,8 @@ export function walkthrough(dir, { base, brief, n, notes, walkthrough: authored 
   return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Workshop walkthrough</title><style>${style}</style>
-<header><b>Workshop / Walkthrough</b><span>Draft v${n} · Read only</span></header>
+<title>PStack Workshop walkthrough</title><style>${style}</style>
+<header><b>PStack Workshop / Walkthrough</b><span>Draft v${n} · Read only</span></header>
 <main><aside aria-live="polite"><small></small><h1></h1><p></p><div id="links"></div>
 <nav><button id="back" aria-label="Previous step">←</button><button id="next"></button></nav></aside>
 <section><figure><img alt="" tabindex="0" role="button"><button id="hit" hidden></button></figure>

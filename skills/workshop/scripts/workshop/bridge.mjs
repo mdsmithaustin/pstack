@@ -87,15 +87,15 @@ export function editor(dir) {
       remove('<div class="share-overlay" id="shareDialog"', '<div class="ended-overlay layout-gate-overlay"')
       replace(
         '<span class="brand-mark">Lavish</span><span class="brand-support">Editor</span>',
-        '<span class="brand-mark">Alignment Workshop</span>',
+        '<span class="brand-mark">PStack Workshop</span>',
       )
       replace(
         'title: title ? `${title} \\xB7 Lavish` : "Lavish Editor",',
-        'title: title || "Alignment Workshop",',
+        'title: title || "PStack Workshop",',
       )
       src = src.replace(
         /<(!doctype html|div class="layout"|div class="ended-overlay layout-gate-overlay"|title>Lavish Whiteboard).*$/gm,
-        (line) => line.replace(/\bLavish( Editor)?\b/g, 'Alignment Workshop'),
+        (line) => line.replace(/\bLavish( Editor)?\b/g, 'PStack Workshop'),
       )
       replace(String.raw`    const sendNowHint = isApplePlatform() ? "\u2318" : "Ctrl";` + '\n', '')
       replace(
@@ -209,7 +209,7 @@ function renderPresence(state) {`,
       remove('    } else if (!shareDialog.hidden)', '    } else if (revisionsDrawerOpen)')
       replace('  closeShareDialog();\n', '')
       replace('title ? title + " · Lavish" : loadTimeTitle', 'title || loadTimeTitle')
-      src = src.replace(/\bLavish\b/g, 'Alignment Workshop')
+      src = src.replace(/\bLavish\b/g, 'PStack Workshop')
       replace(
         'let agentPresence = "waiting";',
         'let agentPresence = "waiting", workshopSeq = 0, focusBrief = "", answerDraft;',
