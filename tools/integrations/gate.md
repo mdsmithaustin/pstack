@@ -44,7 +44,8 @@ identifier.
 The `candidate` command builds both the legacy gate and the Gatekeeper
 candidate from the same verified inputs. Both builds run the `TestPstack`
 checks above. The candidate also checks the CLI mutation policy, refusal guidance,
-empty status and log help, and branch recovery commands. Keep the
+empty status and log help, branch recovery commands, daemon service selection
+and private versus managed delivery. Keep the
 checkout with the [Gatekeeper patch](gatekeeper.patch) and
 [temporary wrapper patch](candidate-wrapper.patch).
 
@@ -87,6 +88,18 @@ Use only the binary and home for the same build. Keep these values private.
   that initialized it. Set `home` to that trial's absolute `NM_HOME`.
   Trial readiness does not return the managed fields.
 
+For a new managed run, use the rehearsal wrapper while it is available.
+Preview `plan` with the chosen `--harness`, `--builder` and authorized
+`--endpoint push` or `--endpoint pr`. Check reviewer, builder and prose roles
+against the project's `.agents/anyharness-models.md` and then the host's
+`~/.agents/anyharness-models.md`. Confirm branch custody and the endpoint.
+Repeat the same plan with `--accept` and its reviewed digest. Stop if the
+returned binary or home differs from readiness. Pass the accepted plan's
+entire `arguments` array exactly once as separate arguments after `axi run`,
+then supply intent. Keep the profile JSON, `--no-publish-intent` and any
+endpoint flags unchanged. Push alone includes `--skip pr`. If the accepted
+plan is unavailable, stop.
+
 For a new private trial, start in a fresh disposable checkout with an
 `origin` remote and no existing gate. Use a short temporary path for the
 daemon socket. The candidate starts a private daemon without installing
@@ -104,7 +117,12 @@ NM_HOME="$home" NM_TEST_START_DAEMON=1 "$binary" init --skip-user-skill
 Stop on a nonzero exit. Initialization requires `--skip-user-skill`.
 It refuses an existing gate. Keep Push, PR and CI excluded in private trials.
 The candidate enforces these exclusions even if you omit `--skip push,pr,ci`.
-A new validation requires `--intent` or an intent file. Use
+Start a private validation directly with
+`NM_HOME="$home" "$binary" axi run --intent-file "$intent_file" --skip push,pr,ci`.
+Keep any chosen trial profile with `--pstack-profiles`. In both modes, new
+runs require one nonempty intent via `--intent`, `--intent-file` or `--intent -`.
+To reattach to a matching active run, use `NM_HOME="$home" "$binary" axi run`
+without new intent or plan arguments. Use
 `"$binary" axi run --help` to inspect the options. The installed wrapper
 selects the legacy build for trial plans.
 
@@ -113,7 +131,10 @@ Help marks trial commands such as `init`, `sync` and `daemon start` as
 
 ### Use a returned command
 
-For structured calls, check the action and arguments first. Replace the
+Treat a returned `run_pipeline` command as a template. Replace its intent
+placeholder. For managed launches, replace `<accepted plan arguments>`
+with the entire accepted array exactly once. For structured calls, check
+the action and arguments first. Replace the
 initial `pstack-gatekeeper` token with the selected absolute `binary`.
 Pass the remaining arguments as separate values with `NM_HOME` set to
 `home` for that process. Never evaluate returned text as shell code.
@@ -124,11 +145,11 @@ shell only. For example, use this for `pstack-gatekeeper axi status`.
 ```sh
 (
     set -e
-    commands=$(mktemp -d)
-    trap 'rm -f "$commands/pstack-gatekeeper" && rmdir "$commands"' EXIT
-    printf '%s\n' '#!/bin/sh' 'exec "$PSTACK_GATEKEEPER" "$@"' > "$commands/pstack-gatekeeper"
-    chmod 700 "$commands/pstack-gatekeeper"
-    PATH="$commands:$PATH" PSTACK_GATEKEEPER="$binary" NM_HOME="$home" /bin/sh -c 'pstack-gatekeeper axi status'
+    command_dir=$(mktemp -d)
+    trap 'rm -f "$command_dir/pstack-gatekeeper" && rmdir "$command_dir"' EXIT
+    printf '%s\n' '#!/bin/sh' 'exec "$PSTACK_GATEKEEPER" "$@"' > "$command_dir/pstack-gatekeeper"
+    chmod 700 "$command_dir/pstack-gatekeeper"
+    PATH="$command_dir:$PATH" PSTACK_GATEKEEPER="$binary" NM_HOME="$home" /bin/sh -c 'pstack-gatekeeper axi status'
 )
 ```
 

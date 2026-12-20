@@ -110,7 +110,7 @@ index 09a2885..1d781aa 100644
 -			"Protected-path and Test unvalidated-work refusals require an explicit\n" +
 -			"response, even with --yes, and so does an open review question, which is\n" +
 -			"settled by `axi answer` rather than by a verdict.\n\n" +
-+		Long: "Private trials always skip Push, PR and CI (--skip push,pr,ci).\n" +
++		Long: managedLaunch + "\nPrivate trials always skip Push, PR and CI (--skip push,pr,ci).\n" +
 +			"Validate the current branch. Stay attached until the first approval gate,\n" +
 +			"CI readiness, or a final outcome. Answer open review questions with `axi answer`.\n\n" +
 @@ -189 +184 @@ func newAxiRunCmd() *cobra.Command {
@@ -144,7 +144,7 @@ index 010e711..652c908 100644
 +++ b/internal/cli/axi_query.go
 @@ -190 +190 @@ func startRunHelp() string {
 -	return `Run no-mistakes axi run --intent "the user's goal" --yes to validate the current branch`
-+	return "Start with pstack-gatekeeper axi run --intent followed by the quoted goal. For managed gates, use the binary and environment from PStack Gatekeeper readiness. " + trialGuidance
++	return "New runs require axi run with --intent, --intent-file or --intent -. " + managedLaunch + " " + trialGuidance + " To reattach, use axi run without launch arguments."
 diff --git a/internal/cli/ci_workflow.go b/internal/cli/ci_workflow.go
 index aa26216..bcea8b9 100644
 --- a/internal/cli/ci_workflow.go
@@ -283,8 +283,9 @@ index 799b409..247d86f 100644
 -	"github.com/kunchenguid/no-mistakes/internal/buildinfo"
 @@ -11,0 +12 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
-@@ -52,0 +54,47 @@ func Execute() int {
-+const trialGuidance = "For private trials, use the packaged pstack-gatekeeper axi run --help with the existing trial NM_HOME. Include --skip push,pr,ci. Private trials never publish."
+@@ -52,0 +54,48 @@ func Execute() int {
++const managedLaunch = "For new managed runs, use the readiness binary and environment. Pass the accepted plan's arguments exactly once, preserving --pstack-profiles, --no-publish-intent and endpoint flags."
++const trialGuidance = "For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME. Start with axi run --intent-file PATH --skip push,pr,ci. Keep any selected --pstack-profiles. Private trials never publish."
 +
 +func ShowInfo(args []string, managedCommand func([]string) bool) bool {
 +	if len(args) == 0 {
@@ -596,10 +597,18 @@ diff --git a/internal/daemon/service.go b/internal/daemon/service.go
 index d70002b..b2eeac6 100644
 --- a/internal/daemon/service.go
 +++ b/internal/daemon/service.go
-@@ -292 +292,2 @@ func defaultServiceManagerBypassed() bool {
+@@ -292,4 +292,7 @@ func defaultServiceManagerBypassed() bool {
 -	if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" || os.Getenv("NM_TEST_START_DAEMON") == "1" {
+-		return true
+-	}
+-	return testing.Testing()
++	return bypassServiceManager(testing.Testing())
++}
++
++func bypassServiceManager(underTest bool) bool {
 +	home := filepath.Base(os.Getenv("NM_HOME"))
-+	if home == "pstack-nm" || home == "pstack-nm-trial" || os.Getenv("NM_TEST_START_DAEMON") == "1" {
++	return underTest || home == "pstack-nm" || home == "pstack-nm-trial" ||
++		os.Getenv("NM_TEST_START_DAEMON") == "1"
 diff --git a/internal/pipeline/executor.go b/internal/pipeline/executor.go
 index fbb93a9..41a09df 100644
 --- a/internal/pipeline/executor.go
@@ -635,3 +644,148 @@ index bd1cd29..0dbc18c 100644
 @@ -78 +78 @@ func TestGateContextRefusalIsStructuredActionableAndPrivacySafe(t *testing.T) {
 -		"no-mistakes axi status",
 +		"pstack-gatekeeper axi status",
+diff --git a/internal/daemon/gatekeeper_test.go b/internal/daemon/gatekeeper_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/daemon/gatekeeper_test.go
+@@ -0,0 +1,20 @@
++package daemon
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestGatekeeperServiceSelection(t *testing.T) {
++	t.Setenv("NM_TEST_START_DAEMON", "")
++	if err := os.Unsetenv("NM_TEST_START_DAEMON"); err != nil {
++		t.Fatal(err)
++	}
++	for _, home := range []string{"pstack-nm-trial", "pstack-nm", "ordinary"} {
++		t.Setenv("NM_HOME", filepath.Join(t.TempDir(), home))
++		if bypassServiceManager(false) != (home != "ordinary") {
++			t.Fatalf("incorrect service selection for %s", home)
++		}
++	}
++}
+diff --git a/internal/pipeline/gatekeeper_test.go b/internal/pipeline/gatekeeper_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/pipeline/gatekeeper_test.go
+@@ -0,0 +1,50 @@
++package pipeline
++
++import (
++	"context"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/paths"
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++func TestGatekeeperDelivery(t *testing.T) {
++	for _, home := range []string{"pstack-nm-trial", "pstack-nm"} {
++		database, p, run, repo := setupTest(t)
++		root := paths.WithRoot(filepath.Join(p.Root(), home))
++		validate := newPassStep(types.StepTest)
++		push, pr, ci := newPassStep(types.StepPush), newPassStep(types.StepPR), newPassStep(types.StepCI)
++		exec := NewExecutor(database, root, nil, nil, []Step{validate, push, pr, ci}, nil)
++		exec.SetSkippedSteps(nil)
++		if err := exec.Execute(context.Background(), run, repo, t.TempDir()); err != nil {
++			t.Fatal(err)
++		}
++		if validate.callCount() != 1 {
++			t.Fatalf("%s skipped validation", home)
++		}
++		want := 1
++		if home == "pstack-nm-trial" {
++			want = 0
++		}
++		for _, step := range []*mockStep{push, pr, ci} {
++			if step.callCount() != want {
++				t.Fatalf("%s: %s ran %d times, want %d", home, step.Name(), step.callCount(), want)
++			}
++		}
++	}
++}
++
++func TestGatekeeperUnconfiguredTrial(t *testing.T) {
++	for _, name := range []types.StepName{types.StepPush, types.StepPR, types.StepCI} {
++		database, p, run, repo := setupTest(t)
++		root := paths.WithRoot(filepath.Join(p.Root(), "pstack-nm-trial"))
++		step := newPassStep(name)
++		exec := NewExecutor(database, root, nil, nil, []Step{step}, nil)
++		err := exec.Execute(context.Background(), run, repo, t.TempDir())
++		if err == nil || !strings.Contains(err.Error(), "private trials cannot execute "+string(name)) || step.callCount() != 0 {
++			t.Fatalf("expected private trial to refuse %s before dispatch, got %v", name, err)
++		}
++	}
++}
+diff --git a/internal/branchsync/sync.go b/internal/branchsync/sync.go
+--- a/internal/branchsync/sync.go
++++ b/internal/branchsync/sync.go
+@@ -122,0 +123,8 @@
++
++func newRunAction() *NextAction {
++	command := `no-mistakes axi run --intent "<what the user set out to accomplish>"`
++	if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" {
++		command += " <accepted plan arguments>"
++	}
++	return &NextAction{Code: "run_pipeline", Command: command}
++}
+@@ -2215 +2223 @@
+-			state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
++			state.NextAction = newRunAction()
+@@ -3025 +3033 @@
+-				state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
++				state.NextAction = newRunAction()
+@@ -3034 +3042 @@
+-	state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
++	state.NextAction = newRunAction()
+diff --git a/internal/cli/gatekeeper_test.go b/internal/cli/gatekeeper_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/cli/gatekeeper_test.go
+@@ -0,0 +1,17 @@
++package cli
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestGatekeeperLaunchGuidance(t *testing.T) {
++	for _, help := range []string{startRunHelp(), strings.Join(noRunLogsHelp(), " ")} {
++		for _, want := range []string{"--intent", "accepted plan's arguments exactly once", "--pstack-profiles",
++			"endpoint flags", "packaged pstack-gatekeeper", "trial NM_HOME", "reattach, use axi run without launch arguments"} {
++			if !strings.Contains(help, want) {
++				t.Fatalf("missing launch guidance for %s", want)
++			}
++		}
++	}
++}
+diff --git a/internal/branchsync/gatekeeper_test.go b/internal/branchsync/gatekeeper_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/branchsync/gatekeeper_test.go
+@@ -0,0 +1,17 @@
++package branchsync
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestGatekeeperRunTemplate(t *testing.T) {
++	for _, home := range []string{"pstack-nm-trial", "pstack-nm"} {
++		t.Setenv("NM_HOME", home)
++		action := newRunAction()
++		if action.Code != "run_pipeline" || !strings.HasPrefix(action.Command, "pstack-gatekeeper axi run --intent ") ||
++			strings.Contains(action.Command, "<accepted plan arguments>") != (home == "pstack-nm") {
++			t.Fatalf("incorrect new run template for %s", home)
++		}
++	}
++}

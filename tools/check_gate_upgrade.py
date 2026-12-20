@@ -88,6 +88,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
             sentinel.parent.mkdir(parents=True)
             sentinel.write_bytes(b"operator edit")
+            (root / ".agents/anyharness-models.md").write_text(
+                "## codex\ntrail-reviewer: reader@high\nfeature: builder@medium\njudgment-and-prose: writer@low\n")
 
         def run(*args, extra=None):
             return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
@@ -119,6 +121,21 @@ def round_trip(previous, candidate, old, new, *, package=None):
                     raise ValueError("Readiness identified the wrong gate")
                 if expected == new:
                     verify_profiles(info["binary"], checkout, env | info["environment"], Path(info["gate"]).stem)
+                    for endpoint in ("push", "pr"):
+                        args = ("plan", "--harness", "codex", "--builder", "feature", "--endpoint", endpoint)
+                        preview = call(wrapper, *args)
+                        plan = call(wrapper, *args, "--accept", preview["digest"])
+                        flags = ["--no-publish-intent"]
+                        if endpoint == "push":
+                            flags.extend(["--skip", "pr"])
+                        arguments = plan["arguments"]
+                        expected_profile = dict(agent="codex", model="reader", effort="high", pstack=dict(
+                            repo=Path(info["gate"]).stem, builder=dict(agent="codex", model="builder", effort="medium"),
+                            prose=dict(agent="codex", model="writer", effort="low")))
+                        if (plan["binary"] != info["binary"] or plan["environment"] != info["environment"]
+                                or plan["endpoint"] != endpoint or arguments[0] != "--pstack-profiles"
+                                or json.loads(arguments[1]) != expected_profile or arguments[2:] != flags):
+                            raise ValueError("Managed plan changed the selection or endpoint flags")
                     help_text = run(info["binary"], "runs", "--help", extra=info["environment"])
                     if "Execution is trial-only." not in help_text:
                         raise ValueError("Managed help omitted the trial restriction on runs")

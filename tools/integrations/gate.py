@@ -78,6 +78,11 @@ def verify_cli(binary, identity):
         if path == ("axi", "run") and not re.search(
                 r"^ +--pstack-profiles +string +.*attended managed and trial runs", help_text, re.M):
             raise ValueError("Expected profile flag guidance for both attended modes")
+        if path == ("axi", "run") and not all(part in help_text for part in (
+                "accepted plan's arguments exactly once", "--no-publish-intent and endpoint flags",
+                "Starting a new run requires --intent", "Ordinary reattachment needs no input",
+                "Private trials always skip Push, PR and CI")):
+            raise ValueError("Incomplete launch or reattachment guidance")
         if path == ("axi", "answer"):
             with tempfile.TemporaryDirectory() as directory:
                 trial = Path(directory) / "pstack-nm-trial"

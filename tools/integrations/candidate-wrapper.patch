@@ -15,11 +15,11 @@ index b7305eb..f2e05e9 100644
 -    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
 +    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
-@@ -75,0 +75,35 @@ def prepare(archive=None):
+@@ -75,0 +75,38 @@ def prepare(archive=None):
 +        command = re.compile(r"(?<![\w./-])no-mistakes (axi|daemon|doctor|rerun|sync)\b")
 +        prefix = "pstack-gatekeeper "
 +        guidance = {
-+            "branchsync/sync.go": 27,
++            "branchsync/sync.go": 25,
 +            "cli/axi.go": 6,
 +            "cli/axi_answer.go": 8,
 +            "cli/axi_drive.go": 21,
@@ -50,15 +50,22 @@ index b7305eb..f2e05e9 100644
 +                                      path.read_text(encoding="utf-8"))
 +            if hits != expected:
 +                raise ValueError(f"Expected {expected} command references in {name}, got {hits}")
++            text = text.replace("fresh `pstack-gatekeeper axi run`", "fresh run following `pstack-gatekeeper axi run --help`")
++            text = text.replace("submit with pstack-gatekeeper axi run", "see pstack-gatekeeper axi run --help")
++            text = text.replace("using `pstack-gatekeeper axi run` to submit", "following `pstack-gatekeeper axi run --help` to submit")
 +            path.write_text(text, encoding="utf-8")
-@@ -91,0 +126,10 @@ def prepare(archive=None):
+@@ -91,0 +129,14 @@ def prepare(archive=None):
 +        required = {"TestGateControlPolicyCoversEveryMutationEntrypoint",
 +                    "TestGateContextRefusalIsStructuredActionableAndPrivacySafe",
 +                    "TestStatusEmptyHelpIncludesRequiredIntent", "TestLogsNoRunHelpIncludesRequiredIntent",
-+                    "TestInspectCachedPrePushAndPushInProgressAreNonSyncable"}
++                    "TestInspectCachedPrePushAndPushInProgressAreNonSyncable",
++                    "TestGatekeeperRunTemplate",
++                    "TestGatekeeperServiceSelection", "TestGatekeeperDelivery",
++                    "TestGatekeeperUnconfiguredTrial", "TestGatekeeperLaunchGuidance"}
 +        pattern = "^(" + "|".join(sorted(required)) + ")$"
 +        result = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
-+                                          "-run", pattern, "./internal/cli", "./internal/branchsync"], cwd=source, env=env)
++                                          "-run", pattern, "./internal/cli", "./internal/branchsync",
++                                          "./internal/daemon", "./internal/pipeline"], cwd=source, env=env)
 +        passed_tests = {event.get("Test") for event in map(json.loads, result.splitlines()) if event["Action"] == "pass"}
 +        if missing := required - passed_tests:
 +            raise ValueError(f"Required candidate tests did not pass: {sorted(missing)}")
@@ -66,7 +73,7 @@ index b7305eb..f2e05e9 100644
 -        return managed().identify(info, gate, git)
 +        result = managed().identify(info, gate, git)
 +        if result.get("build") == runtime().name:
-+            result["reason"] = "Use the registered PStack Gatekeeper binary with the environment returned by readiness."
++            result["reason"] = "Use the registered PStack Gatekeeper binary and readiness environment. For new runs supply intent and the accepted plan's arguments exactly once. Reattach without launch arguments."
 +        return result
 @@ -246,2 +293,3 @@ def repository(brief=False):
 -        return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
