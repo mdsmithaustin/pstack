@@ -35,8 +35,8 @@ hook refuse requests after stock takes over.
 On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
 refuses to initialize over another home's remote. However, its `rerun` and old
 bare repository can still start runs after the managed gate takes over.
-A reversible repository-specific stock retirement capability is required before
-Gatekeeper can advertise repository migration.
+See the [handoff prerequisites](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream)
+for the conditions that must be met before migration can proceed.
 
 Exit 1 with `RESULT blocked` means the probe reproduced the incompatibility.
 Exit 2 means the experiment was incomplete, including when the observed behavior

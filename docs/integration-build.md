@@ -89,7 +89,7 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-For an existing upstream gate, setup can offer handoff planning in the same checkout. Keep the existing gate until there is a proven, reversible way to retire its registration while preserving history. The [stock handoff probe](./stock-handoff-probe.md) describes the current blocker. If shared policy needs to change, merge the policy PR through the existing gate first. A PR cannot change local registration. The [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) describe checkout eligibility and the prerequisites for any future transition. Setup never ejects upstream or overwrites a working registration. Upstream history stays separate from managed history.
+For an existing upstream gate, setup can offer handoff planning only. Keep the gate active. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to check eligibility and identify any separate policy changes. The [stock handoff probe](./stock-handoff-probe.md) describes why migration remains blocked.
 
 ### Prepare and activate
 
