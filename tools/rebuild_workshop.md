@@ -85,10 +85,14 @@ the former `Lavish Editor` name in both help outputs. It checks the README,
 top-level help, and poll help for the hidden layout inbox. It also scans
 that guidance and packed JavaScript under `dist` for literal `/lavish` invocations
 and `npx` commands that select the upstream `lavish-axi` package. The scan
-recognizes the npm name, aliases, registry tarballs, and GitHub shorthand
-and HTTPS references to `kunchenguid/lavish-axi`. It decodes common JavaScript
-escapes, including two-digit hex and four-digit Unicode escapes. Dynamically
-assembled commands and deprecated npm option abbreviations can escape detection.
+recognizes the npm name, aliases, registry tarballs, and GitHub package
+references to `kunchenguid/lavish-axi` in shorthand, `github:`, and
+Git HTTPS forms, with optional refs and package-name prefixes. It decodes
+common literal JavaScript escapes, including two-digit hex and four-digit
+Unicode escapes, without executing the scanned scripts. The check is limited
+to literal instructions in the pilot. General shell and JavaScript
+interpretation are outside its scope. Dynamically assembled commands and
+deprecated npm option abbreviations can escape detection.
 The CLI rejects
 `setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`

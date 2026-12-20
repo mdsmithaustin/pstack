@@ -45,7 +45,7 @@ node .agents/skills/workshop/scripts/workshop.mjs prepare
 
 A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
 
-After preparing PStack Workshop, you can reopen drafts created with Alignment Workshop. New exports use the PStack Workshop name and preserve your draft text.
+After preparing PStack Workshop, you can reopen drafts created with Alignment Workshop. New walkthroughs, ballots, and architect briefs use the PStack Workshop name. Your original draft text, including any use of the former name, is preserved.
 
 Installing the suite and preparing Workshop leave no-mistakes alone. Neither registers a gate nor starts a daemon. Repository opt-in stays separate.
 
