@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSHOP = ROOT / "skills/workshop/scripts/workshop"
@@ -22,6 +23,8 @@ TESTS = ROOT / "tests/workshop"
 REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
+PATCH = Path(__file__).with_name("workshop.patch")
+PATCH_SHA256 = "0f9c8c81a5343994bb1364c13394f3282a0c0e538ea608b52252d11bb5c00557"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -261,7 +264,72 @@ def build_target(identity):
     return {"toolchain": identity, "host": platform.platform(), "os_baseline": baseline}
 
 
-def rebuild(folder, output, scratch, env, identity, digest):
+def run_workshop_tests(source, env, prefix, *args, expected):
+    report = run(source, env, "node", "--test", "--test-reporter=spec", "--test-reporter-destination=stderr",
+                 "--test-reporter=junit", "--test-reporter-destination=stdout", *args, prefix=prefix, capture=True)
+    passed = {case.attrib["name"] for case in ElementTree.fromstring(report).iter("testcase") if len(case) == 0}
+    missing = expected - passed
+    if missing:
+        raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
+
+
+def check_workshop(source, archive, env, prefix):
+    package_headers(archive)
+    extract(archive, source / "packed")
+    package = source / "packed/package"
+    if (package / "plugin.json").exists() or (package / "skills").exists():
+        raise ValueError("Workshop package contains upstream agent registrations")
+    if files(package / "dist") != files(source / "dist"):
+        raise ValueError("Packed editor differs from the build")
+    help_text = run(package, env, "node", "dist/cli.mjs", "--help", prefix=prefix, capture=True)
+    poll_help = run(package, env, "node", "dist/cli.mjs", "poll", "--help", prefix=prefix, capture=True)
+    readme = (package / "README.md").read_text()
+    if "Layout issues inbox" in help_text + poll_help + readme:
+        raise ValueError("Workshop guidance advertises the hidden layout inbox")
+    if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
+        raise ValueError("Missing Workshop guidance")
+    modules = (path.read_text() for path in (package / "dist").glob("*.mjs"))
+    for text in (readme, help_text, *modules):
+        if any(marker in text for marker in (
+            "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
+            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npx lavish-axi", "npm install -g lavish-axi",
+        )):
+            raise ValueError("Unexpected upstream command or registration in Workshop package")
+    for command in ("setup", "share", "export", "update"):
+        result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,
+                                env=env, text=True, stdout=subprocess.PIPE)
+        if result.returncode != 2 or "VALIDATION_ERROR" not in result.stdout:
+            raise ValueError(f"Workshop CLI did not reject {command}")
+    for fixture, checks in (("artifact-sdk-bundle", "workshop-pins"), ("chrome-client-queue", "workshop-chrome")):
+        upstream = source / f"test/{fixture}.test.js"
+        pilot = Path(__file__).with_name(f"{checks}.js")
+        (source / f"test/{checks}.test.js").write_bytes(upstream.read_bytes() + b"\n" + pilot.read_bytes())
+    run_workshop_tests(source, env, prefix, "test/workshop-pins.test.js", "test/artifact-sdk.test.js", expected={
+        "Workshop pin queue", "Workshop pin send", "Workshop pin Enter", "Workshop pin Shift+Enter",
+        "Workshop waits for an upload and sends its receipt with the pin",
+        "the packed Workshop client reads a reply across chunks",
+    })
+    run_workshop_tests(
+        source, env, prefix, "--test-name-pattern=^Workshop chrome", "test/workshop-chrome.test.js",
+        expected={
+            "Workshop chrome sends only B and keeps A queued",
+            "Workshop chrome replays the newest startup revision when the canvas is ready",
+            "Workshop chrome retains feedback and reports invalid canvas context until retry",
+            "Workshop chrome notices a listener that starts after the first check",
+            "Workshop chrome clears each refresh warning only after its own recovery",
+            "Workshop chrome clears a snapshot warning after an overlapping retry succeeds",
+            "Workshop chrome reports only unresolved snapshot failures",
+            "Workshop chrome warns when only an older snapshot request succeeds",
+            "Workshop chrome credits a retry started after another refresh began",
+            "Workshop chrome waits for the committed revision before acknowledging a write",
+            "Workshop chrome retries a failed diagram read and ignores late revisions",
+            "Workshop chrome retries diagrams without changing the accepted write receipt",
+            "Workshop chrome retries diagrams without changing the refused write receipt",
+        },
+    )
+
+
+def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
     require_sha256(folder / "store.json", digest)
     inventory = json.loads((folder / "store.json").read_text())
     if inventory["revision"] != REVISION:
@@ -278,6 +346,18 @@ def rebuild(folder, output, scratch, env, identity, digest):
     shutil.copytree(folder / "store", store)
     prefix = offline_prefix()
     prove_offline(scratch, env, prefix)
+    if workshop:
+        patch = scratch / "workshop.patch"
+        shutil.copyfile(PATCH, patch)
+        require_sha256(patch, PATCH_SHA256)
+        run(source, env, "git", "apply", str(patch), prefix=prefix)
+        cli = source / "src/cli.js"
+        lines = cli.read_text().splitlines(keepends=True)
+        setup = [line for line in lines if line.startswith("    setup: `Usage: lavish-axi setup hooks")]
+        if len(setup) != 1:
+            raise ValueError("Expected one upstream setup help entry")
+        lines.remove(setup[0])
+        cli.write_text("".join(lines))
     run(source, env, "node", str(pnpm), "install", "--offline", "--frozen-lockfile",
         "--ignore-scripts", "--store-dir", str(store), prefix=prefix)
     run(source, env, "node", "scripts/build.js", prefix=prefix)
@@ -286,7 +366,10 @@ def rebuild(folder, output, scratch, env, identity, digest):
         raise ValueError(f"Unexpected rebuilt CLI version: {version}")
     run(source, env, "npm", "pack", "--offline", "--ignore-scripts", "--pack-destination", str(output),
         "--json", prefix=prefix)
+    if workshop:
+        check_workshop(source, output / LAVISH, env, prefix)
     write_json(output / "build.json", {
+        **({"patch_sha256": PATCH_SHA256} if workshop else {}),
         "revision": REVISION, **build_target(identity),
         "store_inventory_sha256": digest, "archive_sha256": sha256(output / LAVISH),
         "files": files(source / "dist"),
@@ -411,11 +494,11 @@ def rename_exclusive(staged, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("collect", "source", "reference", "compare"):
+    for command in ("collect", "source", "workshop", "reference", "compare"):
         mode = sub.add_parser(command)
         if command != "collect":
             mode.add_argument("inputs", type=Path)
-        if command == "source":
+        if command in ("source", "workshop"):
             mode.add_argument("--store-digest", required=True)
         if command == "reference":
             mode.add_argument("--reference-digest", required=True)
@@ -428,7 +511,7 @@ def main():
         parser.error("Use a fresh output directory")
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".workshop-") as tmp:
         staged = Path(tmp) / "output"
-        staged.mkdir()
+        staged.mkdir(mode=0o700 if args.command == "workshop" else 0o777)
         if args.command == "compare":
             compare(args.inputs.resolve(), args.rebuilt.resolve(), staged)
         else:
@@ -438,8 +521,9 @@ def main():
                 identity = toolchain(scratch, env)
                 if args.command == "collect":
                     collect(staged, scratch, env, identity)
-                elif args.command == "source":
-                    rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest)
+                elif args.command in ("source", "workshop"):
+                    rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest,
+                            args.command == "workshop")
                 else:
                     build_reference(args.inputs.resolve(), staged, scratch, env, identity, args.reference_digest)
         sys.stdout.flush()

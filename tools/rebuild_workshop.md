@@ -61,6 +61,80 @@ Node ABI, target, inventory and archive digests, and `dist` file inventory.
 The npm reference archive is not an input to this command. A nonzero exit
 or missing archive means the rebuild failed.
 
+## Build the Workshop pilot offline
+
+Use the same source inputs and network restrictions. Install Git before
+you disconnect. Keep `tools/workshop.patch`, `tools/workshop-pins.js`, and
+`tools/workshop-chrome.js` beside the recipe. Keep the working directory,
+recovery inputs, and evidence private. The pilot publishes its archive and
+build report in an owner-only directory.
+
+```sh
+python3 tools/rebuild_workshop.py workshop "$work/inputs/source" \
+  --store-digest "$digest" "$work/workshop"
+```
+
+A nonzero exit or missing archive means the trial failed. The recipe verifies
+the patch digest before applying it to the temporary source tree. It removes
+the single upstream setup help entry in that tree before the build. The pilot
+builds from source without the published npm reference archive and omits
+upstream `plugin.json` and `skills/` from its package. The recipe compares
+the packed `dist` files with the build before publication. It checks that
+the packed README and CLI help describe the pilot without advertising the
+hidden layout inbox. The CLI rejects
+`setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
+Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
+file inventory under `files`.
+
+The recipe runs the SDK and packed-client tests. It appends the pilot chrome
+tests to the upstream fixture and selects only the `Workshop chrome` cases.
+Every named pilot test must pass before publication.
+The SDK fixture checks pin controls, keyboard shortcuts, and upload receipts.
+The chrome fixture checks that sending B leaves A queued and that a successful
+brief-write receipt follows delivery of the committed revision or a newer one.
+If neither revision can be loaded, the receipt
+confirms the save and asks the reviewer to reload before editing again.
+Diagram retries preserve both accepted and refused write receipts.
+The tests also check that the canvas receives the newest startup revision
+when ready and that a late listener clears the waiting banner. Invalid
+canvas data leaves feedback queued with a visible error. Overlapping
+refresh tests cover retries and out-of-order snapshot and diagram reads,
+including retries started after another refresh begins. The refresh warning
+clears when failed snapshot and diagram reads recover.
+Other warnings, such as a server upgrade, persist independently.
+
+Keep this package separate from the clean rebuild. Both archives use the
+same filename. The pilot still needs Workshop's surrounding modules and
+runtime dependencies. Installed sessions continue to use the existing bridge.
+
+## Exercise the packed server in a disposable Workshop
+
+Run this separate trial from the PStack checkout with external networking
+disabled and loopback available. Set `pilot_digest` to `archive_sha256`
+from the trusted pilot build report. Supply the digest-named
+tarballs for the Workshop runtime lock under `inputs/reference`.
+The published editor tarball is unnecessary. Keep logs and inputs private.
+
+```sh
+python3 tools/trial_workshop.py "$work/workshop/lavish-axi-0.1.100.tgz" \
+  --sha256 "$pilot_digest" --tarballs "$work/inputs/reference"
+```
+
+The trial copies the Workshop launcher, its modules, the grilling reference
+and `tests/workshop/press.json` into a temporary directory with a private
+home and offline npm cache. Only in that copy, it
+pins the editor dependency and lock to the verified local archive with
+SHA-512 integrity and replaces the bridge's editor build with a package copy.
+It runs launcher preparation and compares the prepared CLI, client and server
+bytes with the archive. A manual session using `press.json` checks inactive
+and live listener responses, a saved brief and its revision on disk, and
+same-origin and forbidden cross-origin Figma status requests. No account
+or model login is needed.
+
+The trial closes the session and discards the session, cache and copy on
+exit. If startup fails after writing session state, it attempts shutdown
+before discarding the copy. Full browser verification runs separately.
+
 ## Compare against the npm reference
 
 In the same offline environment, mount the reference inputs read-only
@@ -94,5 +168,5 @@ archive SHA-256 values to check byte reproducibility. Missing or
 modified inputs must fail before the build.
 
 The recipe is a source reconstruction trial. Platform images, restored
-browser checks, the source port of Workshop's bridge, and independent
+browser checks, the installer switch, and independent
 backup qualification are subsequent work.
