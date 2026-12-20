@@ -37,6 +37,19 @@ try {
   assert.equal(resumed.proposal, true)
   assert.equal(JSON.parse(fs.readFileSync(resumed.design)).title, proposed)
 
+  await page.route('**/chrome-client.js', route => route.abort())
+  await page.route('**/health', route => route.fulfill({ status: 503 }))
+  await page.goto(resumed.url)
+  assert.equal(await page.locator('#layoutGateTitle').innerText(), 'PStack Workshop could not finish loading.')
+  assert.match(await page.locator('#layoutGateCopy').innerText(), /^The PStack Workshop editor script did not load\./)
+  await page.getByRole('button', { name: 'Check and reload' }).click()
+  await page.getByText('PStack Workshop is still not running.', { exact: false }).waitFor()
+  await page.unroute('**/health')
+  await page.route('**/health', () => {})
+  await page.getByRole('button', { name: 'Check and reload' }).click()
+  await page.getByText('PStack Workshop did not answer the check', { exact: false }).waitFor()
+  await page.unrouteAll()
+
   // WT-1 "Replace “Alignment Workshop” with “PStack Workshop” in the editor header, page titles, prompts and newly exported pages."
   await page.goto(resumed.url)
   assert.equal(await page.title(), 'PStack Workshop')

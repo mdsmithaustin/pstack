@@ -94,7 +94,7 @@ export function editor(dir) {
         'title: title || "PStack Workshop",',
       )
       src = src.replace(
-        /<(!doctype html|div class="layout"|div class="ended-overlay layout-gate-overlay"|title>Lavish Whiteboard).*$/gm,
+        /(?:<(?:!doctype html|div class="layout"|div class="ended-overlay layout-gate-overlay"|title>Lavish Whiteboard)|title = "Lavish Editor"|^if\([hc]\)[hc]\.textContent=).*$/gm,
         (line) => line.replace(/\bLavish( Editor)?\b/g, 'PStack Workshop'),
       )
       replace(String.raw`    const sendNowHint = isApplePlatform() ? "\u2318" : "Ctrl";` + '\n', '')

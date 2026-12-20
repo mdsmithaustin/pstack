@@ -274,6 +274,38 @@ def run_workshop_tests(source, env, prefix, *args, expected):
         raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
 
 
+def check_guidance(text):
+    if re.search(r"(?<![\w./])/lavish(?![\w-])", text) or any(marker in text for marker in (
+        "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
+        "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npm install -g lavish-axi",
+    )):
+        raise ValueError("Unexpected upstream command or registration in Workshop package")
+    for command in re.findall(r"\bnpx[ \t]+(?=([^\r\n;&|<>]+))", text):
+        args = iter(command.split())
+        selected = False
+        for arg in args:
+            arg = arg.strip("'\"")
+            if arg in ("--registry", "--cache", "--prefix", "--userconfig", "--workspace", "-w"):
+                next(args, None)
+                continue
+            if arg in ("-c", "--call"):
+                break
+            option = re.match(r"^(?:--package(?:=|$)|-p=?)(.*)", arg)
+            if option:
+                selected = True
+                package = option[1] or next(args, "")
+            elif arg.startswith("-"):
+                continue
+            elif selected:
+                break
+            else:
+                package = arg
+            if re.match(r"""['"]*lavish-axi(?![\w-])""", package):
+                raise ValueError("Unexpected upstream command in Workshop package")
+            if not option:
+                break
+
+
 def check_workshop(source, archive, env, prefix):
     package_headers(archive)
     extract(archive, source / "packed")
@@ -291,17 +323,12 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Missing Workshop guidance")
     if "Lavish Editor" in help_text + poll_help:
         raise ValueError("Unexpected upstream editor name in Workshop help")
-    invocation = re.compile(
-        r"(?<![\w./])/lavish(?![\w-])|"
-        r"""\bnpx\s+(?:[^\s;&|<>]+\s+)*(?:[\\'"]*(?:--package=|-p=?))?[\\'"]*lavish-axi(?![\w-])"""
-    )
-    modules = (path.read_text() for path in (package / "dist").rglob("*") if path.suffix in {".mjs", ".js"})
-    for text in (readme, help_text, poll_help, *modules):
-        if invocation.search(text) or any(marker in text for marker in (
-            "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
-            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npm install -g lavish-axi",
-        )):
-            raise ValueError("Unexpected upstream command or registration in Workshop package")
+    for text in (readme, help_text, poll_help):
+        check_guidance(text)
+    for path in (package / "dist").rglob("*"):
+        if path.suffix in {".mjs", ".js"}:
+            script = path.read_text().replace(r"\n", "\n").replace(r"\r", "\r").replace(r"\t", "\t").replace(r'\"', '"')
+            check_guidance(script)
     for command in ("setup", "share", "export", "update"):
         result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,
                                 env=env, text=True, stdout=subprocess.PIPE)

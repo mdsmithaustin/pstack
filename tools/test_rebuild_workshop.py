@@ -405,7 +405,7 @@ test.todo("pending");
     def test_workshop_rejects_upstream_instructions_in_packed_guidance(self):
         # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
         env = workshop.environment(self.root)
-        for target in ("README.md", "help", "poll", "chrome-client.js", "whiteboard/whiteboard.js"):
+        for target in ("README.md", "help", "poll", "client.mjs", "chrome-client.js", "whiteboard/whiteboard.js"):
             commands = [
                 "/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest",
                 "npx 'lavish-axi@latest'", 'npx --yes "lavish-axi"',
@@ -414,6 +414,9 @@ test.todo("pending");
                 "npx -p lavish-axi lavish-axi poll review.html",
                 "npx --registry https://registry.npmjs.org lavish-axi",
                 'npx "--package=lavish-axi" -c review',
+                "npx --yes -p=lavish-axi@latest -c review",
+                "npx -p prettier --package 'lavish-axi' -c review",
+                "\n/lavish", "\nnpx lavish-axi", "\r\nnpx --package=lavish-axi -c review",
             ]
             if target in ("help", "poll"):
                 commands.append("Lavish Editor")
@@ -429,7 +432,7 @@ console.log('PStack Workshop: lavish-axi poll')
 if (mode === '{target}') console.log(process.env.INSTRUCTION)
 """
                     (dist / "cli.mjs").write_text(cli)
-                    if target.endswith(".js"):
+                    if target.endswith((".js", ".mjs")):
                         script = dist / target
                         script.parent.mkdir(exist_ok=True)
                         script.write_text(f"alert({json.dumps(env['INSTRUCTION'])})")
@@ -440,6 +443,18 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
                     archive(self.candidate, {"README.md": readme.encode(), **payload})
                     with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
                         workshop.check_workshop(source, self.candidate, env, [])
+
+    def test_workshop_allows_local_binary_and_unrelated_npx_arguments(self):
+        for guidance in (
+            "npx prettier review.html\nlavish-axi poll review.html",
+            "npx prettier review.html && lavish-axi poll review.html",
+            "npx prettier lavish-axi",
+            "npx --package=prettier lavish-axi poll review.html",
+            "npx --yes lavish-axi-tools",
+            "Use node_modules/lavish-axi and run lavish-axi poll review.html",
+        ):
+            with self.subTest(guidance=guidance):
+                workshop.check_guidance(guidance)
 
     def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
         (self.source / "dist").mkdir()
