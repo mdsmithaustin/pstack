@@ -2602,7 +2602,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "When your brief says the repository is gated, or the repository commits `.no-mistakes.yaml`, commit on a feature branch and never push. Report the branch, the head SHA, and that a gated publish is needed."
+     "quote": "When `SANDBOX_NAME` is set, the sandbox clone has no `no-mistakes` remote. Never push. Leave recovery and validation-only requests pending for the host and stop without committing.\n  - Commit on a feature branch only for an authorized publication handoff when the brief says the repository is gated or the repository commits `.no-mistakes.yaml`. Report the branch, the head SHA, and that a gated publish is needed."
     }
    ],
    "harness_sensitive": false,
