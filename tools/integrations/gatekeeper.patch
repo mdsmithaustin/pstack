@@ -67,7 +67,7 @@ index edb3dd0..6cc0776 100644
 -	fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
 +	fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
 diff --git a/internal/cli/axi.go b/internal/cli/axi.go
-index 31b5947..b30b807 100644
+index 31b5947..c07a358 100644
 --- a/internal/cli/axi.go
 +++ b/internal/cli/axi.go
 @@ -17 +16,0 @@ import (
@@ -85,6 +85,9 @@ index 31b5947..b30b807 100644
 @@ -195 +190 @@ func runAxiHome(cmd *cobra.Command) error {
 -		{Key: "description", Value: skill.Description},
 +		{Key: "description", Value: "PStack Gatekeeper validates changes before a push"},
+@@ -258 +253 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, `Run `+"`"+`no-mistakes axi run --intent "<what the user set out to accomplish>"`+"`"+` to validate your changes`)
++		help = append(help, startRunHelp())
 @@ -278 +273 @@ func runAxiHome(cmd *cobra.Command) error {
 -	help = append(help, "How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)")
 +	help = append(help, "How to drive the pipeline: `pstack-gatekeeper axi run --help`")
@@ -92,13 +95,13 @@ index 31b5947..b30b807 100644
 -		return []string{"Run `no-mistakes init` to set up the gate in this repository"}
 +		return []string{"For managed gates, check PStack Gatekeeper readiness. For a fresh private trial, use the packaged pstack-gatekeeper init --skip-user-skill with the existing trial NM_HOME."}
 diff --git a/internal/cli/axi_drive.go b/internal/cli/axi_drive.go
-index 09a2885..8306a65 100644
+index 09a2885..1d781aa 100644
 --- a/internal/cli/axi_drive.go
 +++ b/internal/cli/axi_drive.go
 @@ -159 +159 @@ func newAxiRunCmd() *cobra.Command {
 -	var autoYes bool
 +	const autoYes = false
-@@ -174,8 +174,2 @@ func newAxiRunCmd() *cobra.Command {
+@@ -174,8 +174,3 @@ func newAxiRunCmd() *cobra.Command {
 -		Long: "Triggers a pipeline run for the current branch and drives it. Without\n" +
 -			"--yes it blocks until the first approval gate, CI-ready point, or final outcome and\n" +
 -			"prints it. With --yes it auto-resolves eligible gates (fixing actionable\n" +
@@ -107,37 +110,41 @@ index 09a2885..8306a65 100644
 -			"Protected-path and Test unvalidated-work refusals require an explicit\n" +
 -			"response, even with --yes, and so does an open review question, which is\n" +
 -			"settled by `axi answer` rather than by a verdict.\n\n" +
-+		Long: "Validate the current branch. Stay attached until the first approval gate,\n" +
++		Long: "Private trials always skip Push, PR and CI (--skip push,pr,ci).\n" +
++			"Validate the current branch. Stay attached until the first approval gate,\n" +
 +			"CI readiness, or a final outcome. Answer open review questions with `axi answer`.\n\n" +
-@@ -189 +183 @@ func newAxiRunCmd() *cobra.Command {
+@@ -189 +184 @@ func newAxiRunCmd() *cobra.Command {
 -			"backticks and dollars in --intent TEXT before no-mistakes receives it.\n" +
 +			"backticks and dollars in --intent TEXT before PStack Gatekeeper receives it.\n" +
-@@ -230 +224 @@ func newAxiRunCmd() *cobra.Command {
+@@ -230 +225 @@ func newAxiRunCmd() *cobra.Command {
 -			"control or bidi characters, and no-mistakes markers are refused before any\n" +
 +			"control or bidi characters, and reserved markers are refused before any\n" +
-@@ -287 +280,0 @@ func newAxiRunCmd() *cobra.Command {
+@@ -287 +281,0 @@ func newAxiRunCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
-@@ -303 +296 @@ func newAxiRunCmd() *cobra.Command {
+@@ -303 +297 @@ func newAxiRunCmd() *cobra.Command {
 -	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for an attended trial")
 +	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for attended managed and trial runs")
-@@ -621 +614 @@
+@@ -621 +615 @@ func requireDaemonHonorsClosingIssueRefs(client closingIssueRefsUpdateClient, re
 -		return fmt.Errorf("the running daemon is too old to honor --closes (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
 +		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the daemon with `no-mistakes daemon status`", err)
-@@ -1802 +1795 @@ func newAxiRespondCmd() *cobra.Command {
+@@ -1802 +1796 @@ func newAxiRespondCmd() *cobra.Command {
 -	var autoYes bool
 +	const autoYes = false
-@@ -1875 +1867,0 @@ func newAxiRespondCmd() *cobra.Command {
+@@ -1875 +1868,0 @@ func newAxiRespondCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve subsequent eligible gates until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
-@@ -2082 +2074 @@
+@@ -1978 +1971 @@ func runAxiRespond(cmd *cobra.Command, ra respondArgs) error {
+-				"Run `no-mistakes axi run --intent \"...\"` to start one")
++				startRunHelp())
+@@ -2082 +2075 @@ func runAxiRespond(cmd *cobra.Command, ra respondArgs) error {
 -				"A plain `no-mistakes daemon restart` refuses while runs are active and lists every run, in all repositories, that a restart would interrupt: read that list, then run `no-mistakes daemon restart --force` so the current binary serves it, and send the abort again")
 +				"Check `no-mistakes daemon status` and contact the operator before retrying the abort.")
 diff --git a/internal/cli/axi_query.go b/internal/cli/axi_query.go
-index 010e711..003536a 100644
+index 010e711..652c908 100644
 --- a/internal/cli/axi_query.go
 +++ b/internal/cli/axi_query.go
 @@ -190 +190 @@ func startRunHelp() string {
 -	return `Run no-mistakes axi run --intent "the user's goal" --yes to validate the current branch`
-+	return "For managed gates, use the binary and environment from PStack Gatekeeper readiness. " + trialGuidance
++	return "Start with pstack-gatekeeper axi run --intent followed by the quoted goal. For managed gates, use the binary and environment from PStack Gatekeeper readiness. " + trialGuidance
 diff --git a/internal/cli/ci_workflow.go b/internal/cli/ci_workflow.go
 index aa26216..bcea8b9 100644
 --- a/internal/cli/ci_workflow.go
@@ -148,18 +155,27 @@ index aa26216..bcea8b9 100644
 +			"real GitHub checks that PStack Gatekeeper can monitor.\n\n" +
 +			"Run this inside a repository that uses PStack Gatekeeper.",
 diff --git a/internal/cli/daemon_cmd.go b/internal/cli/daemon_cmd.go
-index afa8341..65ecab2 100644
+index afa8341..0689e32 100644
 --- a/internal/cli/daemon_cmd.go
 +++ b/internal/cli/daemon_cmd.go
 @@ -40 +40 @@ func newDaemonCmd() *cobra.Command {
 -		Short: "Manage the no-mistakes daemon",
 +		Short: "Manage the PStack Gatekeeper daemon",
-@@ -510 +510 @@
+@@ -510 +510 @@ func probeDaemonOmitIntent(client *ipc.Client) error {
 -		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
 +		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v). Check the daemon with `no-mistakes daemon status`", err)
-@@ -699 +699 @@
+@@ -638 +638 @@ func newDaemonStartCmd() *cobra.Command {
+-		Short: "Install or refresh the managed daemon service and start it",
++		Short: "Start the private trial daemon without installing a service",
+@@ -675 +675 @@ func newDaemonStartCmd() *cobra.Command {
+-	cmd.Flags().BoolVar(&force, "force", false, "restart a running daemon to refresh its service definition even when pipeline runs are active")
++	cmd.Flags().BoolVar(&force, "force", false, "restart the daemon even when pipeline runs are active")
+@@ -699 +699 @@ func newDaemonStopCmd() *cobra.Command {
 -					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s. Remove it with `no-mistakes daemon uninstall`.\n", path)
 +					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s.\n", path)
+@@ -713 +713 @@ func newDaemonUninstallCmd() *cobra.Command {
+-		Short: "Stop and remove this instance's managed daemon service",
++		Short: "Check for an installed service. Private trials install none.",
 @@ -867 +867 @@ func newDaemonRunCmd() *cobra.Command {
 -	cmd.Flags().StringVar(&root, "root", "", "override no-mistakes data directory")
 +	cmd.Flags().StringVar(&root, "root", "", "override PStack Gatekeeper data directory")
@@ -206,7 +222,7 @@ index cc27f33..1f74283 100644
 -		{Key: "message", Value: "refusing pipeline control from an active no-mistakes validation step"},
 +		{Key: "message", Value: "refusing pipeline control from an active PStack Gatekeeper validation step"},
 diff --git a/internal/cli/init.go b/internal/cli/init.go
-index 27d717e..32e6e47 100644
+index 27d717e..c812962 100644
 --- a/internal/cli/init.go
 +++ b/internal/cli/init.go
 @@ -18 +17,0 @@ import (
@@ -216,10 +232,16 @@ index 27d717e..32e6e47 100644
 -|\ | |  |    |\/| | [__   |  |__| |_/  |___ [__
 -| \| |__|    |  | | ___]  |  |  | | \_ |___ ___]`
 +const banner = `PStack Gatekeeper`
-@@ -33 +30 @@ func newInitCmd() *cobra.Command {
+@@ -33,5 +30,3 @@ func newInitCmd() *cobra.Command {
 -		Short: "Initialize no-mistakes gate for the current repository",
+-		Long: "Sets up or refreshes a local bare repo as a gate, installs a post-receive hook,\n" +
+-			"best-effort isolates the gate hook path from shared local git config writes when Git supports `config --worktree`,\n" +
+-			"adds or repairs the \"no-mistakes\" git remote, and records the repo in the database.\n\n" +
+-			"Run this from inside a git repository that has an \"origin\" remote.",
 +		Short: "Initialize PStack Gatekeeper for the current repository",
-@@ -83,9 +79,0 @@ func newInitCmd() *cobra.Command {
++		Long: "Initialize a fresh disposable checkout with an origin remote and no existing gate.\n" +
++			"Use init --skip-user-skill. Stop the private daemon with daemon stop after the trial.",
+@@ -83,9 +77,0 @@ func newInitCmd() *cobra.Command {
 -				// Install the agent skill at user level so agents can drive
 -				// no-mistakes via `/no-mistakes` in any repo. Best-effort: a
 -				// skill write failure must not undo a successful gate setup. With
@@ -229,7 +251,7 @@ index 27d717e..32e6e47 100644
 -					_, skillErr = installUserSkill()
 -				}
 -
-@@ -111,7 +98,0 @@ func newInitCmd() *cobra.Command {
+@@ -111,7 +96,0 @@ func newInitCmd() *cobra.Command {
 -				if skipUserSkill {
 -					fmt.Fprintf(w, "  %s  %s\n", sDim.Render(" skill"), sDim.Render("skipped: --skip-user-skill"))
 -				} else if skillErr != nil {
@@ -237,19 +259,22 @@ index 27d717e..32e6e47 100644
 -				} else {
 -					fmt.Fprintf(w, "  %s  %s %s\n", sDim.Render(" skill"), sGreen.Render("/no-mistakes"), sDim.Render("installed for agents at user level"))
 -				}
-@@ -121,3 +101,0 @@ func newInitCmd() *cobra.Command {
+@@ -121,3 +99,0 @@ func newInitCmd() *cobra.Command {
 -				if legacy := skill.Vendored(repo.WorkingPath); len(legacy) > 0 {
 -					fmt.Fprintf(w, "  %s  %s\n", sDim.Render("  note"), sDim.Render("vendored skill copy ("+strings.Join(legacy, ", ")+") is no longer needed and can be removed"))
 -				}
-@@ -125,2 +103 @@ func newInitCmd() *cobra.Command {
+@@ -125,2 +101 @@ func newInitCmd() *cobra.Command {
 -				fmt.Fprintf(w, "  %s\n", sDim.Render("Push through the gate with:"))
 -				fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
 +				fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
-@@ -133 +110 @@ func newInitCmd() *cobra.Command {
+@@ -131 +106 @@ func newInitCmd() *cobra.Command {
+-	cmd.Flags().StringVar(&forkURL, "fork-url", "", "GitHub fork remote URL to push branches to while opening PRs against origin")
++	cmd.Flags().StringVar(&forkURL, "fork-url", "", "Fork remote URL for local validation only")
+@@ -133 +108 @@ func newInitCmd() *cobra.Command {
 -	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Do not install or refresh the /no-mistakes agent skill at user level (~/.claude/skills and ~/.agents/skills)")
 +	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Required for private trial initialization")
 diff --git a/internal/cli/root.go b/internal/cli/root.go
-index 799b409..fc8cd61 100644
+index 799b409..247d86f 100644
 --- a/internal/cli/root.go
 +++ b/internal/cli/root.go
 @@ -6,0 +7 @@ import (
@@ -259,7 +284,7 @@ index 799b409..fc8cd61 100644
 @@ -11,0 +12 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
 @@ -52,0 +54,47 @@ func Execute() int {
-+const trialGuidance = "For private trials, use the packaged pstack-gatekeeper axi run --help with the existing trial NM_HOME to plan validation."
++const trialGuidance = "For private trials, use the packaged pstack-gatekeeper axi run --help with the existing trial NM_HOME. Include --skip push,pr,ci. Private trials never publish."
 +
 +func ShowInfo(args []string, managedCommand func([]string) bool) bool {
 +	if len(args) == 0 {
@@ -560,3 +585,53 @@ diff --git a/internal/ipc/client.go b/internal/ipc/client.go
 @@ -177 +177 @@
 -		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
 +		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v). Check the daemon with `no-mistakes daemon status`", err)
+diff --git a/internal/cli/axi_answer.go b/internal/cli/axi_answer.go
+index 691f25c..02522a9 100644
+--- a/internal/cli/axi_answer.go
++++ b/internal/cli/axi_answer.go
+@@ -48 +48 @@ func newAxiAnswerCmd() *cobra.Command {
+-			"appear in `no-mistakes axi status` as the review gate's `question-<id>`\n" +
++			"appear in `no-mistakes axi status` (managed: readiness.binary and readiness.environment.NM_HOME, trial: packaged pstack-gatekeeper and existing trial NM_HOME) as the review gate's `question-<id>`\n" +
+diff --git a/internal/daemon/service.go b/internal/daemon/service.go
+index d70002b..b2eeac6 100644
+--- a/internal/daemon/service.go
++++ b/internal/daemon/service.go
+@@ -292 +292,2 @@ func defaultServiceManagerBypassed() bool {
+-	if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" || os.Getenv("NM_TEST_START_DAEMON") == "1" {
++	home := filepath.Base(os.Getenv("NM_HOME"))
++	if home == "pstack-nm" || home == "pstack-nm-trial" || os.Getenv("NM_TEST_START_DAEMON") == "1" {
+diff --git a/internal/pipeline/executor.go b/internal/pipeline/executor.go
+index fbb93a9..41a09df 100644
+--- a/internal/pipeline/executor.go
++++ b/internal/pipeline/executor.go
+@@ -201,0 +202,3 @@ func (e *Executor) SetSkippedSteps(steps []types.StepName) {
++	if e.paths != nil && filepath.Base(e.paths.Root()) == "pstack-nm-trial" {
++		steps = append(steps, types.StepPush, types.StepPR, types.StepCI)
++	}
+@@ -1380,0 +1384,6 @@ func (e *Executor) executeStep(ctx context.Context, step Step, sr *db.StepResult
++	if filepath.Base(e.paths.Root()) == "pstack-nm-trial" {
++		switch stepName {
++		case types.StepPush, types.StepPR, types.StepCI:
++			return false, "", fmt.Errorf("private trials cannot execute %s", stepName)
++		}
++	}
+diff --git a/internal/branchsync/sync_test.go b/internal/branchsync/sync_test.go
+index d441f0c..e6aa50e 100644
+--- a/internal/branchsync/sync_test.go
++++ b/internal/branchsync/sync_test.go
+@@ -193 +193 @@ func TestInspectCachedPrePushAndPushInProgressAreNonSyncable(t *testing.T) {
+-	if state.NextAction == nil || state.NextAction.Code != "continue_active_run" || state.NextAction.Command != "no-mistakes axi status" {
++	if state.NextAction == nil || state.NextAction.Code != "continue_active_run" || state.NextAction.Command != "pstack-gatekeeper axi status" {
+@@ -203 +203 @@ func TestInspectCachedPrePushAndPushInProgressAreNonSyncable(t *testing.T) {
+-	if state.NextAction == nil || state.NextAction.Code != "continue_active_run" || state.NextAction.Command != "no-mistakes axi status" {
++	if state.NextAction == nil || state.NextAction.Code != "continue_active_run" || state.NextAction.Command != "pstack-gatekeeper axi status" {
+@@ -216 +216 @@ func TestInspectCachedPrePushAndPushInProgressAreNonSyncable(t *testing.T) {
+-	if state.NextAction == nil || state.NextAction.Code != "inspect_and_reconcile_manually" || state.NextAction.Command != "no-mistakes axi status" {
++	if state.NextAction == nil || state.NextAction.Code != "inspect_and_reconcile_manually" || state.NextAction.Command != "pstack-gatekeeper axi status" {
+diff --git a/internal/cli/gate_context_test.go b/internal/cli/gate_context_test.go
+index bd1cd29..0dbc18c 100644
+--- a/internal/cli/gate_context_test.go
++++ b/internal/cli/gate_context_test.go
+@@ -78 +78 @@ func TestGateContextRefusalIsStructuredActionableAndPrivacySafe(t *testing.T) {
+-		"no-mistakes axi status",
++		"pstack-gatekeeper axi status",

@@ -6,7 +6,7 @@ index 1f78854..825b92e 100644
 -                       config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
 +                       config_policy=digest(CONFIG.encode()), effect="Register a new PStack Gatekeeper build for every linked worktree.")
 diff --git a/no-mistakes.py b/no-mistakes.py
-index b7305eb..b5b1aa5 100644
+index b7305eb..f2e05e9 100644
 --- a/no-mistakes.py
 +++ b/no-mistakes.py
 @@ -36,3 +36,2 @@ def runtime():
@@ -15,15 +15,14 @@ index b7305eb..b5b1aa5 100644
 -    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
 +    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
-@@ -75,0 +75,36 @@ def prepare(archive=None):
+@@ -75,0 +75,35 @@ def prepare(archive=None):
 +        command = re.compile(r"(?<![\w./-])no-mistakes (axi|daemon|doctor|rerun|sync)\b")
-+        prefix = ("NM_HOME={readiness.environment.NM_HOME or existing trial NM_HOME} "
-+                  "{readiness.binary or packaged pstack-gatekeeper} ")
++        prefix = "pstack-gatekeeper "
 +        guidance = {
 +            "branchsync/sync.go": 27,
-+            "cli/axi.go": 7,
++            "cli/axi.go": 6,
 +            "cli/axi_answer.go": 8,
-+            "cli/axi_drive.go": 22,
++            "cli/axi_drive.go": 21,
 +            "cli/axi_guidance.go": 8,
 +            "cli/axi_pr_text.go": 1,
 +            "cli/axi_query.go": 5,
@@ -52,22 +51,29 @@ index b7305eb..b5b1aa5 100644
 +            if hits != expected:
 +                raise ValueError(f"Expected {expected} command references in {name}, got {hits}")
 +            path.write_text(text, encoding="utf-8")
-@@ -91,0 +127,6 @@ def prepare(archive=None):
-+        policy = "TestGateControlPolicyCoversEveryMutationEntrypoint"
+@@ -91,0 +126,10 @@ def prepare(archive=None):
++        required = {"TestGateControlPolicyCoversEveryMutationEntrypoint",
++                    "TestGateContextRefusalIsStructuredActionableAndPrivacySafe",
++                    "TestStatusEmptyHelpIncludesRequiredIntent", "TestLogsNoRunHelpIncludesRequiredIntent",
++                    "TestInspectCachedPrePushAndPushInProgressAreNonSyncable"}
++        pattern = "^(" + "|".join(sorted(required)) + ")$"
 +        result = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
-+                                          "-run", f"^{policy}$", "./internal/cli"], cwd=source, env=env)
-+        if not any(event.get("Test") == policy and event["Action"] == "pass"
-+                   for event in map(json.loads, result.splitlines())):
-+            raise ValueError("Required CLI policy test did not pass")
-@@ -232 +273,4 @@ def repository(brief=False):
++                                          "-run", pattern, "./internal/cli", "./internal/branchsync"], cwd=source, env=env)
++        passed_tests = {event.get("Test") for event in map(json.loads, result.splitlines()) if event["Action"] == "pass"}
++        if missing := required - passed_tests:
++            raise ValueError(f"Required candidate tests did not pass: {sorted(missing)}")
+@@ -232 +276,4 @@ def repository(brief=False):
 -        return managed().identify(info, gate, git)
 +        result = managed().identify(info, gate, git)
 +        if result.get("build") == runtime().name:
 +            result["reason"] = "Use the registered PStack Gatekeeper binary with the environment returned by readiness."
 +        return result
-@@ -246,2 +290,3 @@ def repository(brief=False):
+@@ -246,2 +293,3 @@ def repository(brief=False):
 -        return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
+-    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 +        return dict(info, status="trial", gate=str(gate),
 +                    reason="Private trial only. Use the packaged pstack-gatekeeper with the existing trial NM_HOME. No publication.")
--    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 +    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream no-mistakes registration.")
+@@ -416 +464 @@ def private_plan(args, info, models):
+-        subprocess.run([binary, "pstack-check", raw], check=True)
++        subprocess.run([binary, "pstack-check", raw], check=True, env=dict(os.environ, NM_HOME=str(home)))

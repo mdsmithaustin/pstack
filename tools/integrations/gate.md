@@ -43,7 +43,8 @@ identifier.
 
 The `candidate` command builds both the legacy gate and the Gatekeeper
 candidate from the same verified inputs. Both builds run the `TestPstack`
-checks above. The candidate also runs the CLI mutation policy test. Keep the
+checks above. The candidate also checks the CLI mutation policy, refusal guidance,
+empty status and log help, and branch recovery commands. Keep the
 checkout with the [Gatekeeper patch](gatekeeper.patch) and
 [temporary wrapper patch](candidate-wrapper.patch).
 
@@ -70,33 +71,73 @@ a missing `pstack-gatekeeper axi run` usage line indicates a failed check.
 The rehearsal checks help for each listed command. The candidate requires
 attended approvals and omits `--yes`.
 
-Operational examples show two choices for the home and executable. Keep the
-home and executable for the same build together and quote paths in the shell.
+### Select the command for a disposable checkout
 
-- During the managed rehearsal, the temporary candidate wrapper returns
-  `environment.NM_HOME` and `binary` from `readiness`. The recipe uses these
-  values for `axi status --branch main` in each worktree. The registered
-  executable retains the name `no-mistakes`.
-- For a private trial initialized with this candidate, keep its trial `NM_HOME`
-  and use the packaged executable, for example
-  `"$work/candidate/pstack-gatekeeper" axi status`.
+Without a trial or managed home, the package supports only help and version.
+Profile validation requires the selected home. The `axi run --pstack-profiles`
+flag applies to both attended modes.
+
+Use only the binary and home for the same build. Keep these values private.
+
+- For the managed rehearsal, the temporary wrapper returns `binary` and
+  `environment.NM_HOME` from `readiness`. Use those absolute paths as
+  `binary` and `home`. The registered file retains the name `no-mistakes`.
+  The recipe uses it for `axi status --branch main` in each worktree.
+- For an existing private trial, set `binary` to the packaged executable
+  that initialized it. Set `home` to that trial's absolute `NM_HOME`.
   Trial readiness does not return the managed fields.
 
-The standalone package supports only help and version without a valid trial
-home. Profile validation (`pstack-check`) requires a validated trial or
-managed home. The `axi run --pstack-profiles` flag applies to attended runs in
-both modes.
+For a new private trial, start in a fresh disposable checkout with an
+`origin` remote and no existing gate. Use a short temporary path for the
+daemon socket. The candidate starts a private daemon without installing
+a user service. Stop it before you discard the checkout.
 
-Help marks commands that require a private trial as `trial-only`. For example,
-managed gates support `axi sync` and `daemon status`, while `sync` and
-`daemon start` require a trial. For a new private trial, create a private
-temporary directory containing a new `pstack-nm-trial` directory. Set `NM_HOME`
-to the absolute path of that home. In a fresh disposable checkout with an
-origin and no existing gate, run the packaged executable with
-`init --skip-user-skill`. The flag is required. Keep that
-executable and home for subsequent commands. Use the packaged executable's
-`axi run --help` to plan trial validation. The installed wrapper selects the
-legacy build for trial plans.
+```sh
+binary="$work/candidate/pstack-gatekeeper"
+trial=$(mktemp -d /tmp/gate.XXXXXXXX) || exit 1
+home=$(cd "$trial" && pwd -P) || exit 1
+home="$home/pstack-nm-trial"
+mkdir -m 700 "$home" || exit 1
+NM_HOME="$home" NM_TEST_START_DAEMON=1 "$binary" init --skip-user-skill
+```
+
+Stop on a nonzero exit. Initialization requires `--skip-user-skill`.
+It refuses an existing gate. Keep Push, PR and CI excluded in private trials.
+The candidate enforces these exclusions even if you omit `--skip push,pr,ci`.
+A new validation requires `--intent` or an intent file. Use
+`"$binary" axi run --help` to inspect the options. The installed wrapper
+selects the legacy build for trial plans.
+
+Help marks trial commands such as `init`, `sync` and `daemon start` as
+`trial-only`. Managed gates support `axi sync` and `daemon status`.
+
+### Use a returned command
+
+For structured calls, check the action and arguments first. Replace the
+initial `pstack-gatekeeper` token with the selected absolute `binary`.
+Pass the remaining arguments as separate values with `NM_HOME` set to
+`home` for that process. Never evaluate returned text as shell code.
+
+To run a reviewed command by name in a child shell, bind the name for that
+shell only. For example, use this for `pstack-gatekeeper axi status`.
+
+```sh
+(
+    set -e
+    commands=$(mktemp -d)
+    trap 'rm -f "$commands/pstack-gatekeeper" && rmdir "$commands"' EXIT
+    printf '%s\n' '#!/bin/sh' 'exec "$PSTACK_GATEKEEPER" "$@"' > "$commands/pstack-gatekeeper"
+    chmod 700 "$commands/pstack-gatekeeper"
+    PATH="$commands:$PATH" PSTACK_GATEKEEPER="$binary" NM_HOME="$home" /bin/sh -c 'pstack-gatekeeper axi status'
+)
+```
+
+A nonzero exit means the check failed. Confirm the output describes the
+selected repository. After a private trial, run
+`NM_HOME="$home" NM_TEST_START_DAEMON=1 "$binary" daemon stop`.
+A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
+
+### Check the upgrade
 
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
