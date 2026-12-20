@@ -1,7 +1,9 @@
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -23,15 +25,17 @@ class SearchTools(unittest.TestCase):
             self.assertEqual(json.loads(result.stdout), dict.fromkeys(("rg", "ast-grep", "semgrep"), "missing"))
             self.assertEqual(list(Path(cwd).iterdir()), [])
 
-    def test_default_does_not_run_gitnexus_even_when_present(self):
-        with tempfile.TemporaryDirectory() as cwd:
-            tool = Path(cwd) / "gitnexus"
-            tool.write_text("#!/bin/sh\necho called > \"$0.called\"\n")
-            tool.chmod(0o755)
-            result = subprocess.run([sys.executable, "-IB", SCRIPT], cwd=cwd, env=dict(os.environ, PATH=cwd),
-                                    capture_output=True, text=True, check=True)
-            self.assertFalse(tool.with_suffix(".called").exists())
-            self.assertEqual(json.loads(result.stdout), dict.fromkeys(("rg", "ast-grep", "semgrep"), "missing"))
+    def test_only_supported_search_tools_run_when_every_tool_is_available(self):
+        with (
+            patch.object(sys, "argv", [str(SCRIPT)]),
+            patch("shutil.which", return_value=True),
+            patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "")) as run,
+            patch.object(sys, "stdout", new_callable=io.StringIO) as output,
+        ):
+            runpy.run_path(str(SCRIPT), run_name="__main__")
+        expected = {"rg", "ast-grep", "semgrep"}
+        self.assertCountEqual([call.args[0][0] for call in run.call_args_list], expected)
+        self.assertEqual(set(json.loads(output.getvalue())), expected)
 
     def test_real_matches_required_and_failures_independent(self):
         with patch.object(search.shutil, "which", return_value=True), patch.object(

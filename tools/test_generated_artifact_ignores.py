@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 GENERATED = (
     "skills-lock.json",
-    ".gitnexus/index.json",
     ".audit/run/decisions.tsv",
     "decisions.tsv",
     "children.tsv",
@@ -39,7 +38,6 @@ MAINTAINED = (
     "examples/children.tsv",
     "examples/skills-lock.json",
     "examples/.agents/skills/SKILL.md",
-    "examples/.gitnexus/config.json",
     "agent/source.py",
     "skills/unslop/SKILL.md",
     "tools/check.py",
