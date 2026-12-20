@@ -77,13 +77,39 @@ def build_inputs(archive, work, bundle):
             print(f"{name} SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}", flush=True)
 
 
-def inventory(text):
-    require(text.startswith("schema: branch-publication.v1\n") and "inventory_complete: true" in text,
-            "Expected a complete stock branch inventory")
-    match = re.search(r'^newest_run_id: "([A-Z0-9]+)"$', text, re.M)
-    status = re.search(r"^  status: ([a-z_]+)$", text, re.M)
-    require(match and status, "Expected a durable stock run")
-    return match[1], status[1]
+def inventory(text, repository_id, branch, head, prior=None):
+    record = re.fullmatch(
+        r'schema: branch-publication\.v1\nscope:\n'
+        r'  repository_id: (.+)\n  branch: (.+)\ninventory_complete: true\n'
+        r'creation_order: "created_at DESC, id DESC"\nnewest_run_id: "([A-Z0-9]+)"\nrun:\n'
+        r'((?:  [a-z_]+: .+\n)+)'
+        r'  steps\[\d+\]\{position,step,recorded,status\}:\n(?:    .+\n)*'
+        r'runs\[(\d+)\]\{id,created_at,status,current_step\}:\n'
+        r'((?:  "[A-Z0-9]+",\d+,[a-z_]+,[a-z_]+\n)+)other_running_run_ids\[0\]:\n?', text)
+    require(record, "Expected one complete stock branch inventory")
+    repo, name, newest, selected, count, history = record.groups()
+    fields = {}
+    for line in selected.splitlines():
+        key, value = line[2:].split(": ", 1)
+        require(key not in fields, f"Duplicate selected run field: {key}")
+        fields[key] = value
+    require(repo in (repository_id, json.dumps(repository_id)) and name == branch and
+            fields.get("repository_id") == repo and fields.get("branch") == branch and
+            fields.get("id") == json.dumps(newest) and fields.get("head_sha") in (head, json.dumps(head)),
+            "Stock run does not match the submitted repository, branch, ID and head")
+    state = fields.get("status")
+    require(state in ("pending", "running", "completed", "failed"), "Unexpected stock run status")
+    rows = {}
+    for line in history.splitlines():
+        quoted_id, _, status, _ = line.split(",")
+        run_id = json.loads(quoted_id)
+        require(run_id not in rows, "Duplicate stock history row")
+        rows[run_id] = status
+    require(len(rows) == int(count) and next(iter(rows)) == newest and rows[newest] == state,
+            "Stock history disagrees with the selected run")
+    if prior is not None:
+        require(prior != newest and rows.get(prior) == "completed", "Stock history was lost")
+    return newest, state
 
 
 def inside():
@@ -151,17 +177,19 @@ def probe(root):
         run(cwd, stock, "init", "--skip-user-skill")
         return git(cwd, "remote", "get-url", "no-mistakes")
 
-    def status(cwd, branch):
-        return run(cwd, stock, "axi", "status", "--branch", branch)
+    def status(cwd, branch, gate, head, prior=None):
+        text = run(cwd, stock, "axi", "status", "--branch", branch)
+        return inventory(text, Path(gate).stem, branch, head, prior)
 
-    def completed(cwd, branch, target):
+    def completed(cwd, branch, gate, *, stale=False):
+        target = gate if stale else "no-mistakes"
+        head = git(cwd, "rev-parse", "refs/heads/" + branch)
         git(cwd, "push", "-o", "no-mistakes.skip=" + SKIP, target, branch)
         until = time.monotonic() + 45
         while True:
-            text = status(cwd, branch)
-            run_id, state = inventory(text)
+            run_id, state = status(cwd, branch, gate, head)
             if state == "completed":
-                return run_id
+                return run_id, head
             require(state in ("pending", "running") and time.monotonic() < until,
                     f"Fixture run did not complete: {run_id} {state}")
             time.sleep(1)
@@ -179,9 +207,17 @@ def probe(root):
         require("another no-mistakes home" in text, "Stock init refused for an unexpected reason")
         require(git(cwd, "remote", "get-url", "no-mistakes") == gate, "Stock init changed the gate URL")
 
-    def reject_managed(cwd):
+    def reject_managed(cwd, gate):
+        info = call(cwd, "readiness")
+        require(info["status"] == "upstream" and info["gate"] == gate,
+                "Readiness did not recognize the stock gate")
         result = call(cwd, "activate", expected=2)
-        require(result["route"] == "hold", "Managed activation did not hold")
+        require(result["route"] == "hold" and
+                result["reason"] == "Leave the existing installation unchanged: Keep the existing upstream gate.",
+                "Managed activation did not refuse the upstream registration")
+        require(git(cwd, "remote", "get-url", "--all", "no-mistakes") == gate and
+                git(cwd, "remote", "get-url", "--push", "--all", "no-mistakes") == gate,
+                "Managed activation changed the stock remote")
 
     def linked_checkout(repo, name):
         path = root / name
@@ -189,9 +225,9 @@ def probe(root):
         return path
 
     def stale_push(cwd, gate):
-        run_id = completed(cwd, "linked", gate)
+        run_id, head = completed(cwd, "linked", gate, stale=True)
         require(git(cwd, "--git-dir=" + gate, "rev-parse", "refs/heads/linked") ==
-                git(cwd, "rev-parse", "HEAD"), "Stock hook did not accept the stale path")
+                head, "Stock hook did not accept the stale path")
         print(f"BLOCKER: inactive stock accepted a ref and completed run {run_id}", flush=True)
 
     run(root, "uname", "-m")
@@ -203,30 +239,30 @@ def probe(root):
     second = repository("second")
     first_gate = init(first)
     second_gate = init(second)
-    prior = completed(first, "task", "no-mistakes")
-    completed(second, "task", "no-mistakes")
+    prior, head = completed(first, "task", first_gate)
+    completed(second, "task", second_gate)
     daemon_pid = (stock_home / "daemon.pid").read_text()
     linked = linked_checkout(first, "first-linked")
-    reject_managed(linked)
+    reject_managed(linked, first_gate)
 
     print("TEST ONLY: change the fixture remote while retaining the stock registration", flush=True)
     git(first, "remote", "remove", "no-mistakes")
     first_managed = managed(first, linked)
     reject_stock(linked, first_managed["gate"])
     run(first, stock, "rerun", "--intent", "Disposable fixture")
-    replacement, _ = inventory(status(first, "task"))
-    require(replacement != prior, "Rerun did not create a new stock run")
+    replacement, _ = status(first, "task", first_gate, head, prior)
     stale_push(linked, first_gate)
     git(second, "checkout", "-qb", "after")
     git(second, "commit", "-qm", "after", "--allow-empty")
-    completed(second, "after", "no-mistakes")
+    completed(second, "after", second_gate)
     require(git(second, "remote", "get-url", "no-mistakes") == second_gate and
             (stock_home / "daemon.pid").read_text() == daemon_pid,
             "The unrelated stock repository or its daemon changed")
 
     require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
     require(init(linked) == first_gate, "Stock did not reclaim the saved registration")
-    require(prior in status(first, "task"), "Stock history was lost")
+    reclaimed, _ = status(first, "task", first_gate, head, prior)
+    require(reclaimed == replacement, "Stock reclaim changed the newest run")
 
     fresh = repository("fresh")
     fresh_linked = linked_checkout(fresh, "fresh-linked")
@@ -234,7 +270,7 @@ def probe(root):
     reject_stock(fresh_linked, fresh_managed["gate"])
     require(switch(fresh_linked, "deactivate")["status"] == "off", "Managed deactivation failed")
     fresh_gate = init(fresh_linked)
-    completed(fresh, "task", "no-mistakes")
+    completed(fresh, "task", fresh_gate)
     text = run(fresh, fresh_managed["binary"], "axi", "status", "--branch", "task",
                extra=fresh_managed["environment"], expected=2)
     require("inactive managed generation" in text, "Retained managed binary refused for another reason")
@@ -243,7 +279,7 @@ def probe(root):
     require("inactive managed generation" in text, "Retained managed hook refused for another reason")
     git(fresh_linked, "--git-dir=" + fresh_managed["gate"], "show-ref", "--verify", "--quiet",
         "refs/heads/linked", expected=1)
-    reject_managed(fresh_linked)
+    reject_managed(fresh_linked, fresh_gate)
     git(fresh, "remote", "remove", "no-mistakes")
     managed(fresh, fresh_linked)
     stale_push(fresh_linked, fresh_gate)

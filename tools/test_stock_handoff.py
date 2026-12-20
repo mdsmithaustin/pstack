@@ -42,11 +42,35 @@ class StockHandoff(unittest.TestCase):
             self.assertIn("--pull=never", argv)
             self.assertIn("-i", argv)
 
-    def test_inventory_is_evidence_only_when_complete_with_a_run(self):
-        text = ('schema: branch-publication.v1\ninventory_complete: true\n'
-                'newest_run_id: "ABC123"\nrun:\n  status: completed\n')
-        self.assertEqual(inventory(text), ("ABC123", "completed"))
-        for invalid in (text.replace("true", "false"), text.replace('"ABC123"', "null"),
-                        text.replace("  status:", "status:")):
+    def test_inventory_binds_selected_run_and_history_to_submission(self):
+        fixture = Path(__file__).parent / "testdata/gate-exception/status-branch-form.txt"
+        text = fixture.read_text()
+        repo = "fbee15f974d9"
+        branch = "cand/completion-authorization"
+        head = "b67dcd5ec887353798113afdbb729a9b151f4c72"
+        newest = "01M7691M1B7DEPXRZS080M0Y6Y"
+        prior = "01M765RYME5ER1DPQ5P46SFG6R"
+        self.assertEqual(inventory(text, repo, branch, head), (newest, "running"))
+        text = text.replace(",cancelled,null", ",completed,null", 1)
+        self.assertEqual(inventory(text, repo, branch, head, prior), (newest, "running"))
+        completed = text.replace("status: running", "status: completed").replace(",running,ci", ",completed,null")
+        self.assertEqual(inventory(completed, repo, branch, head), (newest, "completed"))
+        for invalid in (
+            completed.replace(newest, "ABC123", 1),
+            text.replace("branch-publication.v1", "branch-publication.v2"),
+            text.replace("inventory_complete: true", "inventory_complete: false"),
+            text.replace("inventory_complete: true", "inventory_complete: false\ninventory_complete: true"),
+            text.replace(repo, "other"),
+            text.replace(branch, "other"),
+            text.replace(repo, "other", 1),
+            text.replace(branch, "other", 1),
+            text.replace(newest, "ABC123", 1),
+            text.replace("  id:", "  id: \"ABC123\"\n  id:"),
+            text.replace("  status: running", "  status: completed"),
+            text.replace("  status: running", "  status: completed\n  status: running"),
+            text.replace("  head_sha: " + head, "  head_sha: " + "a" * 40),
+            text.replace("runs[5]", "runs[4]"),
+            text.replace(prior, "ABC123").replace("outcome: null", "outcome: " + prior),
+        ):
             with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
-                inventory(invalid)
+                inventory(invalid, repo, branch, head, prior)
