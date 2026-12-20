@@ -525,6 +525,7 @@ if (['setup', 'share', 'export', 'update'].includes(process.argv[2])) {
 console.log('PStack Workshop: lavish-axi poll')
 """
         rejected = (
+            "/lavish",
             r"\u002flavish", r"npx\x20lavish-axi",
             "npx --yes github:kunchenguid/lavish-axi",
             "npx kunchenguid/lavish-axi#main",
@@ -533,6 +534,10 @@ console.log('PStack Workshop: lavish-axi poll')
             "npx --package=git+https://github.com/kunchenguid/lavish-axi.git",
             "npx -p https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
             "npx --package=review@npm:lavish-axi@latest", "npx lavish-axi",
+            "npx lavish-axi@github:kunchenguid/lavish-axi",
+            "npx -p @team/review@kunchenguid/lavish-axi#main",
+            "npx --package=lavish-axi@git+https://github.com/kunchenguid/lavish-axi.git#main -c review",
+            "npx review@https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
         )
         allowed = (
             r"\u002flavish-tools", r"npx\x20lavish-axi-tools",
@@ -540,10 +545,15 @@ console.log('PStack Workshop: lavish-axi poll')
             "npx github:another/lavish-axi", "npx kunchenguid/lavish-axi-tools",
             "npx https://example.org/kunchenguid/lavish-axi.git",
             "npx prettier kunchenguid/lavish-axi",
+            "npx lavish-axi@github:another/lavish-axi",
+            "npx -p @team/review@kunchenguid/other#main",
+            "npx --package=review@git+https://github.com/another/lavish-axi.git#main -c review",
+            "npx prettier review@github:kunchenguid/lavish-axi",
+            "lavish-axi poll review.html",
             "npx lavish-axi/other-project", "npx --package=lavish-axi.tools review",
             "npx prettier /lavish/example.html", "https://example.org/?next=/lavish",
         )
-        templates = ('alert("Run {}")', 'const tip = "Run {}"; const label = "Review";')
+        templates = ('alert("Run {}")', 'const tip = "Run {}"; const label = "Review";', r'const tip = `Run \`{}\``;')
         for script in ("client.mjs", "chrome-client.js"):
             for index, (template, command) in enumerate(product(templates, (*rejected, *allowed))):
                 with self.subTest(script=script, template=template, command=command):
