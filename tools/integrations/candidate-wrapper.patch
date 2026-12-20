@@ -1,3 +1,12 @@
+diff --git a/no-mistakes/managed.py b/no-mistakes/managed.py
+index 1f78854..825b92e 100644
+--- a/no-mistakes/managed.py
++++ b/no-mistakes/managed.py
+@@ -267 +267 @@ def proposal(action, info, git, binary, revision):
+-                       config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
++                       config_policy=digest(CONFIG.encode()), effect="Register a new PStack Gatekeeper build for every linked worktree.")
+diff --git a/no-mistakes.py b/no-mistakes.py
+index b7305eb..b5b1aa5 100644
 --- a/no-mistakes.py
 +++ b/no-mistakes.py
 @@ -36,3 +36,2 @@ def runtime():
@@ -6,3 +15,53 @@
 -    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
 +    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
+@@ -75,0 +75,33 @@ def prepare(archive=None):
++        command = re.compile(r"(?<![\w./-])no-mistakes (?=(?:axi|daemon|doctor|rerun|sync|runs|eval)\b)")
++        guidance = {
++            "branchsync/sync.go": 27,
++            "cli/attach.go": 1,
++            "cli/axi.go": 7,
++            "cli/axi_answer.go": 8,
++            "cli/axi_drive.go": 23,
++            "cli/axi_guidance.go": 8,
++            "cli/axi_pr_text.go": 1,
++            "cli/axi_query.go": 5,
++            "cli/axi_render.go": 7,
++            "cli/axi_retry.go": 7,
++            "cli/commit_identity.go": 1,
++            "cli/daemon_cmd.go": 2,
++            "cli/sync.go": 12,
++            "config/config.go": 4,
++            "daemon/manager.go": 6,
++            "daemon/retry.go": 3,
++            "daemon/selfexec.go": 1,
++            "gateguidance/guidance.go": 3,
++            "ipc/client.go": 1,
++            "pipeline/gate_response.go": 1,
++            "pipeline/steps/command_failure_output.go": 2,
++            "pipeline/steps/push_external_publisher.go": 1,
++            "pipeline/steps/review_questions.go": 3,
++            "tui/branch_sync.go": 2,
++        }
++        for name, expected in guidance.items():
++            path = source / "internal" / name
++            text, hits = command.subn("pstack-gatekeeper ", path.read_text(encoding="utf-8"))
++            if hits != expected:
++                raise ValueError(f"Expected {expected} command references in {name}, got {hits}")
++            path.write_text(text, encoding="utf-8")
+@@ -91,0 +124,6 @@ def prepare(archive=None):
++        policy = "TestGateControlPolicyCoversEveryMutationEntrypoint"
++        result = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
++                                          "-run", f"^{policy}$", "./internal/cli"], cwd=source, env=env)
++        if not any(event.get("Test") == policy and event["Action"] == "pass"
++                   for event in map(json.loads, result.splitlines())):
++            raise ValueError("Required CLI policy test did not pass")
+@@ -232 +270,4 @@ def repository(brief=False):
+-        return managed().identify(info, gate, git)
++        result = managed().identify(info, gate, git)
++        if result.get("build") == runtime().name:
++            result["reason"] = "Use the registered PStack Gatekeeper build."
++        return result
+@@ -247 +288 @@ def repository(brief=False):
+-    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
++    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream no-mistakes registration.")

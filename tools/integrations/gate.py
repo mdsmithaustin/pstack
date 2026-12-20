@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -55,6 +56,28 @@ def package(binary, stage):
     shutil.copyfile(binary.with_name("LICENSE"), stage / "LICENSE")
 
 
+def verify_cli(binary, identity):
+    for flag in ("--version", "-v"):
+        if subprocess.check_output([binary, flag], text=True).strip() != identity:
+            raise ValueError(f"Unexpected candidate identity for {flag}")
+    refusal = subprocess.run([binary, "axi", "run", "--intent", "--help"], capture_output=True, text=True)
+    if refusal.returncode != 2 or "expected a private trial or managed binary" not in refusal.stderr:
+        raise ValueError("Expected standalone run refusal")
+    commands: list[tuple[str, ...]] = [()]
+    for path in commands:
+        help_text = subprocess.check_output([binary, *path, "--help"], text=True)
+        usage = " ".join(("pstack-gatekeeper", *path))
+        if usage not in help_text or re.search(r'(?<![."])\bno-mistakes\b|--yes', help_text):
+            raise ValueError(f"Unexpected candidate help for {usage}")
+        for args in ((*path, "-h"), ("help", *path)):
+            if subprocess.check_output([binary, *args], text=True) != help_text:
+                raise ValueError(f"Inconsistent help for {usage}")
+        children = help_text.partition("Available Commands:\n")[2].split("\n\n")[0]
+        commands.extend((*path, name) for name in re.findall(r"^  ([\w-]+)\s", children, re.M))
+    if ("axi", "run") not in commands or ("daemon", "start") not in commands:
+        raise ValueError("Missing candidate subcommands")
+
+
 def candidate(inputs, gate, work, stage, target):
     legacy = gate.prepare(inputs / ARCHIVE)
     print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
@@ -72,16 +95,14 @@ def candidate(inputs, gate, work, stage, target):
     record = dict(schema=1, component="pstack-gatekeeper", version=VERSION, mode="local", target=target,
                   upstream="kunchenguid/no-mistakes", revision=gate.REV, source=gate.SHA256, go=GO,
                   inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
-                  wrapper=digest(wrapper), patch=digest(patch))
+                  wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
     key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
     patch.with_name("input.sha256").write_text(key, encoding="ascii")
     api = runpy.run_path(str(wrapper))
     binary = api["prepare"](inputs / ARCHIVE)
     print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
     package(binary, stage)
-    version = subprocess.check_output([stage / "pstack-gatekeeper", "--version"], text=True)
-    if f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}" not in version:
-        raise ValueError(f"Unexpected candidate identity: {version}")
+    verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}")
     files = {file.name: digest(file) for file in stage.iterdir()}
     receipt = dict(record, input_sha256=key, build=binary.parent.name, files=files)
     (stage / "build.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")

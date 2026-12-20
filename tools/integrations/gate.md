@@ -58,13 +58,21 @@ Compare the candidate's own version, build ID, and upstream revision from
 `--version` with `build.json`. The build ID is the first 24 hexadecimal
 characters of `input_sha256`. The digest covers the recorded build inputs,
 including the candidate version, upstream repository, revision and source
-hash, Go version, target, input inventory, recipe, patched wrapper, and
-combined source patch. Check the SHA-256 hashes in `files` against the
+hash, Go version, target, input inventory, recipe, patched wrapper,
+managed registration script, and combined source patch. Check the SHA-256 hashes in `files` against the
 packaged executable and license.
+
+Use `-v` to print the same version. Use `-h` or `--help` to inspect a
+command without a registration. For example, run
+`"$work/candidate/pstack-gatekeeper" axi run --help`. A nonzero exit or
+a missing `pstack-gatekeeper axi run` usage line indicates a failed check.
+The rehearsal checks help for each listed command. The candidate requires
+attended approvals.
 
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
-It checks the branch inventory and active build in both worktrees, rolls back
+The preview and readiness check identify the candidate as PStack Gatekeeper.
+The recipe checks the branch inventory and active build in both worktrees, rolls back
 with an empty cache, and compares the original database, executable, and Git
 settings. After deactivation, it checks that an upstream registration blocks
 activation. Each wrapper call checks that the fixture's operator-edited

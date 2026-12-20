@@ -91,6 +91,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             preview = call(wrapper, action)
             if preview["status"] != "preview":
                 raise ValueError(f"Missing {action} preview")
+            if package and action == "upgrade" and "PStack Gatekeeper" not in preview["effect"]:
+                raise ValueError("Upgrade preview omitted the candidate name")
             return call(wrapper, action, "--accept", preview["digest"])
 
         def verify(wrapper, expected):
@@ -101,6 +103,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             if "branch-publication.v1" not in inventory:
                 raise ValueError("Cannot read the managed gate's branch inventory")
             if package:
+                if ("PStack Gatekeeper" in info["reason"]) != (expected == new):
+                    raise ValueError("Readiness identified the wrong gate")
                 scope = inventory.split("\ninventory_complete:", 1)[0]
                 if (gate["snapshot"](inventory) or gate["field"](scope, "  branch") != "main"
                         or gate["field"](scope, "  repository_id") != Path(info["gate"]).stem):
@@ -152,7 +156,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             (stock / "hooks" / name).touch(mode=0o700)
         run("git", "remote", "add", "no-mistakes", stock)
         registered = config.read_bytes()
-        if call(candidate, "readiness")["status"] != "upstream":
+        registration = call(candidate, "readiness")
+        if registration["status"] != "upstream" or (package and "upstream no-mistakes" not in registration["reason"]):
             raise ValueError("Existing upstream gate was not recognized")
         try:
             call(candidate, "activate")
