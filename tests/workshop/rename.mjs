@@ -37,6 +37,18 @@ try {
   assert.equal(resumed.proposal, true)
   assert.equal(JSON.parse(fs.readFileSync(resumed.design)).title, proposed)
 
+  const { cache } = JSON.parse(execFileSync(process.execPath, [current, 'readiness']))
+  const { fetchJson, postAgentReply, createPollOutput } = await import(cache + '/editor/dist/client.mjs')
+  const unavailable = 'http://127.0.0.1:1'
+  await assert.rejects(fetchJson(unavailable), /PStack Workshop server connection failed/)
+  await assert.rejects(postAgentReply(unavailable, brief, input), /PStack Workshop server connection failed/)
+  await assert.rejects(fetchJson('data:text/plain,broken'), /PStack Workshop poll response was interrupted/)
+  const file = 'Lavish Editor notes.html'
+  const ended = createPollOutput({ file, response: { status: 'ended' } })
+  assert.match(ended.next_step, /PStack Workshop session for Lavish Editor notes\.html has ended/)
+  const disconnected = createPollOutput({ file, response: { status: 'browser_disconnected' } })
+  assert.match(disconnected.next_step, /PStack Workshop review window/)
+
   await page.route('**/chrome-client.js', route => route.abort())
   await page.route('**/health', route => route.fulfill({ status: 503 }))
   await page.goto(resumed.url)

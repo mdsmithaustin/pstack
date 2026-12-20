@@ -3,7 +3,6 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
-from functools import cache
 import hashlib
 import json
 import os
@@ -276,9 +275,8 @@ def run_workshop_tests(source, env, prefix, *args, expected):
         raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
 
 
-@cache
-def npm_value_options():
-    npx = shutil.which("npx")
+def npm_value_options(cwd, env, prefix):
+    npx = shutil.which("npx", path=env["PATH"])
     if not npx:
         raise ValueError("Workshop guidance checks require npx from the pinned Node runtime")
     script = """
@@ -291,10 +289,11 @@ for (const [key, [flag, value]] of Object.entries({ ...shorthands, shell: ['--sc
 }
 console.log(JSON.stringify([...options]))
 """
-    return set(json.loads(subprocess.check_output(["node", "-e", script, str(Path(npx).resolve())])))
+    return set(json.loads(run(cwd, env, "node", "-e", script, str(Path(npx).resolve()),
+                              prefix=prefix, capture=True)))
 
 
-def check_guidance(text):
+def check_guidance(text, value_options):
     text = re.sub(r"\\\r?\n", "", text)
     if re.search(r"(?<![\w./])/lavish(?![\w-])", text) or any(marker in text for marker in (
         "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
@@ -311,7 +310,7 @@ def check_guidance(text):
                 selected = True
                 package = option[1] or next(args, "")
             elif arg.startswith("-"):
-                if arg.lstrip("-") in npm_value_options():
+                if arg.lstrip("-") in value_options:
                     next(args, None)
                 continue
             elif selected:
@@ -319,7 +318,10 @@ def check_guidance(text):
             else:
                 package = arg
             target = re.sub(r"^(?:@?[^@\s]+@)?npm:", "", package)
-            if re.match(r"lavish-axi(?![\w-])", target):
+            if re.match(r"lavish-axi(?![\w-])", target) or re.match(
+                r"(?:@?[^@\s/]+(?:/[^@\s/]+)?@)?(?i:https?://registry\.npmjs\.org)(?::\d+)?"
+                r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#\x60),])", target
+            ):
                 raise ValueError("Unexpected upstream command in Workshop package")
             if not option:
                 break
@@ -342,13 +344,14 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Missing Workshop guidance")
     if "Lavish Editor" in help_text + poll_help:
         raise ValueError("Unexpected upstream editor name in Workshop help")
+    value_options = npm_value_options(package, env, prefix)
     for text in (readme, help_text, poll_help):
-        check_guidance(text)
+        check_guidance(text, value_options)
     escapes = {"n": "\n", "r": "\r", "t": "\t"}
     for path in (package / "dist").rglob("*"):
         if path.suffix in {".mjs", ".js"}:
             script = re.sub(r"""\\([\\'"nrt])""", lambda m: escapes.get(m[1], m[1]), path.read_text())
-            check_guidance(script)
+            check_guidance(script, value_options)
     for command in ("setup", "share", "export", "update"):
         result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,
                                 env=env, text=True, stdout=subprocess.PIPE)

@@ -431,6 +431,9 @@ test.todo("pending");
                 "npx --package=review@npm:lavish-axi@latest lavish-axi",
                 "npx -p prettier -p '@team/review@npm:lavish-axi@1' -c review",
                 "npx --yes review@npm:lavish-axi@latest",
+                "npx --yes https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+                "npx --package=https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz -c review",
+                "npx -p 'https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.99.tgz?cache=1' review",
                 "npx --yes \\\n  lavish-axi@latest",
                 "npx --cache 'a;b' \\\r\n  --package lavish-axi -c review",
             ]
@@ -461,6 +464,7 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
                         workshop.check_workshop(source, self.candidate, env, [])
 
     def test_workshop_allows_local_binary_and_unrelated_npx_arguments(self):
+        options = workshop.npm_value_options(self.root, workshop.environment(self.root), [])
         for guidance in (
             "npx prettier review.html\nlavish-axi poll review.html",
             "npx prettier review.html && lavish-axi poll review.html",
@@ -471,6 +475,10 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
             "npx --package=review@npm:prettier@latest lavish-axi",
             "npx lavish-axi@npm:prettier@latest review.html",
             "npx prettier review@npm:lavish-axi@latest",
+            "npx https://registry.npmjs.org/prettier/-/prettier-3.0.0.tgz lavish-axi",
+            "npx -p https://example.org/lavish-axi/-/lavish-axi-0.1.100.tgz review",
+            "npx prettier https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+            "npx ./lavish-axi-0.1.100.tgz",
             "npx --package=prettier lavish-axi poll review.html",
             "npx --call 'lavish-axi poll review.html' --package=prettier",
             "npx -p prettier -c 'lavish-axi poll review.html'",
@@ -484,7 +492,20 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
             "Use node_modules/lavish-axi and run lavish-axi poll review.html",
         ):
             with self.subTest(guidance=guidance):
-                workshop.check_guidance(guidance)
+                workshop.check_guidance(guidance, options)
+
+    def test_npm_metadata_uses_rebuild_environment_and_prefix(self):
+        env = workshop.environment(self.root)
+        prefix = [sys.executable, "-c", """
+import os, pathlib, sys
+pathlib.Path("prefix-home").write_text(os.environ["HOME"])
+os.execvp(sys.argv[1], sys.argv[1:])
+"""]
+        with patch.dict(os.environ, {"PATH": "", "NODE_OPTIONS": "--invalid-option"}):
+            options = workshop.npm_value_options(self.root, env, prefix)
+        self.assertEqual((self.root / "prefix-home").read_text(), env["HOME"])
+        self.assertIn("fetch-retries", options)
+        self.assertNotIn("yes", options)
 
     def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
         (self.source / "dist").mkdir()
