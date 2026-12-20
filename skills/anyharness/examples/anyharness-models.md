@@ -41,7 +41,7 @@ arena-runners: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
 arena-cross-judge-pool: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
 swarm-workers: gpt-6-sol@xhigh
 interrogate-reviewers: gpt-6-sol@max, gpt-6-sol@xhigh, gpt-6-luna@xhigh
-trail-reviewer: gpt-6-astra@high
+trail-reviewer: gpt-6.3-astra@high
 routine: gpt-6-luna@medium
 pr-recap-reader: claude/sonnet@medium
 default: inherit-parent
