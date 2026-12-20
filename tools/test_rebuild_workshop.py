@@ -417,12 +417,18 @@ test.todo("pending");
                 "npx --yes -p=lavish-axi@latest -c review",
                 "npx -p prettier --package 'lavish-axi' -c review",
                 "\n/lavish", "\nnpx lavish-axi", "\r\nnpx --package=lavish-axi -c review",
+                'npx --cache "./npm cache" lavish-axi@latest',
+                "npx --cache='./npm cache' --package=lavish-axi -c review",
+                r"npx --cache ./npm\ cache -p lavish-axi -c review",
+                "npx --loglevel error lavish-axi",
+                "npx --yes \\\n  lavish-axi@latest",
+                "npx --cache 'a;b' \\\r\n  --package lavish-axi -c review",
             ]
             if target in ("help", "poll"):
                 commands.append("Lavish Editor")
-            for command in commands:
+            for index, command in enumerate(commands):
                 with self.subTest(target=target, command=command):
-                    source = self.root / target / command.replace("/", "_")
+                    source = self.root / target / str(index)
                     dist = source / "dist"
                     dist.mkdir(parents=True)
                     env["INSTRUCTION"] = "Run " + command
@@ -451,6 +457,11 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
             "npx prettier lavish-axi",
             "npx --package=prettier lavish-axi poll review.html",
             "npx --yes lavish-axi-tools",
+            'npx --cache "./npm cache" prettier lavish-axi',
+            "npx --loglevel error prettier review.html\nlavish-axi poll review.html",
+            "npx --yes \\\n  prettier review.html && lavish-axi poll review.html",
+            "npx --cache 'a;b' --package prettier lavish-axi poll review.html",
+            "npx --yes\nlavish-axi poll review.html",
             "Use node_modules/lavish-axi and run lavish-axi poll review.html",
         ):
             with self.subTest(guidance=guidance):
