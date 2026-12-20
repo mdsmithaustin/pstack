@@ -3,6 +3,7 @@ import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
+from functools import cache
 import hashlib
 import json
 import os
@@ -275,6 +276,24 @@ def run_workshop_tests(source, env, prefix, *args, expected):
         raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
 
 
+@cache
+def npm_value_options():
+    npx = shutil.which("npx")
+    if not npx:
+        raise ValueError("Workshop guidance checks require npx from the pinned Node runtime")
+    script = """
+const load = require('node:module').createRequire(process.argv[1])
+const { definitions, shorthands } = load('@npmcli/config/lib/definitions')
+const options = new Set(Object.keys(definitions).filter(key =>
+  ![definitions[key].type].flat().includes(Boolean)))
+for (const [key, [flag, value]] of Object.entries({ ...shorthands, shell: ['--script-shell'] })) {
+  if (value === undefined && options.has(flag.slice(2))) options.add(key)
+}
+console.log(JSON.stringify([...options]))
+"""
+    return set(json.loads(subprocess.check_output(["node", "-e", script, str(Path(npx).resolve())])))
+
+
 def check_guidance(text):
     text = re.sub(r"\\\r?\n", "", text)
     if re.search(r"(?<![\w./])/lavish(?![\w-])", text) or any(marker in text for marker in (
@@ -287,21 +306,20 @@ def check_guidance(text):
         args = iter(shlex.split(command.match(text, start.end()).group()))
         selected = False
         for arg in args:
-            if arg in ("--call", "-c", "--registry", "--cache", "--prefix", "--userconfig", "--workspace", "-w",
-                       "--loglevel", "--logs-dir", "--script-shell", "--node-options", "--tag", "--before"):
-                next(args, None)
-                continue
             option = re.match(r"^(?:--package(?:=|$)|-p=?)(.*)", arg)
             if option:
                 selected = True
                 package = option[1] or next(args, "")
             elif arg.startswith("-"):
+                if arg.lstrip("-") in npm_value_options():
+                    next(args, None)
                 continue
             elif selected:
                 break
             else:
                 package = arg
-            if re.match(r"lavish-axi(?![\w-])", package):
+            target = re.sub(r"^(?:@?[^@\s]+@)?npm:", "", package)
+            if re.match(r"lavish-axi(?![\w-])", target):
                 raise ValueError("Unexpected upstream command in Workshop package")
             if not option:
                 break
