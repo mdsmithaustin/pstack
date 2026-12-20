@@ -550,7 +550,7 @@
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4124,63 @@
+@@ -4344,2 +4124,57 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
@@ -603,18 +603,12 @@
 +      body: JSON.stringify(msg.request),
 +    })
 +      .then(async (response) => {
-+        const result = await response.json();
-+        if (!response.ok) {
-+          reply(result.error || "Save refused.");
-+          await refreshWorkshop();
-+          return;
-+        }
-+        await refreshWorkshop();
-+        reply("");
++        reply(response.ok ? "" : (await response.json()).error || "Save refused.");
++        refreshWorkshopWithRetry();
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4231,8 @@
+@@ -4390,4 +4225,8 @@
    }
 +  if (msg.type === "alignment-focus") {
 +    focusBrief = String(msg.focus || "");
@@ -624,7 +618,7 @@
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4513,2 @@
+@@ -4668,16 +4507,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -641,12 +635,12 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4551,2 @@
+@@ -4720,4 +4545,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4632,33 @@
+@@ -4803,7 +4626,34 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -676,14 +670,15 @@
 +  }
 +  whiteboardSeq = sequence;
 +}
-+events.set("reload", () =>
-+  refreshWorkshop().catch(() =>
++function refreshWorkshopWithRetry() {
++  refreshWorkshop().catch(() => {
 +    setTimeout(
 +      () => refreshWorkshop().catch(() => setChromeOutdated(true, "Refresh to load the workshop update.")),
 +      800,
-+    ),
-+  ),
-+);
++    );
++  });
++}
++events.set("reload", refreshWorkshopWithRetry);
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));
 --- a/src/server.js
 +++ b/src/server.js

@@ -54,3 +54,34 @@ test("Workshop chrome retries a failed diagram read and ignores late revisions",
   await flushPromises();
   assert.deepEqual(changes(), ["B", "D"]);
 });
+
+for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"]]) {
+  test(`Workshop chrome retries diagrams without changing the ${outcome} write receipt`, async () => {
+    let writes = 0;
+    let reads = 0;
+    const chrome = await createChromeHarness({
+      fetchImpl: async (url) => {
+        if (url.endsWith("/brief")) {
+          writes++;
+          return { ok: outcome === "accepted", json: async () => ({ error }) };
+        }
+        if (url.endsWith("/snapshot.json")) return { ok: true, json: async () => ({ sequence: 1 }) };
+        if (writes && url.endsWith("/mermaid-sources")) {
+          if (++reads === 1) return { ok: false };
+          return { ok: true, json: async () => ({ sources: [{ index: 0, source: "A-->C", hash: "new" }] }) };
+        }
+        return whiteboardFetch(url);
+      },
+    });
+    const inline = await initializeInlineWhiteboard(chrome);
+    const receipts = () => chrome.postedToFrame.filter((m) => m.type === "workshop-saved").map((m) => [m.id, m.error]);
+    chrome.sendFrameMessage({ type: "workshop-write", id: "save-1", request: { action: "save" } });
+    await flushPromises();
+    assert.deepEqual(receipts(), [["save-1", error]]);
+    chrome.runTimers(800);
+    await flushPromises();
+    assert.equal(writes, 1);
+    assert.deepEqual(receipts(), [["save-1", error]]);
+    assert.ok(inline.posted.some((m) => m.type === "lavish-whiteboard:sourceChanged" && m.sourceHash === "new"));
+  });
+}
