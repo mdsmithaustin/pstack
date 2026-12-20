@@ -28,10 +28,14 @@ gate. It verifies that managed activation recognizes and refuses an upstream
 registration without changing its fetch or push URL. It then deliberately removes
 the stock remote in both handoff fixtures and checks whether the old stock
 gate can still accept pushes and create runs. It checks that stock can reclaim
-its registration with history intact. The same unrelated stock repository must
-complete distinct runs midway and after the managed-first fixture, with its
-remote and daemon PID preserved at both checkpoints. The probe also checks
-that the retained managed binary and hook refuse requests after stock takes over.
+its registration and retain the original task run, the admitted rerun, and the
+completed linked-worktree run. The same unrelated stock repository must complete
+a distinct all-skipped run for a new branch and commit at each checkpoint,
+midway and after the managed-first fixture. The probe verifies the new gate ref
+matches the submitted head. Its original fetch and push URLs and the recorded
+stock daemon PID must match before and after each run.
+It also checks that the retained managed binary and hook refuse requests after
+stock takes over.
 
 On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
 refuses to initialize over another home's remote. However, its `rerun` and old
