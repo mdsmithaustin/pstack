@@ -16,6 +16,7 @@ WORKSHOP = "pstack-workshop"
 GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
+GATE_RECIPE = "tools/integrations/gate.py"
 REBUILD = "tools/rebuild_workshop.py"
 REFERENCE = "tools/rebuild_workshop_inputs.json"
 SHA256_PATTERN = r"[0-9a-f]{64}"
@@ -307,10 +308,12 @@ def inventory(root):
         raise ValueError("Expected exact TLC version")
     java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
     recipe_files = ("tools/rebase_integrations.py",)
-    gate_files = file_hashes(root, tracked, recipe_files + (WRAPPER, WRAPPER.removesuffix(".py") + "/anyharness.patch",
+    gate_files = file_hashes(root, tracked, recipe_files + (GATE_RECIPE, WRAPPER,
+                                            WRAPPER.removesuffix(".py") + "/anyharness.patch",
                                             WRAPPER.removesuffix(".py") + "/managed.py",
                                             WRAPPER.removesuffix(".py") + "/LICENSE"),
                              (WRAPPER.removesuffix(".py"),))
+    retained_go = literal_pins(root, GATE_RECIPE, {"GO": "go" + VERSION})["GO"]
     copied_files = tuple(path for path in tracked if Path(path).parent.as_posix() == WORKSHOP_DIR
                          and Path(path).suffix in (".jsx", ".css", ".mjs", ".json", ".txt")
                          and Path(path).name not in GENERATED)
@@ -355,7 +358,7 @@ def inventory(root):
     if rebuild["LAVISH_VERSION"] != manifest["dependencies"]["lavish-axi"]:
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
-        GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py",
+        GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
                "tools": {"skills": installer, "node": node}},
@@ -370,7 +373,8 @@ def inventory(root):
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }
     descriptions = {
-        GATE: (gate_source(root), gate_files, {"go": go, "python": python}, {"python": ">=3.12"}),
+        GATE: (gate_source(root), gate_files, {"go": go, "retained_go": retained_go, "python": python},
+               {"python": ">=3.12"}),
         WORKSHOP: (workshop_tarballs["node_modules/lavish-axi"], workshop_files,
                    {"node": node}, manifest["engines"]),
     }

@@ -686,6 +686,49 @@ class InventoryTest(unittest.TestCase):
         for key in (GATE, WORKSHOP):
             self.assertNotEqual(components[key]["recipe_sha256"], self.baseline["components"][key]["recipe_sha256"])
 
+    def test_retained_gate_recipe_changes_gate_identities(self):
+        path = "tools/integrations/gate.py"
+        original = self.baseline["components"]
+        self.assertEqual(original[GATE]["inputs"]["toolchain"]["retained_go"], "go1.25.0")
+        for before, after, expected in (
+                ('GO = "go1.25.0"', 'GO = "go1.25.1"', "go1.25.1"),
+                ('CGO_ENABLED="0"', 'CGO_ENABLED="1"', "go1.25.0")):
+            with self.subTest(change=after):
+                shutil.copyfile(self.template / path, self.root / path)
+                self.mutate(path, before, after)
+                components = self.read()
+                self.assertEqual(components[WORKSHOP], original[WORKSHOP])
+                gate = components[GATE]
+                self.assertEqual(gate["inputs"]["toolchain"]["retained_go"], expected)
+                self.assertEqual(gate["inputs"]["files"][path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+                self.assertNotEqual(gate["recipe_sha256"], original[GATE]["recipe_sha256"])
+                for target, record in original[GATE]["targets"].items():
+                    for mode, identity in record["identities"].items():
+                        updated = gate["targets"][target]["identities"][mode]
+                        self.assertNotEqual(updated["input_sha256"], identity["input_sha256"])
+                        self.assertNotEqual(updated["build_id"], identity["build_id"])
+
+    def test_retained_gate_requires_exact_go(self):
+        path = "tools/integrations/gate.py"
+        for replacement in ("", 'GO = "latest"', 'GO = "go1.25"', 'GO = "1.25.0"'):
+            with self.subTest(replacement=replacement):
+                shutil.copyfile(self.template / path, self.root / path)
+                self.mutate(path, 'GO = "go1.25.0"', replacement)
+                self.assert_rejected(b"Invalid pin in tools/integrations/gate.py: GO")
+
+    def test_offline_gate_tests_only_change_gate_evidence(self):
+        path = "tools/test_offline_gate.py"
+        with (self.root / path).open("a") as output:
+            output.write("\n")
+        components = self.read()
+        digest = hashlib.sha256((self.root / path).read_bytes()).hexdigest()
+        files = components[GATE]["evidence"]["files"]
+        self.assertEqual(files[path], digest)
+        original = self.baseline["components"]
+        self.assertNotEqual(files[path], original[GATE]["evidence"]["files"][path])
+        files[path] = original[GATE]["evidence"]["files"][path]
+        self.assertEqual(components, original)
+
     def test_patch_changes_gate_recipe(self):
         with (self.root / PATCH).open("a") as output:
             output.write("\n")
