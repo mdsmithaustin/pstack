@@ -68,9 +68,9 @@ The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode 
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
 ```
 
-Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to identify the current gate. It uses the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout). Managed gates need no upstream skill. A separate `/no-mistakes` belongs to upstream no-mistakes. Installation leaves registration unchanged. The offline pilot stays separate and [migration remains blocked](./docs/stock-handoff-probe.md).
+Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to identify the branch's current gate. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
 
-For explicit run and recovery requests, [install the full suite](#install).
+For explicit run and recovery requests, [install the full suite](#install). Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
