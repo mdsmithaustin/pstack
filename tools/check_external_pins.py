@@ -39,8 +39,7 @@ def checks():
     yield "no-mistakes", pin("skills/poteto-mode/scripts/no-mistakes.py", r'^REV = "([0-9a-f]{40})"$'), \
         lambda: refs("kunchenguid/no-mistakes", "HEAD")[0].split()[0]
     yield "skill-ci", tomllib.loads((ROOT / ".skill-ci.toml").read_text())["version"], skill_ci
-    for package, path in (("skills", "tools/probe-subagent-install.py"), ("gitnexus", setup),
-                          ("@ast-grep/cli", setup)):
+    for package, path in (("skills", "tools/probe-subagent-install.py"), ("@ast-grep/cli", setup)):
         version = pin(path, re.escape(package) + r"@(\d+\.\d+\.\d+)")
         yield package, version, lambda name=package: latest("https://registry.npmjs.org/" + name.replace("/", "%2F") + "/latest")
     for package, path in (("semgrep", setup), ("uv", "tools/uv-requirements.txt")):

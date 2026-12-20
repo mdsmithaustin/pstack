@@ -20,7 +20,7 @@ Starting points from the lead: {STARTING_POINTS}
 
 ## Exploration Instructions
 
-Use file and symbol search or `rg` to find the relevant code and verify any starting points. Follow registrations, configuration and runtime selection where they decide which code runs. Leave the graph lookup to the lead. Never build or refresh an index.
+Use file and symbol search or `rg` to find the relevant code and verify any starting points. Follow registrations, configuration and runtime selection where they decide which code runs. Check which callers reach that implementation.
 
 Follow this pattern:
 1. **Find the entry point.** What triggers this behavior? A user action, an API call, a scheduled job? Find where it starts.

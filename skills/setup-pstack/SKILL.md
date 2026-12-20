@@ -26,14 +26,12 @@ During full setup, check `command -v mise` and `mise --version`. If available, i
    python3 -IB "<installed skills root>/setup-pstack/scripts/check-search.py"
    ```
 
-   - For missing tools, recommend ripgrep for text and offer ast-grep for syntax, Semgrep for repeated rules and GitNexus for tracing calls across modules. Before offering GitNexus installation or testing, explain its PolyForm Noncommercial 1.0.0 license and the need for separate terms for commercial use.
-   - On reruns, compare the active versions with the pins below. Use the owning manager's metadata or a version check. Leave GitNexus unexecuted until approved. Report unknown versions, broken shims and project overrides separately. Offer updates for older pins through the existing manager. Keep working newer versions. Never run a blanket upgrade.
-   - Show the current and proposed versions, commands, install locations and any failed checks. Use %ask for specific installs, repairs, updates and permission to test GitNexus on a temporary example. Offer to skip all changes. Preserve unrelated settings and hooks.
-   - When mise is available, offer `mise use --global --pin <tool>@<version>` for missing or mise-managed tools. Use `npm:@ast-grep/cli`, `pypi:semgrep` or `npm:gitnexus` with the corresponding version below. For `ripgrep`, resolve a version first. Explain the global scope and check the effective command again in this project.
-   - Use the user's package manager. For example, `brew install ripgrep`, `npm install -g @ast-grep/cli@0.51.4`, `uv tool install semgrep==1.189.0` or `npm install -g gitnexus@1.6.12`. Run only the approved commands, then repeat the check. Never run GitNexus setup or index the user's repository as part of this skill.
-   - When GitNexus is available and the user agrees to test it, add `--prepare-gitnexus` to the check once. It creates a private temporary Git repository with one sample commit, indexes it and returns its directory as `sample`. Read `status` first. Report `graph` for the known caller and `full_text` for keyword search separately, including untested checks. If full-text search fails, offer `gitnexus doctor` to check the extension.
-   - During full setup, if a delegate can run commands, spawn @default@routine once to run the check read-only and return the results. Give it the full command above. If the example was prepared, append `--sample "<sample directory>"` with the returned path. Never give it the preparation flag.
-   - After the checks, if this invocation created a sample, remove only that temporary directory.
+   - For missing tools, recommend ripgrep for text and offer ast-grep for syntax and Semgrep for repeated rules.
+   - On reruns, compare the active versions with the pins below. Use the owning manager's metadata or a version check. Report unknown versions, broken shims and project overrides separately. Offer updates for older pins through the existing manager. Keep working newer versions. Never run a blanket upgrade.
+   - Show the current and proposed versions, commands, install locations and any failed checks. Use %ask for specific installs, repairs and updates. Offer to skip all changes. Preserve unrelated settings and hooks.
+   - When mise is available, offer `mise use --global --pin <tool>@<version>` for missing or mise-managed tools. Use `npm:@ast-grep/cli` or `pypi:semgrep` with the corresponding version below. For `ripgrep`, resolve a version first. Explain the global scope and check the effective command again in this project.
+   - Use the user's package manager. For example, `brew install ripgrep`, `npm install -g @ast-grep/cli@0.51.4` or `uv tool install semgrep==1.189.0`. Run only the approved commands, then repeat the check.
+   - During full setup, if a delegate can run commands, spawn @default@routine once to run the check read-only and return the results. Give it the full command above.
 
 4. **Check offline Workshop use.** Start with this read-only check. Respect a request to skip. A new suite can select a new cache. Keep older caches intact.
 

@@ -10,21 +10,9 @@ SEMGREP_LOG_FILE=/dev/null semgrep scan --config "$rules" --metrics=off --disabl
 
 ## Cross-module calls
 
-If you lead a cross-module trace, including one you delegate, and `gitnexus` is on PATH, run this from the checkout even when there is no `.gitnexus` directory. An external index can be local to the host. The sandbox needs access to both the registry and the index. For each GitNexus command set `GITNEXUS_LBUG_EXTENSION_INSTALL=load-only` and `GITNEXUS_NO_UPDATE_NOTIFIER=1`.
+If you only know the behavior, search for a route, command name or message that triggers it. Trace the entry point to the implementation. For a known symbol, check each caller against the definition it imports. Report any link you cannot verify.
 
-```sh
-gitnexus status --json
-```
-
-Match the repository, branch or detached HEAD, and both commit IDs to the version you are tracing. Require `status` to be `up-to-date` and `contentDrift.status` to be `current`. Check uncovered files from source. If the result is missing, stale or uncertain, continue without the graph. Never build or refresh it during a trace.
-
-For a verified index and a known symbol, set `symbol` to its name and `file` to its defining path relative to the checkout. Run from that checkout. Check the returned target and follow candidates in the source.
-
-```sh
-gitnexus impact "$symbol" --file "$file" --depth 8 --include-tests
-```
-
-With a verified index but only a concept to start from, try `gitnexus query "<concept>"`. Keyword search can fail while graph traversal works. Empty, partial or failed results leave the path open. If delegating, pass relevant paths and a distinct question to each delegate. Delegates verify their paths in source and leave graph queries to the lead.
+When delegating, give each delegate a distinct question and any relevant paths. Ask them to verify the entry point and callers in source and cite the files and symbols they followed.
 
 ## Checking a change
 
