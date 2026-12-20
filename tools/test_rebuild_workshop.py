@@ -147,6 +147,8 @@ class RebuildWorkshop(unittest.TestCase):
                       patch.object(workshop, "toolchain", return_value={}),
                       patch.object(workshop, operation, side_effect=succeed)):
                     workshop.main()
+                if command == "workshop":
+                    self.assertEqual(output.stat().st_mode & 0o077, 0)
                 self.assertEqual((output / "complete").read_bytes(), b"complete")
                 self.assertEqual({path.name for path in output.iterdir()}, {"complete"})
 

@@ -131,15 +131,16 @@
 -const copyUpdateKeyButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyUpdateKey"));
 -const copyShareSiteIdButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyShareSiteId"));
  const endButton = /** @type {HTMLButtonElement} */ (document.getElementById("end"));
-@@ -201,3 +177,6 @@
+@@ -201,3 +177,7 @@
  let ended = false;
 -let agentPresence = "waiting";
 +let agentPresence = "waiting",
 +  workshopSeq = 0,
++  whiteboardSeq = 0,
 +  focusBrief = "",
 +  answerDraft;
  const layoutGateEnabled = sessionData.layoutGateEnabled !== false;
-@@ -310,10 +289,10 @@
+@@ -310,10 +290,10 @@
  const SEND_STALLED_COPY =
 -  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while Lavish catches up, and check that the server is running.";
 +  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while Alignment Workshop catches up, and check that the server is running.";
@@ -155,12 +156,12 @@
 -  "Lavish did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
 +  "Alignment Workshop did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
  let artifactLoadToken = "";
-@@ -624,3 +603,3 @@
+@@ -624,3 +604,3 @@
      anchorHtml(promptAnchor(prompt)) +
 -    userBubbleTextHtml(prompt, prompt.prompt) +
 +    userBubbleTextHtml(prompt, String(prompt.prompt || "").split("\n\nContext data:\n")[0]) +
      bubbleAttachmentsHtml(prompt) +
-@@ -922,3 +901,8 @@
+@@ -922,3 +902,8 @@
      anchorHtml(entry.anchor) +
 -    userBubbleTextHtml(entry, entry.text) +
 +    userBubbleTextHtml(
@@ -170,17 +171,17 @@
 +        .split("\n\nContext data:\n")[0],
 +    ) +
      bubbleAttachmentsHtml(entry) +
-@@ -934,3 +918,3 @@
+@@ -934,3 +919,3 @@
  // and time as `title` and `aria-label`, so hover and screen readers both say the word.
 -const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✅" };
 +const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✓" };
 
-@@ -965,3 +949,3 @@
+@@ -965,3 +950,3 @@
    if (agentPresence === "listening") return "Delivering";
 -  return "Agent is busy; delivered on its next poll";
 +  return "Queued while the agent works";
  }
-@@ -1139,3 +1123,23 @@
+@@ -1139,3 +1124,23 @@
 
 +let waitingTimer,
 +  presenceVersion = 0;
@@ -204,13 +205,13 @@
 +}
 +function renderPresence(state) {
    agentPresence = state === "listening" || state === "external" || state === "working" ? state : "waiting";
-@@ -1157,3 +1161,4 @@
+@@ -1157,3 +1162,4 @@
      workingBubble.className = "bubble agent agent-working";
 -    workingBubble.innerHTML = '<span class="spinner"></span><span>Working...</span>';
 +    workingBubble.innerHTML =
 +      '<span class="spinner"></span><span>Updating the design… You can add another message.</span>';
      chatLog.appendChild(workingBubble);
-@@ -1172,8 +1177,8 @@
+@@ -1172,8 +1178,8 @@
  function chromeOutdatedCopy(reason) {
 -  if (reason === "upgrade") return "Lavish was updated. This page is running the previous version.";
 +  if (reason === "upgrade") return "Alignment Workshop was updated. This page is running the previous version.";
@@ -224,21 +225,21 @@
 +  if (reason === "stop") return "Alignment Workshop was stopped. Reload after you start it again.";
 +  return "The Alignment Workshop server this page was connected to is no longer running. Reloading will work once it is running again.";
  }
-@@ -1256,3 +1261,3 @@
+@@ -1256,3 +1262,3 @@
    el.innerHTML =
 -    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Lavish could not keep it open. Your text is kept here:</div>" +
 +    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Alignment Workshop could not keep it open. Your text is kept here:</div>" +
      '<div class="note-draft">' +
-@@ -1735,3 +1740,3 @@
+@@ -1735,3 +1741,3 @@
 
 -function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null) {
 +function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null, sendNow = false) {
    if ((preparation && !feedbackPreparations.has(preparation)) || (terminalSubmission && !preparation)) return false;
-@@ -1760,2 +1765,3 @@
+@@ -1760,2 +1766,3 @@
    persistQueuedPrompts();
 +  if (sendNow) requestSnapshot("submit", [prompt]);
    render();
-@@ -1767,2 +1773,11 @@
+@@ -1767,2 +1774,11 @@
    const clean = { ...prompt };
 +  if (focusBrief && !clean.prompt.startsWith("Workshop / ")) {
 +    const focus = JSON.parse(focusBrief);
@@ -250,28 +251,28 @@
 +    clean.prompt += "\n\nCanvas focus: " + JSON.stringify(focus);
 +  }
    delete clean[internalQueueKeyField];
-@@ -2358,3 +2373,4 @@
+@@ -2358,3 +2374,4 @@
    layoutGateTitle.innerHTML = "Checking layout.<br>One moment.";
 -  layoutGateCopy.textContent = "Lavish is waiting for fonts and final geometry before revealing this artifact.";
 +  layoutGateCopy.textContent =
 +    "Alignment Workshop is waiting for fonts and final geometry before revealing this artifact.";
  }
-@@ -2739,3 +2755,3 @@
+@@ -2739,3 +2756,3 @@
 
 -  warningsWrap.hidden = count === 0 || ended;
 +  warningsWrap.hidden = true;
    if (warningsWrap.hidden && warningsDrawerOpen) setWarningsDrawerOpen(false);
-@@ -3161,2 +3177,5 @@
+@@ -3161,2 +3178,5 @@
    ended = true;
 +  try {
 +    sessionStorage.removeItem("workshop:unsaved:" + key);
 +  } catch {}
    pendingAcknowledgements.clear();
-@@ -3167,3 +3186,2 @@
+@@ -3167,3 +3187,2 @@
    closeMenus();
 -  closeShareDialog();
    closeWarningsDrawer();
-@@ -3203,241 +3221,2 @@
+@@ -3203,241 +3222,2 @@
    requestSnapshot("copy");
 -}
 -
@@ -513,7 +514,7 @@
 -    sharePublishButton.disabled = false;
 -  }
  }
-@@ -3518,8 +3297,8 @@
+@@ -3518,8 +3298,8 @@
        setLayoutGateFailure(
 -        "Lavish could not load this artifact.",
 -        "The Lavish server did not answer this review's load request. It usually restarted while this page was opening. Check and reload to reconnect.",
@@ -526,7 +527,7 @@
 +          "Alignment Workshop could not load this artifact.",
 +          "Alignment Workshop is still not answering. Start it again with your agent, then use Check and reload.",
          ),
-@@ -4232,8 +4011,8 @@
+@@ -4232,8 +4012,8 @@
      setLayoutGateFailure(
 -      "Lavish is not running.",
 -      "The Lavish server restarted and did not come back. Start it again with your agent, then check and reload this page.",
@@ -539,17 +540,17 @@
 +        "Alignment Workshop is not running.",
 +        "Alignment Workshop is still not running. Start it again with your agent, then use Check and reload.",
        ),
-@@ -4285,3 +4064,3 @@
+@@ -4285,3 +4065,3 @@
              ? HEALTH_NO_ANSWER_COPY
 -            : "Lavish is still not running. Start it again, then use Check and reload.";
 +            : "Alignment Workshop is still not running. Start it again, then use Check and reload.";
        }
-@@ -4312,3 +4091,3 @@
+@@ -4312,3 +4092,3 @@
        .trim();
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4123,63 @@
+@@ -4344,2 +4124,63 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
@@ -613,7 +614,7 @@
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4230,8 @@
+@@ -4390,4 +4231,8 @@
    }
 +  if (msg.type === "alignment-focus") {
 +    focusBrief = String(msg.focus || "");
@@ -623,7 +624,7 @@
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4512,2 @@
+@@ -4668,16 +4513,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -640,12 +641,12 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4550,2 @@
+@@ -4720,4 +4551,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4631,29 @@
+@@ -4803,7 +4632,33 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -656,11 +657,14 @@
 +  const response = await fetch("/artifact/" + encodeURIComponent(key) + "/snapshot.json", { cache: "no-store" });
 +  if (!response.ok) throw Error("Could not read workshop revision");
 +  const snapshot = await response.json();
-+  if (snapshot.sequence <= workshopSeq) return;
-+  workshopSeq = snapshot.sequence;
-+  postToFrame({ type: "workshop-update", snapshot });
-+  if (snapshot.streaming) return;
++  const { sequence } = snapshot;
++  if (sequence > workshopSeq) {
++    workshopSeq = sequence;
++    postToFrame({ type: "workshop-update", snapshot });
++  }
++  if (snapshot.streaming || sequence !== workshopSeq || sequence <= whiteboardSeq) return;
 +  const sources = await fetchMermaidSources();
++  if (sequence !== workshopSeq || sequence <= whiteboardSeq) return;
 +  for (const [index, record] of whiteboards) {
 +    const source = sources.find((s) => s.index === index);
 +    if (!source || source.hash === record.sourceHash) continue;
@@ -670,6 +674,7 @@
 +    postToInlineWhiteboard(index, update);
 +    if (overlayIndex === index) postToWhiteboardOverlay(update);
 +  }
++  whiteboardSeq = sequence;
 +}
 +events.set("reload", () =>
 +  refreshWorkshop().catch(() =>

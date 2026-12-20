@@ -64,8 +64,9 @@ or missing archive means the rebuild failed.
 ## Build the Workshop pilot offline
 
 Use the same source inputs and network restrictions. Install Git before
-you disconnect. Keep `tools/workshop.patch` and `tools/workshop-pins.js`
-beside the recipe.
+you disconnect. Keep `tools/workshop.patch`, `tools/workshop-pins.js`, and
+`tools/workshop-chrome.js` beside the recipe. The pilot publishes its archive
+and build report in an owner-only directory.
 
 ```sh
 python3 tools/rebuild_workshop.py workshop "$work/inputs/source" \
@@ -78,8 +79,9 @@ under `files`. The recipe verifies the patch before it applies the changes
 to the temporary source tree. It compares the packed `dist` files with
 the build and tests the client exports and annotation controls.
 Two upstream attachment assertions expect the stock queue call and a
-separate send of the whole queue. The pilot tests single-pin delivery
-and upload receipts with the upstream SDK fixture instead.
+separate send of the whole queue. The SDK fixture checks pin controls
+and upload receipts. The chrome fixture checks that sending B leaves A
+queued and that whiteboards recover from failed and out-of-order reads.
 
 Keep this package separate from the clean rebuild. Both archives use the
 same filename. The pilot still needs Workshop's surrounding modules and

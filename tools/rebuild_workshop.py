@@ -23,7 +23,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "0053a99fb9f79be2950ca0a677e248467e41543f86738abc84af1839f27f79e0"
+PATCH_SHA256 = "319375ffa7d0180b73883db48c9f1f877d5ddeec4c23336b536ca0060144c461"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -271,10 +271,13 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Workshop package contains upstream agent registrations")
     if files(package / "dist") != files(source / "dist"):
         raise ValueError("Packed editor differs from the build")
-    fixture = source / "test/artifact-sdk-bundle.test.js"
-    tests = Path(__file__).with_name("workshop-pins.js")
-    (source / "test/workshop.test.js").write_bytes(fixture.read_bytes() + b"\n" + tests.read_bytes())
-    run(source, env, "node", "--test", "test/workshop.test.js", "test/artifact-sdk.test.js", prefix=prefix)
+    for fixture, checks in (("artifact-sdk-bundle", "workshop-pins"), ("chrome-client-queue", "workshop-chrome")):
+        upstream = source / f"test/{fixture}.test.js"
+        pilot = Path(__file__).with_name(f"{checks}.js")
+        (source / f"test/{checks}.test.js").write_bytes(upstream.read_bytes() + b"\n" + pilot.read_bytes())
+    run(source, env, "node", "--test", "test/workshop-pins.test.js", "test/artifact-sdk.test.js", prefix=prefix)
+    run(source, env, "node", "--test", "--test-name-pattern=^Workshop chrome", "test/workshop-chrome.test.js",
+        prefix=prefix)
 
 
 def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
@@ -452,7 +455,7 @@ def main():
         parser.error("Use a fresh output directory")
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".workshop-") as tmp:
         staged = Path(tmp) / "output"
-        staged.mkdir()
+        staged.mkdir(mode=0o700 if args.command == "workshop" else 0o777)
         if args.command == "compare":
             compare(args.inputs.resolve(), args.rebuilt.resolve(), staged)
         else:
