@@ -540,11 +540,14 @@ class InventoryTest(unittest.TestCase):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
         for tool in ("python", "go", "node"):
-            for extra in (f'          {tool}-version: "latest"',
-                          f"      - uses: actions/setup-{tool}@v1\n        with:\n          {tool}-version: unknown"):
-                with self.subTest(tool=tool, extra=extra):
-                    workflow.write_text(original + "\n" + extra + "\n")
-                    self.assert_rejected(b"Expected one pin")
+            key = f"          {tool}-version:"
+            pin = next(line for line in original.splitlines() if line.startswith(key))
+            with self.subTest(tool=tool, duplicate="input"):
+                workflow.write_text(original.replace(pin, f'{pin}\n{key} "latest"', 1))
+                self.assert_rejected(b"Expected one pin")
+            with self.subTest(tool=tool, duplicate="action"):
+                workflow.write_text(original + f"\n      - uses: actions/setup-{tool}@v1\n        with:\n{key} unknown\n")
+                self.assert_rejected(b"Expected one pin")
 
     def test_registry_tarballs_match_lock_paths(self):
         for path, name, replacement in (
