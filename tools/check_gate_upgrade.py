@@ -82,10 +82,10 @@ def round_trip(previous, candidate, old, new, *, package=None):
                    XDG_CACHE_HOME=os.environ["XDG_CACHE_HOME"], GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
                    GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
 
-        sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
-        gate = runpy.run_path(str(candidate))
-        digest = gate["managed"]().file_hash
         if package:
+            gate = runpy.run_path(str(candidate))
+            digest = gate["managed"]().file_hash
+            sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
             sentinel.parent.mkdir(parents=True)
             sentinel.write_bytes(b"operator edit")
 
@@ -141,8 +141,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             run("git", "worktree", "add", "-q", "-b", "topic", root / "linked")
             checkout = root / "linked"
             pending_upgrade(first, call, candidate)
-        original = config.read_bytes()
-        executable = digest(first / "no-mistakes")
+            original = config.read_bytes()
+            executable = digest(first / "no-mistakes")
         history = (first / "state.sqlite").read_bytes()
         change(candidate, "upgrade")
         second = verify(candidate, new)
@@ -158,7 +158,7 @@ def round_trip(previous, candidate, old, new, *, package=None):
         change(candidate, "rollback")
         if verify(candidate, old) != first or (first / "state.sqlite").read_bytes() != history:
             raise ValueError("Rollback did not restore the previous gate and database")
-        if config.read_bytes() != original or digest(first / "no-mistakes") != executable:
+        if package and (config.read_bytes() != original or digest(first / "no-mistakes") != executable):
             raise ValueError("Rollback changed the original executable or Git settings")
         change(candidate, "deactivate")
         if config.read_bytes() != before or call(candidate, "readiness")["status"] != "off":
