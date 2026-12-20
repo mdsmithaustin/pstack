@@ -304,7 +304,7 @@ export function Delivery({ s, m, change, revision, note }) {
   )
   function download() {
     const text = [
-      '# Interactive Workshop',
+      '# PStack Workshop',
       s.question,
       'Draft · ' + revision,
       deliveryBrief(d),

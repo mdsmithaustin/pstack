@@ -43,7 +43,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
   try {
     await p.goto(info.url)
     await f.locator('h1').waitFor()
-    assert.equal(await p.title(), 'Alignment Workshop')
+    assert.equal(await p.title(), 'PStack Workshop')
     assert.equal(await p.locator('#shareArtifact,#shareDialog,#exportArtifact').count(), 0)
     for (const [action, method] of [
       ['share', 'POST'],
@@ -60,6 +60,15 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
     await p.locator('#moreButton').click()
     if (seed.endsWith('orders.json')) {
       await f.getByText('Replay the sequence', { exact: false }).first().waitFor()
+      const download = p.waitForEvent('download')
+      await button('Download architect brief ↓').click()
+      const brief = await download
+      assert.equal(brief.suggestedFilename(), 'delivery-sequence.md')
+      assert.deepEqual(fs.readFileSync(await brief.path(), 'utf8').split('\n\n').slice(0, 3), [
+        '# PStack Workshop',
+        'Which calls must finish before we reply?',
+        'Draft · ' + info.key,
+      ])
       const listen = next()
       await f.getByLabel('Notification policy').selectOption({ label: 'Queue and reply' })
       await button('Propose sequence edits').click()

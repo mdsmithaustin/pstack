@@ -789,7 +789,7 @@ export function Canvas({ resume, context, data, download, labels, status, update
       )}
       <footer>
         <span>
-          Alignment Workshop · {data.label} · Update {data.rounds.length}
+          PStack Workshop · {data.label} · Update {data.rounds.length}
         </span>
         <span>
           {local && 'Unsent edits stay in this tab. '}Sending feedback includes the current scenario.

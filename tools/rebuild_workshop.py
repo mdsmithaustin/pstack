@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -24,7 +26,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "0f9c8c81a5343994bb1364c13394f3282a0c0e538ea608b52252d11bb5c00557"
+PATCH_SHA256 = "5a1c4b0c22aed964330cadfd0780497195663898ab5b168f4181e6a93d3db972"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -273,6 +275,66 @@ def run_workshop_tests(source, env, prefix, *args, expected):
         raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
 
 
+def npm_value_options(cwd, env, prefix):
+    npx = shutil.which("npx", path=env["PATH"])
+    if not npx:
+        raise ValueError("Workshop guidance checks require npx from the pinned Node runtime")
+    script = """
+const load = require('node:module').createRequire(process.argv[1])
+const { definitions, shorthands } = load('@npmcli/config/lib/definitions')
+const options = new Set(Object.keys(definitions).filter(key =>
+  ![definitions[key].type].flat().includes(Boolean)))
+for (const [key, [flag, value]] of Object.entries({ ...shorthands, shell: ['--script-shell'] })) {
+  if (value === undefined && options.has(flag.slice(2))) options.add(key)
+}
+console.log(JSON.stringify([...options]))
+"""
+    return set(json.loads(run(cwd, env, "node", "-e", script, str(Path(npx).resolve()),
+                              prefix=prefix, capture=True)))
+
+
+def check_guidance(text, value_options):
+    text = re.sub(r"\\\r?\n", "", text)
+    invocation = r"""(?:^|[\s"'‘“`*(\[])/lavish(?=$|[\s"'’”`*)\],;:!?]|\.(?!\w))"""
+    if re.search(invocation, text) or any(marker in text for marker in (
+        "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
+        "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npm install -g lavish-axi",
+    )):
+        raise ValueError("Unexpected upstream command or registration in Workshop package")
+    command = re.compile(
+        r"""(?:[^\\'"`\r\n;&|<>]|\\.|(?<=[\s=])(?:'[^'\r\n]*'|"(?:[^"\\\r\n]|\\.)*"))*"""
+    )
+    for start in re.finditer(r"""(?:\bnpx|'npx'|"npx")[ \t]+""", text):
+        args = iter(shlex.split(command.match(text, start.end()).group()))
+        selected = False
+        for arg in args:
+            if arg.startswith("-") and arg != "--":
+                key, separator, value = arg.lstrip("-").partition("=")
+                if key not in ("p", "package"):
+                    if not separator and key in value_options:
+                        next(args, None)
+                    continue
+                selected = True
+                package = value if separator else next(args, "")
+            elif selected:
+                break
+            else:
+                package = next(args, "") if arg == "--" else arg
+            target = re.sub(r"^(?:@?[^@\s]+@)?npm:", "", package)
+            target = target.rstrip(".,)]’”")
+            source = re.sub(r"^(?:@[^@\s/]+/)?[^@\s/:]+@", "", target)
+            if re.fullmatch(r"lavish-axi(?:@[^/:]*)?", target) or re.match(
+                r"(?i:https?://registry\.npmjs\.org)(?::\d+)?"
+                r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#])", source
+            ) or re.match(
+                r"(?:github:|(?:git\+)?https?://github\.com/)?kunchenguid/lavish-axi"
+                r"(?:\.git)?(?=$|#)", source, re.IGNORECASE
+            ):
+                raise ValueError("Unexpected upstream command in Workshop package")
+            if not selected:
+                break
+
+
 def check_workshop(source, archive, env, prefix):
     package_headers(archive)
     extract(archive, source / "packed")
@@ -288,13 +350,22 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Workshop guidance advertises the hidden layout inbox")
     if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
         raise ValueError("Missing Workshop guidance")
-    modules = (path.read_text() for path in (package / "dist").glob("*.mjs"))
-    for text in (readme, help_text, *modules):
-        if any(marker in text for marker in (
-            "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
-            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npx lavish-axi", "npm install -g lavish-axi",
-        )):
-            raise ValueError("Unexpected upstream command or registration in Workshop package")
+    if "Lavish Editor" in help_text + poll_help:
+        raise ValueError("Unexpected upstream editor name in Workshop help")
+    value_options = npm_value_options(package, env, prefix)
+    for text in (readme, help_text, poll_help):
+        check_guidance(text, value_options)
+
+    def decode_escape(match: re.Match[str]):
+        token = match[1]
+        if token[0] in "ux":
+            return chr(int(token[1:], 16))
+        return {"n": "\n", "r": "\r", "t": "\t"}.get(token, token)
+
+    for path in (package / "dist").rglob("*"):
+        if path.suffix in {".mjs", ".js"}:
+            script = re.sub(r"""\\([\\/'"`nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})""", decode_escape, path.read_text())
+            check_guidance(script, value_options)
     for command in ("setup", "share", "export", "update"):
         result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,
                                 env=env, text=True, stdout=subprocess.PIPE)
@@ -357,7 +428,16 @@ def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
         if len(setup) != 1:
             raise ValueError("Expected one upstream setup help entry")
         lines.remove(setup[0])
-        cli.write_text("".join(lines))
+        text = "".join(lines)
+        for before, after in (
+            ("Lavish Editor server connection failed", "PStack Workshop server connection failed"),
+            ("Check the Lavish Editor conversation for the reply", "Check the PStack Workshop conversation for the reply"),
+            ("Lavish Editor poll response was interrupted", "PStack Workshop poll response was interrupted"),
+            ("Run the local Lavish Editor server.", "Run the local PStack Workshop server."),
+            ("By default Lavish binds to 127.0.0.1", "By default PStack Workshop binds to 127.0.0.1"),
+        ):
+            text = text.replace(before, after)
+        cli.write_text(text)
     run(source, env, "node", str(pnpm), "install", "--offline", "--frozen-lockfile",
         "--ignore-scripts", "--store-dir", str(store), prefix=prefix)
     run(source, env, "node", "scripts/build.js", prefix=prefix)

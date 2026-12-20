@@ -18,7 +18,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
-| Workshop | Exact npm versions, lockfile, Lavish editor changes, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
+| Workshop | Exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
 | Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 ## Prepare Workshop before going offline
@@ -44,6 +44,8 @@ node .agents/skills/workshop/scripts/workshop.mjs prepare
 ```
 
 A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
+
+After preparing PStack Workshop, you can reopen drafts created with Alignment Workshop. New walkthroughs, ballots, and architect briefs use the PStack Workshop name. Your original draft text, including any use of the former name, is preserved.
 
 Installing the suite and preparing Workshop leave no-mistakes alone. Neither registers a gate nor starts a daemon. Repository opt-in stays separate.
 
@@ -149,7 +151,7 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 ## Required build before distribution
 
-The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [selective Gatekeeper installation tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, rebuild the private Lavish editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
+The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [selective Gatekeeper installation tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, build the private PStack Workshop editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
 
 When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The first PR introducing the wrapper uses the earlier pilot pin and checks the patch digest. Later comparisons use the files from the base commit. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
 

@@ -1,8 +1,12 @@
-# Alignment Workshop
+# PStack Workshop
 
 Run `node tests/workshop/verify.mjs` with Node 22+ and npm. The test explicitly prepares a private editor and renderer under the user cache. For manual sessions, run `node skills/workshop/scripts/workshop.mjs prepare` before opening a workshop. Session commands never install dependencies. The first build needs the locked npm packages. Use `node skills/workshop/scripts/workshop.mjs readiness` to inspect the cache without downloading packages. A nonzero exit means inspection failed. A nonzero exit or a subsequent status other than `ready` means preparation did not establish readiness. Updating the editor requires checking each patch against the pinned build, renewing notices and repeating browser verification.
 
 Use `node skills/workshop/scripts/workshop.mjs open /path/to/new-session tests/workshop/orders.json` to explore the original order lab. Only this demonstration selects the returns policy tools. Use the example beside the launcher for an unrelated invitation design. Actual requests supply their own model. The Workshop skill resolves the optional `alignment-workshop` role using Anyharness. Append the resulting flags to `open`, for example `--harness codex --model gpt-6.2-sol --effort medium`. Omitting the flags leaves a new session in manual mode. The local listener runs after the launch command exits. A completed round or feedback requiring interpretation starts a fresh model call. The launcher bundles the shared grilling reference with the listener. CLI tool restrictions vary by harness. Use sanitized examples and a trusted local session. Check `status`, use `pause` for manual review and `close` when finished.
+
+## Reopen an Alignment Workshop draft
+
+Prepare both versions with the same private cache. Set `previous` to the absolute path of `skills/workshop/scripts/workshop.mjs` in a checkout at `5e6451bc`. After installing the browser test dependencies, run `node tests/workshop/rename.mjs "$previous"` from the current repository root. A nonzero exit means the check failed. The test creates a disposable draft with the previous editor, reopens it in PStack Workshop, accepts an edit and checks the exported text.
 
 ## Conversation and review
 

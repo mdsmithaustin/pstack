@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+from itertools import product
 import json
 import os
 import shutil
@@ -401,6 +402,191 @@ test.todo("pending");
                               ("pilot", ["--test-name-pattern=^unmatched"])):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
                 workshop.run_workshop_tests(self.source, env, [], *options, fixture.name, expected={name})
+
+    def test_workshop_rejects_upstream_instructions_in_packed_guidance(self):
+        # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
+        env = workshop.environment(self.root)
+        for target in ("README.md", "help", "poll", "client.mjs", "chrome-client.js", "whiteboard/whiteboard.js"):
+            commands = [
+                "/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest",
+                '"/lavish" or "review"', "‘/lavish’", "Use /lavish.",
+                '"npx lavish-axi" or "review"', "'npx --package=lavish-axi@1' or 'review'",
+                '“npx github:kunchenguid/lavish-axi”', "`npx lavish-axi`.",
+                "npx 'lavish-axi@latest'", 'npx --yes "lavish-axi"',
+                '"npx" --yes lavish-axi@latest', "'npx' -p lavish-axi -c review",
+                "npx --package=lavish-axi -c 'lavish-axi poll review.html'",
+                "npx --call 'lavish-axi poll review.html' --package=lavish-axi",
+                "npx -c 'lavish-axi poll review.html' -p lavish-axi",
+                "npx -p lavish-axi --call 'lavish-axi poll review.html'",
+                "npx -p prettier --call 'prettier review.html' -p lavish-axi@latest",
+                'npx --package "lavish-axi@latest" -c "lavish-axi poll review.html"',
+                "npx -p lavish-axi lavish-axi poll review.html",
+                "npx --registry https://registry.npmjs.org lavish-axi",
+                'npx "--package=lavish-axi" -c review',
+                "npx --yes -p=lavish-axi@latest -c review",
+                "npx --p=lavish-axi@latest -c 'lavish-axi poll review.html'",
+                "npx --p 'lavish-axi@latest' -c review",
+                "npx -p prettier --p=review@npm:lavish-axi -c review",
+                "npx --prefix ./tools -- lavish-axi poll review.html",
+                "npx -p prettier --package 'lavish-axi' -c review",
+                "\n/lavish", "\nnpx lavish-axi", "\r\nnpx --package=lavish-axi -c review",
+                'npx --cache "./npm cache" lavish-axi@latest',
+                "npx --cache='./npm cache' --package=lavish-axi -c review",
+                r"npx --cache ./npm\ cache -p lavish-axi -c review",
+                "npx --loglevel error lavish-axi",
+                "npx --fetch-retries 2 lavish-axi@latest",
+                "npx --proxy http://proxy.example lavish-axi",
+                "npx -C './working directory' --fetch-timeout 5000 lavish-axi",
+                "npx --package=review@npm:lavish-axi@latest lavish-axi",
+                "npx -p prettier -p '@team/review@npm:lavish-axi@1' -c review",
+                "npx --yes review@npm:lavish-axi@latest",
+                "npx --yes https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+                "npx --package=https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz -c review",
+                "npx -p 'https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.99.tgz?cache=1' review",
+                "npx --yes \\\n  lavish-axi@latest",
+                "npx --cache 'a;b' \\\r\n  --package lavish-axi -c review",
+            ]
+            if target in ("help", "poll"):
+                commands.append("Lavish Editor")
+            for index, command in enumerate(commands):
+                with self.subTest(target=target, command=command):
+                    source = self.root / target / str(index)
+                    dist = source / "dist"
+                    dist.mkdir(parents=True)
+                    env["INSTRUCTION"] = "Run " + command
+                    cli = f"""
+const mode = process.argv.includes('poll') ? 'poll' : 'help'
+console.log('PStack Workshop: lavish-axi poll')
+if (mode === '{target}') console.log(process.env.INSTRUCTION)
+"""
+                    (dist / "cli.mjs").write_text(cli)
+                    if target.endswith((".js", ".mjs")):
+                        script = dist / target
+                        script.parent.mkdir(exist_ok=True)
+                        script.write_text(f"alert({json.dumps(env['INSTRUCTION'])})")
+                    payload = {"dist/" + name: (dist / name).read_bytes() for name in workshop.files(dist)}
+                    readme = "PStack Workshop"
+                    if target == "README.md":
+                        readme += "\n" + env["INSTRUCTION"]
+                    archive(self.candidate, {"README.md": readme.encode(), **payload})
+                    with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
+                        workshop.check_workshop(source, self.candidate, env, [])
+
+    def test_workshop_allows_local_binary_and_unrelated_npx_arguments(self):
+        options = workshop.npm_value_options(self.root, workshop.environment(self.root), [])
+        for guidance in (
+            "npx prettier review.html\nlavish-axi poll review.html",
+            '"npx" prettier review.html\nlavish-axi poll review.html',
+            "'npx' -p prettier -c 'lavish-axi poll review.html'",
+            "npx prettier review.html && lavish-axi poll review.html",
+            "npx prettier lavish-axi",
+            "npx prettier review.html lavish-axi",
+            "npx --fetch-retries 2 prettier review.html lavish-axi",
+            "npx --proxy http://proxy.example prettier && lavish-axi poll review.html",
+            "npx --package=review@npm:prettier@latest lavish-axi",
+            "npx lavish-axi@npm:prettier@latest review.html",
+            "npx prettier review@npm:lavish-axi@latest",
+            "npx https://registry.npmjs.org/prettier/-/prettier-3.0.0.tgz lavish-axi",
+            "npx -p https://example.org/lavish-axi/-/lavish-axi-0.1.100.tgz review",
+            "npx prettier https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+            "npx ./lavish-axi-0.1.100.tgz",
+            "npx --package=prettier lavish-axi poll review.html",
+            "npx --p=prettier lavish-axi poll review.html",
+            "npx --p prettier -c 'lavish-axi poll review.html'",
+            "npx --prefix lavish-axi prettier review.html",
+            "npx --prefix=lavish-axi prettier review.html",
+            "npx -- prettier --p=lavish-axi",
+            "npx --call 'lavish-axi poll review.html' --package=prettier",
+            "npx -p prettier -c 'lavish-axi poll review.html'",
+            "npx -c 'prettier review.html' && lavish-axi poll review.html",
+            "npx --yes lavish-axi-tools",
+            "npx lavish-axi/other-project", "npx lavish-axi.tools",
+            "npx -p lavish-axi/other-project review", "npx --package=lavish-axi.tools@latest review",
+            "npx review@npm:lavish-axi.tools", "npx prettier /lavish/example.html",
+            "https://example.org/?next=/lavish", "npx prettier /lavish.html",
+            'npx --cache "./npm cache" prettier lavish-axi',
+            "npx --loglevel error prettier review.html\nlavish-axi poll review.html",
+            "npx --yes \\\n  prettier review.html && lavish-axi poll review.html",
+            "npx --cache 'a;b' --package prettier lavish-axi poll review.html",
+            "npx --yes\nlavish-axi poll review.html",
+            "Use node_modules/lavish-axi and run lavish-axi poll review.html",
+        ):
+            with self.subTest(guidance=guidance):
+                workshop.check_guidance(guidance, options)
+
+    def test_packed_script_guidance_with_escapes_and_github_packages(self):
+        # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
+        env = workshop.environment(self.root)
+        cli = b"""
+if (['setup', 'share', 'export', 'update'].includes(process.argv[2])) {
+  console.log('VALIDATION_ERROR')
+  process.exit(2)
+}
+console.log('PStack Workshop: lavish-axi poll')
+"""
+        rejected = (
+            "/lavish",
+            r"\u002flavish", r"npx\x20lavish-axi",
+            "npx --yes github:kunchenguid/lavish-axi",
+            "npx kunchenguid/lavish-axi#main",
+            "npx --package=git+https://github.com/kunchenguid/lavish-axi.git#main -c review",
+            "npx github:kunchenguid/lavish-axi", "npx kunchenguid/lavish-axi",
+            "npx --package=git+https://github.com/kunchenguid/lavish-axi.git",
+            "npx -p https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+            "npx --package=review@npm:lavish-axi@latest", "npx lavish-axi",
+            "npx lavish-axi@github:kunchenguid/lavish-axi",
+            "npx -p @team/review@kunchenguid/lavish-axi#main",
+            "npx --package=lavish-axi@git+https://github.com/kunchenguid/lavish-axi.git#main -c review",
+            "npx review@https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+        )
+        allowed = (
+            r"\u002flavish-tools", r"npx\x20lavish-axi-tools",
+            r"\\u002flavish", r"npx\\x20lavish-axi",
+            "npx github:another/lavish-axi", "npx kunchenguid/lavish-axi-tools",
+            "npx https://example.org/kunchenguid/lavish-axi.git",
+            "npx prettier kunchenguid/lavish-axi",
+            "npx lavish-axi@github:another/lavish-axi",
+            "npx -p @team/review@kunchenguid/other#main",
+            "npx --package=review@git+https://github.com/another/lavish-axi.git#main -c review",
+            "npx prettier review@github:kunchenguid/lavish-axi",
+            "lavish-axi poll review.html",
+            "npx lavish-axi/other-project", "npx --package=lavish-axi.tools review",
+            "npx prettier /lavish/example.html", "https://example.org/?next=/lavish",
+        )
+        templates = ('alert("Run {}")', 'const tip = "Run {}"; const label = "Review";', r'const tip = `Run \`{}\``;')
+        for script in ("client.mjs", "chrome-client.js"):
+            for index, (template, command) in enumerate(product(templates, (*rejected, *allowed))):
+                with self.subTest(script=script, template=template, command=command):
+                    source = self.root / script / str(index)
+                    (source / "dist").mkdir(parents=True)
+                    (source / "dist/cli.mjs").write_bytes(cli)
+                    (source / "dist" / script).write_text(template.format(command))
+                    archive(self.candidate, {
+                        "README.md": b"PStack Workshop", "dist/cli.mjs": cli,
+                        "dist/" + script: (source / "dist" / script).read_bytes(),
+                    })
+                    (source / "test").mkdir()
+                    for fixture in ("artifact-sdk-bundle", "chrome-client-queue"):
+                        (source / f"test/{fixture}.test.js").touch()
+                    with patch.object(workshop, "run_workshop_tests"):
+                        if command in rejected:
+                            with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
+                                workshop.check_workshop(source, self.candidate, env, [])
+                        else:
+                            workshop.check_workshop(source, self.candidate, env, [])
+
+    def test_npm_metadata_uses_rebuild_environment_and_prefix(self):
+        env = workshop.environment(self.root)
+        prefix = [sys.executable, "-c", """
+import os, pathlib, sys
+pathlib.Path("prefix-home").write_text(os.environ["HOME"])
+os.execvp(sys.argv[1], sys.argv[1:])
+"""]
+        with patch.dict(os.environ, {"PATH": "", "NODE_OPTIONS": "--invalid-option"}):
+            options = workshop.npm_value_options(self.root, env, prefix)
+        self.assertEqual((self.root / "prefix-home").read_text(), env["HOME"])
+        self.assertIn("fetch-retries", options)
+        self.assertNotIn("yes", options)
 
     def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
         (self.source / "dist").mkdir()

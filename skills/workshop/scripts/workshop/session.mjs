@@ -492,7 +492,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     save(site + '/snapshot.json', inline(data))
     save(
       file,
-      '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Alignment Workshop</title><style>' +
+      '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
         read(root + '/style.css') +
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +

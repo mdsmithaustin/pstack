@@ -464,7 +464,7 @@ function App({ resume }) {
     set(next)
   }
   function queue(e, command, pin, sendNow = false, reason) {
-    if (!window.lavish?.queuePrompt) return note('Open the live Alignment Workshop to submit feedback.')
+    if (!window.lavish?.queuePrompt) return note('Open the live PStack Workshop to submit feedback.')
     const message =
       command === 'resume'
         ? 'Continue review'
