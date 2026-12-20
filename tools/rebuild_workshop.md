@@ -2,8 +2,10 @@
 
 This probe exercises Lavish 0.1.100 at its npm release commit.
 Use Python 3.12 or later, Node 26.13.1 with npm, and curl.
+The initial targets are Ubuntu 24.04 x86-64 and macOS arm64.
 On Ubuntu 24.04 the Node binary also needs `libatomic1`.
-Use a separate input directory per OS and architecture.
+Use a separate input directory per OS and architecture. Each command
+requires a fresh output path.
 
 ## Collect inputs online
 
@@ -20,22 +22,22 @@ the npm release's gitHead against the source revision, and the pnpm
 It retains all tarballs in both npm locks and the pnpm store for the
 current target. The source archive and store include the build assets
 and whiteboard fonts. The reference inputs include a snapshot of Workshop's
-scripts, assets, manifests and both npm locks. Collection verifies these
-70 files against the Git blob contents pinned in `tools/rebuild_workshop_inputs.json`.
-Restore accepts only regular files in the two flat project directories.
-Save both input subdirectories
-and record the two printed inventory digests separately in trusted recovery
-metadata.
+scripts, assets, manifests and both npm locks. Collection requires every
+file listed in `tools/rebuild_workshop_inputs.json` and checks its SHA-256
+against that manifest before emitting the reference inventory.
+Save both input subdirectories and record the two printed inventory digests
+separately in trusted recovery metadata.
 
 ## Rebuild offline
 
-On macOS, the probe runs package managers and builds under
-`sandbox-exec` with network access denied. On Linux, run the probe
-inside a network-disabled container with the same toolchain and
-target as collection. Mount just the source inputs and the recipe
-read-only, and mount a separate output directory. The probe refuses
-Linux containers with active external network interfaces and checks that DNS
-and external TCP connections fail before installation.
+Use the same Node version, npm version, Node ABI, OS and architecture
+as during collection. On macOS, the probe runs package managers and builds
+under `sandbox-exec` with network access denied. On Linux, run the probe
+inside a network-disabled container. Set `work` to the path of a writable
+output directory inside the container. Mount the source inputs read-only
+at `$work/inputs/source` and the recipe read-only under `tools/`. The probe
+refuses Linux containers with active external network interfaces and checks
+that DNS and external TCP connections fail before installation.
 
 Set `digest` to the store inventory SHA-256 recorded during collection.
 
@@ -48,13 +50,15 @@ This checks the store inventory and every store file, copies the
 store into a temporary directory, installs with pnpm's frozen
 offline lock and builds the unmodified source with lifecycle scripts
 disabled. It checks the CLI version and produces
-`lavish-axi-0.1.100.tgz` and `build.json`. The npm reference archive
-is not an input to this command. A nonzero exit or missing archive
-means the rebuild failed.
+`lavish-axi-0.1.100.tgz` and `build.json` with the revision, toolchain,
+Node ABI, target, inventory and archive digests, and `dist` file inventory.
+The npm reference archive is not an input to this command. A nonzero exit
+or missing archive means the rebuild failed.
 
 ## Compare against the npm reference
 
-In the same offline environment, mount the reference inputs read-only.
+In the same offline environment, mount the reference inputs read-only
+at `$work/inputs/reference`.
 Set `reference_digest` to the reference inventory SHA-256 from collection.
 
 ```sh
@@ -64,12 +68,14 @@ python3 tools/rebuild_workshop.py compare "$work/inputs/reference" \
   "$work/rebuilt/lavish-axi-0.1.100.tgz" "$work/comparison"
 ```
 
-The reference command verifies the staged snapshot, target and every
-npm tarball against the collected inventory and locks, seeds a clean npm
-cache, installs both locks offline with scripts disabled, and runs
-Workshop's existing `build.mjs`. It produces the existing private
-editor and `editor.json` with file hashes, modes, toolchain, Node ABI and
-target. The comparison command records archive
+The reference command accepts only regular files in the two flat project
+directories. It checks the staged snapshot and toolchain against the
+collected inventory, and every npm tarball against the locks, before
+seeding a clean npm cache. It installs both locks offline with scripts
+disabled and runs Workshop's existing `build.mjs`. It writes the private
+editor to `$work/reference/workshop/editor` and records file hashes, modes,
+toolchain, Node ABI and target in `$work/reference/editor.json`.
+The comparison command records archive
 digests, tar member metadata, file modes, and file digests in
 `comparison.json`. It exits nonzero for unexplained differences.
 The published CLI embeds two analytics defaults from upstream's
