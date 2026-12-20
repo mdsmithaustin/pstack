@@ -181,3 +181,36 @@ test("Workshop chrome waits for the committed revision before acknowledging a wr
   assert.deepEqual(messages.map((m) => m.type), ["workshop-update", "workshop-saved"]);
   assert.equal(messages[1].error, "");
 });
+
+test("Workshop chrome warns when only an older snapshot request succeeds", async () => {
+  for (const caller of ["reload", "refused"]) {
+    const older = Promise.withResolvers();
+    const latest = Promise.withResolvers();
+    const snapshots = [{ ok: true, json: async () => ({ sequence: 1 }) }, older.promise, latest.promise, { ok: false }];
+    const chrome = await createChromeHarness({
+      fetchImpl: async (url) => {
+        if (url.endsWith("/brief")) return { ok: false, json: async () => ({ error: "Conflict" }) };
+        if (url.endsWith("/snapshot.json")) return snapshots.shift();
+        return whiteboardFetch(url);
+      },
+    });
+    const reload = chrome.eventSource().listeners.get("reload");
+    reload();
+    await flushPromises();
+    reload();
+    if (caller === "reload") reload();
+    else chrome.sendFrameMessage({ type: "workshop-write", id: "save-3", request: { action: "save" } });
+    await flushPromises();
+    older.resolve({ ok: true, json: async () => ({ sequence: 2 }) });
+    await flushPromises();
+    const updates = chrome.postedToFrame.filter((m) => m.type === "workshop-update");
+    assert.deepEqual(updates.map((m) => m.snapshot.sequence), [1, 2]);
+    latest.reject(new Error("Latest snapshot unavailable"));
+    await flushPromises();
+    chrome.runTimers(800);
+    await flushPromises();
+    assert.equal(chrome.element("outdatedBanner").hidden, false, caller);
+    const receipts = chrome.postedToFrame.filter((m) => m.type === "workshop-saved");
+    assert.deepEqual(receipts.map((m) => m.error), caller === "refused" ? ["Conflict"] : []);
+  }
+});
