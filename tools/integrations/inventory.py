@@ -181,6 +181,10 @@ def npm_lock(root, path, group_name, required):
                 spec = overrides.get(dependency, spec)
                 if pinned is None or not satisfies(pinned.get("version", ""), spec):
                     raise ValueError(f"Unresolved {dependency} for {name} in {path}")
+                if dependency in ESBUILD_BINARIES:
+                    system, cpu = dependency.removeprefix("@esbuild/").split("-")
+                    if pinned.get("os") != [system] or pinned.get("cpu") != [cpu]:
+                        raise ValueError(f"Invalid esbuild platform for {dependency} in {path}")
         version = package.get("version", "")
         resolved = package.get("resolved", "")
         integrity = package.get("integrity", "")
@@ -204,6 +208,10 @@ def inventory(root):
     lock = json.loads((root / TOOLCHAIN).read_text(), object_pairs_hook=unique_object)
     if lock.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("Unsupported toolchain lock schema")
+    runner = match_pin(root, CI, r'^    runs-on: (.+)$')
+    if runner != "ubuntu-24.04":
+        raise ValueError(f"Unreviewed OS baseline in {CI}: {runner}")
+    baselines = {"linux-amd64": runner, "darwin-arm64": None}
     python = match_pin(root, CI, r'^\s+python-version: "(\d+\.\d+(?:\.\d+)?)"$')
     go = match_pin(root, CI, r'^\s+go-version: "(\d+\.\d+\.\d+)"$')
     node = match_pin(root, CI, r'^\s+node-version: "(\d+\.\d+\.\d+)"$')
@@ -213,8 +221,6 @@ def inventory(root):
     if not re.fullmatch(r"\d+\.\d+\.\d+", tlc_version):
         raise ValueError("Expected exact TLC version")
     java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
-    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
-    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
     recipe_files = ("tools/rebase_integrations.py",)
     gate_files = file_hashes(root, tracked, recipe_files + (WRAPPER, WRAPPER.removesuffix(".py") + "/anyharness.patch",
                                             WRAPPER.removesuffix(".py") + "/managed.py",
@@ -230,14 +236,17 @@ def inventory(root):
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md")
     common_dirs = ("skills/anyharness",)
+    workshop_evidence = file_hashes(root, tracked, common + (
+        "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json",
+        GATE_SKILL + "/scripts/figma.mjs"), common_dirs + (WORKSHOP_SKILL, "tests/workshop", GATE_SKILL + "/scripts/figma"))
+    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
+    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
                "tools": {"skills": installer, "node": node}},
-        WORKSHOP: {"files": file_hashes(root, tracked, common + ("tools/ci-tlc.sh",
-                   "skills/statechart/scripts/run.ts", TEST_LOCK, GATE_SKILL + "/scripts/figma.mjs"),
-                   common_dirs + (WORKSHOP_SKILL, "tests/workshop", GATE_SKILL + "/scripts/figma")),
+        WORKSHOP: {"files": workshop_evidence,
                    "tools": {"skills": installer, "playwright": test_manifest["devDependencies"]["playwright"],
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
@@ -254,9 +263,9 @@ def inventory(root):
         recipe = sha256(canonical(inputs))
         targets = {}
         for target, platform in lock["targets"].items():
-            if target != f"{platform['os']}-{platform['arch']}" or target not in ("linux-amd64", "darwin-arm64"):
+            if target != f"{platform['os']}-{platform['arch']}" or target not in baselines:
                 raise ValueError(f"Unsupported or ambiguous target: {target}")
-            if platform["baseline"] is not None and (target != "linux-amd64" or platform["baseline"] != "ubuntu-24.04"):
+            if platform["baseline"] != baselines[target]:
                 raise ValueError(f"Unreviewed OS baseline for {target}")
             target_inputs = dict(platform)
             if component == WORKSHOP:
@@ -274,7 +283,7 @@ def inventory(root):
                 digest = sha256(canonical(identity))
                 target_record["identities"][mode] = {"input_sha256": digest, "build_id": digest[:24]}
             targets[target] = target_record
-        if set(targets) != {"linux-amd64", "darwin-arm64"}:
+        if targets.keys() != baselines.keys():
             raise ValueError("Missing planned target")
         components[component] = {"product": PRODUCTS[component], "inputs": inputs, "recipe_sha256": recipe,
                                  "targets": targets, "evidence": evidence[component]}

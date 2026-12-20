@@ -171,6 +171,25 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(f"Unresolved {dependency}".encode())
                 shutil.copyfile(self.template / path, self.root / path)
 
+    def test_npm_inputs_must_be_tracked(self):
+        for directory in ("skills/workshop/scripts/workshop", "tests/workshop"):
+            for filename in ("package.json", "package-lock.json"):
+                path = f"{directory}/{filename}"
+                with self.subTest(path=path):
+                    subprocess.run(["git", "rm", "--cached", path], cwd=self.root, check=True, capture_output=True)
+                    self.assertTrue((self.root / path).is_file())
+                    self.assert_rejected(b"Missing tracked inputs")
+                    subprocess.run(["git", "add", path], cwd=self.root, check=True)
+
+    def test_esbuild_requires_matching_platform(self):
+        for binary, wrong_os, wrong_cpu in (("linux-x64", "darwin", "arm64"), ("darwin-arm64", "linux", "x64")):
+            for field, value in (("os", wrong_os), ("cpu", wrong_cpu)):
+                with self.subTest(binary=binary, field=field):
+                    data = json.loads((self.template / WORKSHOP_LOCK).read_text())
+                    data["packages"]["node_modules/@esbuild/" + binary][field] = [value]
+                    (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+                    self.assert_rejected(b"Invalid esbuild platform")
+
     def test_esbuild_requires_matching_native_pins(self):
         for binary in ("@esbuild/linux-x64", "@esbuild/darwin-arm64"):
             with self.subTest(binary=binary):
@@ -214,12 +233,23 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(b"Duplicate key")
 
     def test_floating_baselines(self):
-        for name in ("linux-amd64", "darwin-arm64"):
-            with self.subTest(name=name):
+        for name, baseline in (("linux-amd64", None), ("linux-amd64", "ubuntu-latest"),
+                               ("darwin-arm64", "macos-latest")):
+            with self.subTest(name=name, baseline=baseline):
                 data = json.loads((self.template / TOOLCHAIN).read_text())
-                data["targets"][name]["baseline"] = "ubuntu-latest" if name == "linux-amd64" else "macos-latest"
+                data["targets"][name]["baseline"] = baseline
                 (self.root / TOOLCHAIN).write_text(json.dumps(data))
                 self.assert_rejected(b"Unreviewed OS baseline")
+
+    def test_check_requires_reviewed_runner(self):
+        workflow = ".github/workflows/integration-build.yml"
+        for runner in ("ubuntu-latest", "ubuntu-22.04"):
+            with self.subTest(runner=runner):
+                self.mutate(workflow, "runs-on: ubuntu-24.04", f"runs-on: {runner}")
+                result = cli(self.root, "--check")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"Unreviewed OS baseline", result.stderr)
+                shutil.copyfile(self.template / workflow, self.root / workflow)
 
     def test_floating_tlc_suffix(self):
         self.mutate("skills/statechart/scripts/run.ts", '@1.7.4"', '@1.7.4-SNAPSHOT"')
