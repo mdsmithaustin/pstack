@@ -102,8 +102,9 @@ plan is unavailable, stop.
 
 For a new private trial, start in a fresh disposable checkout with an
 `origin` remote and no existing gate. Use a short temporary path for the
-daemon socket. The candidate starts a private daemon without installing
-a user service. Stop it before you discard the checkout.
+daemon socket. An absolute home ending in `pstack-nm-trial` selects a
+private daemon without a user service. Stop it before you discard the
+checkout.
 
 ```sh
 binary="$work/candidate/pstack-gatekeeper"
@@ -111,16 +112,18 @@ trial=$(mktemp -d /tmp/gate.XXXXXXXX) || exit 1
 home=$(cd "$trial" && pwd -P) || exit 1
 home="$home/pstack-nm-trial"
 mkdir -m 700 "$home" || exit 1
-NM_HOME="$home" NM_TEST_START_DAEMON=1 "$binary" init --skip-user-skill
+NM_HOME="$home" "$binary" init --skip-user-skill
 ```
 
 Stop on a nonzero exit. Initialization requires `--skip-user-skill`.
 It refuses an existing gate. Keep Push, PR and CI excluded in private trials.
 The candidate enforces these exclusions even if you omit `--skip push,pr,ci`.
+Set `intent_file` to an existing file containing the user's intent.
 Start a private validation directly with
 `NM_HOME="$home" "$binary" axi run --intent-file "$intent_file" --skip push,pr,ci`.
-Keep any chosen trial profile with `--pstack-profiles`. In both modes, new
-runs require one nonempty intent via `--intent`, `--intent-file` or `--intent -`.
+If you chose a trial profile, pass its JSON as one argument to
+`--pstack-profiles`. In both modes, new runs require one nonempty intent
+via `--intent`, `--intent-file` or `--intent -`.
 To reattach to a matching active run, use `NM_HOME="$home" "$binary" axi run`
 without new intent or plan arguments. Use
 `"$binary" axi run --help` to inspect the options. The installed wrapper
@@ -155,7 +158,7 @@ shell only. For example, use this for `pstack-gatekeeper axi status`.
 
 A nonzero exit means the check failed. Confirm the output describes the
 selected repository. After a private trial, run
-`NM_HOME="$home" NM_TEST_START_DAEMON=1 "$binary" daemon stop`.
+`NM_HOME="$home" "$binary" daemon stop`.
 A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
 
 ### Check the upgrade
