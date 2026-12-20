@@ -409,6 +409,7 @@ test.todo("pending");
             commands = [
                 "/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest",
                 "npx 'lavish-axi@latest'", 'npx --yes "lavish-axi"',
+                '"npx" --yes lavish-axi@latest', "'npx' -p lavish-axi -c review",
                 "npx --package=lavish-axi -c 'lavish-axi poll review.html'",
                 "npx --call 'lavish-axi poll review.html' --package=lavish-axi",
                 "npx -c 'lavish-axi poll review.html' -p lavish-axi",
@@ -471,6 +472,8 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
         options = workshop.npm_value_options(self.root, workshop.environment(self.root), [])
         for guidance in (
             "npx prettier review.html\nlavish-axi poll review.html",
+            '"npx" prettier review.html\nlavish-axi poll review.html',
+            "'npx' -p prettier -c 'lavish-axi poll review.html'",
             "npx prettier review.html && lavish-axi poll review.html",
             "npx prettier lavish-axi",
             "npx prettier review.html lavish-axi",

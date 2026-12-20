@@ -301,7 +301,7 @@ def check_guidance(text, value_options):
     )):
         raise ValueError("Unexpected upstream command or registration in Workshop package")
     command = re.compile(r"""(?:[^\\'"\r\n;&|<>]|\\.|'[^'\r\n]*'|"(?:[^"\\\r\n]|\\.)*")*""")
-    for start in re.finditer(r"\bnpx[ \t]+", text):
+    for start in re.finditer(r"""(?:\bnpx|'npx'|"npx")[ \t]+""", text):
         args = iter(shlex.split(command.match(text, start.end()).group()))
         selected = False
         for arg in args:
