@@ -244,8 +244,26 @@ def probe(root):
     first_gate = init(first)
     second_gate = init(second)
     prior, head = completed(first, "task", first_gate)
-    completed(second, "task", second_gate)
+    second_initial, _ = completed(second, "task", second_gate)
     daemon_pid = (stock_home / "daemon.pid").read_text()
+
+    def second_unchanged():
+        return (git(second, "remote", "get-url", "--all", "no-mistakes") == second_gate and
+                git(second, "remote", "get-url", "--push", "--all", "no-mistakes") == second_gate and
+                (stock_home / "daemon.pid").read_text() == daemon_pid)
+
+    def second_checkpoint(branch, earlier_runs):
+        require(second_unchanged(), "The unrelated stock repository or its daemon changed")
+        git(second, "checkout", "-qb", branch)
+        git(second, "commit", "-qm", branch, "--allow-empty")
+        run_id, submitted = completed(second, branch, second_gate)
+        require(run_id not in earlier_runs and
+                git(second, "--git-dir=" + second_gate, "rev-parse", "refs/heads/" + branch) == submitted,
+                "The unrelated stock repository did not record the new ref and run")
+        require(second_unchanged(), "The unrelated stock repository or its daemon changed")
+        print(f"CONTROL: {branch} completed run {run_id} on stock daemon PID {daemon_pid.strip()}", flush=True)
+        return run_id
+
     linked = linked_checkout(first, "first-linked")
     reject_managed(linked, first_gate)
 
@@ -256,12 +274,7 @@ def probe(root):
     run(first, stock, "rerun", "--intent", "Disposable fixture")
     replacement, _ = status(first, "task", first_gate, head, prior)
     stale_push(linked, first_gate)
-    git(second, "checkout", "-qb", "after")
-    git(second, "commit", "-qm", "after", "--allow-empty")
-    completed(second, "after", second_gate)
-    require(git(second, "remote", "get-url", "no-mistakes") == second_gate and
-            (stock_home / "daemon.pid").read_text() == daemon_pid,
-            "The unrelated stock repository or its daemon changed")
+    second_midpoint = second_checkpoint("after", (second_initial,))
 
     require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
     require(init(linked) == first_gate, "Stock did not reclaim the saved registration")
@@ -287,6 +300,7 @@ def probe(root):
     git(fresh, "remote", "remove", "no-mistakes")
     managed(fresh, fresh_linked)
     stale_push(fresh_linked, fresh_gate)
+    second_checkpoint("after-managed-first", (second_initial, second_midpoint))
 
     require(all(not (home / name / "skills").exists() for name in (".agents", ".claude")),
             "An agent skill directory was written")

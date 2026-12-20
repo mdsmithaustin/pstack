@@ -28,13 +28,16 @@ gate. It verifies that managed activation recognizes and refuses an upstream
 registration without changing its fetch or push URL. It then deliberately removes
 the stock remote in both handoff fixtures and checks whether the old stock
 gate can still accept pushes and create runs. It checks that stock can reclaim
-its registration with history intact and that a second stock repository remains
-active on the same daemon. It also checks that the retained managed binary and
-hook refuse requests after stock takes over.
+its registration with history intact. The same unrelated stock repository must
+complete distinct runs midway and after the managed-first fixture, with its
+remote and daemon PID preserved at both checkpoints. The probe also checks
+that the retained managed binary and hook refuse requests after stock takes over.
 
 On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
 refuses to initialize over another home's remote. However, its `rerun` and old
 bare repository can still start runs after the managed gate takes over.
+The receipts demonstrate ref acceptance and run admission. Downstream publication
+and autonomous daemon-job exclusion remain unverified.
 See the [handoff prerequisites](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream)
 for the conditions that must be met before migration can proceed.
 
