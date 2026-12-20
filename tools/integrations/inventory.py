@@ -157,6 +157,18 @@ def npm_lock(root, path, group_name, required):
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError(f"Expected npm lockfile v3: {path}")
     packages = lock["packages"]
+    project_overrides = manifest.get("overrides", {})
+    if not isinstance(project_overrides, dict):
+        raise ValueError(f"Invalid overrides in {path}")
+    if path == WORKSHOP_LOCK and "cross-spawn" not in project_overrides.get("lavish-axi", {}):
+        raise ValueError("Missing cross-spawn override for lavish-axi")
+    for owner, pins in project_overrides.items():
+        dependencies = packages.get("node_modules/" + owner, {}).get("dependencies", {})
+        if not isinstance(pins, dict) or not pins:
+            raise ValueError(f"Expected exact overrides for {owner} in {path}")
+        for dependency, pin in pins.items():
+            if dependency not in dependencies or not isinstance(pin, str) or not re.fullmatch(VERSION, pin):
+                raise ValueError(f"Expected exact override for {dependency} in {path}")
     for group in ("dependencies", "devDependencies"):
         declared = manifest.get(group, {})
         if packages[""].get(group, {}) != declared:
@@ -168,7 +180,7 @@ def npm_lock(root, path, group_name, required):
         if not name:
             continue
         parent = name.rpartition("node_modules/")[0]
-        overrides = manifest.get("overrides", {}).get(name.removeprefix("node_modules/"), {})
+        overrides = project_overrides.get(name.removeprefix("node_modules/"), {})
         dependencies = dict(package.get("dependencies", {}))
         if name == "node_modules/esbuild":
             for binary in ESBUILD_BINARIES:
@@ -315,6 +327,15 @@ def main():
     modes.add_argument("--check", action="store_true", help="Check installed skill metadata for drift")
     args = parser.parse_args()
     try:
+        if args.write or args.check:
+            for path in METADATA.values():
+                destination = ROOT
+                for part in Path(path).parts:
+                    destination /= part
+                    if destination.is_symlink():
+                        raise ValueError(f"Invalid metadata destination: {path}")
+                if not destination.parent.is_dir() or (destination.exists() and not destination.is_file()):
+                    raise ValueError(f"Invalid metadata destination: {path}")
         record = inventory(ROOT)
         if args.write or args.check:
             for component, path in METADATA.items():

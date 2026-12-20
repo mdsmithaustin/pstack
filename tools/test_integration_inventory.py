@@ -202,6 +202,18 @@ class InventoryTest(unittest.TestCase):
                 (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
                 self.assert_rejected(b"Expected exact esbuild pin")
 
+    def test_project_override_must_be_present_and_exact(self):
+        path = Path(WORKSHOP_LOCK).with_name("package.json")
+        for pin in (None, "*", "^7.0.6"):
+            with self.subTest(pin=pin):
+                manifest = json.loads((self.template / path).read_text())
+                if pin is None:
+                    del manifest["overrides"]
+                else:
+                    manifest["overrides"]["lavish-axi"]["cross-spawn"] = pin
+                (self.root / path).write_text(json.dumps(manifest))
+                self.assert_rejected(b"override")
+
     def test_incompatible_ranges_and_override(self):
         for name, version in (("cross-spawn", "7.0.6"), ("@openuidev/observability", "0.1.0"),
                               ("axi-sdk-js", "0.2.0"), ("iconv-lite", "0.8.0"),
@@ -352,6 +364,38 @@ class InventoryTest(unittest.TestCase):
         subprocess.run(["git", "add", str(release)], cwd=self.root, check=True)
         (self.root / "skills/workshop/scripts/workshop/untracked.mjs").write_text("unexpected cache file")
         self.assertEqual(self.read(), self.baseline["components"])
+
+    def test_shared_toolchain_gaps(self):
+        for component in self.read().values():
+            for record in component["targets"].values():
+                for tool in ("curl", "jq"):
+                    self.assertIn(f"{tool} version and download digest", record["unresolved"])
+
+    def test_metadata_rejects_links_before_accessing_either_record(self):
+        for path, other in ((GATE_META, WORKSHOP_META), (WORKSHOP_META, GATE_META)):
+            for ancestor in (False, True):
+                with self.subTest(path=path, ancestor=ancestor):
+                    destination = self.root / path
+                    link = destination.parent if ancestor else destination
+                    target = self.root.parent / "linked"
+                    link.rename(target)
+                    link.symlink_to(target, target_is_directory=ancestor)
+                    linked_record = target / destination.name if ancestor else target
+                    sibling = self.root / other
+                    result = cli(self.root, "--check")
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Invalid metadata destination", result.stderr)
+                    linked_record.write_bytes(b"linked target")
+                    sibling.write_bytes(b"unchanged sibling")
+                    result = cli(self.root, "--write")
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Invalid metadata destination", result.stderr)
+                    self.assertEqual(linked_record.read_bytes(), b"linked target")
+                    self.assertEqual(sibling.read_bytes(), b"unchanged sibling")
+                    link.unlink()
+                    target.rename(link)
+                    for name in (path, other):
+                        shutil.copyfile(self.template / name, self.root / name)
 
     def test_metadata_drift_and_regeneration(self):
         expected = {}
