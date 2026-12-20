@@ -108,6 +108,9 @@ index 09a2885..8306a65 100644
 +			"control or bidi characters, and reserved markers are refused before any\n" +
 @@ -287 +280,0 @@ func newAxiRunCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
+@@ -303 +296 @@ func newAxiRunCmd() *cobra.Command {
+-	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for an attended trial")
++	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for attended managed and trial runs")
 @@ -621 +614 @@
 -		return fmt.Errorf("the running daemon is too old to honor --closes (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
 +		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the daemon with `no-mistakes daemon status`", err)

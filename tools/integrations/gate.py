@@ -75,6 +75,9 @@ def verify_cli(binary, identity):
             ("daemon", "start"), ("daemon", "restart"), ("daemon", "uninstall")}
         if ("Execution is trial-only." in help_text) != restricted:
             raise ValueError(f"Incorrect execution mode for {usage}")
+        if path == ("axi", "run") and not re.search(
+                r"^ +--pstack-profiles +string +.*attended managed and trial runs", help_text, re.M):
+            raise ValueError("Expected profile flag guidance for both attended modes")
         if path == ("axi", "answer"):
             with tempfile.TemporaryDirectory() as directory:
                 trial = Path(directory) / "pstack-nm-trial"
