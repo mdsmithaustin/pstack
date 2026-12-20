@@ -53,8 +53,35 @@ class StockHandoff(unittest.TestCase):
         self.assertEqual(inventory(text, repo, branch, head), (newest, "running"))
         text = text.replace(",cancelled,null", ",completed,null", 1)
         self.assertEqual(inventory(text, repo, branch, head, prior), (newest, "running"))
-        completed = text.replace("status: running", "status: completed").replace(",running,ci", ",completed,null")
+        rerun = text.replace("status: running", "status: completed").replace(",running,ci", ",completed,null")
+        rerun = rerun.replace("current_step: ci", "current_step: null").replace("outcome: null", "outcome: passed")
+        executed = rerun.replace("9,ci,true,running", "9,ci,true,completed")
+        self.assertEqual(inventory(executed, repo, branch, head, prior), (newest, "completed"))
+        completed = executed.replace(",true,completed", ",true,skipped")
+        completed = completed.split("  reviewed_head_sha:", 1)[0] + """  reviewed_head_sha: null
+  last_pushed_sha: null
+  last_pushed_at: null
+  push_generation: 0
+  push_active: false
+  push_target_kind: null
+  push_target_fingerprint: null
+  push_ref: null
+  pr: null
+  steps[""" + completed.split("  steps[", 1)[1]
         self.assertEqual(inventory(completed, repo, branch, head), (newest, "completed"))
+        for invalid in (
+            rerun,
+            executed,
+            completed.replace("steps[9]", "steps[8]"),
+            completed.replace("    9,ci,true,skipped\n", ""),
+            completed.replace("9,ci", "8,pr"),
+            completed.replace("9,ci", "8,ci"),
+            completed.replace("9,ci", "9,pr"),
+            completed.replace("7,push,true", "7,push,false"),
+            completed.replace("3,review,true,skipped", "3,review,true,completed"),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                inventory(invalid, repo, branch, head)
         for invalid in (
             completed.replace(newest, "ABC123", 1),
             text.replace("branch-publication.v1", "branch-publication.v2"),

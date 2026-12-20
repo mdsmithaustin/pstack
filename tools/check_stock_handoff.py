@@ -83,11 +83,11 @@ def inventory(text, repository_id, branch, head, prior=None):
         r'  repository_id: (.+)\n  branch: (.+)\ninventory_complete: true\n'
         r'creation_order: "created_at DESC, id DESC"\nnewest_run_id: "([A-Z0-9]+)"\nrun:\n'
         r'((?:  [a-z_]+: .+\n)+)'
-        r'  steps\[\d+\]\{position,step,recorded,status\}:\n(?:    .+\n)*'
+        r'  steps\[(\d+)\]\{position,step,recorded,status\}:\n((?:    .+\n)*)'
         r'runs\[(\d+)\]\{id,created_at,status,current_step\}:\n'
         r'((?:  "[A-Z0-9]+",\d+,[a-z_]+,[a-z_]+\n)+)other_running_run_ids\[0\]:\n?', text)
     require(record, "Expected one complete stock branch inventory")
-    repo, name, newest, selected, count, history = record.groups()
+    repo, name, newest, selected, step_count, steps, count, history = record.groups()
     fields = {}
     for line in selected.splitlines():
         key, value = line[2:].split(": ", 1)
@@ -109,6 +109,10 @@ def inventory(text, repository_id, branch, head, prior=None):
             "Stock history disagrees with the selected run")
     if prior is not None:
         require(prior != newest and rows.get(prior) == "completed", "Stock history was lost")
+    elif state == "completed":
+        expected = [f"    {i},{step},true,skipped" for i, step in enumerate(SKIP.split(","), 1)]
+        require(step_count == str(len(expected)) and steps.splitlines() == expected,
+                "Expected every fixture push step to be recorded as skipped")
     return newest, state
 
 
