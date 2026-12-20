@@ -60,12 +60,13 @@ def prepare(root, env, archive, tarballs):
 
 def routes(root, env, launcher):
     session = root / "session"
+    state = session / "state.json"
 
     def launch(command, *args):
         return pilot.run(root, env, "node", str(launcher), command, str(session), *args, capture=True)
 
-    info = json.loads(launch("open", "tests/workshop/press.json"))
     try:
+        info = json.loads(launch("open", "tests/workshop/press.json"))
         url = urlsplit(info["url"])
         if url.hostname != "127.0.0.1" or not url.path.startswith("/session/"):
             raise ValueError("Expected a loopback Workshop session")
@@ -94,7 +95,6 @@ def routes(root, env, launcher):
         finally:
             presence.unlink(missing_ok=True)
 
-        state = session / "state.json"
         before = json.loads(state.read_text())
         brief = before["brief"] + "\n\nConfirm the print deadline."
         receipt = post("brief", {"action": "save", "key": before["key"], "brief": brief, "notes": before["notes"]})
@@ -106,8 +106,14 @@ def routes(root, env, launcher):
         post("figma", request, "https://untrusted.invalid", 403)
         if post("figma", request) != {"link": None}:
             raise ValueError("Expected an unlinked Figma spec")
-    finally:
-        launch("close")
+    except BaseException as failure:
+        if state.exists():
+            try:
+                launch("close")
+            except Exception as error:
+                failure.add_note(f"Workshop shutdown also failed: {error}")
+        raise
+    launch("close")
 
 
 def main():
