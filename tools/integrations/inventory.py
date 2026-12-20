@@ -16,6 +16,7 @@ WORKSHOP = "pstack-workshop"
 GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
+REBUILD = "tools/rebuild_workshop.py"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
@@ -98,19 +99,24 @@ def setup_version(root, tool):
                                rf'          {tool}-version: "({pattern})"$')
 
 
-def gate_source(root):
-    tree = ast.parse((root / WRAPPER).read_text())
+def literal_pins(root, path, patterns):
+    tree = ast.parse((root / path).read_text())
     pins = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in ("REV", "SHA256"):
+                if isinstance(target, ast.Name) and target.id in patterns:
                     if target.id in pins:
-                        raise ValueError(f"Duplicate gate pin: {target.id}")
+                        raise ValueError(f"Duplicate pin in {path}: {target.id}")
                     pins[target.id] = ast.literal_eval(node.value)
-    for name, length in (("REV", 40), ("SHA256", 64)):
-        if not isinstance(pins.get(name), str) or not re.fullmatch(rf"[0-9a-f]{{{length}}}", pins[name]):
-            raise ValueError(f"Invalid gate pin: {name}")
+    for name, pattern in patterns.items():
+        if not isinstance(pins.get(name), str) or not re.fullmatch(pattern, pins[name]):
+            raise ValueError(f"Invalid pin in {path}: {name}")
+    return pins
+
+
+def gate_source(root):
+    pins = literal_pins(root, WRAPPER, {"REV": r"[0-9a-f]{40}", "SHA256": r"[0-9a-f]{64}"})
     return {"revision": pins["REV"], "sha256": pins["SHA256"],
             "url": f"https://codeload.github.com/{PRODUCTS[GATE]['upstream']}/tar.gz/{pins['REV']}"}
 
@@ -156,6 +162,17 @@ def satisfies(version, spec):
     return matches
 
 
+def check_integrity(integrity, source):
+    if not isinstance(integrity, str):
+        raise ValueError(f"Invalid integrity: {source}")
+    try:
+        digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True)
+    except binascii.Error as error:
+        raise ValueError(f"Invalid integrity: {source}") from error
+    if len(digest) != 64 or integrity != "sha512-" + base64.b64encode(digest).decode("ascii"):
+        raise ValueError(f"Expected SHA-512 integrity: {source}")
+
+
 def npm_lock(root, path, group_name, required):
     lock = json.loads((root / path).read_text(), object_pairs_hook=unique_object)
     manifest = json.loads((root / Path(path).with_name("package.json")).read_text(), object_pairs_hook=unique_object)
@@ -171,22 +188,28 @@ def npm_lock(root, path, group_name, required):
     if path == WORKSHOP_LOCK and "cross-spawn" not in project_overrides.get("lavish-axi", {}):
         raise ValueError("Missing cross-spawn override for lavish-axi")
     for owner, pins in project_overrides.items():
-        dependencies = packages.get("node_modules/" + owner, {}).get("dependencies", {})
+        owner_package = packages.get("node_modules/" + owner)
+        if not isinstance(owner_package, dict):
+            raise ValueError(f"Expected exact locked version: {owner} in {path}")
+        dependencies = owner_package.get("dependencies", {})
         if not isinstance(pins, dict) or not pins:
             raise ValueError(f"Expected exact overrides for {owner} in {path}")
         for dependency, pin in pins.items():
             if dependency not in dependencies or not isinstance(pin, str) or not re.fullmatch(VERSION, pin):
                 raise ValueError(f"Expected exact override for {dependency} in {path}")
-    for group in ("dependencies", "devDependencies"):
+    for source in (manifest, packages[""]):
+        direct = set(source.get("dependencies", {})) | set(source.get("devDependencies", {}))
+        conflicts = direct.intersection(source.get("optionalDependencies", {}))
+        if conflicts:
+            raise ValueError(f"Optional declarations override direct pins in {path}: {sorted(conflicts)}")
+    for group in ("dependencies", "devDependencies", "optionalDependencies"):
         declared = manifest.get(group, {})
-        if packages[""].get(group, {}) != declared:
+        if not isinstance(declared, dict) or packages[""].get(group, {}) != declared:
             raise ValueError(f"Manifest and lock disagree: {path} {group}")
-        for source in (manifest, packages[""]):
-            conflicts = set(declared).intersection(source.get("optionalDependencies", {}))
-            if conflicts:
-                raise ValueError(f"Optional declarations override direct pins in {path}: {sorted(conflicts)}")
         for name, version in declared.items():
-            if packages.get("node_modules/" + name, {}).get("version") != version:
+            pinned = packages.get("node_modules/" + name)
+            if (not isinstance(version, str) or not re.fullmatch(VERSION, version)
+                    or not isinstance(pinned, dict) or pinned.get("version") != version):
                 raise ValueError(f"Expected exact locked version: {name} in {path}")
     for name, package in sorted(packages.items()):
         if not name:
@@ -231,12 +254,7 @@ def npm_lock(root, path, group_name, required):
         expected = f"https://registry.npmjs.org/{package_name}/-/{basename}-{version}.tgz"
         if not re.fullmatch(VERSION, version) or resolved != expected:
             raise ValueError(f"Expected exact registry tarball: {path} {name}")
-        try:
-            digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True)
-        except binascii.Error as error:
-            raise ValueError(f"Invalid integrity: {path} {name}") from error
-        if (len(digest) != 64 or integrity != "sha512-" + base64.b64encode(digest).decode("ascii")):
-            raise ValueError(f"Expected SHA-512 integrity: {path} {name}")
+        check_integrity(integrity, f"{path} {name}")
         tarballs[name] = {"version": version, "url": resolved, "integrity": integrity}
     return manifest, tarballs
 
@@ -281,10 +299,18 @@ def inventory(root):
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
     common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
+        REBUILD, "tools/rebuild_workshop_inputs.json",
         "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
         common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
     test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
+    rebuild = literal_pins(root, REBUILD, {
+        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": r"[0-9a-f]{64}",
+        "LAVISH_VERSION": VERSION, "PNPM_VERSION": VERSION, "PNPM_INTEGRITY": r"sha512-.+",
+    })
+    check_integrity(rebuild["PNPM_INTEGRITY"], REBUILD)
+    if rebuild["LAVISH_VERSION"] != manifest["dependencies"]["lavish-axi"]:
+        raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
@@ -292,6 +318,9 @@ def inventory(root):
                "tools": {"skills": installer, "node": node}},
         WORKSHOP: {"files": workshop_evidence,
                    "tools": {"skills": installer, "playwright": test_manifest["devDependencies"]["playwright"],
+                             "lavish_source": {"revision": rebuild["REVISION"], "sha256": rebuild["SOURCE_SHA256"],
+                                               "version": rebuild["LAVISH_VERSION"]},
+                             "pnpm": {"version": rebuild["PNPM_VERSION"], "integrity": rebuild["PNPM_INTEGRITY"]},
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }

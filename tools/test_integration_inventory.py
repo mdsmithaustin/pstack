@@ -177,6 +177,68 @@ class InventoryTest(unittest.TestCase):
                 for file in (manifest, path):
                     shutil.copyfile(self.template / file, self.root / file)
 
+    def test_null_direct_pin_without_locked_package(self):
+        for path, group, name in ((WORKSHOP_LOCK, "dependencies", "jsep"),
+                                  (TEST_LOCK, "devDependencies", "playwright")):
+            with self.subTest(path=path):
+                manifest = Path(path).with_name("package.json")
+                data = json.loads((self.template / manifest).read_text())
+                lock = json.loads((self.template / path).read_text())
+                data[group][name] = lock["packages"][""][group][name] = None
+                del lock["packages"]["node_modules/" + name]
+                if path == TEST_LOCK:
+                    del lock["packages"]["node_modules/playwright-core"]
+                (self.root / manifest).write_text(json.dumps(data))
+                (self.root / path).write_text(json.dumps(lock))
+                self.assert_rejected(b"Expected exact locked version")
+                for file in (manifest, path):
+                    shutil.copyfile(self.template / file, self.root / file)
+
+    def test_independent_optional_root_pins(self):
+        for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            manifest = Path(path).with_name("package.json")
+            data = json.loads((self.template / manifest).read_text())
+            lock = json.loads((self.template / path).read_text())
+            packages = lock["packages"]
+            version = packages["node_modules/" + name]["version"]
+            for pin in (None, "latest", "^" + version, "99.0.0", version):
+                with self.subTest(path=path, pin=pin):
+                    data["optionalDependencies"] = packages[""]["optionalDependencies"] = {name: pin}
+                    (self.root / manifest).write_text(json.dumps(data))
+                    (self.root / path).write_text(json.dumps(lock))
+                    if pin == version:
+                        self.read()
+                    else:
+                        self.assert_rejected(b"Expected exact locked version")
+            del packages[""]["optionalDependencies"]
+            (self.root / path).write_text(json.dumps(lock))
+            self.assert_rejected(b"Manifest and lock disagree")
+            data["optionalDependencies"] = packages[""]["optionalDependencies"] = {"absent-package": "1.0.0"}
+            (self.root / manifest).write_text(json.dumps(data))
+            (self.root / path).write_text(json.dumps(lock))
+            self.assert_rejected(b"Expected exact locked version")
+            for file in (manifest, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
+    def test_workshop_source_rebuild_evidence(self):
+        probe = "tools/rebuild_workshop.py"
+        reference = "tools/rebuild_workshop_inputs.json"
+        pins = runpy.run_path(str(self.root / probe))
+        for path in (probe, reference):
+            with (self.root / path).open("a") as output:
+                output.write("\n")
+        components = self.read()
+        workshop = components[WORKSHOP]
+        self.assertEqual(components[GATE], self.baseline["components"][GATE])
+        self.assertEqual(workshop["inputs"], self.baseline["components"][WORKSHOP]["inputs"])
+        evidence = workshop["evidence"]
+        for path in (probe, reference):
+            self.assertEqual(evidence["files"][path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+        self.assertEqual(evidence["tools"]["lavish_source"], {
+            "revision": pins["REVISION"], "sha256": pins["SOURCE_SHA256"], "version": pins["LAVISH_VERSION"]})
+        self.assertEqual(evidence["tools"]["pnpm"], {
+            "version": pins["PNPM_VERSION"], "integrity": pins["PNPM_INTEGRITY"]})
+
     def test_missing_transitive_packages(self):
         for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core"),
                            (WORKSHOP_LOCK, "@esbuild/linux-x64"), (WORKSHOP_LOCK, "@esbuild/darwin-arm64"),
