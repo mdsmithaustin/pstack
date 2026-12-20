@@ -235,7 +235,8 @@ def npm_lock(root, path, group_name, required):
                     or not isinstance(pinned, dict) or pinned.get("version") != version):
                 raise ValueError(f"Expected exact locked version: {name} in {path}")
     peer_metadata = manifest.get("peerDependenciesMeta", {})
-    if not isinstance(peer_metadata, dict) or packages[""].get("peerDependenciesMeta", {}) != peer_metadata:
+    locked_metadata = packages[""].get("peerDependenciesMeta", {})
+    if not isinstance(peer_metadata, dict) or canonical(locked_metadata) != canonical(peer_metadata):
         raise ValueError(f"Manifest and lock disagree: {path} peerDependenciesMeta")
     for name, package in sorted(packages.items()):
         if not name:

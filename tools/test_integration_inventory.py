@@ -336,9 +336,16 @@ class InventoryTest(unittest.TestCase):
             (self.root / path).write_text(json.dumps(lock))
             with self.subTest(path=path, agreement=False):
                 self.assert_rejected(b"Manifest and lock disagree")
-            root["peerDependenciesMeta"] = manifest["peerDependenciesMeta"]
-            (self.root / path).write_text(json.dumps(lock))
-            self.read()
+            for declared, locked in ((True, 1), (1, True), (False, 0), (0, False), (False, False), (True, True)):
+                with self.subTest(path=path, declared=declared, locked=locked):
+                    manifest["peerDependenciesMeta"] = {dependency: {"optional": declared}}
+                    root["peerDependenciesMeta"] = {dependency: {"optional": locked}}
+                    (self.root / manifest_path).write_text(json.dumps(manifest))
+                    (self.root / path).write_text(json.dumps(lock))
+                    if declared is locked:
+                        self.read()
+                    else:
+                        self.assert_rejected(b"Manifest and lock disagree")
             manifest["peerDependencies"] = root["peerDependencies"] = {"left-pad": "1.3.0"}
             manifest["peerDependenciesMeta"] = root["peerDependenciesMeta"] = {"left-pad": {"optional": True}}
             (self.root / manifest_path).write_text(json.dumps(manifest))
