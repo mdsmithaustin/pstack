@@ -106,6 +106,8 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
+For local developer staging from retained inputs, follow the [offline Gatekeeper build recipe](../tools/integrations/gate.md).
+
 To preview activation, use a POSIX host with a standard main checkout. Check the [activation requirements](#check-no-mistakes-for-one-checkout) and confirm that `readiness` reports `off` or `required`.
 
 ```sh
