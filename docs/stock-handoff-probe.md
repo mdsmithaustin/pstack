@@ -1,0 +1,51 @@
+# Test stock no-mistakes handoff compatibility
+
+Run this developer probe before implementing repository migration for a new upstream pin.
+It compiles the pinned stock source without patches and compiles the current managed engine
+from the same source with the PStack patch. It uses fresh build caches.
+
+Use Python 3.12 or later, Go 1.25.0, Git, Docker with Linux amd64 support, and a local
+copy of the upstream source archive. The probe checks the archive against the
+[wrapper's pin and digest](../skills/poteto-mode/scripts/no-mistakes.py).
+The build may download Go modules from the public Go module proxy. Prepare the
+container image beforehand.
+
+```sh
+docker pull --platform linux/amd64 python:3.12-bookworm
+python3 -IB tools/check_stock_handoff.py --archive /path/to/pinned-source.tar.gz
+```
+
+The container runs with networking disabled and with a read-only mount containing
+the probe, wrapper and build outputs. It creates private homes and local Git
+remotes. It does not use the installed stock executable, its daemon, or live
+model credentials. A local agent executable fails if invoked. For each completed
+fixture push, the probe matches the newest run to the submitted repository,
+branch and head and checks that every pipeline step was recorded as skipped.
+The stock `rerun` check verifies admission and retention of the previous run.
+
+The probe exercises linked worktrees and repositories starting with either
+gate. It verifies that managed activation recognizes and refuses an upstream
+registration without changing its fetch or push URL. It then deliberately removes
+the stock remote in both handoff fixtures and checks whether the old stock
+gate can still accept pushes and create runs. It checks that stock can reclaim
+its registration and retain the original task run, the admitted rerun, and the
+completed linked-worktree run. The same unrelated stock repository must complete
+a distinct all-skipped run for a new branch and commit at each checkpoint,
+midway and after the managed-first fixture. The probe verifies the new gate ref
+matches the submitted head. Its original fetch and push URLs and the recorded
+stock daemon PID must match before and after each run.
+It also checks that the retained managed binary and hook refuse requests after
+stock takes over.
+
+On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
+refuses to initialize over another home's remote. However, its `rerun` and old
+bare repository can still start runs after the managed gate takes over.
+The receipts demonstrate ref acceptance and run admission. Downstream publication
+and autonomous daemon-job exclusion remain unverified.
+See the [handoff prerequisites](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream)
+for the conditions that must be met before migration can proceed.
+
+Exit 1 with `RESULT blocked` means the probe reproduced the incompatibility.
+Exit 2 means the experiment was incomplete, including when the observed behavior
+changed. The probe does not certify a safe migration, and its fixture operations
+must not be applied to an enrolled repository.
