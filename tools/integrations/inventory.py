@@ -330,6 +330,11 @@ def inventory(root):
         common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
     test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
+    archive_urls = {}
+    for tarballs in (workshop_tarballs, test_tarballs):
+        for name, entry in tarballs.items():
+            if archive_urls.setdefault(entry["integrity"], entry["url"]) != entry["url"]:
+                raise ValueError(f"Conflicting lock entries for {name}")
     reference = json.loads((root / REFERENCE).read_text(), object_pairs_hook=unique_object)
     required = {"tests/package.json", "tests/package-lock.json"}
     required.update(f"workshop/{name}" for name in REQUIRED_WORKSHOP_FILES)

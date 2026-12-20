@@ -562,6 +562,26 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(b"Expected exact registry tarball")
                 shutil.copyfile(self.template / path, self.root / path)
 
+    def test_archive_digests_identify_one_url_across_locks(self):
+        for path, name, source, other in (
+                (TEST_LOCK, "playwright-core", TEST_LOCK, "playwright"),
+                (WORKSHOP_LOCK, "axi-sdk-js/node_modules/@toon-format/toon", WORKSHOP_LOCK, "react"),
+                (TEST_LOCK, "playwright", WORKSHOP_LOCK, "react"),
+                (WORKSHOP_LOCK, "react", TEST_LOCK, "playwright")):
+            with self.subTest(path=path, name=name):
+                lock = json.loads((self.template / path).read_text())
+                donor = json.loads((self.template / source).read_text())["packages"]["node_modules/" + other]
+                lock["packages"]["node_modules/" + name]["integrity"] = donor["integrity"]
+                (self.root / path).write_text(json.dumps(lock))
+                self.assert_rejected(b"Conflicting lock entries")
+                shutil.copyfile(self.template / path, self.root / path)
+
+        workshop = json.loads((self.template / WORKSHOP_LOCK).read_text())
+        tests = json.loads((self.template / TEST_LOCK).read_text())
+        workshop["packages"]["node_modules/playwright-core"] = tests["packages"]["node_modules/playwright-core"]
+        (self.root / WORKSHOP_LOCK).write_text(json.dumps(workshop))
+        self.read()
+
     def test_optional_peers_are_checked_when_installed(self):
         data = json.loads((self.template / WORKSHOP_LOCK).read_text())
         packages = data["packages"]
@@ -644,6 +664,13 @@ class InventoryTest(unittest.TestCase):
     def test_floating_tlc_suffix(self):
         self.mutate("skills/statechart/scripts/run.ts", '@1.7.4"', '@1.7.4-SNAPSHOT"')
         self.assert_rejected(b"Expected exact TLC version")
+
+    def test_rebase_script_changes_both_recipes(self):
+        with (self.root / "tools/rebase_integrations.py").open("a") as output:
+            output.write("\n")
+        components = self.read()
+        for key in (GATE, WORKSHOP):
+            self.assertNotEqual(components[key]["recipe_sha256"], self.baseline["components"][key]["recipe_sha256"])
 
     def test_patch_changes_gate_recipe(self):
         with (self.root / PATCH).open("a") as output:
