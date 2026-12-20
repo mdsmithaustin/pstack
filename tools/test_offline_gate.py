@@ -2,6 +2,7 @@ import filecmp
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -180,6 +181,8 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(info["build"], key)
         self.assertTrue(filecmp.cmp(binary, info["binary"], shallow=False))
         inventory = run(info["binary"], "axi", "status", "--branch", "main", **info["environment"])
-        self.assertIn("schema: branch-publication.v1", inventory)
-        self.assertIn("branch: main", inventory)
-        self.assertIn("inventory_complete: true", inventory)
+        gate = runpy.run_path(str(WRAPPER))
+        self.assertEqual(gate["snapshot"](inventory), {})
+        scope = inventory.split("\ninventory_complete:", 1)[0]
+        self.assertEqual(gate["field"](scope, "  branch"), "main")
+        self.assertEqual(gate["field"](scope, "  repository_id"), Path(info["gate"]).stem)
