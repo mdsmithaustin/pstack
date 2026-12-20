@@ -106,6 +106,18 @@ class InventoryTest(unittest.TestCase):
             metadata = json.loads((self.root / path).read_text())
             self.assertEqual(metadata["inputs"]["source"], sources[key])
 
+    def assert_component_metadata(self, key, record):
+        products = {
+            GATE: {"name": "PStack Gatekeeper", "upstream": "kunchenguid/no-mistakes"},
+            WORKSHOP: {"name": "PStack Workshop", "upstream": "kunchenguid/lavish-axi"},
+        }
+        runtimes = {GATE: {"python": ">=3.12"}, WORKSHOP: {"node": ">=22"}}
+        self.assertEqual(record["product"], products[key])
+        inputs = record["inputs"]
+        self.assertIs(type(inputs["packaging_revision"]), int)
+        self.assertEqual(inputs["packaging_revision"], 1)
+        self.assertEqual(inputs["runtime"], runtimes[key])
+
     def test_canonical_repeat_and_content(self):
         first = cli(self.root)
         second = cli(self.root)
@@ -116,6 +128,7 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(first.stdout, canonical.encode("utf-8") + b"\n")
         components = self.read()
         for key, component in components.items():
+            self.assert_component_metadata(key, component)
             inputs = component["inputs"]
             self.assertEqual(inputs["component"], key)
             self.assertEqual(component["recipe_sha256"], digest(inputs))
@@ -732,6 +745,7 @@ class InventoryTest(unittest.TestCase):
     def test_verification_sources_only_change_expected_evidence(self):
         original = self.baseline["components"]
         for path, owners in (
+                ("tools/test_integration_inventory.py", (GATE, WORKSHOP)),
                 ("tools/test_rebase_integrations.py", (GATE, WORKSHOP)),
                 ("tools/test_integration_ci.py", (GATE, WORKSHOP)),
                 ("tools/test_gate_readiness.py", (GATE,)),
@@ -828,8 +842,10 @@ class InventoryTest(unittest.TestCase):
                 self.assertIn(f"Stale {path}".encode(), failure.stderr)
                 self.assertEqual((self.root / path).read_bytes(), b"{}")
                 self.assertEqual(cli(self.root, "--write").returncode, 0)
-                for name, content in expected.items():
-                    self.assertEqual((self.root / name).read_bytes(), content)
+                for key, name in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
+                    content = (self.root / name).read_bytes()
+                    self.assertEqual(content, expected[name])
+                    self.assert_component_metadata(key, json.loads(content))
                 self.assertEqual(cli(self.root, "--check").returncode, 0)
 
     def test_shipped_document_changes_workshop_recipe(self):
