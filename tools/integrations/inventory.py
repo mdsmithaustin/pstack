@@ -290,7 +290,8 @@ def npm_lock(root, path, group_name, required):
 def inventory(root):
     tracked = tracked_files(root)
     lock = json.loads((root / TOOLCHAIN).read_text(), object_pairs_hook=unique_object)
-    if lock.get("schema_version") != SCHEMA_VERSION:
+    schema = lock.get("schema_version")
+    if type(schema) is not int or schema != SCHEMA_VERSION:
         raise ValueError("Unsupported toolchain lock schema")
     runner = match_pin(root, CI, r'^    runs-on: (.+)$')
     if runner != "ubuntu-24.04":

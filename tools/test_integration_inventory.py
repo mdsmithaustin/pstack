@@ -112,8 +112,15 @@ class InventoryTest(unittest.TestCase):
             WORKSHOP: {"name": "PStack Workshop", "upstream": "kunchenguid/lavish-axi"},
         }
         runtimes = {GATE: {"python": ">=3.12"}, WORKSHOP: {"node": ">=22"}}
+        toolchains = {
+            GATE: {"go": "1.25.0", "retained_go": "go1.25.0", "python": "3.12"},
+            WORKSHOP: {"node": "26.13.1"},
+        }
         self.assertEqual(record["product"], products[key])
         inputs = record["inputs"]
+        self.assertIs(type(inputs["schema_version"]), int)
+        self.assertEqual(inputs["schema_version"], 1)
+        self.assertEqual(inputs["toolchain"], toolchains[key])
         self.assertIs(type(inputs["packaging_revision"]), int)
         self.assertEqual(inputs["packaging_revision"], 1)
         self.assertEqual(inputs["runtime"], runtimes[key])
@@ -123,10 +130,22 @@ class InventoryTest(unittest.TestCase):
         second = cli(self.root)
         self.assertEqual(first.returncode, 0, first.stderr.decode())
         self.assertEqual(first.stdout, second.stdout)
-        self.assertEqual(json.loads(first.stdout), self.baseline)
+        inventory = json.loads(first.stdout)
+        self.assertEqual(inventory, self.baseline)
+        self.assertIs(type(inventory["schema_version"]), int)
+        self.assertEqual(inventory["schema_version"], 1)
         canonical = json.dumps(self.baseline, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         self.assertEqual(first.stdout, canonical.encode("utf-8") + b"\n")
         components = self.read()
+        self.assertEqual(components[GATE]["evidence"]["tools"], {"skills": "1.11.0", "node": "26.13.1"})
+        tools = components[WORKSHOP]["evidence"]["tools"]
+        self.assertEqual(tools["skills"], "1.11.0")
+        self.assertEqual(tools["playwright"], "1.66.0")
+        self.assertEqual(tools["java"], "25")
+        self.assertEqual(tools["tlc"], {
+            "version": "1.7.4",
+            "sha256": "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88",
+        })
         for key, component in components.items():
             self.assert_component_metadata(key, component)
             inputs = component["inputs"]
@@ -649,6 +668,18 @@ class InventoryTest(unittest.TestCase):
             files = component["evidence"]["files"]
             self.assertIn(direct, files)
             self.assertNotIn(nested, files)
+
+    def test_toolchain_schema_requires_integer_one(self):
+        path = self.root / TOOLCHAIN
+        lock = json.loads(path.read_text())
+        for version in (True, False, 1.0, "1", None, 0, 2):
+            lock["schema_version"] = version
+            path.write_text(json.dumps(lock))
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(version=version, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Unsupported toolchain lock schema", result.stderr)
 
     def test_duplicate_toolchain_keys(self):
         path = self.root / TOOLCHAIN
