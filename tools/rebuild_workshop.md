@@ -75,10 +75,13 @@ python3 tools/rebuild_workshop.py workshop "$work/inputs/source" \
 ```
 
 A nonzero exit or missing archive means the trial failed. The recipe verifies
-the patch digest before applying it to the temporary source tree. The pilot
+the patch digest before applying it to the temporary source tree. It removes
+the single upstream setup help entry in that tree before the build. The pilot
 builds from source without the published npm reference archive and omits
 upstream `plugin.json` and `skills/` from its package. The recipe compares
-the packed `dist` files with the build before publication.
+the packed `dist` files with the build before publication. It checks that
+the packed README and CLI help describe the pilot. The CLI rejects
+`setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.
 
@@ -89,8 +92,10 @@ The SDK fixture checks pin controls, keyboard shortcuts, and upload receipts.
 The chrome fixture checks that sending B leaves A queued, that accepted
 brief writes deliver the committed revision before their success receipts,
 and that diagram retries preserve both accepted and refused write receipts.
-It also checks snapshot and whiteboard retries, late reads, and warnings for
-unresolved refresh failures.
+It checks that the canvas receives updates during startup and that a late
+listener clears the waiting banner. Invalid canvas data leaves feedback
+queued with a visible error. After a failed refresh, the warning clears
+once both the snapshot and the diagrams have recovered.
 
 Keep this package separate from the clean rebuild. Both archives use the
 same filename. The pilot still needs Workshop's surrounding modules and

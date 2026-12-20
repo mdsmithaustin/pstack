@@ -1,14 +1,51 @@
 --- a/package.json
 +++ b/package.json
+@@ -4,3 +4,3 @@
+   "packageManager": "pnpm@11.1.1",
+-  "description": "HTML is the new markdown. Lavish is the new editor for your HTML artifacts.",
++  "description": "PStack Workshop editor pilot, built from Lavish source.",
+   "type": "module",
 @@ -11,5 +11,2 @@
      "dist",
 -    "plugin.json",
 -    "skills/lavish",
 -    "lavish-editor-marketing/renders/lavish-editor-marketing.gif",
      "LICENSE",
+@@ -18,16 +15,2 @@
+   ],
+-  "scripts": {
+-    "build": "node scripts/build.js",
+-    "build:skill": "node scripts/build-skill.js",
+-    "build:plugin": "node scripts/build-plugin.js",
+-    "check": "npm run build && npm run lint && npm run format:check && npm run typecheck && npm test && node scripts/build-skill.js --check && node scripts/build-plugin.js --check",
+-    "start": "node dist/cli.mjs",
+-    "lint": "eslint bin src test scripts",
+-    "format": "prettier --write .",
+-    "format:check": "prettier --check .",
+-    "prepack": "npm run build",
+-    "prepare": "npm run build",
+-    "test": "node --test",
+-    "typecheck": "tsc --noEmit"
+-  },
+   "dependencies": {
+@@ -74,9 +57,3 @@
+   },
+-  "bugs": {
+-    "url": "https://github.com/kunchenguid/lavish-axi/issues"
+-  },
+-  "homepage": "https://github.com/kunchenguid/lavish-axi#readme",
+-  "publishConfig": {
+-    "access": "public"
+-  }
++  "private": true
+ }
 --- a/scripts/build.js
 +++ b/scripts/build.js
-@@ -9,4 +9,5 @@
+@@ -6,2 +6,3 @@
+
++await copyFile("scripts/workshop.md", "README.md");
+ await mkdir("dist", { recursive: true });
+@@ -9,4 +10,5 @@
  await esbuild.build({
 -  entryPoints: ["bin/lavish-axi.js"],
 -  outfile: "dist/cli.mjs",
@@ -16,11 +53,39 @@
 +  outdir: "dist",
 +  outExtension: { ".js": ".mjs" },
    bundle: true,
-@@ -23,3 +24,3 @@
+@@ -23,3 +25,3 @@
 
 -await chmod("dist/cli.mjs", 0o755);
 +await chmod("dist/cli.mjs", 0o700);
 
+--- /dev/null
++++ b/scripts/workshop.md
+@@ -0,0 +1,25 @@
++# PStack Workshop editor pilot
++
++This private package contains a patched Lavish editor. It keeps the
++`lavish-axi` binary name for compatibility. It needs the Workshop modules
++and runtime dependencies. Keep it separate from installed sessions.
++
++To rebuild the pilot, follow the offline Workshop instructions in
++`tools/rebuild_workshop.md` in the PStack checkout.
++With dependencies present, run `node dist/cli.mjs --help` for the editor commands.
++
++- **Feedback controls**. Press Enter to send a pin or Shift+Enter for a new line.
++  Choose **Queue** to save the pin for later. The Conversation panel renders
++  Markdown paragraphs, line breaks, headings, lists, code, emphasis, and HTTP
++  and HTTPS links in agent replies. Tables, images, and raw HTML stay as text.
++- **Tab title and icon**. Call `window.lavish?.setDocumentMeta?.({ title, icon })`
++  to set either field. Use an SVG data URL for the icon.
++  Pass `null` to restore the field's initial value.
++
++## Allowed hosts
++
++The editor accepts loopback hosts and the addresses it listens on.
++To use a reverse proxy, set `LAVISH_AXI_PUBLIC_URL` to its HTTP or HTTPS
++origin before starting the server. The editor uses that origin for session
++links and accepts its hostname. To allow more hosts, list their names
++in `LAVISH_AXI_ALLOWED_HOSTS` separated by spaces.
 --- /dev/null
 +++ b/src/workshop-client.js
 @@ -0,0 +1,2 @@
@@ -28,16 +93,338 @@
 +export { canonicalFile, sessionKey } from "./session-store.js";
 --- a/src/cli.js
 +++ b/src/cli.js
-@@ -233,4 +233,2 @@
+@@ -8,3 +8,2 @@
+   readFileSync,
+-  realpathSync,
+   writeFileSync,
+@@ -18,3 +17,3 @@
+
+-import { AxiError, installSessionStartHooks, RESERVED_COMMANDS, runAxiCli } from "axi-sdk-js";
++import { AxiError, RESERVED_COMMANDS, runAxiCli } from "axi-sdk-js";
+
+@@ -50,12 +49,2 @@
+ } from "./paths.js";
+-import {
+-  computeVsCodePluginLocationsUpdate,
+-  linkCursorLocalPlugin,
+-  readPluginManifest,
+-  resolveCursorLocalPluginsDir,
+-  resolvePluginRoot,
+-  resolveVsCodeSettingsFile,
+-  spawnPluginClientSync,
+-  writeTextFileAtomically,
+-} from "./plugin.js";
+ import { findPlaybook, listPlaybooks, playbookIds, PLAYBOOK_ROUTER_HELP } from "./playbooks.js";
+@@ -87,5 +76,3 @@
+ const RESERVED = new Set(RESERVED_COMMANDS);
+-const DESCRIPTION =
+-  "Lavish Editor helps agents turn rich HTML artifacts into collaborative human review surfaces. Whenever you are about to give user a complex response that will be easier to understand via a rich / interactive page, consider using Lavish Editor. " +
+-  "First generate an interactive HTML artifact according to user request, then run `lavish-axi <html-file>` so the user can visually review it, annotate elements or selected text, queue prompts, and send feedback back through `lavish-axi poll`.";
++const DESCRIPTION = "PStack Workshop editor pilot, built from Lavish source.";
+ export const POLL_WAKE_PATH_RULES = Object.freeze([
+@@ -231,6 +218,6 @@
+         design: designCommand,
+-        setup: setupCommand,
++        update: () => {
++          throw new AxiError("Rebuild the PStack Workshop pilot from source.", "VALIDATION_ERROR");
++        },
          server: serverCommand,
 -        export: exportCommand,
 -        share: shareCommand,
          libraries: librariesCommand,
-@@ -2513,3 +2511,3 @@
+@@ -302,3 +289,2 @@
+       "Run `lavish-axi <html-file>` to open or resume a Lavish Editor session. If the user explicitly ended the session from the browser, this refuses to reopen it and explains why instead of reopening uninvited - pass `--reopen` only when the user asks for further review or something important needs their visual attention",
+-      "Unless the user specifies another location, create HTML artifacts in the current working directory under `.lavish/`",
+       "Lavish serves the html file through a local express.js server. If your html needs to reference other filesystem assets such as images, CSS, fonts, and local scripts, copy them into the same directory as the HTML file, then reference them with relative paths from that directory. Never prepend `/` to those asset paths - root paths won't work",
+@@ -306,6 +292,4 @@
+       'Run `lavish-axi reply <html-file> --agent-reply "<message>"` to show a concise reply and exit once Lavish Editor accepts it, when you are handing a result back and are not about to long-poll. The board stops showing Working only after this command exits 0. Use `lavish-axi poll <html-file> --agent-reply "<message>"` when that reply should be followed by another wait for feedback. A longer reply uses `--agent-reply-file <path>` (`-` reads stdin) on either command. Run `lavish-axi reply --help` for the receipt contract',
+-      'Mermaid is the whiteboard opt-in, not the diagram default: only when the user asks for an editable whiteboard, author that diagram as Mermaid in a `.mermaid` container. Rendered Mermaid diagrams there become embedded, editable Excalidraw whiteboards in the browser (click a diagram to unlock editing; a Fullscreen action opens it over the whole viewport) - flowchart, sequence, class, ER, and state diagrams convert to editable shapes; other types embed as an image to draw on. Scenes autosave locally; an unmodified autosave silently re-converts when a reload changes the Mermaid source. If the reviewer edited the scene, they choose to re-convert and discard saved edits or keep editing the saved scene. Standalone and exported copies still render plain Mermaid. Queue feedback adds a prompt to the Conversation panel; when the user sends it, poll returns a tag "whiteboard" prompt carrying a bounded edit summary plus local scenePath (.excalidraw JSON) and previewPath (PNG) files - read the summary first, open the files only when needed, then apply the edits by updating the Mermaid source in the artifact (never try to write the scene back)',
++      'Mermaid is the whiteboard opt-in, not the diagram default: only when the user asks for an editable whiteboard, author that diagram as Mermaid in a `.mermaid` container. Rendered Mermaid diagrams there become embedded, editable Excalidraw whiteboards in the browser (click a diagram to unlock editing; a Fullscreen action opens it over the whole viewport) - flowchart, sequence, class, ER, and state diagrams convert to editable shapes; other types embed as an image to draw on. Scenes autosave locally; an unmodified autosave silently re-converts when a reload changes the Mermaid source. If the reviewer edited the scene, they choose to re-convert and discard saved edits or keep editing the saved scene. Standalone copies still render plain Mermaid. Queue feedback adds a prompt to the Conversation panel; when the user sends it, poll returns a tag "whiteboard" prompt carrying a bounded edit summary plus local scenePath (.excalidraw JSON) and previewPath (PNG) files - read the summary first, open the files only when needed, then apply the edits by updating the Mermaid source in the artifact (never try to write the scene back)',
+       "Run `lavish-axi end <html-file>` to end a session as the agent - ending it this way still allows a plain reopen later. When the user ends it from the browser instead, a later `lavish-axi <html-file>` refuses to reopen it without `--reopen`",
+-      "Run `lavish-axi export <html-file> [--out <path>]` to write a portable copy of the artifact - one HTML file with its LOCAL assets inlined - so it opens with no Lavish server and no sibling files. Remote CDN/font references are left as links, so it needs network to render those. Users can also export from the browser chrome's overflow menu",
+-      "Run `lavish-axi share <html-file> [--private | --password <pw>]` to publish the artifact on ht-ml.app (https://ht-ml.app), a third-party hosting service not part of Lavish, and get back a visitable URL. Shares are PUBLIC by default, so anyone with the link can open them. Pass --private to publish a PRIVATE page behind a password Lavish generates and returns - hand the user that password with the URL and say it is a shared secret anyone they give it to can use; --password <pw> uses one you were already given instead. Local assets are inlined; remote refs load over the network. It also returns a secret update_key that can republish or lock the same URL later - run `lavish-axi share --help` before using it. Users can also publish from the browser chrome's overflow menu",
+       "A request under a hostname Lavish does not answer to (a reverse-proxy name, a LAN IP) gets 403 `forbidden host`. Set `LAVISH_AXI_ALLOWED_HOSTS` in the environment that starts the server, running `lavish-axi stop` first if one is already up. See README's Allowed hosts section for the rules",
+@@ -314,3 +298,2 @@
+       DESIGN_SYSTEM_HINT,
+-      "Use lavish-axi when the user asks for a visual artifact, HTML explainer, interactive prototype, review surface, product or technical plan, comparison, report, or browser-based feedback loop",
+     ],
+@@ -1361,261 +1344,2 @@
+
+-async function setupCommand(args) {
+-  if (args.length !== 1 || (args[0] !== "hooks" && args[0] !== "plugin")) {
+-    throw new AxiError("Unknown setup action", "VALIDATION_ERROR", [
+-      "Run `lavish-axi setup hooks`",
+-      "Run `lavish-axi setup plugin`",
+-    ]);
+-  }
+-
+-  if (args[0] === "plugin") return setupPluginCommand();
+-
+-  const errors = [];
+-  installSessionStartHooks({
+-    marker: "lavish-axi",
+-    binaryNames: ["lavish-axi"],
+-    distEntrypoints: ["dist/cli.mjs", "bin/lavish-axi.js"],
+-    homeDir: resolveHookHomeDir(),
+-    onError: (message) => errors.push(message),
+-  });
+-  installCopilotCliSessionStartHook({
+-    hookDir: resolveCopilotHookDir(process.env, resolveHookHomeDir()),
+-    onError: (message) => errors.push(message),
+-  });
+-
+-  if (errors.length > 0) {
+-    throw new AxiError("Failed to install lavish-axi agent hooks", "SERVER_ERROR", errors);
+-  }
+-
+-  return {
+-    hooks: { status: "installed", integrations: "Claude Code, Codex, OpenCode, GitHub Copilot CLI" },
+-    help: [
+-      "Restart your agent session to receive lavish-axi ambient context",
+-      "Run `lavish-axi setup plugin` to also register the Agent Plugin in VS Code, Cursor, and GitHub Copilot CLI",
+-    ],
+-  };
+-}
+-
+-/**
+- * Register this installed package as an Agent Plugin in every supported client that is
+- * present. The package directory itself is the plugin root, so nothing is downloaded and
+- * no marketplace is involved - clients read the same files `npm install` already wrote.
+- *
+- * Like `setup hooks`, this only ever runs from an explicit user invocation.
+- *
+- * @returns {Promise<Record<string, unknown>>} structured per-client outcome
+- */
+-async function setupPluginCommand() {
+-  const pluginRoot = resolvePluginRoot();
+-  const manifest = readPluginManifest(pluginRoot);
+-  if (!manifest) {
+-    throw new AxiError("No plugin.json found in the lavish-axi package", "SERVER_ERROR", [
+-      `Expected a manifest at ${path.join(pluginRoot, "plugin.json")}`,
+-      "Reinstall lavish-axi, or run `npm run build:plugin` when working from a source checkout",
+-    ]);
+-  }
+-
+-  const clients = [
+-    registerVsCodePlugin(pluginRoot, manifest.name),
+-    registerCursorPlugin(pluginRoot, manifest.name),
+-    registerCopilotPlugin(pluginRoot, manifest.name),
+-  ];
+-
+-  const help = ["Restart or reload each client so it discovers the plugin"];
+-  if (clients.some((client) => client.status === "absent")) {
+-    help.push("Absent clients are skipped; re-run `lavish-axi setup plugin` after installing one");
+-  }
+-  if (clients.some((client) => client.status === "manual")) {
+-    help.push(`Register the plugin root manually where noted: ${pluginRoot}`);
+-  }
+-
+-  return { plugin: { name: manifest.name, root: collapseHome(pluginRoot) }, clients, help };
+-}
+-
+-/** @param {string} target absolute path @returns {string} path with $HOME collapsed to ~ */
+-function collapseHome(target) {
+-  const home = resolveHookHomeDir();
+-  return home && target.startsWith(home) ? `~${target.slice(home.length)}` : target;
+-}
+-
+-/**
+- * @param {string} pluginRoot absolute plugin root
+- * @param {string} pluginName manifest name
+- * @returns {{ client: string, status: string, detail: string }} outcome row
+- */
+-function registerVsCodePlugin(pluginRoot, pluginName) {
+-  const settingsFile = resolveVsCodeSettingsFile(process.env, resolveHookHomeDir());
+-  const settingsDir = path.dirname(settingsFile);
+-  const hasSettingsFile = existsSync(settingsFile);
+-  if (!hasSettingsFile && !existsSync(settingsDir)) {
+-    return { client: "vscode", status: "absent", detail: "no VS Code user configuration found" };
+-  }
+-
+-  let settings = {};
+-  if (hasSettingsFile) {
+-    try {
+-      settings = JSON.parse(readFileSync(settingsFile, "utf8"));
+-    } catch {
+-      // VS Code settings may legally contain comments or trailing commas. Rewriting a file
+-      // we cannot faithfully parse would destroy the user's configuration, so we bail out
+-      // and tell them the one line to add instead.
+-      return {
+-        client: "vscode",
+-        status: "manual",
+-        detail: `add "chat.pluginLocations": {"${pluginRoot}": true} to ${collapseHome(settingsFile)}`,
+-      };
+-    }
+-  }
+-
+-  const [updated, changed] = computeVsCodePluginLocationsUpdate(settings, pluginRoot, pluginName);
+-  if (!changed) return { client: "vscode", status: "current", detail: collapseHome(settingsFile) };
+-
+-  try {
+-    const writeTarget = hasSettingsFile ? realpathSync(settingsFile) : settingsFile;
+-    writeTextFileAtomically(writeTarget, `${JSON.stringify(updated, null, 2)}\n`);
+-  } catch (error) {
+-    return { client: "vscode", status: "failed", detail: String(error instanceof Error ? error.message : error) };
+-  }
+-  return { client: "vscode", status: "registered", detail: collapseHome(settingsFile) };
+-}
+-
+-/**
+- * @param {string} pluginRoot absolute plugin root
+- * @param {string} pluginName manifest name
+- * @returns {{ client: string, status: string, detail: string }} outcome row
+- */
+-function registerCursorPlugin(pluginRoot, pluginName) {
+-  const cursorDir = path.join(resolveHookHomeDir(), ".cursor");
+-  if (!existsSync(cursorDir)) {
+-    return { client: "cursor", status: "absent", detail: "no ~/.cursor directory found" };
+-  }
+-
+-  try {
+-    const { status, target, reason } = linkCursorLocalPlugin(
+-      resolveCursorLocalPluginsDir(resolveHookHomeDir()),
+-      pluginRoot,
+-      pluginName,
+-    );
+-    if (status === "occupied") {
+-      return { client: "cursor", status: "manual", detail: `${collapseHome(target)} exists and is not a symlink` };
+-    }
+-    if (status === "unsupported") {
+-      // Windows without Developer Mode is the common case. Say what to do instead of
+-      // leaking a bare EPERM, and leave the other clients registered.
+-      return {
+-        client: "cursor",
+-        status: "manual",
+-        detail: `cannot link ${collapseHome(target)} (${reason}); link it to ${pluginRoot} manually, or enable Developer Mode on Windows`,
+-      };
+-    }
+-    return {
+-      client: "cursor",
+-      status: status === "current" ? "current" : "registered",
+-      detail: collapseHome(target),
+-    };
+-  } catch (error) {
+-    return { client: "cursor", status: "failed", detail: String(error instanceof Error ? error.message : error) };
+-  }
+-}
+-
+-/**
+- * @param {string} pluginRoot absolute plugin root
+- * @param {string} pluginName manifest name
+- * @returns {{ client: string, status: string, detail: string }} outcome row
+- */
+-function registerCopilotPlugin(pluginRoot, pluginName) {
+-  const listed = spawnPluginClientSync("copilot", ["plugins", "list", "--scope", "user", "--kind", "plugin", "--json"]);
+-  if (listed.error) {
+-    return { client: "copilot", status: "absent", detail: "copilot CLI not found on PATH" };
+-  }
+-  if (listed.status !== 0) {
+-    const detail = String(listed.stderr || listed.stdout || `exit ${listed.status}`).trim();
+-    return {
+-      client: "copilot",
+-      status: "manual",
+-      detail: `could not verify installed plugins: ${detail.split("\n")[0]}`,
+-    };
+-  }
+-
+-  const records = parseCopilotPluginRecords(listed.stdout);
+-  if (!records) {
+-    return { client: "copilot", status: "manual", detail: "could not parse installed plugin records" };
+-  }
+-
+-  const existing = records.find((record) => record.name === pluginName && (!record.kind || record.kind === "plugin"));
+-  if (existing) {
+-    const source = copilotPluginSourcePath(existing) || installedCopilotPluginSourcePath(pluginName);
+-    if (!source) {
+-      return { client: "copilot", status: "manual", detail: "could not verify the installed plugin source" };
+-    }
+-    if (sameResolvedPath(source, pluginRoot)) {
+-      return { client: "copilot", status: "current", detail: collapseHome(pluginRoot) };
+-    }
+-  }
+-
+-  const installed = spawnPluginClientSync("copilot", ["plugin", "install", pluginRoot]);
+-  if (installed.status !== 0) {
+-    const detail = String(installed.stderr || installed.stdout || `exit ${installed.status}`).trim();
+-    return { client: "copilot", status: "failed", detail: detail.split("\n")[0] };
+-  }
+-  return { client: "copilot", status: "registered", detail: "copilot plugin install" };
+-}
+-
+-/** @param {unknown} output @returns {Record<string, any>[] | null} */
+-function parseCopilotPluginRecords(output) {
+-  try {
+-    const parsed = JSON.parse(String(output));
+-    const records = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.plugins) ? parsed.plugins : parsed?.items;
+-    return Array.isArray(records) && records.every((record) => record && typeof record === "object") ? records : null;
+-  } catch {
+-    return null;
+-  }
+-}
+-
+-/** @param {string} pluginName @returns {string | null} */
+-function installedCopilotPluginSourcePath(pluginName) {
+-  const configDir = process.env.COPILOT_HOME || path.join(resolveHookHomeDir(), ".copilot");
+-  try {
+-    const config = JSON.parse(readFileSync(path.join(configDir, "config.json"), "utf8"));
+-    const record = Array.isArray(config.installedPlugins)
+-      ? config.installedPlugins.find((candidate) => candidate?.name === pluginName)
+-      : null;
+-    return record ? copilotPluginSourcePath(record) : null;
+-  } catch {
+-    return null;
+-  }
+-}
+-
+-/** @param {Record<string, any>} record @returns {string | null} */
+-function copilotPluginSourcePath(record) {
+-  const candidates = [
+-    record.sourcePath,
+-    record.source_path,
+-    record.pluginRoot,
+-    record.plugin_root,
+-    record.path,
+-    record.source?.path,
+-  ];
+-  for (const candidate of candidates) {
+-    if (typeof candidate !== "string") continue;
+-    if (candidate.startsWith("file:")) {
+-      try {
+-        return fileURLToPath(candidate);
+-      } catch {
+-        continue;
+-      }
+-    }
+-    if (path.isAbsolute(candidate)) return candidate;
+-  }
+-  return null;
+-}
+-
+-/** @param {string} left @param {string} right @returns {boolean} */
+-function sameResolvedPath(left, right) {
+-  try {
+-    return realpathSync(left) === realpathSync(right);
+-  } catch {
+-    return path.resolve(left) === path.resolve(right);
+-  }
+-}
+-
+ export function resolveHookHomeDir(env = process.env, fallback = os.homedir()) {
+@@ -2513,3 +2237,3 @@
   */
 -async function readAgentReplyStream(stream, tooLargeHelp) {
 +export async function readAgentReplyStream(stream, tooLargeHelp) {
    const chunks = [];
+@@ -2640,3 +2364,3 @@
+ function createTopLevelHelp({ agent = "generic" } = {}) {
+-  return `lavish-axi - Lavish Editor AXI\n\nUsage:\n  lavish-axi\n  lavish-axi <html-file> [--no-open] [--no-gate] [--reopen]\n  lavish-axi poll <html-file> [--owner <label>] [--takeover] [--agent-reply "..."] [--agent-reply-file <path>]\n  lavish-axi reply <html-file> (--agent-reply "..." | --agent-reply-file <path>)\n  lavish-axi end <html-file>\n  lavish-axi export <html-file> [--out <path>]\n  lavish-axi share <html-file> [--private | --password <pw>] [--token <t>]\n  lavish-axi share <html-file> --site <site_id> --update-key <key> [--private | --password <pw>]\n  lavish-axi share --unpublish --site <site_id> --update-key <key>\n  lavish-axi stop\n  lavish-axi playbook [playbook_id]\n  lavish-axi design\n  lavish-axi libraries [--search <text>] [--library <id>]\n  lavish-axi setup hooks\n  lavish-axi setup plugin\n\n${DESIGN_SYSTEM_HINT}\n\nNote: poll long-polls until the user sends feedback, ends the session, or leaves every review window disconnected past the reconnect grace period, staying silent while it waits - never kill it. Layout issues the browser detects are passive: they collect in the user's Layout issues inbox in the Lavish top bar and reach the agent only when the user selects them and queues the fixes, as an ordinary tag "layout-warnings" prompt. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE} Use \`lavish-axi reply\` when handing a result back without waiting for more feedback: it exits 0 only after the server accepts the reply, so the board stops showing Working. \`poll --agent-reply\` posts a reply and then keeps waiting.\n\n`;
++  return `lavish-axi - Lavish Editor AXI\n\nUsage:\n  lavish-axi\n  lavish-axi <html-file> [--no-open] [--no-gate] [--reopen]\n  lavish-axi poll <html-file> [--owner <label>] [--takeover] [--agent-reply "..."] [--agent-reply-file <path>]\n  lavish-axi reply <html-file> (--agent-reply "..." | --agent-reply-file <path>)\n  lavish-axi end <html-file>\n  lavish-axi stop\n  lavish-axi playbook [playbook_id]\n  lavish-axi design\n  lavish-axi libraries [--search <text>] [--library <id>]\n\n${DESIGN_SYSTEM_HINT}\n\nNote: poll long-polls until the user sends feedback, ends the session, or leaves every review window disconnected past the reconnect grace period, staying silent while it waits - never kill it. Layout issues the browser detects are passive: they collect in the user's Layout issues inbox in the Lavish top bar and reach the agent only when the user selects them and queues the fixes, as an ordinary tag "layout-warnings" prompt. Do not pass --timeout-ms during normal agent use; it is for tests and debugging only. ${pollExecutionGuidance({ agent })} ${POLL_SEND_AND_END_RULE} Use \`lavish-axi reply\` when handing a result back without waiting for more feedback: it exits 0 only after the server accepts the reply, so the board stops showing Working. \`poll --agent-reply\` posts a reply and then keeps waiting.\n\n`;
+ }
+@@ -2649,4 +2373,2 @@
+     end: `Usage: lavish-axi end <html-file>\n\nEnd a Lavish Editor session as the agent. A session ended this way still reopens normally on the next \`lavish-axi <html-file>\`, unlike a user ending it from the browser, which requires --reopen.\n`,
+-    export: `Usage: lavish-axi export <html-file> [--out <path>]\n\nWrite a portable copy of an artifact: one HTML file with its LOCAL assets inlined (relative-path stylesheets, scripts, images, and fonts become inline <style>/<script> blocks and data URIs). Remote CDN/font references (https URLs) are left as links for the browser to load, so the file needs network to render those. Lavish makes no outbound requests - it only reads local files, confined to the artifact's directory. Defaults to writing <name>.export.html next to the source; pass --out to choose a path. The Lavish annotation SDK is never included in an export.\n`,
+-    share: `Usage:\n  lavish-axi share <html-file> [--private | --password <pw>] [--token <t>]\n  lavish-axi share <html-file> --site <site_id> --update-key <key> [--private | --password <pw>]\n  lavish-axi share --unpublish --site <site_id> --update-key <key>\n\nPublish the artifact on ht-ml.app (https://ht-ml.app), a third-party hosting service not part of Lavish, and print a visitable URL. Shares are PUBLIC by default: anyone with the link can open the page, and it may be indexed or scraped. Pass --private to publish a PRIVATE page behind a generated password, returned once in the output - give it to the user with the URL and tell them it is a shared secret. Pass --password <pw> instead when the user chose the password; it is never echoed back. Builds the same local-inlined HTML as 'export' (local assets inlined; remote CDN/font URLs left as links and are not blocked by CSP on ht-ml.app, but still load over the viewer's network), then POSTs it to ht-ml.app's /v1 API. Creating a site needs no account or API key. The response includes the url plus a secret update_key (shown once) for changing the page later.\n\n--site <site_id> with --update-key <key> republishes an existing page in place: same URL, new HTML. On a republish the password is left alone unless you pass --private (rotate to a new generated one) or --password <pw> (set one). There is no way to make a private page public again: ht-ml.app accepts a request to clear a password and silently ignores it, so Lavish does not offer one rather than reporting a page as public while it is still gated. Locking a page that was PUBLIC is also not instant at ht-ml.app's CDN: it was observed still answering uncredentialed requests for minutes after the password was set, so do not tell the user a newly gated page is unreachable right away (a page that was already private has no such cached copy).\n\n--unpublish takes the same credentials and no file. ht-ml.app has NO delete endpoint, so this replaces the page with a short placeholder and locks it behind a random password that is immediately discarded; the URL still resolves and the host still holds what was published. Say that to the user rather than calling it deleted. The update_key still works, so republishing with --private brings the page back behind a new password.\n\nA value flag given an empty or whitespace-only value is REFUSED rather than acted on: an unquoted shell variable that is unset makes \`--password $PW\` an empty password, which the host treats as none and would publish a PUBLIC page while you believed it was gated. Quote the value, or pass --private to have Lavish generate one.\n\nSet LAVISH_AXI_HTML_APP_TOKEN (or pass --token) to attach an optional bearer token when CREATING a page; it is never required. A republish (--site/--update-key) or --unpublish rejects --token, because the update_key is what the Authorization header carries there. The annotation SDK is never included.\n`,
+     stop: `Usage: lavish-axi stop [--port <port>]\n\nShut down the background Lavish Editor server. The server also stops itself when no browser or poll has been connected for a while (LAVISH_AXI_IDLE_TIMEOUT_MS, default 30m) and immediately when the last session ends with nothing connected.\n`,
 --- a/src/artifact-sdk.js
 +++ b/src/artifact-sdk.js
 @@ -1309,3 +1309,3 @@
@@ -131,16 +518,17 @@
 -const copyUpdateKeyButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyUpdateKey"));
 -const copyShareSiteIdButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyShareSiteId"));
  const endButton = /** @type {HTMLButtonElement} */ (document.getElementById("end"));
-@@ -201,3 +177,7 @@
+@@ -201,3 +177,8 @@
  let ended = false;
 -let agentPresence = "waiting";
 +let agentPresence = "waiting",
 +  workshopSeq = 0,
 +  whiteboardSeq = 0,
-+  focusBrief = "",
-+  answerDraft;
++  latestSnapshot,
++  readyFrame,
++  canvasContext;
  const layoutGateEnabled = sessionData.layoutGateEnabled !== false;
-@@ -310,10 +290,10 @@
+@@ -310,10 +291,10 @@
  const SEND_STALLED_COPY =
 -  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while Lavish catches up, and check that the server is running.";
 +  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while Alignment Workshop catches up, and check that the server is running.";
@@ -156,12 +544,12 @@
 -  "Lavish did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
 +  "Alignment Workshop did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
  let artifactLoadToken = "";
-@@ -624,3 +604,3 @@
+@@ -624,3 +605,3 @@
      anchorHtml(promptAnchor(prompt)) +
 -    userBubbleTextHtml(prompt, prompt.prompt) +
 +    userBubbleTextHtml(prompt, String(prompt.prompt || "").split("\n\nContext data:\n")[0]) +
      bubbleAttachmentsHtml(prompt) +
-@@ -922,3 +902,8 @@
+@@ -922,3 +903,8 @@
      anchorHtml(entry.anchor) +
 -    userBubbleTextHtml(entry, entry.text) +
 +    userBubbleTextHtml(
@@ -171,17 +559,17 @@
 +        .split("\n\nContext data:\n")[0],
 +    ) +
      bubbleAttachmentsHtml(entry) +
-@@ -934,3 +919,3 @@
+@@ -934,3 +920,3 @@
  // and time as `title` and `aria-label`, so hover and screen readers both say the word.
 -const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✅" };
 +const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✓" };
 
-@@ -965,3 +950,3 @@
+@@ -965,3 +951,3 @@
    if (agentPresence === "listening") return "Delivering";
 -  return "Agent is busy; delivered on its next poll";
 +  return "Queued while the agent works";
  }
-@@ -1139,3 +1124,23 @@
+@@ -1139,3 +1125,26 @@
 
 +let waitingTimer,
 +  presenceVersion = 0;
@@ -192,29 +580,32 @@
 +  async function checkListener() {
 +    if (ended || version !== presenceVersion) return;
 +    let active = false;
++    const controller = new AbortController();
++    const timeout = setTimeout(() => controller.abort(), 3000);
 +    try {
-+      const response = await fetch("/api/" + key + "/listener", { method: "POST", signal: AbortSignal.timeout(3000) });
++      const response = await fetch("/api/" + key + "/listener", { method: "POST", signal: controller.signal });
 +      active = response.ok && (await response.json()).active;
 +    } catch {}
++    clearTimeout(timeout);
 +    if (ended || version !== presenceVersion) return;
 +    const next = active ? "working" : "waiting";
 +    if (agentPresence !== next || presenceBanner?.hidden !== active) renderPresence(next);
-+    if (active) waitingTimer = setTimeout(checkListener, 1500);
++    waitingTimer = setTimeout(checkListener, 1500);
 +  }
 +  waitingTimer = setTimeout(checkListener, 500);
 +}
 +function renderPresence(state) {
    agentPresence = state === "listening" || state === "external" || state === "working" ? state : "waiting";
-@@ -1157,3 +1162,4 @@
+@@ -1157,3 +1166,4 @@
      workingBubble.className = "bubble agent agent-working";
 -    workingBubble.innerHTML = '<span class="spinner"></span><span>Working...</span>';
 +    workingBubble.innerHTML =
 +      '<span class="spinner"></span><span>Updating the design… You can add another message.</span>';
      chatLog.appendChild(workingBubble);
-@@ -1172,8 +1178,9 @@
+@@ -1172,8 +1182,9 @@
  function chromeOutdatedCopy(reason) {
-+  if (reason === "workshop-refresh") return "Refresh to load the workshop update.";
 -  if (reason === "upgrade") return "Lavish was updated. This page is running the previous version.";
++  if (reason === "workshop-refresh") return "Refresh to load the workshop update.";
 +  if (reason === "upgrade") return "Alignment Workshop was updated. This page is running the previous version.";
    if (reason === "local-build") {
 -    return "Lavish was restarted to pick up a local build. This page is running the copy the previous server sent.";
@@ -226,54 +617,64 @@
 +  if (reason === "stop") return "Alignment Workshop was stopped. Reload after you start it again.";
 +  return "The Alignment Workshop server this page was connected to is no longer running. Reloading will work once it is running again.";
  }
-@@ -1256,3 +1263,3 @@
+@@ -1256,3 +1267,3 @@
    el.innerHTML =
 -    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Lavish could not keep it open. Your text is kept here:</div>" +
 +    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Alignment Workshop could not keep it open. Your text is kept here:</div>" +
      '<div class="note-draft">' +
-@@ -1735,3 +1742,3 @@
+@@ -1735,3 +1746,3 @@
 
 -function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null) {
 +function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null, sendNow = false) {
    if ((preparation && !feedbackPreparations.has(preparation)) || (terminalSubmission && !preparation)) return false;
-@@ -1760,2 +1767,3 @@
+@@ -1760,2 +1771,3 @@
    persistQueuedPrompts();
 +  if (sendNow) requestSnapshot("submit", [prompt]);
    render();
-@@ -1767,2 +1775,11 @@
+@@ -1767,2 +1779,12 @@
    const clean = { ...prompt };
-+  if (focusBrief && !clean.prompt.startsWith("Workshop / ")) {
-+    const focus = JSON.parse(focusBrief);
++  if (canvasContext === null) throw Error("Invalid canvas context");
++  if (canvasContext && !clean.prompt.startsWith("Workshop / ")) {
++    const focus = { ...canvasContext.focus };
 +    if (
 +      clean.tag === "message" &&
 +      /^(?:next round|let['’]s continue|start the next round)[.!]?$/i.test(clean.prompt.trim())
 +    )
-+      focus.draft = answerDraft;
++      focus.draft = canvasContext.draft;
 +    clean.prompt += "\n\nCanvas focus: " + JSON.stringify(focus);
 +  }
    delete clean[internalQueueKeyField];
-@@ -2358,3 +2375,4 @@
+@@ -2204,6 +2226,6 @@
+   }
+-  const body = { prompts: prompts.map(stripInternalPromptFields), domSnapshot: submission.domSnapshot };
+-  if (shouldEndSession) body.endSession = true;
+   let response;
+   try {
++    const body = { prompts: prompts.map(stripInternalPromptFields), domSnapshot: submission.domSnapshot };
++    if (shouldEndSession) body.endSession = true;
+     response = await fetch("/api/" + key + "/prompts", {
+@@ -2358,3 +2380,4 @@
    layoutGateTitle.innerHTML = "Checking layout.<br>One moment.";
 -  layoutGateCopy.textContent = "Lavish is waiting for fonts and final geometry before revealing this artifact.";
 +  layoutGateCopy.textContent =
 +    "Alignment Workshop is waiting for fonts and final geometry before revealing this artifact.";
  }
-@@ -2739,3 +2757,3 @@
+@@ -2739,3 +2762,3 @@
 
 -  warningsWrap.hidden = count === 0 || ended;
 +  warningsWrap.hidden = true;
    if (warningsWrap.hidden && warningsDrawerOpen) setWarningsDrawerOpen(false);
-@@ -3161,2 +3179,5 @@
+@@ -3161,2 +3184,5 @@
    ended = true;
 +  try {
 +    sessionStorage.removeItem("workshop:unsaved:" + key);
 +  } catch {}
    pendingAcknowledgements.clear();
-@@ -3167,3 +3188,2 @@
+@@ -3167,3 +3193,2 @@
    closeMenus();
 -  closeShareDialog();
    closeWarningsDrawer();
-@@ -3203,241 +3223,2 @@
+@@ -3203,241 +3228,2 @@
    requestSnapshot("copy");
 -}
 -
@@ -515,7 +916,7 @@
 -    sharePublishButton.disabled = false;
 -  }
  }
-@@ -3518,8 +3299,8 @@
+@@ -3518,8 +3304,8 @@
        setLayoutGateFailure(
 -        "Lavish could not load this artifact.",
 -        "The Lavish server did not answer this review's load request. It usually restarted while this page was opening. Check and reload to reconnect.",
@@ -528,7 +929,7 @@
 +          "Alignment Workshop could not load this artifact.",
 +          "Alignment Workshop is still not answering. Start it again with your agent, then use Check and reload.",
          ),
-@@ -4232,8 +4013,8 @@
+@@ -4232,8 +4018,8 @@
      setLayoutGateFailure(
 -      "Lavish is not running.",
 -      "The Lavish server restarted and did not come back. Start it again with your agent, then check and reload this page.",
@@ -541,21 +942,23 @@
 +        "Alignment Workshop is not running.",
 +        "Alignment Workshop is still not running. Start it again with your agent, then use Check and reload.",
        ),
-@@ -4285,3 +4066,3 @@
+@@ -4285,3 +4071,3 @@
              ? HEALTH_NO_ANSWER_COPY
 -            : "Lavish is still not running. Start it again, then use Check and reload.";
 +            : "Alignment Workshop is still not running. Start it again, then use Check and reload.";
        }
-@@ -4312,3 +4093,3 @@
+@@ -4312,3 +4098,3 @@
        .trim();
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4125,68 @@
+@@ -4344,2 +4130,70 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
 +  if (msg.type === "workshop-tab" && event.ports[0] && !ended) {
++    readyFrame = undefined;
++    canvasContext = undefined;
 +    const port = event.ports[0],
 +      slot = "workshop:unsaved:" + key;
 +    port.onmessage = ({ data: { id, value } }) => {
@@ -620,17 +1023,32 @@
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4237,8 @@
+@@ -4390,4 +4244,23 @@
    }
 +  if (msg.type === "alignment-focus") {
-+    focusBrief = String(msg.focus || "");
-+    answerDraft = msg.draft;
++    try {
++      if (typeof msg.focus !== "string") throw Error("Expected canvas focus");
++      const focus = JSON.parse(msg.focus);
++      const draft = msg.draft;
++      for (const value of draft === undefined ? [focus] : [focus, draft]) {
++        if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Expected canvas object");
++      }
++      JSON.stringify(draft);
++      canvasContext = { focus, draft };
++    } catch {
++      canvasContext = null;
++      return;
++    }
++    if (readyFrame !== messageToken) {
++      readyFrame = messageToken;
++      if (latestSnapshot) postToFrame({ type: "workshop-update", snapshot: latestSnapshot });
++    }
 +  }
    if (msg.type === "lavish:queuePrompt") {
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4519,2 @@
+@@ -4668,16 +4541,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -647,27 +1065,28 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4557,2 @@
+@@ -4720,4 +4579,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4638,62 @@
+@@ -4803,7 +4660,73 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
 -    if (reloaded) refreshWhiteboardSource();
--  });
--});
 +let snapshotReads = 0;
 +let lastSuccessfulSnapshotRead = 0;
++let failedSnapshotAfter = -1;
++let failedDiagramRevision = 0;
 +async function refreshWorkshop(minimum = 0) {
 +  const readsBeforeRefresh = snapshotReads;
 +  try {
 +    await refreshWithRetry(() => readWorkshopSnapshot(minimum));
 +  } catch (error) {
 +    if (minimum) throw error;
-+    if (lastSuccessfulSnapshotRead <= readsBeforeRefresh) showRefreshFailure();
++    failedSnapshotAfter = Math.max(failedSnapshotAfter, readsBeforeRefresh);
++    updateRefreshWarning();
 +  }
 +}
 +async function readWorkshopSnapshot(minimum) {
@@ -681,13 +1100,19 @@
 +  if (sequence > workshopSeq) {
 +    if (!frame.contentWindow) throw Error("Workshop frame unavailable");
 +    postToFrame({ type: "workshop-update", snapshot });
++    latestSnapshot = snapshot;
 +    workshopSeq = sequence;
 +  }
 +  if (sequence === workshopSeq) lastSuccessfulSnapshotRead = Math.max(lastSuccessfulSnapshotRead, request);
++  updateRefreshWarning();
 +  if (snapshot.streaming) return;
 +  refreshWithRetry(() => refreshDiagrams(sequence)).catch(() => {
-+    if (diagramRefreshPending(sequence)) showRefreshFailure();
-+  });
++    if (diagramRefreshPending(sequence)) {
++      failedDiagramRevision = sequence;
++      updateRefreshWarning();
++    }
+   });
+-});
 +}
 +function diagramRefreshPending(sequence) {
 +  return sequence === workshopSeq && sequence > whiteboardSeq;
@@ -706,6 +1131,7 @@
 +    if (overlayIndex === index) postToWhiteboardOverlay(update);
 +  }
 +  whiteboardSeq = sequence;
++  updateRefreshWarning();
 +}
 +async function refreshWithRetry(refresh) {
 +  try {
@@ -715,8 +1141,10 @@
 +    await refresh();
 +  }
 +}
-+function showRefreshFailure() {
-+  setChromeOutdated(true, "workshop-refresh");
++function updateRefreshWarning() {
++  const stale = lastSuccessfulSnapshotRead <= failedSnapshotAfter || whiteboardSeq < failedDiagramRevision;
++  if (stale && outdatedBanner.hidden) setChromeOutdated(true, "workshop-refresh");
++  if (!stale && chromeOutdatedReason === "workshop-refresh") setChromeOutdated(false, "");
 +}
 +events.set("reload", () => refreshWorkshop());
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));

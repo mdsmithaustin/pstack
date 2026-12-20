@@ -24,7 +24,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "485b1871298553d41d64a7cb16c42ab6990b5e2eb45a00a044cc64234a01f660"
+PATCH_SHA256 = "b270787ce5c281208348161ed5425f57ebdd8903b72b1329a561a9c3173a9b99"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -281,6 +281,22 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Workshop package contains upstream agent registrations")
     if files(package / "dist") != files(source / "dist"):
         raise ValueError("Packed editor differs from the build")
+    help_text = run(package, env, "node", "dist/cli.mjs", "--help", prefix=prefix, capture=True)
+    readme = (package / "README.md").read_text()
+    if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
+        raise ValueError("Missing Workshop guidance")
+    modules = (path.read_text() for path in (package / "dist").glob("*.mjs"))
+    for text in (readme, help_text, *modules):
+        if any(marker in text for marker in (
+            "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
+            "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npx lavish-axi", "npm install -g lavish-axi",
+        )):
+            raise ValueError("Unexpected upstream command or registration in Workshop package")
+    for command in ("setup", "share", "export", "update"):
+        result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,
+                                env=env, text=True, stdout=subprocess.PIPE)
+        if result.returncode != 2 or "VALIDATION_ERROR" not in result.stdout:
+            raise ValueError(f"Workshop CLI did not reject {command}")
     for fixture, checks in (("artifact-sdk-bundle", "workshop-pins"), ("chrome-client-queue", "workshop-chrome")):
         upstream = source / f"test/{fixture}.test.js"
         pilot = Path(__file__).with_name(f"{checks}.js")
@@ -294,6 +310,11 @@ def check_workshop(source, archive, env, prefix):
         source, env, prefix, "--test-name-pattern=^Workshop chrome", "test/workshop-chrome.test.js",
         expected={
             "Workshop chrome sends only B and keeps A queued",
+            "Workshop chrome replays the newest startup revision when the canvas is ready",
+            "Workshop chrome retains feedback and reports invalid canvas context until retry",
+            "Workshop chrome notices a listener that starts after the first check",
+            "Workshop chrome clears each refresh warning only after its own recovery",
+            "Workshop chrome clears a snapshot warning after an overlapping retry succeeds",
             "Workshop chrome reports only unresolved snapshot failures",
             "Workshop chrome warns when only an older snapshot request succeeds",
             "Workshop chrome credits a retry started after another refresh began",
@@ -327,6 +348,13 @@ def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
         shutil.copyfile(PATCH, patch)
         require_sha256(patch, PATCH_SHA256)
         run(source, env, "git", "apply", str(patch), prefix=prefix)
+        cli = source / "src/cli.js"
+        lines = cli.read_text().splitlines(keepends=True)
+        setup = [line for line in lines if line.startswith("    setup: `Usage: lavish-axi setup hooks")]
+        if len(setup) != 1:
+            raise ValueError("Expected one upstream setup help entry")
+        lines.remove(setup[0])
+        cli.write_text("".join(lines))
     run(source, env, "node", str(pnpm), "install", "--offline", "--frozen-lockfile",
         "--ignore-scripts", "--store-dir", str(store), prefix=prefix)
     run(source, env, "node", "scripts/build.js", prefix=prefix)
