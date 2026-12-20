@@ -61,6 +61,30 @@ Node ABI, target, inventory and archive digests, and `dist` file inventory.
 The npm reference archive is not an input to this command. A nonzero exit
 or missing archive means the rebuild failed.
 
+## Build the Workshop pilot offline
+
+Use the same source inputs and network restrictions. Install Git before
+you disconnect. Keep `tools/workshop.patch` and `tools/workshop-pins.js`
+beside the recipe.
+
+```sh
+python3 tools/rebuild_workshop.py workshop "$work/inputs/source" \
+  --store-digest "$digest" "$work/workshop"
+```
+
+A nonzero exit or missing archive means the trial failed. Check
+`$work/workshop/build.json` for `patch_sha256` and the packed file inventory
+under `files`. The recipe verifies the patch before it applies the changes
+to the temporary source tree. It compares the packed `dist` files with
+the build and tests the client exports and annotation controls.
+Two upstream attachment assertions expect the stock queue call and a
+separate send of the whole queue. The pilot tests single-pin delivery
+and upload receipts with the upstream SDK fixture instead.
+
+Keep this package separate from the clean rebuild. Both archives use the
+same filename. The pilot still needs Workshop's surrounding modules and
+runtime dependencies. Installed sessions continue to use the existing bridge.
+
 ## Compare against the npm reference
 
 In the same offline environment, mount the reference inputs read-only
@@ -94,5 +118,5 @@ archive SHA-256 values to check byte reproducibility. Missing or
 modified inputs must fail before the build.
 
 The recipe is a source reconstruction trial. Platform images, restored
-browser checks, the source port of Workshop's bridge, and independent
+browser checks, the installer switch, and independent
 backup qualification are subsequent work.

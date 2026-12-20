@@ -22,6 +22,8 @@ TESTS = ROOT / "tests/workshop"
 REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
+PATCH = Path(__file__).with_name("workshop.patch")
+PATCH_SHA256 = "0053a99fb9f79be2950ca0a677e248467e41543f86738abc84af1839f27f79e0"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -261,7 +263,21 @@ def build_target(identity):
     return {"toolchain": identity, "host": platform.platform(), "os_baseline": baseline}
 
 
-def rebuild(folder, output, scratch, env, identity, digest):
+def check_workshop(source, archive, env, prefix):
+    package_headers(archive)
+    extract(archive, source / "packed")
+    package = source / "packed/package"
+    if (package / "plugin.json").exists() or (package / "skills").exists():
+        raise ValueError("Workshop package contains upstream agent registrations")
+    if files(package / "dist") != files(source / "dist"):
+        raise ValueError("Packed editor differs from the build")
+    fixture = source / "test/artifact-sdk-bundle.test.js"
+    tests = Path(__file__).with_name("workshop-pins.js")
+    (source / "test/workshop.test.js").write_bytes(fixture.read_bytes() + b"\n" + tests.read_bytes())
+    run(source, env, "node", "--test", "test/workshop.test.js", "test/artifact-sdk.test.js", prefix=prefix)
+
+
+def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
     require_sha256(folder / "store.json", digest)
     inventory = json.loads((folder / "store.json").read_text())
     if inventory["revision"] != REVISION:
@@ -278,6 +294,11 @@ def rebuild(folder, output, scratch, env, identity, digest):
     shutil.copytree(folder / "store", store)
     prefix = offline_prefix()
     prove_offline(scratch, env, prefix)
+    if workshop:
+        patch = scratch / "workshop.patch"
+        shutil.copyfile(PATCH, patch)
+        require_sha256(patch, PATCH_SHA256)
+        run(source, env, "git", "apply", str(patch), prefix=prefix)
     run(source, env, "node", str(pnpm), "install", "--offline", "--frozen-lockfile",
         "--ignore-scripts", "--store-dir", str(store), prefix=prefix)
     run(source, env, "node", "scripts/build.js", prefix=prefix)
@@ -286,7 +307,10 @@ def rebuild(folder, output, scratch, env, identity, digest):
         raise ValueError(f"Unexpected rebuilt CLI version: {version}")
     run(source, env, "npm", "pack", "--offline", "--ignore-scripts", "--pack-destination", str(output),
         "--json", prefix=prefix)
+    if workshop:
+        check_workshop(source, output / LAVISH, env, prefix)
     write_json(output / "build.json", {
+        **({"patch_sha256": PATCH_SHA256} if workshop else {}),
         "revision": REVISION, **build_target(identity),
         "store_inventory_sha256": digest, "archive_sha256": sha256(output / LAVISH),
         "files": files(source / "dist"),
@@ -411,11 +435,11 @@ def rename_exclusive(staged, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    for command in ("collect", "source", "reference", "compare"):
+    for command in ("collect", "source", "workshop", "reference", "compare"):
         mode = sub.add_parser(command)
         if command != "collect":
             mode.add_argument("inputs", type=Path)
-        if command == "source":
+        if command in ("source", "workshop"):
             mode.add_argument("--store-digest", required=True)
         if command == "reference":
             mode.add_argument("--reference-digest", required=True)
@@ -438,8 +462,9 @@ def main():
                 identity = toolchain(scratch, env)
                 if args.command == "collect":
                     collect(staged, scratch, env, identity)
-                elif args.command == "source":
-                    rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest)
+                elif args.command in ("source", "workshop"):
+                    rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest,
+                            args.command == "workshop")
                 else:
                     build_reference(args.inputs.resolve(), staged, scratch, env, identity, args.reference_digest)
         sys.stdout.flush()

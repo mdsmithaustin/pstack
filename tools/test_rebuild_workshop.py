@@ -114,6 +114,7 @@ class RebuildWorkshop(unittest.TestCase):
         commands = (
             ("collect", "collect", 0, []),
             ("source", "rebuild", 1, [str(self.source), "--store-digest", "test"]),
+            ("workshop", "rebuild", 1, [str(self.source), "--store-digest", "test"]),
             ("reference", "build_reference", 1, [str(self.reference), "--reference-digest", "test"]),
             ("compare", "compare", 2, [str(self.reference), str(self.candidate)]),
         )
@@ -361,6 +362,37 @@ class RebuildWorkshop(unittest.TestCase):
         self.assertEqual(report["toolchain"], identity)
         self.assertEqual(report["reference_inventory_sha256"], digest)
         self.assertEqual(report["files"]["index.html"]["sha256"], hashlib.sha256(b"editor").hexdigest())
+
+    def test_workshop_rejects_substituted_patch_before_install(self):
+        (self.source / "store").mkdir()
+        lock = self.root / "pnpm-lock.yaml"
+        lock.write_text("lock")
+        manifest = self.source / "store.json"
+        workshop.write_json(manifest, {
+            "revision": workshop.REVISION, "toolchain": {}, "files": {}, "lock_sha256": workshop.sha256(lock),
+        })
+        workshop.require_sha256(workshop.PATCH, workshop.PATCH_SHA256)
+        changed = self.root / "changed.patch"
+        changed.write_bytes(workshop.PATCH.read_bytes() + b"extra")
+        scratch = self.root / "scratch"
+        scratch.mkdir()
+        with (patch.object(workshop, "PATCH", changed),
+              patch.object(workshop, "source_inputs", return_value=(self.root, "pnpm")),
+              patch.object(workshop, "offline_prefix", return_value=[]),
+              patch.object(workshop, "prove_offline"), patch.object(workshop, "run") as run):
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                workshop.rebuild(self.source, self.out, scratch, {}, {}, workshop.sha256(manifest), workshop=True)
+            run.assert_not_called()
+
+    def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
+        (self.source / "dist").mkdir()
+        (self.source / "dist/client.mjs").write_bytes(b"client")
+        for name in ("dist/server.mjs", "plugin.json", "skills/lavish/SKILL.md"):
+            with self.subTest(name=name):
+                archive(self.candidate, {"dist/client.mjs": b"client", name: b"unexpected"})
+                with self.assertRaises(ValueError):
+                    workshop.check_workshop(self.source, self.candidate, {}, [])
+                shutil.rmtree(self.source / "packed")
 
     def test_missing_and_substituted_store_fail_before_build(self):
         store = self.source / "store"
