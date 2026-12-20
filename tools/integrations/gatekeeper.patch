@@ -19,7 +19,7 @@ index 29f35ac..6897cf9 100644
 +		if !checkProfile && !managedCommand(os.Args[1:]) {
 @@ -77 +74 @@ func main() {
 -		fmt.Fprintln(os.Stderr, "expected a private trial or managed binary")
-+		fmt.Fprintln(os.Stderr, "PStack Gatekeeper expected a private trial or managed binary. Use the binary and environment from wrapper readiness for managed commands.")
++		fmt.Fprintln(os.Stderr, "PStack Gatekeeper expected a private trial or managed binary. For managed commands, use the binary and environment from wrapper readiness. For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.")
 @@ -89,0 +87,7 @@ func main() {
 +	if checkProfile {
 +		if err := cli.CheckPstack(os.Args[2]); err != nil {
@@ -105,7 +105,7 @@ index 09a2885..8306a65 100644
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
 @@ -621 +614 @@
 -		return fmt.Errorf("the running daemon is too old to honor --closes (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
-+		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the registered daemon with `no-mistakes daemon status`", err)
++		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the daemon with `no-mistakes daemon status`", err)
 @@ -1802 +1795 @@ func newAxiRespondCmd() *cobra.Command {
 -	var autoYes bool
 +	const autoYes = false
@@ -139,7 +139,7 @@ index afa8341..65ecab2 100644
 +		Short: "Manage the PStack Gatekeeper daemon",
 @@ -510 +510 @@
 -		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
-+		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v). Check the registered daemon with `no-mistakes daemon status`", err)
++		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v). Check the daemon with `no-mistakes daemon status`", err)
 @@ -699 +699 @@
 -					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s. Remove it with `no-mistakes daemon uninstall`.\n", path)
 +					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s.\n", path)
@@ -265,7 +265,7 @@ index 799b409..fc8cd61 100644
 +	}
 +	cmd.InitDefaultHelpFlag()
 +	cmd.InitDefaultVersionFlag()
-+	fmt.Println("PStack Gatekeeper standalone usage is for help and version only. For managed commands, use the binary and environment from wrapper readiness.")
++	fmt.Println("PStack Gatekeeper standalone usage is for help and version only.\nFor managed commands, use the binary and environment from wrapper readiness.\nFor private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.")
 +	cmd.Help()
 +	return true
 +}
@@ -418,7 +418,7 @@ index 9b37700..b918f59 100644
 +++ b/internal/daemon/commit_identity.go
 @@ -78 +78 @@ func submissionIdentity(ctx context.Context, checkout string) (git.CommitIdentit
 -		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; submit using the current no-mistakes binary: %w", err)
-+		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; use the registered binary and environment from PStack Gatekeeper readiness: %w", err)
++		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; use the binary and environment from PStack Gatekeeper readiness for managed gates or the packaged pstack-gatekeeper with the existing trial NM_HOME for private trials: %w", err)
 diff --git a/internal/daemon/lock.go b/internal/daemon/lock.go
 index 83aaa99..8b1b5be 100644
 --- a/internal/daemon/lock.go
@@ -482,13 +482,13 @@ diff --git a/internal/cli/axi_pr_text.go b/internal/cli/axi_pr_text.go
 +++ b/internal/cli/axi_pr_text.go
 @@ -135 +135 @@
 -		return fmt.Errorf("the running daemon is too old to honor --pr-title or --pr-body-file for existing PR updates (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
-+		return fmt.Errorf("the running daemon is too old to honor --pr-title or --pr-body-file for existing PR updates (%v). Check the registered daemon with `no-mistakes daemon status`", err)
++		return fmt.Errorf("the running daemon is too old to honor --pr-title or --pr-body-file for existing PR updates (%v). Check the daemon with `no-mistakes daemon status`", err)
 diff --git a/internal/cli/axi_retry.go b/internal/cli/axi_retry.go
 --- a/internal/cli/axi_retry.go
 +++ b/internal/cli/axi_retry.go
 @@ -110 +110 @@
 -				"Restart it with `no-mistakes daemon restart` so the current binary serves it")
-+				"Check the registered daemon with `no-mistakes daemon status`")
++				"Check the daemon with `no-mistakes daemon status`")
 diff --git a/internal/daemon/selfexec.go b/internal/daemon/selfexec.go
 --- a/internal/daemon/selfexec.go
 +++ b/internal/daemon/selfexec.go
@@ -500,4 +500,4 @@ diff --git a/internal/ipc/client.go b/internal/ipc/client.go
 +++ b/internal/ipc/client.go
 @@ -177 +177 @@
 -		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
-+		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v). Check the registered daemon with `no-mistakes daemon status`", err)
++		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v). Check the daemon with `no-mistakes daemon status`", err)

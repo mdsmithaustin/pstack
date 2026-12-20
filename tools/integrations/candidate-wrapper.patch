@@ -15,9 +15,10 @@ index b7305eb..b5b1aa5 100644
 -    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
 +    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
-@@ -75,0 +75,35 @@ def prepare(archive=None):
+@@ -75,0 +75,36 @@ def prepare(archive=None):
 +        command = re.compile(r"(?<![\w./-])no-mistakes (axi|daemon|doctor|rerun|sync)\b")
-+        prefix = "NM_HOME={readiness.environment.NM_HOME} {readiness.binary} "
++        prefix = ("NM_HOME={readiness.environment.NM_HOME or existing trial NM_HOME} "
++                  "{readiness.binary or packaged pstack-gatekeeper} ")
 +        guidance = {
 +            "branchsync/sync.go": 27,
 +            "cli/axi.go": 7,
@@ -51,19 +52,22 @@ index b7305eb..b5b1aa5 100644
 +            if hits != expected:
 +                raise ValueError(f"Expected {expected} command references in {name}, got {hits}")
 +            path.write_text(text, encoding="utf-8")
-@@ -91,0 +126,6 @@ def prepare(archive=None):
+@@ -91,0 +127,6 @@ def prepare(archive=None):
 +        policy = "TestGateControlPolicyCoversEveryMutationEntrypoint"
 +        result = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
 +                                          "-run", f"^{policy}$", "./internal/cli"], cwd=source, env=env)
 +        if not any(event.get("Test") == policy and event["Action"] == "pass"
 +                   for event in map(json.loads, result.splitlines())):
 +            raise ValueError("Required CLI policy test did not pass")
-@@ -232 +272,4 @@ def repository(brief=False):
+@@ -232 +273,4 @@ def repository(brief=False):
 -        return managed().identify(info, gate, git)
 +        result = managed().identify(info, gate, git)
 +        if result.get("build") == runtime().name:
 +            result["reason"] = "Use the registered PStack Gatekeeper binary with the environment returned by readiness."
 +        return result
-@@ -247 +290 @@ def repository(brief=False):
+@@ -246,2 +290,3 @@ def repository(brief=False):
+-        return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
++        return dict(info, status="trial", gate=str(gate),
++                    reason="Private trial only. Use the packaged pstack-gatekeeper with the existing trial NM_HOME. No publication.")
 -    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 +    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream no-mistakes registration.")

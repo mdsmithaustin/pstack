@@ -70,9 +70,17 @@ def verify_cli(binary, identity):
         usage = " ".join(("pstack-gatekeeper", *path))
         if usage not in help_text or re.search(r'(?<![."])\bno-mistakes\b|--yes', help_text):
             raise ValueError(f"Unexpected candidate help for {usage}")
-        if (path == ("axi", "answer")
-                and "NM_HOME={readiness.environment.NM_HOME} {readiness.binary} axi status" not in help_text):
-            raise ValueError("Expected status guidance using the registered binary and environment")
+        if path == ("axi", "answer"):
+            with tempfile.TemporaryDirectory() as directory:
+                trial = Path(directory) / "pstack-nm-trial"
+                trial.mkdir(mode=0o700)
+                trial_help = subprocess.check_output([binary, *path, "--help"], text=True,
+                                                     env=dict(os.environ, NM_HOME=str(trial)))
+            for output in (help_text, trial_help):
+                example = next((line for line in output.splitlines() if "axi status" in line), "")
+                if not all(value in example for value in ("readiness.environment.NM_HOME", "readiness.binary",
+                                                          "existing trial NM_HOME", "packaged pstack-gatekeeper")):
+                    raise ValueError("Expected managed and private trial status guidance")
         for args in ((*path, "-h"), ("help", *path)):
             if subprocess.check_output([binary, *args], text=True) != help_text:
                 raise ValueError(f"Inconsistent help for {usage}")
