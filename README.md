@@ -73,20 +73,22 @@ The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode 
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
 ```
 
-For an existing project or global installation, select only the skills missing from the target you use. Leave installed copies and local edits in place. If only Gatekeeper is missing, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+For an existing project or global installation, check both the agent’s skill directory and the shared `.agents/skills` directory at that scope. Use `skills add` only for skills absent from both. If only Gatekeeper is absent, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+
+**Repair a missing link.** Reinstalling a skill can overwrite edits in its shared copy. If the agent used a symlink, confirm the shared skill still contains `SKILL.md` and the agent path is entirely absent, including any dangling symlink. Recreate only that link without forcing replacement. For example, from `.claude/skills`, run `ln -s ../../.agents/skills/poteto-mode poteto-mode` for a missing Poteto Mode link. Leave independent copies, existing links and local edits intact. If the original layout is unclear, stop and check it before making changes.
 
 **Check compatibility before using Gatekeeper.** Install Gatekeeper and Poteto Mode from the same PStack release or source revision. For older, separately installed or edited copies, compare the files your agent loads under `poteto-mode/references/` with [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) at Gatekeeper’s revision. Manually merge the required changes while preserving local edits. If either file is missing or you cannot confirm compatibility, stop after readiness and leave gate operations pending.
 
 Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
 
-For explicit run and recovery requests, [install the full suite](#install) or select only the missing skills to complete an existing installation. Apply the same compatibility check before running or recovering a gate. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
+For explicit run and recovery requests, [install the full suite](#install) in a fresh setup. To complete an existing installation, repair links as above and add only skills absent from both directories. Apply the same compatibility check before running or recovering a gate. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
 
-To add Gatekeeper to an existing global installation, use `npx skills add mdsmithaustin/pstack -g --skill gatekeeper` if only Gatekeeper is missing. Include only missing dependencies in the selection. Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Poteto Mode against Gatekeeper’s release](#install-gatekeeper) before using the shortcut.
+For a global installation, [check for missing links](#install-gatekeeper) first. Use `npx skills add mdsmithaustin/pstack -g --skill gatekeeper` if only Gatekeeper is absent from both the agent and shared directories. Include dependencies only if absent from both. Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Poteto Mode against Gatekeeper’s release](#install-gatekeeper) before using the shortcut.
 
 For an unmodified full-suite installation, use discovery to install new skills while updating the ones you already have.
 
@@ -96,7 +98,7 @@ npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
 
 plain `update -g` misses newly added skills, including `gatekeeper` if you have yet to install it. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
 
-If you installed PStack before Anyharness and Workshop were added, check that your agents can open both beside `setup-pstack`. Add only missing skills for the affected agents. This example assumes both skills are missing for Claude Code, Codex and Grok Build.
+If you installed PStack before Anyharness and Workshop were added, check that your agents can open both beside `setup-pstack`. Repair missing links as above. This example assumes both skills are absent from the shared directory and all three agents’ directories.
 
 ```sh
 npx skills@1.11.0 add mdsmithaustin/pstack -g -s anyharness workshop -a claude-code codex grok --symlink

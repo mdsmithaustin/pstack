@@ -54,7 +54,8 @@ class Gatekeeper(unittest.TestCase):
         return installed / "poteto-mode"
 
     def test_restore_missing_dependency_link(self):
-        for missing, retained in (("anyharness", "poteto-mode"), ("poteto-mode", "anyharness")):
+        names = ("anyharness", "poteto-mode")
+        for missing in names:
             with self.subTest(missing=missing):
                 fixture = test_gate_readiness.Readiness()
                 self.addCleanup(fixture.doCleanups)
@@ -66,24 +67,27 @@ class Gatekeeper(unittest.TestCase):
                 dependencies = linked_files(entry)
                 config = fixture.repo / ".git/config"
                 before = config.read_bytes()
-                edited = installed / retained / "SKILL.md"
-                custom = edited.read_bytes() + b"\nLocal project instructions\n"
-                edited.write_bytes(custom)
+                edits = {}
+                for name in names:
+                    edited = installed / name / "SKILL.md"
+                    edits[edited] = edited.read_bytes() + b"\nLocal project instructions\n"
+                    edited.write_bytes(edits[edited])
                 link = installed / missing
                 shared = fixture.repo / ".agents/skills" / missing
+                self.assertTrue(link.is_symlink())
+                self.assertTrue(link.samefile(shared))
                 link.unlink()
+                self.assertFalse(os.path.lexists(link))
                 self.assertFalse((link / "SKILL.md").exists())
                 self.assertTrue((shared / "SKILL.md").is_file())
 
-                subprocess.run(["skills", "add", str(ROOT), "--skill", missing,
-                                "--agent", "claude-code", "--symlink", "--yes"],
-                               cwd=fixture.repo, env=dict(fixture.env, DISABLE_TELEMETRY="1", CI="1"),
-                               check=True, timeout=90)
+                link.symlink_to(os.path.relpath(shared, installed), target_is_directory=True)
 
                 self.assertTrue(link.is_symlink())
                 self.assertTrue(link.samefile(shared))
                 self.assertEqual(linked_files(entry), dependencies)
-                self.assertEqual(edited.read_bytes(), custom)
+                for edited, custom in edits.items():
+                    self.assertEqual(edited.read_bytes(), custom)
                 self.assertEqual(config.read_bytes(), before)
                 self.assertFalse((fixture.repo / ".no-mistakes.yaml").exists())
                 result = subprocess.check_output([sys.executable, "-IB", mode / "scripts/no-mistakes.py",
