@@ -22,9 +22,9 @@ class OfflineGate(unittest.TestCase):
         self.root = Path(folder.name)
         self.output = self.root / "output"
 
-    def recipe(self, *args, **env):
+    def recipe(self, *args, cwd=None, **env):
         return subprocess.run([sys.executable, "-IB", RECIPE, *args, "--output", self.output],
-                              env=os.environ | env, capture_output=True, text=True)
+                              cwd=cwd, env=os.environ | env, capture_output=True, text=True)
 
     def test_preserves_existing_output(self):
         self.output.mkdir()
@@ -64,7 +64,7 @@ class OfflineGate(unittest.TestCase):
         proxy = self.root / "proxy"
         with tarfile.open(Path(MEDIA) / "modules.tar.gz") as modules:
             modules.extractall(proxy, filter="data")
-        return ("collect", "--archive", Path(MEDIA) / "no-mistakes.tar.gz", "--proxy", proxy)
+        return ("collect", "--archive", Path(MEDIA).absolute() / "no-mistakes.tar.gz", "--proxy", proxy)
 
     def test_modified_module_fails_collection(self):
         args = self.media()
@@ -97,7 +97,15 @@ class OfflineGate(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_rebuild_with_legacy_id(self):
-        result = self.recipe(*self.media())
+        args = self.media()
+        tools = self.root / "bin"
+        tools.mkdir()
+        (tools / "go").symlink_to(Path(shutil.which("go")).absolute())
+        fallback = self.root / "go"
+        fallback.write_text("#!/bin/sh\nexit 1\n")
+        fallback.chmod(0o755)
+        path = os.pathsep.join(("./bin", str(self.root), os.environ["PATH"]))
+        result = self.recipe(*args, cwd=self.root, PATH=path)
         self.assertEqual(result.returncode, 0, result.stderr)
         inputs = self.output.rename(self.root / "inputs")
         archive = (inputs / "no-mistakes.tar.gz").read_bytes()
@@ -106,7 +114,7 @@ class OfflineGate(unittest.TestCase):
         status = subprocess.check_output([sys.executable, "-IB", WRAPPER, "build-status"],
                                          cwd=self.root, env=env)
         key = json.loads(status)["private_build"]["key"]
-        result = self.recipe("build", "--inputs", inputs)
+        result = self.recipe("build", "--inputs", inputs, cwd=self.root, PATH=path)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.output / "build-id").read_text().strip(), key)
         self.assertTrue((self.output / "LICENSE").read_bytes())

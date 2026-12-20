@@ -85,7 +85,8 @@ def main():
 
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         work = Path(directory)
-        search_path = os.environ["PATH"]
+        entries = os.environ["PATH"].split(os.pathsep)
+        search_path = os.pathsep.join(str(Path(entry).absolute()) for entry in entries)
         os.environ.clear()
         os.environ.update(PATH=search_path, HOME=directory, TMPDIR=directory, XDG_CACHE_HOME=directory,
                           GOENV="off", GOWORK="off", GOTOOLCHAIN="local", CGO_ENABLED="0",
