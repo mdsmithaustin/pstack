@@ -5,9 +5,11 @@ Use Python 3.12 or later, Node 26.13.1 with npm, and curl.
 The initial targets are Ubuntu 24.04 x86-64 and macOS arm64.
 On Ubuntu 24.04 the Node binary also needs `libatomic1`.
 Use a separate input directory per OS and architecture. Each command
-requires a fresh output path. The probe stages its files privately and publishes
-the output directory after success. If a command fails, correct the cause and
-retry with the same path.
+requires a fresh output path under an existing writable parent directory.
+The probe stages files privately and publishes the completed directory atomically
+after the operation and standard output flush succeed. It preserves destinations
+that already exist or appear during the trial. On failure, the probe discards
+its staged output. Correct the cause and retry with the same path if it is still free.
 
 ## Collect inputs online
 
@@ -27,8 +29,8 @@ and whiteboard fonts. The reference inputs include a snapshot of Workshop's
 scripts, assets, manifests and both npm locks. Collection requires every
 file listed in `tools/rebuild_workshop_inputs.json` and checks its SHA-256
 against that manifest before emitting the reference inventory.
-Save both input subdirectories and record the two printed inventory digests
-separately in trusted recovery metadata.
+After successful collection, save both input subdirectories and record the two
+printed inventory digests separately in trusted recovery metadata.
 
 ## Rebuild offline
 
@@ -79,9 +81,9 @@ seeding a clean npm cache. It installs both locks offline with scripts
 disabled and runs Workshop's existing `build.mjs`. It writes the private
 editor to `$work/reference/workshop/editor` and records file hashes, modes,
 toolchain, Node ABI and target in `$work/reference/editor.json`.
-The comparison command records archive
-digests, tar member metadata, file modes, and file digests in
-`comparison.json`. It prints the comparison details and exits nonzero for unexplained differences.
+On success, the comparison command publishes `comparison.json` with archive
+digests, tar member metadata, file modes, and file digests. For unexplained
+differences, it prints the report as JSON to standard error and exits nonzero.
 The published CLI embeds two analytics defaults from upstream's
 release workflow. The clean source build leaves those values empty.
 Only the recorded release and clean-build SHA-256 pair is accepted, so
