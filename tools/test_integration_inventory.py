@@ -9,18 +9,20 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "tools/integrations/inventory.py"
+SCRIPT = "tools/integrations/inventory.py"
 GATE = "pstack-gatekeeper"
 WORKSHOP = "pstack-workshop"
 PATCH = "skills/poteto-mode/scripts/no-mistakes/anyharness.patch"
 WRAPPER = "skills/poteto-mode/scripts/no-mistakes.py"
 WORKSHOP_LOCK = "skills/workshop/scripts/workshop/package-lock.json"
+TEST_LOCK = "tests/workshop/package-lock.json"
+TOOLCHAIN = "tools/integrations/toolchain-lock.json"
 GATE_META = "skills/poteto-mode/scripts/no-mistakes/build-inputs.json"
 WORKSHOP_META = "skills/workshop/scripts/build-inputs.json"
 
 
 def cli(root, *args):
-    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], capture_output=True)
+    return subprocess.run([sys.executable, str(root / SCRIPT), *args], capture_output=True)
 
 
 def digest(value):
@@ -37,7 +39,14 @@ class InventoryTest(unittest.TestCase):
         if result.returncode:
             raise RuntimeError(result.stderr.decode())
         cls.baseline = json.loads(result.stdout)
-        paths = {GATE_META, WORKSHOP_META, "README.md"}
+        tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        cls.copied = {name for name in tracked if Path(name).parent == Path(WORKSHOP_LOCK).parent
+                      and name.endswith((".jsx", ".css", ".mjs", ".json", ".txt"))
+                      and Path(name).name not in {"build-inputs.json", "releases.json"}}
+        cls.personas = {"agents/poteto-agent.md", "agents/comment-sicko.md"}
+        cls.figma = {name for name in tracked if name.startswith("skills/poteto-mode/scripts/figma/")}
+        cls.figma.add("skills/poteto-mode/scripts/figma.mjs")
+        paths = {GATE_META, WORKSHOP_META, "README.md", SCRIPT} | cls.copied | cls.personas | cls.figma
         for component in cls.baseline["components"].values():
             paths.update(component["inputs"]["files"])
             paths.update(component["evidence"]["files"])
@@ -58,6 +67,11 @@ class InventoryTest(unittest.TestCase):
         result = cli(self.root)
         self.assertEqual(result.returncode, 0, result.stderr.decode())
         return json.loads(result.stdout)["components"]
+
+    def assert_rejected(self, message):
+        result = cli(self.root)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(message, result.stderr)
 
     def assert_recipe_changes(self, component):
         old = self.baseline["components"]
@@ -86,21 +100,94 @@ class InventoryTest(unittest.TestCase):
             for path, expected in inputs["files"].items():
                 self.assertFalse(Path(path).is_absolute())
                 self.assertEqual(expected, hashlib.sha256((self.root / path).read_bytes()).hexdigest())
-            self.assertEqual(set(component["targets"]), {"linux-amd64", "darwin-arm64"})
-            for record in component["targets"].values():
+            platforms = {
+                "linux-amd64": {"os": "linux", "arch": "amd64", "baseline": "ubuntu-24.04"},
+                "darwin-arm64": {"os": "darwin", "arch": "arm64", "baseline": None},
+            }
+            self.assertEqual(set(component["targets"]), set(platforms))
+            for name, target in platforms.items():
+                if key == WORKSHOP:
+                    target["node_abi"] = "147"
+                record = component["targets"][name]
+                self.assertEqual(record["target"], target)
+                self.assertEqual(set(record["identities"]), {"local", "prebuilt"})
                 for mode, identity in record["identities"].items():
                     expected = digest({"schema_version": 1, "recipe_sha256": component["recipe_sha256"],
-                                       "target": record["target"], "build_mode": mode})
+                                       "target": target, "build_mode": mode})
                     self.assertEqual(identity, {"input_sha256": expected, "build_id": expected[:24]})
                 self.assertNotEqual(record["identities"]["local"], record["identities"]["prebuilt"])
                 self.assertTrue(record["unresolved"])
         self.assertIn(PATCH, components[GATE]["inputs"]["files"])
-        self.assertIn(WORKSHOP_LOCK, components[WORKSHOP]["inputs"]["files"])
-        for path in (WORKSHOP_LOCK, "tests/workshop/package-lock.json"):
+        self.assertIn("skills/workshop/scripts/workshop/app.jsx", self.copied)
+        self.assertFalse(self.copied.difference(components[WORKSHOP]["inputs"]["files"]))
+        self.assertFalse(self.figma.difference(components[WORKSHOP]["evidence"]["files"]))
+        for path in (WORKSHOP_LOCK, TEST_LOCK):
             packages = json.loads((self.root / path).read_text())["packages"]
             expected = {name: {"version": value["version"], "url": value["resolved"], "integrity": value["integrity"]}
                         for name, value in packages.items() if name}
             self.assertEqual(components[WORKSHOP]["evidence"]["npm_tarballs"][path], expected)
+
+    def test_generator_is_only_evidence(self):
+        with (self.root / SCRIPT).open("a") as output:
+            output.write("\n")
+        for key, component in self.read().items():
+            original = self.baseline["components"][key]
+            self.assertEqual(component["inputs"], original["inputs"])
+            self.assertEqual(component["targets"], original["targets"])
+            files = component["evidence"]["files"]
+            self.assertFalse(self.personas.difference(files))
+            self.assertNotEqual(files[SCRIPT], original["evidence"]["files"][SCRIPT])
+        self.assertEqual(cli(self.root, "--check").returncode, 0)
+
+    def test_checkout_override_is_rejected(self):
+        self.assertEqual(cli(self.root, "--root", str(ROOT)).returncode, 2)
+
+    def test_missing_direct_declarations_with_surviving_tarballs(self):
+        for path, group, name in ((WORKSHOP_LOCK, "dependencies", "@openuidev/react-lang"),
+                                  (WORKSHOP_LOCK, "dependencies", "lavish-axi"),
+                                  (TEST_LOCK, "devDependencies", "playwright")):
+            with self.subTest(name=name):
+                manifest = Path(path).with_name("package.json")
+                data = json.loads((self.template / manifest).read_text())
+                lock = json.loads((self.template / path).read_text())
+                del data[group][name]
+                del lock["packages"][""][group][name]
+                (self.root / manifest).write_text(json.dumps(data))
+                (self.root / path).write_text(json.dumps(lock))
+                self.assert_rejected(b"Missing direct pins")
+                for file in (manifest, path):
+                    shutil.copyfile(self.template / file, self.root / file)
+
+    def test_missing_transitive_packages(self):
+        for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            with self.subTest(name=name):
+                data = json.loads((self.template / path).read_text())
+                del data["packages"]["node_modules/" + name]
+                (self.root / path).write_text(json.dumps(data))
+                self.assert_rejected(f"Unresolved {name}".encode())
+                shutil.copyfile(self.template / path, self.root / path)
+
+    def test_duplicate_toolchain_keys(self):
+        path = self.root / TOOLCHAIN
+        data = json.loads(path.read_text())
+        for key in ("linux-amd64", "darwin-arm64", "26.13.1"):
+            with self.subTest(key=key):
+                original = json.dumps(data)
+                token = json.dumps(key) + ":"
+                path.write_text(original.replace(token, token + ' null, ' + token, 1))
+                self.assert_rejected(b"Duplicate key")
+
+    def test_floating_baselines(self):
+        for name in ("linux-amd64", "darwin-arm64"):
+            with self.subTest(name=name):
+                data = json.loads((self.template / TOOLCHAIN).read_text())
+                data["targets"][name]["baseline"] = "ubuntu-latest" if name == "linux-amd64" else "macos-latest"
+                (self.root / TOOLCHAIN).write_text(json.dumps(data))
+                self.assert_rejected(b"Unreviewed OS baseline")
+
+    def test_floating_tlc_suffix(self):
+        self.mutate("skills/statechart/scripts/run.ts", '@1.7.4"', '@1.7.4-SNAPSHOT"')
+        self.assert_rejected(b"Expected exact TLC version")
 
     def test_patch_changes_gate_recipe(self):
         with (self.root / PATCH).open("a") as output:
@@ -161,7 +248,7 @@ class InventoryTest(unittest.TestCase):
         self.assertNotEqual(cli(self.root).returncode, 0)
         shutil.copyfile(self.template / ".github/workflows/integration-build.yml",
                         self.root / ".github/workflows/integration-build.yml")
-        path = self.root / "tools/integrations/toolchain-lock.json"
+        path = self.root / TOOLCHAIN
         data = json.loads(path.read_text())
         data["targets"]["linux-x86_64"] = data["targets"].pop("linux-amd64")
         path.write_text(json.dumps(data))

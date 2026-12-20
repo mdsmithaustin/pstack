@@ -20,6 +20,12 @@ WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
+WORKSHOP_DEPENDENCIES = {
+    "@openuidev/react-lang", "@toon-format/toon", "esbuild", "jsep", "lavish-axi", "mermaid",
+    "prosemirror-commands", "prosemirror-history", "prosemirror-inputrules", "prosemirror-keymap",
+    "prosemirror-markdown", "prosemirror-schema-list", "prosemirror-state", "prosemirror-view",
+    "react", "react-dom", "zod",
+}
 CI = ".github/workflows/integration-build.yml"
 TOOLCHAIN = "tools/integrations/toolchain-lock.json"
 SCHEMA_VERSION = 1
@@ -91,9 +97,21 @@ def gate_source(root):
             "url": f"https://codeload.github.com/{PRODUCTS[GATE]['upstream']}/tar.gz/{pins['REV']}"}
 
 
-def npm_lock(root, path):
-    lock = json.loads((root / path).read_text())
-    manifest = json.loads((root / Path(path).with_name("package.json")).read_text())
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate key: {key}")
+        result[key] = value
+    return result
+
+
+def npm_lock(root, path, group_name, required):
+    lock = json.loads((root / path).read_text(), object_pairs_hook=unique_object)
+    manifest = json.loads((root / Path(path).with_name("package.json")).read_text(), object_pairs_hook=unique_object)
+    missing = required.difference(manifest.get(group_name, {}))
+    if missing:
+        raise ValueError(f"Missing direct pins in {path}: {sorted(missing)}")
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError(f"Expected npm lockfile v3: {path}")
     packages = lock["packages"]
@@ -108,6 +126,20 @@ def npm_lock(root, path):
     for name, package in sorted(packages.items()):
         if not name:
             continue
+        parent = name.rpartition("node_modules/")[0]
+        overrides = manifest.get("overrides", {}).get(name.removeprefix("node_modules/"), {})
+        for group in ("dependencies", "peerDependencies"):
+            for dependency, spec in package.get(group, {}).items():
+                if group == "peerDependencies" and package.get("peerDependenciesMeta", {}).get(
+                        dependency, {}).get("optional"):
+                    continue
+                prefix = parent if group == "peerDependencies" else name + "/"
+                while prefix and prefix + "node_modules/" + dependency not in packages:
+                    prefix = prefix.rpartition("node_modules/")[0]
+                pinned = packages.get(prefix + "node_modules/" + dependency)
+                spec = overrides.get(dependency, spec)
+                if pinned is None or (re.fullmatch(r"\d+\.\d+\.\d+", spec) and pinned.get("version") != spec):
+                    raise ValueError(f"Unresolved {dependency} for {name} in {path}")
         version = package.get("version", "")
         resolved = package.get("resolved", "")
         integrity = package.get("integrity", "")
@@ -128,7 +160,7 @@ def npm_lock(root, path):
 
 def inventory(root):
     tracked = tracked_files(root)
-    lock = json.loads((root / TOOLCHAIN).read_text())
+    lock = json.loads((root / TOOLCHAIN).read_text(), object_pairs_hook=unique_object)
     if lock.get("schema_version") != SCHEMA_VERSION:
         raise ValueError("Unsupported toolchain lock schema")
     python = match_pin(root, CI, r'^\s+python-version: "(\d+\.\d+(?:\.\d+)?)"$')
@@ -136,11 +168,13 @@ def inventory(root):
     node = match_pin(root, CI, r'^\s+node-version: "(\d+\.\d+\.\d+)"$')
     installer = match_pin(root, "tools/probe-subagent-install.py", r'^INSTALLER = "skills@(\d+\.\d+\.\d+)"$')
     tlc_digest, tlc_version = match_pin(root, "skills/statechart/scripts/run.ts",
-                                       r"checksum=sha256:([0-9a-f]{64})\]@(\d+\.\d+\.\d+)")
+                                       r'checksum=sha256:([0-9a-f]{64})\]@([^"]+)"')
+    if not re.fullmatch(r"\d+\.\d+\.\d+", tlc_version):
+        raise ValueError("Expected exact TLC version")
     java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
-    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK)
-    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK)
-    recipe_files = ("tools/rebase_integrations.py", "tools/integrations/inventory.py")
+    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
+    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
+    recipe_files = ("tools/rebase_integrations.py",)
     gate_files = file_hashes(root, tracked, recipe_files + (WRAPPER, WRAPPER.removesuffix(".py") + "/anyharness.patch",
                                             WRAPPER.removesuffix(".py") + "/managed.py",
                                             WRAPPER.removesuffix(".py") + "/LICENSE"),
@@ -153,7 +187,7 @@ def inventory(root):
         WORKSHOP_LOCK, WORKSHOP_DIR + "/package.json", WORKSHOP_DIR + "/build.mjs",
         WORKSHOP_DIR + "/bridge.mjs", WORKSHOP_DIR + "/NOTICE.txt"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
-              "tools/integrations/inventory.py")
+              "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md")
     common_dirs = ("skills/anyharness",)
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py",
@@ -161,7 +195,8 @@ def inventory(root):
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
                "tools": {"skills": installer, "node": node}},
         WORKSHOP: {"files": file_hashes(root, tracked, common + ("tools/ci-tlc.sh",
-                   "skills/statechart/scripts/run.ts", TEST_LOCK), common_dirs + (WORKSHOP_SKILL, "tests/workshop")),
+                   "skills/statechart/scripts/run.ts", TEST_LOCK, GATE_SKILL + "/scripts/figma.mjs"),
+                   common_dirs + (WORKSHOP_SKILL, "tests/workshop", GATE_SKILL + "/scripts/figma")),
                    "tools": {"skills": installer, "playwright": test_manifest["devDependencies"]["playwright"],
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
@@ -180,6 +215,8 @@ def inventory(root):
         for target, platform in lock["targets"].items():
             if target != f"{platform['os']}-{platform['arch']}" or target not in ("linux-amd64", "darwin-arm64"):
                 raise ValueError(f"Unsupported or ambiguous target: {target}")
+            if platform["baseline"] is not None and (target != "linux-amd64" or platform["baseline"] != "ubuntu-24.04"):
+                raise ValueError(f"Unreviewed OS baseline for {target}")
             target_inputs = dict(platform)
             if component == WORKSHOP:
                 abi = lock["node_abi"].get(node, "")
@@ -205,21 +242,19 @@ def inventory(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT, help="PStack checkout with reviewed files")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--write", action="store_true", help="Regenerate installed skill metadata")
     modes.add_argument("--check", action="store_true", help="Check installed skill metadata for drift")
     args = parser.parse_args()
-    root = args.root.resolve()
     try:
-        record = inventory(root)
+        record = inventory(ROOT)
         if args.write or args.check:
             for component, path in METADATA.items():
                 metadata = {key: value for key, value in record["components"][component].items() if key != "evidence"}
                 expected = canonical(metadata) + b"\n"
                 if args.write:
-                    (root / path).write_bytes(expected)
-                elif not (root / path).is_file() or (root / path).read_bytes() != expected:
+                    (ROOT / path).write_bytes(expected)
+                elif not (ROOT / path).is_file() or (ROOT / path).read_bytes() != expected:
                     raise ValueError(f"Stale {path}. Run inventory.py --write and review the diff.")
             print("Build input metadata " + ("generated" if args.write else "matches"))
         else:
