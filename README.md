@@ -73,11 +73,11 @@ The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode 
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
 ```
 
-For an existing project or global installation, check the shared `.agents/skills` directory and the skill directory of every agent you plan to select at that scope. Use `skills add` only for skills absent from all those directories. If only Gatekeeper is absent, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+For an existing installation, check the shared `.agents/skills` directory (or `~/.agents/skills` for global installations) and the skill directory of every agent you plan to select at that scope. Use `skills add` only for skills absent from all those directories. If only Gatekeeper is absent, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
 
 **Repair a missing link.** Reinstalling a skill can overwrite edits in its shared copy. If the agent used a symlink, confirm the shared skill still contains `SKILL.md` and the agent path is entirely absent, including any dangling symlink. Recreate only that link without forcing replacement. For example, from `.claude/skills`, run `ln -s ../../.agents/skills/poteto-mode poteto-mode` for a missing Poteto Mode link. Leave independent copies, existing links and local edits intact. If the original layout is unclear, stop and check it before making changes.
 
-After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If the check fails, Gatekeeper stops before any gate command.
+After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If the check fails or cannot run, Gatekeeper reports readiness and the gap, then stops before any gate command.
 
 Keep a separate copy of local edits. Compare changed files with the source at Gatekeeper's revision. Restore missing or changed files from that revision only when you can preserve those edits. If you need different rules, leave the shortcut on hold. Run the status check again after repair.
 
