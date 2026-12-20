@@ -67,22 +67,26 @@ npx skills add mdsmithaustin/pstack -s anyharness unslop
 
 ### Install Gatekeeper
 
-The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks alone, install these three skills.
+The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks in a fresh installation, install these three skills.
 
 ```sh
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
 ```
 
+For an existing project or global installation, select only the skills missing from the target you use. Leave installed copies and local edits in place. If you already have both dependencies, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+
 Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
 
-For explicit run and recovery requests, [install the full suite](#install). Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
+For explicit run and recovery requests, [install the full suite](#install) or select only the missing skills to complete an existing installation. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
 
-For a full-suite installation, use discovery to install new skills while updating the ones you already have.
+To add [Gatekeeper](#install-gatekeeper) to an existing global installation, use `npx skills add mdsmithaustin/pstack -g --skill gatekeeper` if only Gatekeeper is missing. Include only missing dependencies in the selection. Keep locally edited skills out of bulk updates.
+
+For an unmodified full-suite installation, use discovery to install new skills while updating the ones you already have.
 
 ```sh
 npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
@@ -90,13 +94,11 @@ npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
 
 plain `update -g` misses newly added skills, including `gatekeeper` if you have yet to install it. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
 
-If you installed PStack before Anyharness and Workshop were added, check that your agents can open both beside `setup-pstack`. If links are missing, add the two skills for the agents you use. This example targets Claude Code, Codex and Grok Build.
+If you installed PStack before Anyharness and Workshop were added, check that your agents can open both beside `setup-pstack`. Add only missing skills for the affected agents. This example assumes both skills are missing for Claude Code, Codex and Grok Build.
 
 ```sh
 npx skills@1.11.0 add mdsmithaustin/pstack -g -s anyharness workshop -a claude-code codex grok --symlink
 ```
-
-For the optional Gatekeeper command, use the [selective installation command](#install-gatekeeper) with `-g` if the skill is missing.
 
 start a fresh session and rerun [`/setup-pstack`](#get-started) to review old model choices and refresh registered agents. setup compares your code search tools with the versions the installed skills recommend. it asks before updating older tools through their package manager and keeps newer working versions. if you have mise, setup can offer global pins for missing tools and tools mise manages. project pins still apply.
 
