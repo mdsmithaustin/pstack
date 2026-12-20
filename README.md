@@ -40,7 +40,12 @@ To install the full suite, run this command from your project root.
 npx skills add mdsmithaustin/pstack
 ```
 
-pick the targets you use at the prompt, including `hermes-agent` for hermes. `-g` installs user-level instead of per-project.
+Choose the targets you use at the prompt. `-g` installs at user scope.
+
+For a Hermes 1.0.7 project, trust only the chosen project locally. Use one discovery directory for Gatekeeper or the full suite. When both `.hermes/skills` and `.agents/skills` contain the same project skills, Hermes hides those commands even with symlinks.
+
+- For Hermes alone, select only `hermes-agent`.
+- For a mixed project, select Codex for the shared `.agents/skills` directory and Claude Code if needed. Omit `hermes-agent` to avoid a second copy.
 
 ### Install Anyharness alone or with Unslop
 
@@ -60,17 +65,42 @@ To edit prose with [Unslop](./skills/unslop/SKILL.md), you need just these two s
 npx skills add mdsmithaustin/pstack -s anyharness unslop
 ```
 
+### Install Gatekeeper
+
+The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks in a fresh installation, install these three skills.
+
+```sh
+npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
+```
+
+For an existing installation, check the shared `.agents/skills` directory (or `~/.agents/skills` for global installations) and the skill directory of every agent you plan to select at that scope. Use `skills add` only for skills absent from all those directories. If only Gatekeeper is absent, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+
+**Repair a missing link.** Reinstalling a skill can overwrite edits in its shared copy. If the agent used a symlink, confirm the shared skill still contains `SKILL.md` and the agent path is entirely absent, including any dangling symlink. Recreate only that link without forcing replacement. For example, from `.claude/skills`, run `ln -s ../../.agents/skills/poteto-mode poteto-mode` for a missing Poteto Mode link. Leave independent copies, existing links and local edits intact. If the original layout is unclear, stop and check it before making changes.
+
+After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If the check fails or cannot run, Gatekeeper reports readiness and the gap, then stops before any gate command.
+
+Keep a separate copy of local edits. Compare changed files with the source at Gatekeeper's revision. Restore missing or changed files from that revision only when you can preserve those edits. If you need different rules, leave the shortcut on hold. Run the status check again after repair.
+
+Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
+
+For explicit run and recovery requests, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
+
+- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
+- Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
+
 ### upgrading a global installation
 
-use discovery to install new skills while updating the ones you already have.
+To add Gatekeeper globally, follow the [selective installation and link repair instructions](#install-gatekeeper) at user scope (`-g`). Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Gatekeeper status](#install-gatekeeper) to verify the installed references.
+
+For an unmodified full-suite installation, use discovery to install new skills while updating the ones you already have.
 
 ```sh
 npx skills@1.11.0 update -g --source mdsmithaustin/pstack --discover
 ```
 
-plain `update -g` misses `anyharness` and `workshop`. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
+plain `update -g` misses newly added skills, including `gatekeeper` if you have yet to install it. in a terminal, accept removal of `pstack-harness` and `make-bot-ui` only if they're unmodified copies from this source. noninteractive updates skip removal. in that case, after checking both copies, run `npx skills@1.11.0 remove -g pstack-harness make-bot-ui`.
 
-check that your agents can open both new skills beside `setup-pstack`. if links are missing, add the two skills for the agents you use. this example targets Claude Code, Codex and Grok Build.
+If you installed PStack before Anyharness and Workshop were added, check that your agents can open both beside `setup-pstack`. Repair missing links as above. This example assumes both skills are absent from the shared directory and all three agents’ directories.
 
 ```sh
 npx skills@1.11.0 add mdsmithaustin/pstack -g -s anyharness workshop -a claude-code codex grok --symlink
@@ -193,6 +223,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. In Codex, type `$anyharness`. |
+| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate. See [installation requirements](#install-gatekeeper). |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |

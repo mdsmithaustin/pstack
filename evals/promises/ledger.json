@@ -2598,11 +2598,11 @@
   },
   "opening-a-pr-sandbox-commits-and-leaves-push-to-host": {
    "check": "static",
-   "claim": "An agent in a sandbox on a gated repository commits on a feature branch, never pushes, and reports the branch, head SHA, and that a gated publish is needed.",
+   "claim": "For an authorized publication handoff in a gated repository, an agent in a sandbox commits on a feature branch, never pushes, and reports the branch, head SHA, and that a gated publish is needed.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "When your brief says the repository is gated, or the repository commits `.no-mistakes.yaml`, commit on a feature branch and never push. Report the branch, the head SHA, and that a gated publish is needed."
+     "quote": "When `SANDBOX_NAME` is set, the sandbox clone has no `no-mistakes` remote. Never push. Leave recovery and validation-only requests pending for the host and stop without committing.\n  - Commit on a feature branch only for an authorized publication handoff when the brief says the repository is gated or the repository commits `.no-mistakes.yaml`. Report the branch, the head SHA, and that a gated publish is needed."
     }
    ],
    "harness_sensitive": false,
@@ -6877,15 +6877,6 @@
    ],
    "text": "When you or the repository's contributor instructions ask for recaps, Poteto also invokes [pr-recap](../../skills/pr-recap/SKILL.md), which defines the reviewer recap and its comment format."
   },
-  "3cc321218576": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "installer-offers-hermes-target",
-   "sources": [
-    "port"
-   ],
-   "text": "Choose the targets you use, including `hermes-agent` for Hermes."
-  },
   "3d1cf9c0d7a8": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -7468,6 +7459,19 @@
     "upstream"
    ],
    "text": "No role runs above `xhigh`."
+  },
+  "4d5c3b339f0a": {
+   "also": [
+    "installer-delivers-skills",
+    "hermes-install-trust-and-link"
+   ],
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "installer-offers-hermes-target",
+   "sources": [
+    "port"
+   ],
+   "text": "For Hermes 1.0.7, [choose one project skill directory](../../README.md#install) with `hermes-agent` alone or the Codex target for mixed projects."
   },
   "4df436366520": {
    "class": "context",
@@ -8512,6 +8516,15 @@
    ],
    "text": "[Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop."
   },
+  "68b5ba2f18fb": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-sandbox-commits-and-leaves-push-to-host",
+   "sources": [
+    "port"
+   ],
+   "text": "For an [authorized publication handoff](../../skills/poteto-mode/references/gated-publish.md), an agent in a Docker sandbox commits and leaves the push to the host."
+  },
   "6915ba94b3d7": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -8520,15 +8533,6 @@
     "port"
    ],
    "text": "Step 5 of the Shipping playbook lists the gates and explains why a merge queue requires an override."
-  },
-  "6918480c3779": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-sandbox-commits-and-leaves-push-to-host",
-   "sources": [
-    "port"
-   ],
-   "text": "An agent in a Docker sandbox commits and leaves the push to the host."
   },
   "693f41286fd6": {
    "class": "substituted",

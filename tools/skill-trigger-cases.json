@@ -15,6 +15,7 @@
     {"skill":"deslop","example_request":"deslop it","description_contains":["deslop it","strip the slop"],"implicit_allowed":true},
     {"skill":"pr-recap","example_request":"Recap this PR for the reviewers.","description_contains":["recap this PR","visual recap"],"implicit_allowed":true},
     {"skill":"documentation-impact","example_request":"Does this change need documentation updates?","description_contains":["Check documentation impact"],"implicit_allowed":true},
+    {"skill":"gatekeeper","example_request":"Check gate status for my branch.","description_contains":["/gatekeeper","check gate status"],"implicit_allowed":false},
     {"skill":"figure-it-out","example_request":"Complete this migration.","description_contains":["Design an auditable"],"implicit_allowed":false},
     {"skill":"how","example_request":"How does this work?","description_contains":["how does X work"],"implicit_allowed":true},
     {"skill":"in-your-own-words","example_request":"Restate my goal before you start.","description_contains":["Restate in your own words"],"implicit_allowed":false},

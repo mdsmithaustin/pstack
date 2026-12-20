@@ -49,7 +49,7 @@ Installing the suite and preparing Workshop leave no-mistakes alone. Neither reg
 
 ## Check no-mistakes for one checkout
 
-Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness.
+Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness. For a branch status check, see the optional [Gatekeeper shortcut](../README.md#install-gatekeeper).
 
 For a direct check, run the following from a checkout with a project-local Codex installation. For other installations, replace `.agents/skills` with the installed skills directory.
 
@@ -73,7 +73,7 @@ For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` wh
 | `conflict` | Check the remote, home and hooks. Do not switch binaries, remove a remote or bypass the gate. |
 | `host` or `outer-run` | Return control to the host or the active validation run. |
 
-Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
+Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. When the brief requires a gate, follow [gated publish's `--brief-gated` rule](../skills/poteto-mode/references/gated-publish.md) for readiness and plan calls, even without a tracked file.
 
 For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
 
@@ -144,12 +144,12 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 - For ordinary work, `plan --endpoint local` keeps pstack review. For a contemplated push or PR, use `plan --endpoint push` or `plan --endpoint pr`. In a registered upstream checkout, a supplied reviewer or resolved model preview can trigger CLI help and branch inventory probes. These probes are separate from the setup audit.
 - Upstream planning takes either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
-- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. Confirm branch custody and endpoint authorization. Use the returned binary, command-local environment and arguments for the authorized new run. Reattach without new profile arguments. Never use `--yes`. A plan does not authorize publication.
+- For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. A plan does not authorize publication. Follow [gated publish](../skills/poteto-mode/references/gated-publish.md) for launch, including the final custody check, and recovery.
 - In a disposable private trial with the matching `NM_HOME`, use `plan --endpoint trial` with the Anyharness inputs. Existing trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
 
 ## Required build before distribution
 
-The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, rebuild the private Lavish editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
+The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [selective Gatekeeper installation tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, rebuild the private Lavish editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
 
 When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The first PR introducing the wrapper uses the earlier pilot pin and checks the patch digest. Later comparisons use the files from the base commit. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
 
@@ -184,6 +184,8 @@ python3 tools/probe-subagent-install.py > "$trial/installs.json"
 installed=$(jq -er '.cases[] | select(.mode == "copy") | .installed' "$trial/installs.json")
 python3 tools/rebase_integrations.py --installed-skills "$installed" --output "$trial/verified"
 ```
+
+For the selective Gatekeeper installation check, follow [Contributor checks](../CONTRIBUTING.md#contributor-checks).
 
 For a local round trip, add `--base "$(git rev-parse origin/main)"` to the build command. Use the actual PR base if it differs. A manual `--revision` trial generates a draft patch. Check the upstream changes to run status, pending pushes and branch custody before adding a reviewed schema entry. Retain the earlier entry for rollback. Test the resulting pin in a PR.
 
