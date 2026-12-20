@@ -8,6 +8,8 @@ import tarfile
 import tempfile
 import unittest
 
+from check_gate_upgrade import verify_profiles
+
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
 
@@ -72,6 +74,7 @@ class GatekeeperCandidate(unittest.TestCase):
         trial = root / "pstack-nm-trial"
         trial.mkdir(mode=0o700)
         env["NM_HOME"] = str(trial)
+        verify_profiles(binary, root, env, "trial")
         for args, message in [(("skill", "install"), 'unknown command "skill"'),
                               (("update", "--help"), 'unknown command "update"'),
                               (("init",), "pstack trial requires --skip-user-skill")]:

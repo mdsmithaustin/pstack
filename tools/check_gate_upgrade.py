@@ -60,6 +60,18 @@ def pending_upgrade(home, call, candidate):
         db.commit()
 
 
+def verify_profiles(binary, cwd, env, repo):
+    profile = dict(agent="codex", model="review", effort="high", pstack=dict(
+        repo=repo, builder=dict(agent="claude", model="build", effort="medium"),
+        prose=dict(agent="grok", model="write", effort="high")))
+    subprocess.run([binary, "pstack-check", json.dumps(profile)], cwd=cwd, env=env, check=True)
+    profile["pstack"]["builder"]["effort"] = ""
+    result = subprocess.run([binary, "pstack-check", json.dumps(profile)], cwd=cwd, env=env,
+                            capture_output=True, text=True)
+    if result.returncode != 2 or "invalid or conflicting pstack profiles" not in result.stderr:
+        raise ValueError("Expected profile rejection for missing builder effort")
+
+
 def round_trip(previous, candidate, old, new, *, package=None):
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
@@ -105,6 +117,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             if package:
                 if ("PStack Gatekeeper" in info["reason"]) != (expected == new):
                     raise ValueError("Readiness identified the wrong gate")
+                if expected == new:
+                    verify_profiles(info["binary"], checkout, env | info["environment"], Path(info["gate"]).stem)
                 scope = inventory.split("\ninventory_complete:", 1)[0]
                 if (gate["snapshot"](inventory) or gate["field"](scope, "  branch") != "main"
                         or gate["field"](scope, "  repository_id") != Path(info["gate"]).stem):
