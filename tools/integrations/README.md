@@ -11,7 +11,7 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 ## Validation
 
-The inventory validates required tracked inputs, reviewed version pins, and platform targets. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool.
+The inventory validates required tracked inputs, reviewed version pins, and platform targets. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool.
 
 Both npm manifests must agree with their version 3 locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. Optional declarations cannot override required pins. Root peer metadata must match the lock in JSON type and value. Optional root peers still require an exact locked version. The inventory checks compatible locked versions for required dependencies and installed peers. The esbuild packages for Linux x64 and macOS arm64 must match the esbuild version and their respective platforms.
 
@@ -29,7 +29,10 @@ The stdout record has a `schema_version` of 1 and a `components` map keyed by `p
 - `inputs` contains the component ID, pinned source, file hashes, toolchain pins, runtime requirements, and packaging revision. Gatekeeper includes the pinned source archive SHA-256 and the [retained-input recipe](gate.md). Its toolchain records the recipe’s exact Go requirement in `retained_go` and the CI version in `go`. Workshop uses the pinned npm release tarball and its SHA-512 integrity from the lockfile.
 - `recipe_sha256` hashes the canonical `inputs` object. File hashes cover the reviewed wrapper, patch, recipe scripts, and Workshop's copied source and grilling reference.
 - `targets` maps the normalized OS and architecture to the platform record, unresolved input requirements, and candidate identities for local and prebuilt modes. Workshop includes the Node ABI. The full identity digest hashes the object `{schema_version, recipe_sha256, target, build_mode}`. The first 24 hex characters form the candidate build ID.
-- `evidence` lists additional skill, installer, template, test, and CI inputs. Workshop evidence includes the recorded npm tarball versions, URLs, and integrity values from both Workshop locks, plus the source rebuild probe, reference manifest, and reviewed source, pnpm, Node, and archive pins. These inputs accompany the build but do not affect the recipe digest independently of the files and pins in `inputs`.
+- `evidence` records verification inputs. Evidence entries affect the recipe digest only when their underlying files or pins are also in `inputs`.
+  - `files` contains hashes of skill, installer, template, test, and CI inputs. Both components include the shared patch replay, integration CI, and inventory test suites. Gatekeeper includes its retained-input, wrapper, readiness, review, and managed gate tests. Workshop includes its source rebuild probe, reference manifest, and rebuild tests.
+  - `tools` records the skills installer and Gatekeeper's verification Node version. For Workshop it records the skills installer, Playwright, Java, TLC, and the source rebuild's Lavish source and archive pins, pnpm version and integrity, and Node version.
+  - Workshop also has `npm_tarballs`, with the recorded versions, URLs, and integrity values from both Workshop locks.
 
 Canonical JSON uses Python's `json.dumps` with `sort_keys=True`, `separators=(',', ':')`, and `ensure_ascii=True`, encoded as UTF-8. JSON output and generated records end with one newline. Hash canonical objects without this newline. Hash file bytes as read and use repository-relative POSIX paths as keys. Generated `build-inputs.json` and `releases.json` files are excluded from all hashes.
 
