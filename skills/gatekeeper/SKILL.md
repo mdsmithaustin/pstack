@@ -12,4 +12,4 @@ Use only on explicit request. First run the wrapper readiness check in [gated pu
 
 - For a check or an unspecified action, report readiness and current branch custody where available. Stop there.
 - For a run, confirm the intended endpoint before launch. A request to validate alone grants no publication authority.
-- For recovery, identify the run and failed step first. For a provider limit, follow [usage-limit recovery](../poteto-mode/references/usage-limit-recovery.md).
+- For recovery, check the run’s current status first. Distinguish a pending approval or open Review question from a failed step. For a step that failed because of a provider limit, follow [usage-limit recovery](../poteto-mode/references/usage-limit-recovery.md).
