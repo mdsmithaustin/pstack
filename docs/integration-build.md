@@ -49,7 +49,7 @@ Installing the suite and preparing Workshop leave no-mistakes alone. Neither reg
 
 ## Check no-mistakes for one checkout
 
-Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness.
+Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness. The optional [Gatekeeper shortcut](../README.md#install-gatekeeper) also checks branch custody for a verified registration.
 
 For a direct check, run the following from a checkout with a project-local Codex installation. For other installations, replace `.agents/skills` with the installed skills directory.
 

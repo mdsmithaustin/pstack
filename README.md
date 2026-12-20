@@ -60,6 +60,21 @@ To edit prose with [Unslop](./skills/unslop/SKILL.md), you need just these two s
 npx skills add mdsmithaustin/pstack -s anyharness unslop
 ```
 
+### Install Gatekeeper
+
+The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks alone, install these three skills.
+
+```sh
+npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
+```
+
+Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to identify the current gate. It uses the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout). Managed gates need no upstream skill. A separate `/no-mistakes` belongs to upstream no-mistakes. Installation leaves registration unchanged. The offline pilot stays separate and [migration remains blocked](./docs/stock-handoff-probe.md).
+
+For explicit run and recovery requests, [install the full suite](#install).
+
+- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
+- Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
+
 ### upgrading a global installation
 
 use discovery to install new skills while updating the ones you already have.
@@ -193,6 +208,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. In Codex, type `$anyharness`. |
+| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate. See [installation requirements](#install-gatekeeper). |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |

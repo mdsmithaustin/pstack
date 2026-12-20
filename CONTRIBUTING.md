@@ -46,6 +46,14 @@ docker pull python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9f
 
 Each command exits nonzero on failure. Each unittest command must report tests, not a zero-test success.
 
+To check a selective Gatekeeper install, put the `skills` executable from `skills@1.11.0` on `PATH`. Run the copy and symlink tests from the repository root.
+
+```sh
+python3 -m unittest tests/skills/gatekeeper/test_install.py
+```
+
+A nonzero exit or a missing test means the check failed.
+
 The pre-commit hook runs the cross-suite-reference and personal-path checks with the main checkout's `.venv/bin/python`, from any worktree, and `skill-ci check --fast`, which runs the frontmatter, trigger declaration coverage, content, and staged PII checks. The personal-path pre-commit check uses `--source index` to inspect staged blobs, even when unstaged edits differ. The pre-push hook uses `--source pre-push` with Lefthook stdin forwarding to inspect each nondeleted local tip supplied by Git, and runs the full `skill-ci check`. It scans tip snapshots, not published base history. The default working-tree mode remains the gate and CI interface. For the full skill checks, hook configuration check, and whitespace check:
 
 ```sh
