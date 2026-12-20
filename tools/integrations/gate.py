@@ -60,9 +60,10 @@ def verify_cli(binary, identity):
     for flag in ("--version", "-v"):
         if subprocess.check_output([binary, flag], text=True).strip() != identity:
             raise ValueError(f"Unexpected candidate identity for {flag}")
-    refusal = subprocess.run([binary, "axi", "run", "--intent", "--help"], capture_output=True, text=True)
-    if refusal.returncode != 2 or "expected a private trial or managed binary" not in refusal.stderr:
-        raise ValueError("Expected standalone run refusal")
+    for args in (("axi", "run", "--intent", "--help"), ("pstack-check", "{}")):
+        refusal = subprocess.run([binary, *args], capture_output=True, text=True)
+        if refusal.returncode != 2 or "expected a private trial or managed binary" not in refusal.stderr:
+            raise ValueError(f"Expected standalone refusal for {args[0]}")
     commands: list[tuple[str, ...]] = [()]
     for path in commands:
         help_text = subprocess.check_output([binary, *path, "--help"], text=True)

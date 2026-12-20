@@ -2,11 +2,30 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 index 29f35ac..6897cf9 100644
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
-@@ -29,0 +30,3 @@ func main() {
+@@ -30,7 +30,4 @@ func main() {
+-	if len(os.Args) == 3 && os.Args[1] == "pstack-check" {
+-		if err := cli.CheckPstack(os.Args[2]); err != nil {
+-			fmt.Fprintln(os.Stderr, err)
+-			os.Exit(2)
+-		}
+-		return
+-	}
 +	if cli.ShowInfo(os.Args[1:]) {
 +		return
 +	}
-@@ -185,10 +187,0 @@ func run() int {
++	checkProfile := len(os.Args) == 3 && os.Args[1] == "pstack-check"
+@@ -72 +69 @@ func main() {
+-		if !managedCommand(os.Args[1:]) {
++		if !checkProfile && !managedCommand(os.Args[1:]) {
+@@ -89,0 +87,7 @@ func main() {
++	if checkProfile {
++		if err := cli.CheckPstack(os.Args[2]); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
+@@ -185,10 +188,0 @@ func run() int {
 -	if handled, err := maybeHandleBackgroundCheck(os.Args[1:]); handled {
 -		if err != nil {
 -			fmt.Fprintln(os.Stderr, err)
