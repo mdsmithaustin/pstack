@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -193,6 +194,23 @@ class RebuildWorkshop(unittest.TestCase):
                 workshop.main()
             self.assertFalse(output.exists())
             self.candidate.write_bytes(original)
+            workshop.main()
+        self.assertTrue((output / "comparison.json").is_file())
+
+    def test_cli_retries_same_output_after_buffered_stdout_failure(self):
+        self.comparison_pair()
+        output = self.root / "retry"
+        existing = set(self.root.iterdir())
+        invocation = ["rebuild_workshop.py", "compare", str(self.reference),
+                      str(self.candidate), str(output)]
+        reader, writer = os.pipe()
+        os.close(reader)
+        with patch.object(sys, "argv", invocation):
+            with (io.TextIOWrapper(io.FileIO(writer, "w")) as stream,
+                  patch.object(sys, "stdout", stream)):
+                with self.assertRaises(BrokenPipeError):
+                    workshop.main()
+            self.assertEqual(set(self.root.iterdir()), existing)
             workshop.main()
         self.assertTrue((output / "comparison.json").is_file())
 

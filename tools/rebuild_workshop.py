@@ -442,6 +442,7 @@ def main():
                     rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest)
                 else:
                     build_reference(args.inputs.resolve(), staged, scratch, env, identity, args.reference_digest)
+        sys.stdout.flush()
         rename_exclusive(staged, output)
 
 
