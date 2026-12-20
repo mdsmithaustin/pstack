@@ -1,0 +1,406 @@
+import base64
+import hashlib
+import io
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+import tarfile
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import rebuild_workshop as workshop
+
+
+PUBLISHED = b"""function getBuildTimeUmamiHost() {
+  return "https://a.kunchenguid.com";
+}
+function getBuildTimeUmamiWebsiteID() {
+  return "ec110e22-c6db-4987-947c-3de184766708";
+}
+"""
+CLEAN = b"""function getBuildTimeUmamiHost() {
+  return "";
+}
+function getBuildTimeUmamiWebsiteID() {
+  return "";
+}
+"""
+
+
+def archive(path, contents):
+    with tarfile.open(path, "w:gz") as tar:
+        for name, data in contents.items():
+            member = tarfile.TarInfo("package/" + name)
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+
+
+class RebuildWorkshop(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.reference = self.root / "reference"
+        self.reference.mkdir()
+        self.source = self.root / "source"
+        self.source.mkdir()
+        self.out = self.root / "result"
+        self.out.mkdir()
+        self.candidate = self.root / "candidate.tgz"
+
+    def reference_package(self, contents):
+        path = self.reference / "archive.tgz"
+        archive(path, contents)
+        digest = hashlib.sha512(path.read_bytes()).digest()
+        integrity = "sha512-" + base64.b64encode(digest).decode()
+        path.rename(self.reference / (digest.hex() + ".tgz"))
+        lock = self.reference / "project/workshop/package-lock.json"
+        lock.parent.mkdir(parents=True)
+        lock.write_text(json.dumps({"packages": {
+            "": {},
+            "node_modules/lavish-axi": {
+                "version": "0.1.100", "integrity": integrity,
+                "resolved": "https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+            },
+        }}))
+        return path.with_name(digest.hex() + ".tgz")
+
+    def comparison_pair(self, cli=CLEAN, font=b"font"):
+        asset = {"dist/whiteboard/font.woff2": b"font"}
+        published = self.reference_package({"dist/cli.mjs": PUBLISHED, **asset})
+        archive(self.candidate, {"dist/cli.mjs": cli, "dist/whiteboard/font.woff2": font})
+        self.enterContext(patch.object(workshop, "RELEASE_SHA256", hashlib.sha256(published.read_bytes()).hexdigest()))
+        self.enterContext(patch.object(workshop, "REBUILT_SHA256", hashlib.sha256(self.candidate.read_bytes()).hexdigest()))
+
+    def test_report_accepts_only_the_known_telemetry_difference(self):
+        self.comparison_pair()
+        workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(set(report["differences"]), {"dist/cli.mjs"})
+        self.assertIn("analytics", report["differences"]["dist/cli.mjs"]["explanation"])
+        self.assertEqual(report["published_headers"], report["rebuilt_headers"])
+
+    def test_unrelated_cli_edit_is_unexplained_even_with_matching_archive_pins(self):
+        self.comparison_pair(CLEAN + b"unexpected();")
+        with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(set(report["differences"]), {"dist/cli.mjs"})
+        self.assertNotIn("explanation", report["differences"]["dist/cli.mjs"])
+
+    def test_changed_gzip_timestamp_fails_despite_explained_contents(self):
+        self.comparison_pair()
+        data = bytearray(self.candidate.read_bytes())
+        data[4] ^= 1
+        self.candidate.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(report["published_headers"], report["rebuilt_headers"])
+        self.assertIn("analytics", report["differences"]["dist/cli.mjs"]["explanation"])
+        self.assertIn("Unexpected", report["archive_comparison"])
+
+    def test_report_rejects_changed_asset(self):
+        self.comparison_pair(font=b"modified")
+        with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        report = json.loads((self.out / "comparison.json").read_text())
+        self.assertEqual(set(report["differences"]), {"dist/cli.mjs", "dist/whiteboard/font.woff2"})
+
+    def test_failed_cli_operations_leave_output_available_for_retry(self):
+        commands = (
+            ("collect", "collect", 0, []),
+            ("source", "rebuild", 1, [str(self.source), "--store-digest", "test"]),
+            ("reference", "build_reference", 1, [str(self.reference), "--reference-digest", "test"]),
+            ("compare", "compare", 2, [str(self.reference), str(self.candidate)]),
+        )
+        for command, operation, output_index, args in commands:
+            with self.subTest(command=command):
+                output = self.root / f"{command}-result"
+                invocation = ["rebuild_workshop.py", command, *args, str(output)]
+                existing = set(self.root.iterdir())
+
+                def fail(*values):
+                    destination = values[output_index]
+                    (destination / "partial").write_bytes(b"incomplete")
+                    self.assertFalse(output.exists())
+                    raise ValueError("trial failed")
+
+                def succeed(*values):
+                    destination = values[output_index]
+                    (destination / "complete").write_bytes(b"complete")
+                    self.assertFalse(output.exists())
+
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, operation, side_effect=fail)):
+                    with self.assertRaisesRegex(ValueError, "trial failed"):
+                        workshop.main()
+                self.assertEqual(set(self.root.iterdir()), existing, f"{command} left partial output")
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, operation, side_effect=succeed)):
+                    workshop.main()
+                self.assertEqual((output / "complete").read_bytes(), b"complete")
+                self.assertEqual({path.name for path in output.iterdir()}, {"complete"})
+
+    def test_cli_rejects_changed_reference_and_retries_same_output(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test"}
+        workshop.collect_reference(self.reference, identity)
+        digest = workshop.sha256(self.reference / "reference.json")
+        project = self.reference / "project/workshop/app.jsx"
+        original = project.read_bytes()
+        project.write_bytes(b"tampered")
+        output = self.root / "retry"
+        invocation = ["rebuild_workshop.py", "reference", str(self.reference),
+                      "--reference-digest", digest, str(output)]
+
+        def execute(cwd, env, *args, prefix):
+            if args == ("node", "build.mjs"):
+                (cwd / "editor").mkdir()
+                (cwd / "editor/index.html").write_bytes(b"editor")
+
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "environment", return_value={}),
+              patch.object(workshop, "toolchain", return_value=identity),
+              patch.object(workshop, "offline_prefix", return_value=[]),
+              patch.object(workshop, "verify_integrity"),
+              patch.object(workshop, "run", side_effect=execute) as run):
+            with self.assertRaisesRegex(ValueError, "Reference inputs are incomplete or changed"):
+                workshop.main()
+            run.assert_not_called()
+            self.assertFalse(output.exists())
+            project.write_bytes(original)
+            workshop.main()
+        self.assertEqual((output / "workshop/app.jsx").read_bytes(), original)
+        self.assertTrue((output / "editor.json").is_file())
+
+    def test_cli_comparison_rejects_changed_archive_and_retries_same_output(self):
+        self.comparison_pair()
+        original = self.candidate.read_bytes()
+        changed = bytearray(original)
+        changed[4] ^= 1
+        self.candidate.write_bytes(changed)
+        output = self.root / "retry"
+        invocation = ["rebuild_workshop.py", "compare", str(self.reference),
+                      str(self.candidate), str(output)]
+        with patch.object(sys, "argv", invocation):
+            with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+                workshop.main()
+            self.assertFalse(output.exists())
+            self.candidate.write_bytes(original)
+            workshop.main()
+        self.assertTrue((output / "comparison.json").is_file())
+
+    def test_cli_retries_same_output_after_buffered_stdout_failure(self):
+        self.comparison_pair()
+        output = self.root / "retry"
+        existing = set(self.root.iterdir())
+        invocation = ["rebuild_workshop.py", "compare", str(self.reference),
+                      str(self.candidate), str(output)]
+        reader, writer = os.pipe()
+        os.close(reader)
+        with patch.object(sys, "argv", invocation):
+            with (io.TextIOWrapper(io.FileIO(writer, "w")) as stream,
+                  patch.object(sys, "stdout", stream)):
+                with self.assertRaises(BrokenPipeError):
+                    workshop.main()
+            self.assertEqual(set(self.root.iterdir()), existing)
+            workshop.main()
+        self.assertTrue((output / "comparison.json").is_file())
+
+    def test_cli_preserves_existing_output(self):
+        sentinel = self.out / "keep"
+        sentinel.write_text("existing")
+        invocation = ["rebuild_workshop.py", "collect", str(self.out)]
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "collect") as collect):
+            with self.assertRaises(SystemExit) as error:
+                workshop.main()
+            self.assertEqual(error.exception.code, 2)
+            collect.assert_not_called()
+        self.assertEqual(sentinel.read_text(), "existing")
+
+    def test_cli_preserves_output_created_during_trial(self):
+        for contents in (None, b"concurrent"):
+            with self.subTest(contents=contents):
+                output = self.root / f"concurrent-{contents is not None}"
+                invocation = ["rebuild_workshop.py", "collect", str(output)]
+
+                def collect(staged, scratch, env, identity):
+                    (staged / "complete").write_bytes(b"trial")
+                    output.mkdir()
+                    if contents is not None:
+                        (output / "keep").write_bytes(contents)
+
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, "collect", side_effect=collect)):
+                    with self.assertRaises(FileExistsError):
+                        workshop.main()
+                expected = {"keep"} if contents is not None else set()
+                self.assertEqual({p.name for p in output.iterdir()}, expected)
+                if contents is not None:
+                    self.assertEqual((output / "keep").read_bytes(), contents)
+
+    def test_cli_preserves_empty_directory_created_at_publication(self):
+        output = self.root / "race"
+        existing = set(self.root.iterdir())
+        invocation = ["rebuild_workshop.py", "collect", str(output)]
+        rename = workshop.rename_exclusive
+        competitor = None
+
+        def collect(staged, scratch, env, identity):
+            (staged / "complete").write_bytes(b"trial")
+
+        def compete(staged, target):
+            nonlocal competitor
+            self.assertFalse(output.exists())
+            output.mkdir()
+            competitor = output.stat()
+            rename(staged, target)
+
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "environment", return_value={}),
+              patch.object(workshop, "toolchain", return_value={}),
+              patch.object(workshop, "collect", side_effect=collect),
+              patch.object(workshop, "rename_exclusive", side_effect=compete)):
+            with self.assertRaises(FileExistsError):
+                workshop.main()
+        self.assertEqual(set(self.root.iterdir()), existing | {output})
+        self.assertEqual(output.stat().st_ino, competitor.st_ino)
+        self.assertEqual(list(output.iterdir()), [])
+
+    def test_reference_tarball_requires_the_locked_integrity(self):
+        reference = self.reference_package({"dist/cli.mjs": b"cli"})
+        reference.write_bytes(b"substitute")
+        with self.assertRaisesRegex(ValueError, "Integrity mismatch"):
+            workshop.compare(self.reference, self.candidate, self.out)
+        self.assertFalse((self.out / "comparison.json").exists())
+
+    def test_reference_rejects_changed_project_before_installation(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test"}
+        workshop.collect_reference(self.reference, identity)
+        manifest = self.reference / "reference.json"
+        digest = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        project = self.reference / "project"
+        run = self.enterContext(patch.object(workshop, "run"))
+        for name in ("workshop/build.mjs", "workshop/app.jsx", "workshop/package-lock.json",
+                     "tests/package.json", "tests/package-lock.json"):
+            with self.subTest(name=name):
+                path = project / name
+                original = path.read_bytes()
+                path.write_bytes(b"changed")
+                out = self.out / path.parent.name / path.name
+                with self.assertRaisesRegex(ValueError, "Reference inputs are incomplete or changed"):
+                    workshop.build_reference(self.reference, out, self.root, {}, identity, digest)
+                path.write_bytes(original)
+        manifest.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
+        run.assert_not_called()
+
+    def test_collection_rejects_missing_or_altered_tracked_inputs(self):
+        for path in workshop.WORKSHOP.iterdir():
+            if path.is_file():
+                shutil.copyfile(path, self.source / path.name)
+        with patch.object(workshop, "WORKSHOP", self.source):
+            for name, message in (("app.jsx", "Expected reference file"), ("NOTICE.txt", "SHA-256 mismatch")):
+                with self.subTest(name=name):
+                    path = self.source / name
+                    original = path.read_bytes()
+                    if name == "app.jsx":
+                        path.unlink()
+                    else:
+                        path.write_bytes(b"altered")
+                    folder = self.reference / name
+                    with self.assertRaisesRegex(ValueError, message):
+                        workshop.collect_reference(folder, {})
+                    self.assertFalse((folder / "reference.json").exists())
+                    path.write_bytes(original)
+
+    def test_reference_rejects_injected_directories_and_links_before_installation(self):
+        workshop.collect_reference(self.reference, {})
+        digest = hashlib.sha256((self.reference / "reference.json").read_bytes()).hexdigest()
+        project = self.reference / "project"
+        run = self.enterContext(patch.object(workshop, "run"))
+        for name in ("workshop/editor/dist/whiteboard", "workshop/editor/dist/design", "tests/node_modules"):
+            with self.subTest(name=name):
+                path = project / name
+                path.mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "Expected reference file"):
+                    workshop.build_reference(self.reference, self.out / path.name, self.root, {}, {}, digest)
+                shutil.rmtree(project / Path(name).parts[0] / Path(name).parts[1])
+        manifest = project / "tests/package.json"
+        manifest.unlink()
+        manifest.symlink_to(workshop.TESTS / "package.json")
+        with self.assertRaisesRegex(ValueError, "Expected reference file"):
+            workshop.build_reference(self.reference, self.out / "link", self.root, {}, {}, digest)
+        run.assert_not_called()
+
+    def test_reference_records_measured_target_and_editor(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test", "node": "pinned", "npm": "test"}
+        workshop.collect_reference(self.reference, identity)
+        digest = hashlib.sha256((self.reference / "reference.json").read_bytes()).hexdigest()
+
+        def execute(cwd, env, *args, prefix):
+            if args == ("node", "build.mjs"):
+                (cwd / "editor").mkdir()
+                (cwd / "editor/index.html").write_bytes(b"editor")
+
+        with (patch.object(workshop, "offline_prefix", return_value=[]),
+              patch.object(workshop, "verify_integrity"), patch.object(workshop, "run", execute)):
+            workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
+        report = json.loads((self.out / "editor.json").read_text())
+        self.assertEqual(report["toolchain"], identity)
+        self.assertEqual(report["reference_inventory_sha256"], digest)
+        self.assertEqual(report["files"]["index.html"]["sha256"], hashlib.sha256(b"editor").hexdigest())
+
+    def test_missing_and_substituted_store_fail_before_build(self):
+        store = self.source / "store"
+        store.mkdir()
+        dependency = store / "dependency"
+        dependency.write_bytes(b"locked dependency")
+        manifest = self.source / "store.json"
+        workshop.write_json(manifest, {
+            "toolchain": {"node": "pinned"}, "revision": workshop.REVISION, "files": workshop.files(store),
+        })
+        digest = workshop.sha256(manifest)
+        for substitute in (None, b"changed dependency"):
+            with self.subTest(substitute=substitute):
+                dependency.unlink(missing_ok=True)
+                if substitute is not None:
+                    dependency.write_bytes(substitute)
+                with self.assertRaisesRegex(ValueError, "store is incomplete or changed"):
+                    workshop.rebuild(self.source, self.out, self.root, {}, {"node": "pinned"}, digest)
+                self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_substituted_store_manifest_fails_before_build(self):
+        (self.source / "store.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+            workshop.rebuild(self.source, self.out, self.root, {}, {}, "0" * 64)
+        self.assertEqual(list(self.out.iterdir()), [])
+
+    def test_current_locks_include_all_optional_packages(self):
+        tarballs = workshop.locked_tarballs((workshop.WORKSHOP, workshop.TESTS))
+        self.assertEqual(len(tarballs), 189)
+        urls = {url for url, _ in tarballs.values()}
+        self.assertTrue(any("/darwin-arm64/" in url for url in urls))
+        self.assertTrue(any("/linux-x64/" in url for url in urls))
+
+    def test_lock_refuses_non_registry_tarball(self):
+        self.reference_package({"dist/cli.mjs": b"cli"})
+        lock = self.reference / "project/workshop/package-lock.json"
+        lock.write_text(lock.read_text().replace("registry.npmjs.org", "example.com"))
+        with self.assertRaisesRegex(ValueError, "Expected a registry tarball"):
+            workshop.locked_tarballs((lock.parent,))
+
+
+if __name__ == "__main__":
+    unittest.main()
