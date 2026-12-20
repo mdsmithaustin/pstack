@@ -386,6 +386,22 @@ class RebuildWorkshop(unittest.TestCase):
                 workshop.rebuild(self.source, self.out, scratch, {}, {}, workshop.sha256(manifest), workshop=True)
             run.assert_not_called()
 
+    def test_workshop_requires_named_passes_even_when_node_exits_successfully(self):
+        fixture = self.source / "pilot.cjs"
+        fixture.write_text("""
+const test = require("node:test");
+test("upstream", () => {});
+test("pilot", () => {});
+test.skip("skipped", () => {});
+test.todo("pending");
+""")
+        env = workshop.environment(self.root)
+        workshop.run_workshop_tests(self.source, env, [], fixture.name, expected={"pilot"})
+        for name, options in (("missing", []), ("skipped", []), ("pending", []),
+                              ("pilot", ["--test-name-pattern=^unmatched"])):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, name):
+                workshop.run_workshop_tests(self.source, env, [], *options, fixture.name, expected={name})
+
     def test_workshop_rejects_unexpected_files_and_agent_registrations(self):
         (self.source / "dist").mkdir()
         (self.source / "dist/client.mjs").write_bytes(b"client")

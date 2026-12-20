@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSHOP = ROOT / "skills/workshop/scripts/workshop"
@@ -263,6 +264,15 @@ def build_target(identity):
     return {"toolchain": identity, "host": platform.platform(), "os_baseline": baseline}
 
 
+def run_workshop_tests(source, env, prefix, *args, expected):
+    report = run(source, env, "node", "--test", "--test-reporter=spec", "--test-reporter-destination=stderr",
+                 "--test-reporter=junit", "--test-reporter-destination=stdout", *args, prefix=prefix, capture=True)
+    passed = {case.attrib["name"] for case in ElementTree.fromstring(report).iter("testcase") if len(case) == 0}
+    missing = expected - passed
+    if missing:
+        raise ValueError("Workshop tests did not pass: " + ", ".join(sorted(missing)))
+
+
 def check_workshop(source, archive, env, prefix):
     package_headers(archive)
     extract(archive, source / "packed")
@@ -275,9 +285,20 @@ def check_workshop(source, archive, env, prefix):
         upstream = source / f"test/{fixture}.test.js"
         pilot = Path(__file__).with_name(f"{checks}.js")
         (source / f"test/{checks}.test.js").write_bytes(upstream.read_bytes() + b"\n" + pilot.read_bytes())
-    run(source, env, "node", "--test", "test/workshop-pins.test.js", "test/artifact-sdk.test.js", prefix=prefix)
-    run(source, env, "node", "--test", "--test-name-pattern=^Workshop chrome", "test/workshop-chrome.test.js",
-        prefix=prefix)
+    run_workshop_tests(source, env, prefix, "test/workshop-pins.test.js", "test/artifact-sdk.test.js", expected={
+        "Workshop pin queue", "Workshop pin send", "Workshop pin Enter", "Workshop pin Shift+Enter",
+        "Workshop waits for an upload and sends its receipt with the pin",
+        "the packed Workshop client reads a reply across chunks",
+    })
+    run_workshop_tests(
+        source, env, prefix, "--test-name-pattern=^Workshop chrome", "test/workshop-chrome.test.js",
+        expected={
+            "Workshop chrome sends only B and keeps A queued",
+            "Workshop chrome retries a failed diagram read and ignores late revisions",
+            "Workshop chrome retries diagrams without changing the accepted write receipt",
+            "Workshop chrome retries diagrams without changing the refused write receipt",
+        },
+    )
 
 
 def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
