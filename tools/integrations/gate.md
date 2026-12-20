@@ -70,15 +70,16 @@ a missing `pstack-gatekeeper axi run` usage line indicates a failed check.
 The rehearsal checks help for each listed command. The candidate requires
 attended approvals and omits `--yes`.
 
-Operational examples show two choices for the home and executable. Use
-both values from the same mode and quote paths in the shell.
+Operational examples show two choices for the home and executable. Keep the
+home and executable for the same build together and quote paths in the shell.
 
 - During the managed rehearsal, the temporary candidate wrapper returns
   `environment.NM_HOME` and `binary` from `readiness`. The recipe uses these
   values for `axi status --branch main` in each worktree. The registered
   executable retains the name `no-mistakes`.
-- For a private trial, keep the existing trial `NM_HOME` and use the packaged
-  executable, for example `"$work/candidate/pstack-gatekeeper" axi status`.
+- For a private trial initialized with this candidate, keep its trial `NM_HOME`
+  and use the packaged executable, for example
+  `"$work/candidate/pstack-gatekeeper" axi status`.
   Trial readiness does not return the managed fields.
 
 The standalone package supports only help and version without a valid trial
@@ -88,10 +89,11 @@ both modes.
 
 Help marks commands that require a private trial as `trial-only`. For example,
 managed gates support `axi sync` and `daemon status`, while `sync` and
-`daemon start` require a trial. For a new private trial, set `NM_HOME` to an
-existing absolute directory named `pstack-nm-trial` under a private temporary
-directory. In a fresh disposable checkout with an origin, run the packaged
-executable with `init --skip-user-skill`. The flag is required. Keep that
+`daemon start` require a trial. For a new private trial, create a private
+temporary directory containing a new `pstack-nm-trial` directory. Set `NM_HOME`
+to the absolute path of that home. In a fresh disposable checkout with an
+origin and no existing gate, run the packaged executable with
+`init --skip-user-skill`. The flag is required. Keep that
 executable and home for subsequent commands. Use the packaged executable's
 `axi run --help` to plan trial validation. The installed wrapper selects the
 legacy build for trial plans.
