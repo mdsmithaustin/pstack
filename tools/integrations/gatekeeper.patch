@@ -30,6 +30,15 @@ index 29f35ac..6897cf9 100644
 +		}
 +		return
 +	}
+@@ -106 +110 @@ func checkTrial(root string) error {
+-		return fmt.Errorf("invalid trial socket")
++		return fmt.Errorf("invalid PStack Gatekeeper daemon socket")
+@@ -110 +114 @@ func checkTrial(root string) error {
+-		return fmt.Errorf("trial socket unavailable: %w", err)
++		return fmt.Errorf("PStack Gatekeeper daemon socket unavailable: %w", err)
+@@ -118 +122 @@ func checkTrial(root string) error {
+-		return fmt.Errorf("daemon does not match this pstack trial build and home")
++		return fmt.Errorf("daemon does not match the PStack Gatekeeper build and home")
 @@ -185,10 +188,0 @@ func run() int {
 -	if handled, err := maybeHandleBackgroundCheck(os.Args[1:]); handled {
 -		if err != nil {
@@ -498,6 +507,18 @@ diff --git a/internal/git/hook.go b/internal/git/hook.go
 index 0581bad..6043215 100644
 --- a/internal/git/hook.go
 +++ b/internal/git/hook.go
+@@ -38 +38 @@
+-  *) echo "pstack trial requires an absolute hook executable" >&2; exit 1 ;;
++  *) echo "PStack Gatekeeper requires an absolute hook executable path" >&2; exit 1 ;;
+@@ -41 +41 @@
+-  echo "pstack trial executable missing; restore the private build" >&2
++  echo "PStack Gatekeeper hook executable missing or not executable. Restore the private build." >&2
+@@ -148 +148 @@
+-  *) echo "pstack trial requires an absolute hook executable" >&2; exit 1 ;;
++  *) echo "PStack Gatekeeper requires an absolute hook executable path" >&2; exit 1 ;;
+@@ -151 +151 @@
+-  echo "pstack trial executable missing; restore the private build" >&2
++  echo "PStack Gatekeeper hook executable missing or not executable. Restore the private build." >&2
 @@ -207,3 +207 @@ if [ "$notify_failed" -eq 0 ]; then
 -_  _ ____    _  _ _ ____ ___ ____ _  _ ____ ____
 -|\ | |  |    |\/| | [__   |  |__| |_/  |___ [__
@@ -506,6 +527,15 @@ index 0581bad..6043215 100644
 @@ -213 +211 @@ _  _ ____    _  _ _ ____ ___ ____ _  _ ____ ____
 -  Run no-mistakes to review.
 +  Check the run with axi status. For managed gates, use the binary and environment from PStack Gatekeeper readiness. For trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.
+diff --git a/internal/paths/paths.go b/internal/paths/paths.go
+--- a/internal/paths/paths.go
++++ b/internal/paths/paths.go
+@@ -69 +69 @@ func CheckTrialRoot(candidate string) error {
+-		return fmt.Errorf("private pstack build requires its own absolute NM_HOME")
++		return fmt.Errorf("PStack Gatekeeper requires its own absolute NM_HOME")
+@@ -74 +74 @@ func CheckTrialRoot(candidate string) error {
+-		return fmt.Errorf("pstack trial root missing or mismatched")
++		return fmt.Errorf("PStack Gatekeeper home missing or mismatched")
 diff --git a/internal/cli/axi_pr_text.go b/internal/cli/axi_pr_text.go
 --- a/internal/cli/axi_pr_text.go
 +++ b/internal/cli/axi_pr_text.go
