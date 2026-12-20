@@ -17,6 +17,9 @@ index 29f35ac..6897cf9 100644
 @@ -72 +69 @@ func main() {
 -		if !managedCommand(os.Args[1:]) {
 +		if !checkProfile && !managedCommand(os.Args[1:]) {
+@@ -77 +74 @@ func main() {
+-		fmt.Fprintln(os.Stderr, "expected a private trial or managed binary")
++		fmt.Fprintln(os.Stderr, "PStack Gatekeeper expected a private trial or managed binary. Use the binary and environment from wrapper readiness for managed commands.")
 @@ -89,0 +87,7 @@ func main() {
 +	if checkProfile {
 +		if err := cli.CheckPstack(os.Args[2]); err != nil {
@@ -40,6 +43,9 @@ diff --git a/internal/cli/attach.go b/internal/cli/attach.go
 index edb3dd0..6cc0776 100644
 --- a/internal/cli/attach.go
 +++ b/internal/cli/attach.go
+@@ -200 +200 @@
+-				fmt.Fprintf(w, "  %s\n", sDim.Render(fmt.Sprintf("(%d more - run 'no-mistakes runs' to see all)", len(runs)-recentRunsLimit)))
++				fmt.Fprintf(w, "  %s\n", sDim.Render(fmt.Sprintf("(%d more)", len(runs)-recentRunsLimit)))
 @@ -204 +204 @@ func printNoActiveRun(w io.Writer, d *db.DB, repoID string) {
 -			fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
 +			fmt.Fprintf(w, "  %s\n", sBold.Render("Use the PStack Gatekeeper wrapper to plan validation."))
@@ -97,11 +103,17 @@ index 09a2885..8306a65 100644
 +			"control or bidi characters, and reserved markers are refused before any\n" +
 @@ -287 +280,0 @@ func newAxiRunCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
+@@ -621 +614 @@
+-		return fmt.Errorf("the running daemon is too old to honor --closes (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
++		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the registered daemon with `no-mistakes daemon status`", err)
 @@ -1802 +1795 @@ func newAxiRespondCmd() *cobra.Command {
 -	var autoYes bool
 +	const autoYes = false
 @@ -1875 +1867,0 @@ func newAxiRespondCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve subsequent eligible gates until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
+@@ -2082 +2074 @@
+-				"A plain `no-mistakes daemon restart` refuses while runs are active and lists every run, in all repositories, that a restart would interrupt: read that list, then run `no-mistakes daemon restart --force` so the current binary serves it, and send the abort again")
++				"Check `no-mistakes daemon status` and contact the operator before retrying the abort.")
 diff --git a/internal/cli/axi_query.go b/internal/cli/axi_query.go
 index 010e711..003536a 100644
 --- a/internal/cli/axi_query.go
@@ -125,6 +137,12 @@ index afa8341..65ecab2 100644
 @@ -40 +40 @@ func newDaemonCmd() *cobra.Command {
 -		Short: "Manage the no-mistakes daemon",
 +		Short: "Manage the PStack Gatekeeper daemon",
+@@ -510 +510 @@
+-		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
++		return fmt.Errorf("the running daemon is too old to honor --no-publish-intent (%v). Check the registered daemon with `no-mistakes daemon status`", err)
+@@ -699 +699 @@
+-					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s. Remove it with `no-mistakes daemon uninstall`.\n", path)
++					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s.\n", path)
 @@ -867 +867 @@ func newDaemonRunCmd() *cobra.Command {
 -	cmd.Flags().StringVar(&root, "root", "", "override no-mistakes data directory")
 +	cmd.Flags().StringVar(&root, "root", "", "override PStack Gatekeeper data directory")
@@ -170,14 +188,6 @@ index cc27f33..1f74283 100644
 @@ -138 +139 @@ func emitGateContextRefusal(cmd *cobra.Command, result gatecontext.Result) error
 -		{Key: "message", Value: "refusing pipeline control from an active no-mistakes validation step"},
 +		{Key: "message", Value: "refusing pipeline control from an active PStack Gatekeeper validation step"},
-@@ -146 +147 @@ func emitGateContextRefusal(cmd *cobra.Command, result gatecontext.Result) error
--	allowed := []string{"no-mistakes axi status", "no-mistakes axi logs --step <phase>", "no-mistakes doctor"}
-+	allowed := []string{"pstack-gatekeeper axi status", "pstack-gatekeeper axi logs --step <phase>", "pstack-gatekeeper doctor"}
-@@ -148,2 +149,2 @@ func emitGateContextRefusal(cmd *cobra.Command, result gatecontext.Result) error
--		allowed[0] = "no-mistakes axi status --run " + result.RunID
--		allowed[1] = "no-mistakes axi logs --run " + result.RunID + " --step <phase>"
-+		allowed[0] = "pstack-gatekeeper axi status --run " + result.RunID
-+		allowed[1] = "pstack-gatekeeper axi logs --run " + result.RunID + " --step <phase>"
 diff --git a/internal/cli/init.go b/internal/cli/init.go
 index 27d717e..32e6e47 100644
 --- a/internal/cli/init.go
@@ -229,7 +239,7 @@ index 799b409..fc8cd61 100644
 -	"github.com/kunchenguid/no-mistakes/internal/buildinfo"
 @@ -11,0 +11 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
-@@ -52,0 +53,29 @@ func Execute() int {
+@@ -52,0 +53,30 @@ func Execute() int {
 +func ShowInfo(args []string) bool {
 +	if len(args) == 0 {
 +		return false
@@ -255,37 +265,38 @@ index 799b409..fc8cd61 100644
 +	}
 +	cmd.InitDefaultHelpFlag()
 +	cmd.InitDefaultVersionFlag()
++	fmt.Println("PStack Gatekeeper standalone usage is for help and version only. For managed commands, use the binary and environment from wrapper readiness.")
 +	cmd.Help()
 +	return true
 +}
 +
-@@ -54 +82,0 @@ func newRootCmd() *cobra.Command {
+@@ -54 +83,0 @@ func newRootCmd() *cobra.Command {
 -	var autoYes bool
-@@ -58,3 +86,3 @@ func newRootCmd() *cobra.Command {
+@@ -58,3 +87,3 @@ func newRootCmd() *cobra.Command {
 -		Use:     "no-mistakes",
 -		Short:   "Local Git proxy that validates code before pushing to the configured target",
 -		Version: buildinfo.String(),
 +		Use:     "pstack-gatekeeper",
 +		Short:   "PStack Gatekeeper validates changes before a push",
 +		Version: "PStack Gatekeeper @VERSION@ build " + ipc.PstackBuild + " upstream @REVISION@",
-@@ -68,4 +95,0 @@ func newRootCmd() *cobra.Command {
+@@ -68,4 +96,0 @@ func newRootCmd() *cobra.Command {
 -		// When run without a subcommand, attach to the current branch run or
 -		// route users into the setup wizard when no run is active. The default
 -		// wizard flow is interactive, while --yes auto-accepts defaults and can
 -		// still fall back to headless mode when no TTY is available.
-@@ -78 +102 @@ func newRootCmd() *cobra.Command {
+@@ -78 +103 @@ func newRootCmd() *cobra.Command {
 -				return attachRun(cmd.Context(), cmd.OutOrStdout(), "", true, autoYes, skipSteps)
 +				return attachRun(cmd.Context(), cmd.OutOrStdout(), "", true, false, skipSteps)
-@@ -83 +106,0 @@ func newRootCmd() *cobra.Command {
+@@ -83 +107,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "run setup wizard and accept defaults automatically")
-@@ -87 +109,0 @@ func newRootCmd() *cobra.Command {
+@@ -87 +110,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.AddCommand(newSkillCmd())
-@@ -90 +111,0 @@ func newRootCmd() *cobra.Command {
+@@ -90 +112,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.AddCommand(newUpdateCmd())
-@@ -129 +150 @@ func findRepo(d *db.DB) (*db.Repo, error) {
+@@ -129 +151 @@ func findRepo(d *db.DB) (*db.Repo, error) {
 -		return nil, fmt.Errorf("repo not initialized (run 'no-mistakes init' first)")
 +		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness)")
-@@ -136 +157 @@ func findRepo(d *db.DB) (*db.Repo, error) {
+@@ -136 +158 @@ func findRepo(d *db.DB) (*db.Repo, error) {
 -		return nil, fmt.Errorf("repo not initialized (run 'no-mistakes init' first)")
 +		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness)")
 diff --git a/internal/cli/runs.go b/internal/cli/runs.go
@@ -398,13 +409,16 @@ index 70bf47a..e8ed39a 100644
 @@ -1887 +1887 @@ log_level: info
 -# paths you ran "no-mistakes init" in, values must be absolute directories.
 +# registered repository paths, values must be absolute directories.
+@@ -2060 +2060 @@
+-# Local review evaluation corpus, used by "no-mistakes eval" to compare
++# Local review evaluation corpus, used to compare
 diff --git a/internal/daemon/commit_identity.go b/internal/daemon/commit_identity.go
 index 9b37700..b918f59 100644
 --- a/internal/daemon/commit_identity.go
 +++ b/internal/daemon/commit_identity.go
 @@ -78 +78 @@ func submissionIdentity(ctx context.Context, checkout string) (git.CommitIdentit
 -		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; submit using the current no-mistakes binary: %w", err)
-+		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; submit using the registered PStack Gatekeeper binary: %w", err)
++		return identity, fmt.Errorf("cannot prove submitting checkout identity without a caller snapshot; use the registered binary and environment from PStack Gatekeeper readiness: %w", err)
 diff --git a/internal/daemon/lock.go b/internal/daemon/lock.go
 index 83aaa99..8b1b5be 100644
 --- a/internal/daemon/lock.go
@@ -463,3 +477,27 @@ index 0581bad..6043215 100644
 @@ -213 +211 @@ _  _ ____    _  _ _ ____ ___ ____ _  _ ____ ____
 -  Run no-mistakes to review.
 +  Use the PStack Gatekeeper wrapper to check the run.
+diff --git a/internal/cli/axi_pr_text.go b/internal/cli/axi_pr_text.go
+--- a/internal/cli/axi_pr_text.go
++++ b/internal/cli/axi_pr_text.go
+@@ -135 +135 @@
+-		return fmt.Errorf("the running daemon is too old to honor --pr-title or --pr-body-file for existing PR updates (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
++		return fmt.Errorf("the running daemon is too old to honor --pr-title or --pr-body-file for existing PR updates (%v). Check the registered daemon with `no-mistakes daemon status`", err)
+diff --git a/internal/cli/axi_retry.go b/internal/cli/axi_retry.go
+--- a/internal/cli/axi_retry.go
++++ b/internal/cli/axi_retry.go
+@@ -110 +110 @@
+-				"Restart it with `no-mistakes daemon restart` so the current binary serves it")
++				"Check the registered daemon with `no-mistakes daemon status`")
+diff --git a/internal/daemon/selfexec.go b/internal/daemon/selfexec.go
+--- a/internal/daemon/selfexec.go
++++ b/internal/daemon/selfexec.go
+@@ -976 +976 @@
+-		return fmt.Errorf("%w (run 'no-mistakes daemon start' to recover)", err)
++		return fmt.Errorf("%w (check 'no-mistakes daemon status')", err)
+diff --git a/internal/ipc/client.go b/internal/ipc/client.go
+--- a/internal/ipc/client.go
++++ b/internal/ipc/client.go
+@@ -177 +177 @@
+-		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
++		return fmt.Errorf("cannot confirm that the running daemon honors transcript-home selection (%v). Check the registered daemon with `no-mistakes daemon status`", err)

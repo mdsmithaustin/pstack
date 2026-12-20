@@ -69,6 +69,13 @@ a missing `pstack-gatekeeper axi run` usage line indicates a failed check.
 The rehearsal checks help for each listed command. The candidate requires
 attended approvals.
 
+For a managed gate, use the wrapper's `readiness` result from the checkout.
+In operational examples, replace `{readiness.binary}` with the registered
+executable and `{readiness.environment.NM_HOME}` with its home. Quote both
+paths in the shell. The rehearsal runs `axi status --branch main` with that
+binary and environment in each worktree. The standalone package supports
+only help and version outside a private home.
+
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
 The preview and readiness check identify the candidate as PStack Gatekeeper.

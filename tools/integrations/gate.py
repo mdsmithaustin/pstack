@@ -70,12 +70,15 @@ def verify_cli(binary, identity):
         usage = " ".join(("pstack-gatekeeper", *path))
         if usage not in help_text or re.search(r'(?<![."])\bno-mistakes\b|--yes', help_text):
             raise ValueError(f"Unexpected candidate help for {usage}")
+        if (path == ("axi", "answer")
+                and "NM_HOME={readiness.environment.NM_HOME} {readiness.binary} axi status" not in help_text):
+            raise ValueError("Expected status guidance using the registered binary and environment")
         for args in ((*path, "-h"), ("help", *path)):
             if subprocess.check_output([binary, *args], text=True) != help_text:
                 raise ValueError(f"Inconsistent help for {usage}")
         children = help_text.partition("Available Commands:\n")[2].split("\n\n")[0]
         commands.extend((*path, name) for name in re.findall(r"^  ([\w-]+)\s", children, re.M))
-    if ("axi", "run") not in commands or ("daemon", "start") not in commands:
+    if not {("axi", "run"), ("axi", "answer"), ("daemon", "start")}.issubset(commands):
         raise ValueError("Missing candidate subcommands")
 
 
