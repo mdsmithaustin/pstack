@@ -287,12 +287,10 @@ def check_guidance(text):
         args = iter(shlex.split(command.match(text, start.end()).group()))
         selected = False
         for arg in args:
-            if arg in ("--registry", "--cache", "--prefix", "--userconfig", "--workspace", "-w",
+            if arg in ("--call", "-c", "--registry", "--cache", "--prefix", "--userconfig", "--workspace", "-w",
                        "--loglevel", "--logs-dir", "--script-shell", "--node-options", "--tag", "--before"):
                 next(args, None)
                 continue
-            if arg in ("-c", "--call"):
-                break
             option = re.match(r"^(?:--package(?:=|$)|-p=?)(.*)", arg)
             if option:
                 selected = True
