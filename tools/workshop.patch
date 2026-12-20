@@ -647,7 +647,7 @@
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4633,43 @@
+@@ -4803,7 +4633,49 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -663,12 +663,18 @@
 +    workshopSeq = sequence;
 +    postToFrame({ type: "workshop-update", snapshot });
 +  }
-+  if (!snapshot.streaming) refreshWithRetry(() => refreshDiagrams(sequence)).catch(showRefreshFailure);
++  if (snapshot.streaming) return;
++  refreshWithRetry(() => refreshDiagrams(sequence)).catch(() => {
++    if (diagramRefreshPending(sequence)) showRefreshFailure();
++  });
++}
++function diagramRefreshPending(sequence) {
++  return sequence === workshopSeq && sequence > whiteboardSeq;
 +}
 +async function refreshDiagrams(sequence) {
-+  if (sequence !== workshopSeq || sequence <= whiteboardSeq) return;
++  if (!diagramRefreshPending(sequence)) return;
 +  const sources = await fetchMermaidSources();
-+  if (sequence !== workshopSeq || sequence <= whiteboardSeq) return;
++  if (!diagramRefreshPending(sequence)) return;
 +  for (const [index, record] of whiteboards) {
 +    const source = sources.find((s) => s.index === index);
 +    if (!source || source.hash === record.sourceHash) continue;

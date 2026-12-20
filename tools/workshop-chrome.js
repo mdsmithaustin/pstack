@@ -53,6 +53,32 @@ test("Workshop chrome retries a failed diagram read and ignores late revisions",
   late.resolve(diagram("C"));
   await flushPromises();
   assert.deepEqual(changes(), ["B", "D"]);
+
+  const banner = chrome.element("outdatedBanner");
+  for (const [start, completed, hash] of [[4, 5, "F"], [6, 6, "G"]]) {
+    const retry = Promise.withResolvers();
+    reads.push({ ok: false }, retry.promise, diagram(hash));
+    sequence = start;
+    reload();
+    await flushPromises();
+    chrome.runTimers(800);
+    await flushPromises();
+    sequence = completed;
+    reload();
+    await flushPromises();
+    assert.equal(changes().at(-1), hash);
+    retry.reject(new Error("Late diagram failure"));
+    await flushPromises();
+    assert.equal(banner.hidden, true);
+  }
+
+  reads.push({ ok: false }, { ok: false });
+  sequence = 7;
+  reload();
+  await flushPromises();
+  chrome.runTimers(800);
+  await flushPromises();
+  assert.equal(banner.hidden, false);
 });
 
 for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"]]) {

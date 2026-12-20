@@ -4,17 +4,20 @@ for (const [action, sendNow] of [["queue", false], ["send", true], ["Enter", tru
     sdk.click(appendTo(sdk.body, cell("p", "Example")));
     const card = sdk.card();
     const textarea = card.querySelector("textarea");
-    textarea.value = "Change this";
+    const prompt = "Change this";
+    textarea.value = prompt;
     if (action.endsWith("Enter")) {
       const listener = textarea.listeners.find((entry) => entry.type === "keydown");
-      listener.handler({ key: "Enter", shiftKey: action === "Shift+Enter", preventDefault() {} });
+      const event = new Event("keydown", { cancelable: true });
+      listener.handler(Object.assign(event, { key: "Enter", shiftKey: action === "Shift+Enter" }));
+      assert.equal(event.defaultPrevented, action === "Enter");
     } else {
       card.querySelector(".lavish-" + action).onclick();
     }
     const pins = sdk.posted.filter((message) => message.type === "lavish:queuePrompt");
     assert.equal(pins.length, sendNow === null ? 0 : 1);
     if (pins.length) {
-      assert.equal(pins[0].prompt.prompt, textarea.value);
+      assert.equal(pins[0].prompt.prompt, prompt);
       assert.equal(pins[0].sendNow, sendNow);
     }
     assert.ok(!sdk.posted.some((message) => message.type === "lavish:sendQueuedPrompts"));
@@ -37,6 +40,7 @@ test("Workshop waits for an upload and sends its receipt with the pin", async ()
   card.querySelector(".lavish-send").onclick();
   const pins = sdk.posted.filter((message) => message.type === "lavish:queuePrompt");
   assert.equal(pins.length, 1);
+  assert.equal(pins[0].prompt.prompt, "Check image");
   assert.equal(pins[0].sendNow, true);
   assert.deepEqual(structuredClone(pins[0].prompt.attachments), [{ id: "receipt", name: "shot.png" }]);
 });
