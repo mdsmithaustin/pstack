@@ -222,6 +222,61 @@ class InventoryTest(unittest.TestCase):
         (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
         self.assert_rejected(b"Unsupported npm range")
 
+    def test_duplicate_setup_versions(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for tool in ("python", "go", "node"):
+            for extra in (f'          {tool}-version: "latest"',
+                          f"      - uses: actions/setup-{tool}@v1\n        with:\n          {tool}-version: unknown"):
+                with self.subTest(tool=tool, extra=extra):
+                    workflow.write_text(original + "\n" + extra + "\n")
+                    self.assert_rejected(b"Expected one pin")
+
+    def test_registry_tarballs_match_lock_paths(self):
+        for path, name, replacement in (
+                (WORKSHOP_LOCK, "@esbuild/linux-x64", "@esbuild/darwin-arm64"),
+                (WORKSHOP_LOCK, "lavish-axi", "esbuild"),
+                (WORKSHOP_LOCK, "axi-sdk-js/node_modules/@toon-format/toon", "@toon-format/toon"),
+                (TEST_LOCK, "playwright-core", "playwright")):
+            with self.subTest(name=name):
+                data = json.loads((self.template / path).read_text())
+                packages = data["packages"]
+                entry = packages["node_modules/" + name]
+                other = packages["node_modules/" + replacement]
+                for field in ("resolved", "integrity"):
+                    entry[field], other[field] = other[field], entry[field]
+                (self.root / path).write_text(json.dumps(data))
+                self.assert_rejected(b"Expected exact registry tarball")
+                shutil.copyfile(self.template / path, self.root / path)
+
+    def test_optional_peers_are_checked_when_installed(self):
+        data = json.loads((self.template / WORKSHOP_LOCK).read_text())
+        packages = data["packages"]
+        self.assertNotIn("node_modules/react-native", packages)
+        packages["node_modules/@openuidev/react-lang"]["peerDependencies"]["react-native"] = "^1.0.0"
+        (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+        self.read()
+        packages["node_modules/@openuidev/devtools"]["peerDependencies"]["@openuidev/react-lang"] = "^2.0.0"
+        (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
+        self.assert_rejected(b"Unresolved @openuidev/react-lang")
+
+    def test_shared_installer_evidence(self):
+        paths = (
+            "tools/probe-subagent-install.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
+            "skills/poteto-mode/scripts/operator-request.py", "skills/poteto-mode/scripts/subagents.py",
+            "skills/poteto-mode/references/subagents/roles.json", "skills/poteto-mode/scripts/gate-review.py",
+            "skills/poteto-mode/scripts/no-mistakes.py", "skills/poteto-mode/scripts/no-mistakes/managed.py",
+            "skills/poteto-mode/scripts/figma.mjs", "skills/workshop/scripts/workshop.mjs",
+        )
+        for path in paths:
+            with (self.root / path).open("a") as output:
+                output.write("\n")
+        components = self.read()
+        for key in (GATE, WORKSHOP):
+            files = components[key]["evidence"]["files"]
+            for path in paths:
+                self.assertEqual(files[path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
+
     def test_duplicate_toolchain_keys(self):
         path = self.root / TOOLCHAIN
         data = json.loads(path.read_text())

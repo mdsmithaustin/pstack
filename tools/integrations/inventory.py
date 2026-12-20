@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = "pstack-gatekeeper"
@@ -81,6 +80,14 @@ def match_pin(root, file, pattern):
     if len(matches) != 1:
         raise ValueError(f"Expected one pin in {file}: {pattern}")
     return matches[0]
+
+
+def setup_version(root, tool):
+    match_pin(root, CI, rf"""^[ \t-]*uses:[ \t]*["']?actions/setup-{tool}@""")
+    match_pin(root, CI, rf"""(?:^[ \t]*|[{{,][ \t]*)["']?{tool}-version(?:-file)?["']?[ \t]*:""")
+    pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
+    return match_pin(root, CI, rf'^      - uses: actions/setup-{tool}@[^\n]+\n        with:\n'
+                               rf'          {tool}-version: "({pattern})"$')
 
 
 def gate_source(root):
@@ -157,7 +164,6 @@ def npm_lock(root, path, group_name, required):
         for name, version in declared.items():
             if packages.get("node_modules/" + name, {}).get("version") != version:
                 raise ValueError(f"Expected exact locked version: {name} in {path}")
-    tarballs = {}
     for name, package in sorted(packages.items()):
         if not name:
             continue
@@ -172,12 +178,13 @@ def npm_lock(root, path, group_name, required):
                 dependencies[binary] = pin
         for peers, declarations in ((False, dependencies), (True, package.get("peerDependencies", {}))):
             for dependency, spec in declarations.items():
-                if peers and package.get("peerDependenciesMeta", {}).get(dependency, {}).get("optional"):
-                    continue
                 prefix = parent if peers else name + "/"
                 while prefix and prefix + "node_modules/" + dependency not in packages:
                     prefix = prefix.rpartition("node_modules/")[0]
                 pinned = packages.get(prefix + "node_modules/" + dependency)
+                if (pinned is None and peers
+                        and package.get("peerDependenciesMeta", {}).get(dependency, {}).get("optional") is True):
+                    continue
                 spec = overrides.get(dependency, spec)
                 if pinned is None or not satisfies(pinned.get("version", ""), spec):
                     raise ValueError(f"Unresolved {dependency} for {name} in {path}")
@@ -185,13 +192,20 @@ def npm_lock(root, path, group_name, required):
                     system, cpu = dependency.removeprefix("@esbuild/").split("-")
                     if pinned.get("os") != [system] or pinned.get("cpu") != [cpu]:
                         raise ValueError(f"Invalid esbuild platform for {dependency} in {path}")
+    tarballs = {}
+    for name, package in sorted(packages.items()):
+        if not name:
+            continue
+        parts = ("/" + name).split("/node_modules/")
+        if parts[0] or any(not re.fullmatch(r"(?:@[\w-][\w.-]*/)?[\w-][\w.-]*", part) for part in parts[1:]):
+            raise ValueError(f"Invalid npm package path: {name}")
+        package_name = parts[-1]
+        basename = package_name.rsplit("/", 1)[-1]
         version = package.get("version", "")
         resolved = package.get("resolved", "")
         integrity = package.get("integrity", "")
-        url = urlsplit(resolved)
-        if (not re.fullmatch(VERSION, version)
-                or url.scheme != "https" or url.netloc != "registry.npmjs.org"
-                or not url.path.endswith(".tgz") or url.query or url.fragment):
+        expected = f"https://registry.npmjs.org/{package_name}/-/{basename}-{version}.tgz"
+        if not re.fullmatch(VERSION, version) or resolved != expected:
             raise ValueError(f"Expected exact registry tarball: {path} {name}")
         try:
             digest = base64.b64decode(integrity.removeprefix("sha512-"), validate=True)
@@ -212,9 +226,9 @@ def inventory(root):
     if runner != "ubuntu-24.04":
         raise ValueError(f"Unreviewed OS baseline in {CI}: {runner}")
     baselines = {"linux-amd64": runner, "darwin-arm64": None}
-    python = match_pin(root, CI, r'^\s+python-version: "(\d+\.\d+(?:\.\d+)?)"$')
-    go = match_pin(root, CI, r'^\s+go-version: "(\d+\.\d+\.\d+)"$')
-    node = match_pin(root, CI, r'^\s+node-version: "(\d+\.\d+\.\d+)"$')
+    python = setup_version(root, "python")
+    go = setup_version(root, "go")
+    node = setup_version(root, "node")
     installer = match_pin(root, "tools/probe-subagent-install.py", r'^INSTALLER = "skills@(\d+\.\d+\.\d+)"$')
     tlc_digest, tlc_version = match_pin(root, "skills/statechart/scripts/run.ts",
                                        r'checksum=sha256:([0-9a-f]{64})\]@([^"]+)"')
@@ -234,11 +248,15 @@ def inventory(root):
         WORKSHOP_LOCK, WORKSHOP_DIR + "/package.json", WORKSHOP_DIR + "/build.mjs",
         WORKSHOP_DIR + "/bridge.mjs", WORKSHOP_DIR + "/NOTICE.txt"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
-              "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md")
-    common_dirs = ("skills/anyharness",)
+              "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
+              WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
+              GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
+              GATE_SKILL + "/references/subagents/roles.json")
+    common += tuple(path for path in tracked if Path(path).match("skills/*/SKILL.md"))
+    common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
-        "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json",
-        GATE_SKILL + "/scripts/figma.mjs"), common_dirs + (WORKSHOP_SKILL, "tests/workshop", GATE_SKILL + "/scripts/figma"))
+        "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
+        common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
     test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
     evidence = {
