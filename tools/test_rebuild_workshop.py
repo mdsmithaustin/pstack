@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import shutil
+import sys
 from pathlib import Path
 import tarfile
 import tempfile
@@ -107,6 +108,126 @@ class RebuildWorkshop(unittest.TestCase):
             workshop.compare(self.reference, self.candidate, self.out)
         report = json.loads((self.out / "comparison.json").read_text())
         self.assertEqual(set(report["differences"]), {"dist/cli.mjs", "dist/whiteboard/font.woff2"})
+
+    def test_failed_cli_operations_leave_output_available_for_retry(self):
+        commands = (
+            ("collect", "collect", 0, []),
+            ("source", "rebuild", 1, [str(self.source), "--store-digest", "test"]),
+            ("reference", "build_reference", 1, [str(self.reference), "--reference-digest", "test"]),
+            ("compare", "compare", 2, [str(self.reference), str(self.candidate)]),
+        )
+        for command, operation, output_index, args in commands:
+            with self.subTest(command=command):
+                output = self.root / f"{command}-result"
+                invocation = ["rebuild_workshop.py", command, *args, str(output)]
+                existing = set(self.root.iterdir())
+
+                def fail(*values):
+                    destination = values[output_index]
+                    (destination / "partial").write_bytes(b"incomplete")
+                    raise ValueError("trial failed")
+
+                def succeed(*values):
+                    destination = values[output_index]
+                    (destination / "complete").write_bytes(b"complete")
+
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, operation, side_effect=fail)):
+                    with self.assertRaisesRegex(ValueError, "trial failed"):
+                        workshop.main()
+                self.assertEqual(set(self.root.iterdir()), existing, f"{command} left partial output")
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, operation, side_effect=succeed)):
+                    workshop.main()
+                self.assertEqual((output / "complete").read_bytes(), b"complete")
+                self.assertEqual({path.name for path in output.iterdir()}, {"complete"})
+
+    def test_cli_rejects_changed_reference_and_retries_same_output(self):
+        identity = {"os": "darwin", "arch": "arm64", "abi": "test"}
+        workshop.collect_reference(self.reference, identity)
+        digest = workshop.sha256(self.reference / "reference.json")
+        project = self.reference / "project/workshop/app.jsx"
+        original = project.read_bytes()
+        project.write_bytes(b"tampered")
+        output = self.root / "retry"
+        invocation = ["rebuild_workshop.py", "reference", str(self.reference),
+                      "--reference-digest", digest, str(output)]
+
+        def execute(cwd, env, *args, prefix):
+            if args == ("node", "build.mjs"):
+                (cwd / "editor").mkdir()
+                (cwd / "editor/index.html").write_bytes(b"editor")
+
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "environment", return_value={}),
+              patch.object(workshop, "toolchain", return_value=identity),
+              patch.object(workshop, "offline_prefix", return_value=[]),
+              patch.object(workshop, "verify_integrity"),
+              patch.object(workshop, "run", side_effect=execute) as run):
+            with self.assertRaisesRegex(ValueError, "Reference inputs are incomplete or changed"):
+                workshop.main()
+            run.assert_not_called()
+            self.assertFalse(output.exists())
+            project.write_bytes(original)
+            workshop.main()
+        self.assertEqual((output / "workshop/app.jsx").read_bytes(), original)
+        self.assertTrue((output / "editor.json").is_file())
+
+    def test_cli_comparison_rejects_changed_archive_and_retries_same_output(self):
+        self.comparison_pair()
+        original = self.candidate.read_bytes()
+        changed = bytearray(original)
+        changed[4] ^= 1
+        self.candidate.write_bytes(changed)
+        output = self.root / "retry"
+        invocation = ["rebuild_workshop.py", "compare", str(self.reference),
+                      str(self.candidate), str(output)]
+        with patch.object(sys, "argv", invocation):
+            with self.assertRaisesRegex(ValueError, "Unexplained package differences"):
+                workshop.main()
+            self.assertFalse(output.exists())
+            self.candidate.write_bytes(original)
+            workshop.main()
+        self.assertTrue((output / "comparison.json").is_file())
+
+    def test_cli_preserves_existing_output(self):
+        sentinel = self.out / "keep"
+        sentinel.write_text("existing")
+        invocation = ["rebuild_workshop.py", "collect", str(self.out)]
+        with (patch.object(sys, "argv", invocation),
+              patch.object(workshop, "collect") as collect):
+            with self.assertRaises(SystemExit) as error:
+                workshop.main()
+            self.assertEqual(error.exception.code, 2)
+            collect.assert_not_called()
+        self.assertEqual(sentinel.read_text(), "existing")
+
+    def test_cli_preserves_output_created_during_trial(self):
+        for contents in (None, b"concurrent"):
+            with self.subTest(contents=contents):
+                output = self.root / f"concurrent-{contents is not None}"
+                invocation = ["rebuild_workshop.py", "collect", str(output)]
+
+                def collect(staged, scratch, env, identity):
+                    (staged / "complete").write_bytes(b"trial")
+                    output.mkdir()
+                    if contents is not None:
+                        (output / "keep").write_bytes(contents)
+
+                with (patch.object(sys, "argv", invocation),
+                      patch.object(workshop, "environment", return_value={}),
+                      patch.object(workshop, "toolchain", return_value={}),
+                      patch.object(workshop, "collect", side_effect=collect)):
+                    with self.assertRaises(FileExistsError):
+                        workshop.main()
+                expected = {"keep"} if contents is not None else set()
+                self.assertEqual({p.name for p in output.iterdir()}, expected)
+                if contents is not None:
+                    self.assertEqual((output / "keep").read_bytes(), contents)
 
     def test_reference_tarball_requires_the_locked_integrity(self):
         reference = self.reference_package({"dist/cli.mjs": b"cli"})

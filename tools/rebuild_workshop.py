@@ -10,6 +10,7 @@ import platform
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 from urllib.parse import urlsplit
@@ -386,7 +387,8 @@ def compare(reference, rebuilt, output):
     print(f"Compared {len(expected)} published and {len(actual)} rebuilt files. Differences: {len(differences)}")
     if (not known_archives or published_headers != rebuilt_headers or set(differences) != {name}
             or "explanation" not in differences[name]):
-        raise ValueError(f"Unexplained package differences; see {output / 'comparison.json'}")
+        print(json.dumps(report, indent=2), file=sys.stderr)
+        raise ValueError("Unexplained package differences")
 
 
 def main():
@@ -404,24 +406,31 @@ def main():
             mode.add_argument("rebuilt", type=Path)
         mode.add_argument("output", type=Path)
     args = parser.parse_args()
-    output = args.output.resolve()
-    if output.exists():
+    output = args.output.absolute()
+    if output.exists() or output.is_symlink():
         parser.error("Use a fresh output directory")
-    if args.command == "compare":
-        output.mkdir()
-        compare(args.inputs.resolve(), args.rebuilt.resolve(), output)
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        scratch = Path(tmp).resolve()
-        env = environment(scratch)
-        identity = toolchain(scratch, env)
-        output.mkdir()
-        if args.command == "collect":
-            collect(output, scratch, env, identity)
-        elif args.command == "source":
-            rebuild(args.inputs.resolve(), output, scratch, env, identity, args.store_digest)
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix=".workshop-") as tmp:
+        staged = Path(tmp) / "output"
+        staged.mkdir()
+        if args.command == "compare":
+            compare(args.inputs.resolve(), args.rebuilt.resolve(), staged)
         else:
-            build_reference(args.inputs.resolve(), output, scratch, env, identity, args.reference_digest)
+            with tempfile.TemporaryDirectory() as scratch_dir:
+                scratch = Path(scratch_dir).resolve()
+                env = environment(scratch)
+                identity = toolchain(scratch, env)
+                if args.command == "collect":
+                    collect(staged, scratch, env, identity)
+                elif args.command == "source":
+                    rebuild(args.inputs.resolve(), staged, scratch, env, identity, args.store_digest)
+                else:
+                    build_reference(args.inputs.resolve(), staged, scratch, env, identity, args.reference_digest)
+        output.mkdir()
+        try:
+            staged.rename(output)
+        except OSError:
+            output.rmdir()
+            raise
 
 
 if __name__ == "__main__":

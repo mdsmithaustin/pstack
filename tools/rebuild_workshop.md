@@ -5,7 +5,9 @@ Use Python 3.12 or later, Node 26.13.1 with npm, and curl.
 The initial targets are Ubuntu 24.04 x86-64 and macOS arm64.
 On Ubuntu 24.04 the Node binary also needs `libatomic1`.
 Use a separate input directory per OS and architecture. Each command
-requires a fresh output path.
+requires a fresh output path. The probe stages its files privately and publishes
+the output directory after success. If a command fails, correct the cause and
+retry with the same path.
 
 ## Collect inputs online
 
@@ -31,8 +33,10 @@ separately in trusted recovery metadata.
 ## Rebuild offline
 
 Use the same Node version, npm version, Node ABI, OS and architecture
-as during collection. On macOS, the probe runs package managers and builds
-under `sandbox-exec` with network access denied. On Linux, run the probe
+as during collection. On macOS, the probe reads the Node version, platform,
+ABI, and `npm --version` before applying network isolation. It then runs
+package installation and build commands under `sandbox-exec` with network
+access denied. On Linux, run the probe
 inside a network-disabled container. Set `work` to the path of a writable
 output directory inside the container. Mount the source inputs read-only
 at `$work/inputs/source` and the recipe read-only under `tools/`. The probe
@@ -77,7 +81,7 @@ editor to `$work/reference/workshop/editor` and records file hashes, modes,
 toolchain, Node ABI and target in `$work/reference/editor.json`.
 The comparison command records archive
 digests, tar member metadata, file modes, and file digests in
-`comparison.json`. It exits nonzero for unexplained differences.
+`comparison.json`. It prints the comparison details and exits nonzero for unexplained differences.
 The published CLI embeds two analytics defaults from upstream's
 release workflow. The clean source build leaves those values empty.
 Only the recorded release and clean-build SHA-256 pair is accepted, so
