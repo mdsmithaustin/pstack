@@ -1,3 +1,4 @@
+import filecmp
 import json
 import os
 from pathlib import Path
@@ -100,7 +101,10 @@ class OfflineGate(unittest.TestCase):
         args = self.media()
         tools = self.root / "bin"
         tools.mkdir()
-        (tools / "go").symlink_to(Path(shutil.which("go")).absolute())
+        go = shutil.which("go")
+        if go is None:
+            self.fail("The retained-media rehearsal requires Go 1.25.0 on PATH")
+        (tools / "go").symlink_to(Path(go).absolute())
         fallback = self.root / "go"
         fallback.write_text("#!/bin/sh\nexit 1\n")
         fallback.chmod(0o755)
@@ -137,3 +141,45 @@ class OfflineGate(unittest.TestCase):
         stamp.write_text(key)
         accepted = subprocess.run(command, cwd=managed, env=env, capture_output=True, text=True)
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
+
+        self.check_branch_inventory(binary, key)
+
+    def check_branch_inventory(self, binary, key):
+        root = self.root.resolve()
+        cache = root / "pstack" / "no-mistakes" / key
+        cache.mkdir(parents=True)
+        shutil.copy2(binary, cache / "no-mistakes")
+        shutil.copyfile(binary.with_name("LICENSE"), cache / "LICENSE")
+        checkout = root / "project"
+        checkout.mkdir()
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_CACHE_HOME=str(root),
+                   XDG_STATE_HOME=str(root / "state"), GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
+
+        def run(*args, **extra):
+            return subprocess.check_output(args, cwd=checkout, text=True, env=env | extra)
+
+        def wrapper(*args):
+            return json.loads(run(sys.executable, "-IB", WRAPPER, *args))
+
+        def change(action):
+            preview = wrapper(action)
+            self.assertEqual(preview["status"], "preview")
+            wrapper(action, "--accept", preview["digest"])
+
+        run("git", "init", "-q", "-b", "main")
+        run("git", "-c", "user.name=fixture", "-c", "user.email=fixture",
+            "commit", "-qm", "base", "--allow-empty")
+        run("git", "remote", "add", "origin", str(root / "offline.git"))
+        run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        change("activate")
+        self.addCleanup(change, "deactivate")
+        info = wrapper("readiness")
+        self.assertEqual(info["status"], "managed")
+        self.assertEqual(info["build"], key)
+        self.assertTrue(filecmp.cmp(binary, info["binary"], shallow=False))
+        inventory = run(info["binary"], "axi", "status", "--branch", "main", **info["environment"])
+        self.assertIn("schema: branch-publication.v1", inventory)
+        self.assertIn("branch: main", inventory)
+        self.assertIn("inventory_complete: true", inventory)

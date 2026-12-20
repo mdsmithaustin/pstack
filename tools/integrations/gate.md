@@ -49,7 +49,11 @@ The tests unpack a copy and use `collect --archive FILE --proxy DIRECTORY`
 to replace both online sources. Supply both options together or omit both.
 
 ```sh
-python3 -m unittest -v tools.test_offline_gate
+python3 -m unittest discover -s tools -p test_offline_gate.py -v
 ```
+
+The rehearsal activates a copy of the rebuilt binary in a disposable Git
+repository with a private cache. It checks the branch inventory for `main`
+and deactivates the copy.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
