@@ -83,3 +83,36 @@ class GatekeeperCandidate(unittest.TestCase):
             self.assertIn(message, result.stderr)
         for agent in (".agents", ".claude"):
             self.assertFalse(os.path.lexists(root / agent / "skills"))
+
+        checkout = root / "project"
+        checkout.mkdir()
+        env.update(NM_TEST_START_DAEMON="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                   GIT_ALLOW_PROTOCOL="")
+
+        def run(*args):
+            return subprocess.check_output(args, cwd=checkout, env=env, text=True)
+
+        run("git", "init", "-q", "-b", "main")
+        run("git", "-c", "user.name=fixture", "-c", "user.email=fixture", "commit", "-qm", "base", "--allow-empty")
+        run("git", "remote", "add", "origin", root / "offline.git")
+        run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_bytes(b"operator edit")
+        self.assertIn("Execution is trial-only.", run(binary, "init", "--help"))
+        initialized = run(binary, "init", "--skip-user-skill")
+        self.addCleanup(run, binary, "daemon", "stop")
+        self.assertEqual(sentinel.read_bytes(), b"operator edit")
+        self.assertFalse(os.path.lexists(root / ".claude/skills"))
+        gate = Path(run("git", "remote", "get-url", "no-mistakes").strip())
+        self.assertEqual(gate.parent, trial / "repos")
+        for hook in ("pre-receive", "post-receive"):
+            self.assertTrue(os.access(gate / "hooks" / hook, os.X_OK))
+        status = run(binary, "axi", "status", "--branch", "main")
+        self.assertIn("branch-publication.v1", status)
+        self.assertIn(f"repository_id: {gate.stem}", status)
+        for output in (initialized, run(binary, "runs"), run(binary, "axi", "status")):
+            self.assertIn("packaged pstack-gatekeeper", output)
+            self.assertIn("trial NM_HOME", output)
+            self.assertNotIn("wrapper to plan validation", output)

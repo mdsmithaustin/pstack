@@ -10,13 +10,15 @@ index 29f35ac..6897cf9 100644
 -		}
 -		return
 -	}
-+	if cli.ShowInfo(os.Args[1:]) {
++	if cli.ShowInfo(os.Args[1:], managedCommand) {
 +		return
 +	}
 +	checkProfile := len(os.Args) == 3 && os.Args[1] == "pstack-check"
-@@ -72 +69 @@ func main() {
+@@ -72,2 +69,2 @@ func main() {
 -		if !managedCommand(os.Args[1:]) {
+-			fmt.Fprintln(os.Stderr, "use the pstack wrapper to manage this gate")
 +		if !checkProfile && !managedCommand(os.Args[1:]) {
++			fmt.Fprintln(os.Stderr, "PStack Gatekeeper cannot run this command in managed mode. Check --help for trial-only commands.")
 @@ -77 +74 @@ func main() {
 -		fmt.Fprintln(os.Stderr, "expected a private trial or managed binary")
 +		fmt.Fprintln(os.Stderr, "PStack Gatekeeper expected a private trial or managed binary. For managed commands, use the binary and environment from wrapper readiness. For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.")
@@ -46,12 +48,15 @@ index edb3dd0..6cc0776 100644
 @@ -200 +200 @@
 -				fmt.Fprintf(w, "  %s\n", sDim.Render(fmt.Sprintf("(%d more - run 'no-mistakes runs' to see all)", len(runs)-recentRunsLimit)))
 +				fmt.Fprintf(w, "  %s\n", sDim.Render(fmt.Sprintf("(%d more)", len(runs)-recentRunsLimit)))
-@@ -204 +204 @@ func printNoActiveRun(w io.Writer, d *db.DB, repoID string) {
+@@ -203,2 +203 @@ func printNoActiveRun(w io.Writer, d *db.DB, repoID string) {
+-			fmt.Fprintf(w, "  %s\n", sDim.Render("Start a new pipeline:"))
 -			fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
-+			fmt.Fprintf(w, "  %s\n", sBold.Render("Use the PStack Gatekeeper wrapper to plan validation."))
-@@ -209 +209 @@ func printNoActiveRun(w io.Writer, d *db.DB, repoID string) {
++			fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
+@@ -208,2 +207,2 @@ func printNoActiveRun(w io.Writer, d *db.DB, repoID string) {
+-	fmt.Fprintf(w, "  %s\n", sDim.Render("No active run. Push through the gate to start a pipeline:"))
++	fmt.Fprintf(w, "  %s\n", sDim.Render("No active run."))
 -	fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
-+	fmt.Fprintf(w, "  %s\n", sBold.Render("Use the PStack Gatekeeper wrapper to plan validation."))
++	fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
 diff --git a/internal/cli/axi.go b/internal/cli/axi.go
 index 31b5947..b30b807 100644
 --- a/internal/cli/axi.go
@@ -76,7 +81,7 @@ index 31b5947..b30b807 100644
 +	help = append(help, "How to drive the pipeline: `pstack-gatekeeper axi run --help`")
 @@ -313 +308 @@ func repoInitHelp(err error) []string {
 -		return []string{"Run `no-mistakes init` to set up the gate in this repository"}
-+		return []string{"Check this repository with the PStack Gatekeeper wrapper"}
++		return []string{"For managed gates, check PStack Gatekeeper readiness. For a fresh private trial, use the packaged pstack-gatekeeper init --skip-user-skill with the existing trial NM_HOME."}
 diff --git a/internal/cli/axi_drive.go b/internal/cli/axi_drive.go
 index 09a2885..8306a65 100644
 --- a/internal/cli/axi_drive.go
@@ -120,7 +125,7 @@ index 010e711..003536a 100644
 +++ b/internal/cli/axi_query.go
 @@ -190 +190 @@ func startRunHelp() string {
 -	return `Run no-mistakes axi run --intent "the user's goal" --yes to validate the current branch`
-+	return `Plan validation with the PStack Gatekeeper wrapper and stay attached to the approved run`
++	return "For managed gates, use the binary and environment from PStack Gatekeeper readiness. " + trialGuidance
 diff --git a/internal/cli/ci_workflow.go b/internal/cli/ci_workflow.go
 index aa26216..bcea8b9 100644
 --- a/internal/cli/ci_workflow.go
@@ -227,7 +232,7 @@ index 27d717e..32e6e47 100644
 @@ -125,2 +103 @@ func newInitCmd() *cobra.Command {
 -				fmt.Fprintf(w, "  %s\n", sDim.Render("Push through the gate with:"))
 -				fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
-+				fmt.Fprintf(w, "  %s\n", sBold.Render("Use the PStack Gatekeeper wrapper to plan validation."))
++				fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
 @@ -133 +110 @@ func newInitCmd() *cobra.Command {
 -	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Do not install or refresh the /no-mistakes agent skill at user level (~/.claude/skills and ~/.agents/skills)")
 +	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Required for private trial initialization")
@@ -235,12 +240,16 @@ diff --git a/internal/cli/root.go b/internal/cli/root.go
 index 799b409..fc8cd61 100644
 --- a/internal/cli/root.go
 +++ b/internal/cli/root.go
-@@ -9 +8,0 @@ import (
+@@ -6,0 +7 @@ import (
++	"strings"
+@@ -9 +9,0 @@ import (
 -	"github.com/kunchenguid/no-mistakes/internal/buildinfo"
-@@ -11,0 +11 @@ import (
+@@ -11,0 +12 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
-@@ -52,0 +53,30 @@ func Execute() int {
-+func ShowInfo(args []string) bool {
+@@ -52,0 +54,47 @@ func Execute() int {
++const trialGuidance = "For private trials, use the packaged pstack-gatekeeper axi run --help with the existing trial NM_HOME to plan validation."
++
++func ShowInfo(args []string, managedCommand func([]string) bool) bool {
 +	if len(args) == 0 {
 +		return false
 +	}
@@ -263,49 +272,66 @@ index 799b409..fc8cd61 100644
 +	if err != nil || len(rest) != 0 {
 +		return false
 +	}
++	trialOnly := func(c *cobra.Command) bool {
++		path := strings.Fields(c.CommandPath())[1:]
++		return len(path) > 0 && path[0] != "export" && path[0] != "help" &&
++			!(len(path) == 1 && path[0] == "daemon") && !managedCommand(path)
++	}
++	for _, child := range cmd.Commands() {
++		if trialOnly(child) {
++			child.Short = "[trial-only] " + child.Short
++		}
++	}
++	if trialOnly(cmd) {
++		fmt.Println("Execution is trial-only.")
++	} else if cmd == root {
++		fmt.Println("Running without a command is trial-only.")
++	}
 +	cmd.InitDefaultHelpFlag()
 +	cmd.InitDefaultVersionFlag()
-+	fmt.Println("PStack Gatekeeper standalone usage is for help and version only.\nFor managed commands, use the binary and environment from wrapper readiness.\nFor private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.")
++	fmt.Println("PStack Gatekeeper standalone usage is for help and version only.\nFor commands available in managed mode, use the binary and environment from wrapper readiness.\nFor private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.")
 +	cmd.Help()
 +	return true
 +}
 +
-@@ -54 +83,0 @@ func newRootCmd() *cobra.Command {
+@@ -54 +101,0 @@ func newRootCmd() *cobra.Command {
 -	var autoYes bool
-@@ -58,3 +87,3 @@ func newRootCmd() *cobra.Command {
+@@ -58,3 +105,3 @@ func newRootCmd() *cobra.Command {
 -		Use:     "no-mistakes",
 -		Short:   "Local Git proxy that validates code before pushing to the configured target",
 -		Version: buildinfo.String(),
 +		Use:     "pstack-gatekeeper",
 +		Short:   "PStack Gatekeeper validates changes before a push",
 +		Version: "PStack Gatekeeper @VERSION@ build " + ipc.PstackBuild + " upstream @REVISION@",
-@@ -68,4 +96,0 @@ func newRootCmd() *cobra.Command {
+@@ -68,4 +114,0 @@ func newRootCmd() *cobra.Command {
 -		// When run without a subcommand, attach to the current branch run or
 -		// route users into the setup wizard when no run is active. The default
 -		// wizard flow is interactive, while --yes auto-accepts defaults and can
 -		// still fall back to headless mode when no TTY is available.
-@@ -78 +103 @@ func newRootCmd() *cobra.Command {
+@@ -78 +121 @@ func newRootCmd() *cobra.Command {
 -				return attachRun(cmd.Context(), cmd.OutOrStdout(), "", true, autoYes, skipSteps)
 +				return attachRun(cmd.Context(), cmd.OutOrStdout(), "", true, false, skipSteps)
-@@ -83 +107,0 @@ func newRootCmd() *cobra.Command {
+@@ -83 +125,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "run setup wizard and accept defaults automatically")
-@@ -87 +110,0 @@ func newRootCmd() *cobra.Command {
+@@ -87 +128,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.AddCommand(newSkillCmd())
-@@ -90 +112,0 @@ func newRootCmd() *cobra.Command {
+@@ -90 +130,0 @@ func newRootCmd() *cobra.Command {
 -	cmd.AddCommand(newUpdateCmd())
-@@ -129 +151 @@ func findRepo(d *db.DB) (*db.Repo, error) {
+@@ -129 +169 @@ func findRepo(d *db.DB) (*db.Repo, error) {
 -		return nil, fmt.Errorf("repo not initialized (run 'no-mistakes init' first)")
-+		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness)")
-@@ -136 +158 @@ func findRepo(d *db.DB) (*db.Repo, error) {
++		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness for managed gates or use the packaged pstack-gatekeeper init --skip-user-skill with the existing trial NM_HOME in a fresh trial checkout)")
+@@ -136 +176 @@ func findRepo(d *db.DB) (*db.Repo, error) {
 -		return nil, fmt.Errorf("repo not initialized (run 'no-mistakes init' first)")
-+		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness)")
++		return nil, fmt.Errorf("repo not initialized (check PStack Gatekeeper readiness for managed gates or use the packaged pstack-gatekeeper init --skip-user-skill with the existing trial NM_HOME in a fresh trial checkout)")
 diff --git a/internal/cli/runs.go b/internal/cli/runs.go
 index 2996a98..d90db29 100644
 --- a/internal/cli/runs.go
 +++ b/internal/cli/runs.go
-@@ -40 +40 @@ func newRunsCmd() *cobra.Command {
+@@ -39,2 +39,2 @@ func newRunsCmd() *cobra.Command {
+-				fmt.Fprintf(w, "  %s\n", sDim.Render("no runs yet. Push through the gate to start a pipeline:"))
++				fmt.Fprintf(w, "  %s\n", sDim.Render("No runs yet."))
 -				fmt.Fprintf(w, "  %s\n", sBold.Render("git push no-mistakes <branch>"))
-+				fmt.Fprintf(w, "  %s\n", sBold.Render("Use the PStack Gatekeeper wrapper to plan validation."))
++				fmt.Fprintf(w, "  %s\n", sBold.Render(trialGuidance))
 diff --git a/internal/cli/skill.go b/internal/cli/skill.go
 deleted file mode 100644
 index 13af677..0000000
@@ -476,7 +502,7 @@ index 0581bad..6043215 100644
 +PStack Gatekeeper
 @@ -213 +211 @@ _  _ ____    _  _ _ ____ ___ ____ _  _ ____ ____
 -  Run no-mistakes to review.
-+  Use the PStack Gatekeeper wrapper to check the run.
++  Check the run with axi status. For managed gates, use the binary and environment from PStack Gatekeeper readiness. For trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME.
 diff --git a/internal/cli/axi_pr_text.go b/internal/cli/axi_pr_text.go
 --- a/internal/cli/axi_pr_text.go
 +++ b/internal/cli/axi_pr_text.go

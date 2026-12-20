@@ -65,11 +65,16 @@ def verify_cli(binary, identity):
         if refusal.returncode != 2 or "expected a private trial or managed binary" not in refusal.stderr:
             raise ValueError(f"Expected standalone refusal for {args[0]}")
     commands: list[tuple[str, ...]] = [()]
+    trial_only = {"attach", "ci-workflow", "completion", "eject", "eval", "init", "runs", "stats", "status", "sync"}
     for path in commands:
         help_text = subprocess.check_output([binary, *path, "--help"], text=True)
         usage = " ".join(("pstack-gatekeeper", *path))
         if usage not in help_text or re.search(r'(?<![."])\bno-mistakes\b|--yes', help_text):
             raise ValueError(f"Unexpected candidate help for {usage}")
+        restricted = bool(path and path[0] in trial_only) or path in {
+            ("daemon", "start"), ("daemon", "restart"), ("daemon", "uninstall")}
+        if ("Execution is trial-only." in help_text) != restricted:
+            raise ValueError(f"Incorrect execution mode for {usage}")
         if path == ("axi", "answer"):
             with tempfile.TemporaryDirectory() as directory:
                 trial = Path(directory) / "pstack-nm-trial"
@@ -86,7 +91,9 @@ def verify_cli(binary, identity):
                 raise ValueError(f"Inconsistent help for {usage}")
         children = help_text.partition("Available Commands:\n")[2].split("\n\n")[0]
         commands.extend((*path, name) for name in re.findall(r"^  ([\w-]+)\s", children, re.M))
-    if not {("axi", "run"), ("axi", "answer"), ("daemon", "start")}.issubset(commands):
+    required = {("axi", "run"), ("axi", "answer"), ("axi", "sync"), ("daemon", "start"),
+                ("daemon", "status"), ("init",), ("eject",), ("sync",)}
+    if not required.issubset(commands):
         raise ValueError("Missing candidate subcommands")
 
 

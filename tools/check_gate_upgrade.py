@@ -119,6 +119,13 @@ def round_trip(previous, candidate, old, new, *, package=None):
                     raise ValueError("Readiness identified the wrong gate")
                 if expected == new:
                     verify_profiles(info["binary"], checkout, env | info["environment"], Path(info["gate"]).stem)
+                    help_text = run(info["binary"], "runs", "--help", extra=info["environment"])
+                    if "Execution is trial-only." not in help_text:
+                        raise ValueError("Managed help omitted the trial restriction on runs")
+                    refusal = subprocess.run([info["binary"], "runs"], cwd=checkout, env=env | info["environment"],
+                                             capture_output=True, text=True)
+                    if refusal.returncode != 2 or "cannot run this command in managed mode" not in refusal.stderr:
+                        raise ValueError("Expected managed refusal of trial-only runs")
                 scope = inventory.split("\ninventory_complete:", 1)[0]
                 if (gate["snapshot"](inventory) or gate["field"](scope, "  branch") != "main"
                         or gate["field"](scope, "  repository_id") != Path(info["gate"]).stem):

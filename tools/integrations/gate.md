@@ -80,6 +80,12 @@ both values from the same mode and quote paths in the shell.
   Trial readiness does not return the managed fields.
 
 Outside a private home, the standalone package supports only help and version.
+Help marks commands that require a private trial as `trial-only`. For example,
+managed gates support `axi sync` and `daemon status`, while `sync` and
+`daemon start` require a trial. In a fresh disposable checkout with an origin
+and the trial `NM_HOME` set, use the packaged executable with
+`init --skip-user-skill`. Keep that executable and home for subsequent
+commands. The installed wrapper selects the legacy build for trial plans.
 
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
