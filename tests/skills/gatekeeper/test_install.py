@@ -135,3 +135,35 @@ class Gatekeeper(unittest.TestCase):
         publish = mode / "references/gated-publish.md"
         self.assertIn(publish.resolve(), linked_files(mode / "references/usage-limit-recovery.md"))
         self.assertIn(publish.resolve(), linked_files(mode / "SKILL.md"))
+
+    def test_reference_compatibility(self):
+        """Mixed installs led b976a0b7 to read stock guidance during version discovery (sw/1022)."""
+        for options in ((), ("--copy",)):
+            with self.subTest(options=options):
+                fixture = test_gate_readiness.Readiness()
+                self.addCleanup(fixture.doCleanups)
+                fixture.setUp()
+                mode = self.install(fixture.repo, fixture.env, *options)
+                script = mode.parent / "gatekeeper/scripts/check-references.py"
+
+                def check():
+                    return subprocess.run([sys.executable, "-IB", script], cwd=fixture.repo,
+                                          env=fixture.env, capture_output=True, text=True, timeout=10)
+
+                self.assertEqual(check().returncode, 0)
+                for name in ("gated-publish.md", "usage-limit-recovery.md"):
+                    reference = mode / "references" / name
+                    original = reference.read_bytes()
+                    edited = original + b"Local edits"
+                    reference.write_bytes(edited)
+                    changed = check()
+                    self.assertNotEqual(changed.returncode, 0)
+                    self.assertIn(name, changed.stderr)
+                    self.assertEqual(reference.read_bytes(), edited)
+                    reference.unlink()
+                    missing = check()
+                    self.assertNotEqual(missing.returncode, 0)
+                    self.assertIn(name, missing.stderr)
+                    self.assertFalse(reference.exists())
+                    reference.write_bytes(original)
+                    self.assertEqual(check().returncode, 0)

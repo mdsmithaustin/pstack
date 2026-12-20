@@ -77,7 +77,9 @@ For an existing project or global installation, check the shared `.agents/skills
 
 **Repair a missing link.** Reinstalling a skill can overwrite edits in its shared copy. If the agent used a symlink, confirm the shared skill still contains `SKILL.md` and the agent path is entirely absent, including any dangling symlink. Recreate only that link without forcing replacement. For example, from `.claude/skills`, run `ln -s ../../.agents/skills/poteto-mode poteto-mode` for a missing Poteto Mode link. Leave independent copies, existing links and local edits intact. If the original layout is unclear, stop and check it before making changes.
 
-**Check compatibility before using Gatekeeper.** Install Gatekeeper and Poteto Mode from the same PStack release or source revision. For older, separately installed or edited copies, compare the files your agent loads under `poteto-mode/references/` with [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) at Gatekeeper’s revision. Manually merge the required changes while preserving local edits. If either file is missing or you cannot confirm compatibility, stop after readiness and leave gate operations pending.
+After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If the check fails, Gatekeeper stops before any gate command.
+
+Keep a separate copy of local edits. Compare changed files with the source at Gatekeeper's revision. Restore missing or changed files from that revision only when you can preserve those edits. If you need different rules, leave the shortcut on hold. Run the status check again after repair.
 
 Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
 
@@ -88,7 +90,7 @@ For explicit run and recovery requests, [install the full suite](#install) in a 
 
 ### upgrading a global installation
 
-To add Gatekeeper globally, follow the [selective installation and link repair instructions](#install-gatekeeper) at user scope (`-g`). Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Poteto Mode against Gatekeeper’s release](#install-gatekeeper) before using the shortcut.
+To add Gatekeeper globally, follow the [selective installation and link repair instructions](#install-gatekeeper) at user scope (`-g`). Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Gatekeeper status](#install-gatekeeper) to verify the installed references.
 
 For an unmodified full-suite installation, use discovery to install new skills while updating the ones you already have.
 
