@@ -1,8 +1,6 @@
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
@@ -33,6 +31,14 @@ class OfflineGate(unittest.TestCase):
         result = self.recipe("build", "--inputs", self.root / "missing")
         self.assertEqual(result.returncode, 2)
         self.assertTrue(self.output.is_dir())
+
+    def test_rejects_partial_collection_before_fetch(self):
+        for option in ("--archive", "--proxy"):
+            with self.subTest(option=option):
+                result = self.recipe("collect", option, self.root, PATH=str(self.root))
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--archive and --proxy together", result.stderr)
+                self.assertFalse(self.output.exists())
 
     def test_rejects_other_go_patch_before_fetch(self):
         go = self.root / "go"
@@ -96,12 +102,13 @@ class OfflineGate(unittest.TestCase):
         inputs = self.output.rename(self.root / "inputs")
         archive = (inputs / "no-mistakes.tar.gz").read_bytes()
         self.assertEqual(archive, (Path(MEDIA) / "no-mistakes.tar.gz").read_bytes())
-        digest = hashlib.sha256(archive).hexdigest()
-        key = hashlib.sha256(f"{platform.system()} {platform.machine()} {digest}".encode())
-        key.update((WRAPPER.with_suffix("") / "anyharness.patch").read_bytes())
+        env = dict(PATH=os.environ["PATH"], HOME=str(self.root), XDG_CACHE_HOME=str(self.root))
+        status = subprocess.check_output([sys.executable, "-IB", WRAPPER, "build-status"],
+                                         cwd=self.root, env=env)
+        key = json.loads(status)["private_build"]["key"]
         result = self.recipe("build", "--inputs", inputs)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.output / "build-id").read_text().strip(), key.hexdigest()[:24])
+        self.assertEqual((self.output / "build-id").read_text().strip(), key)
         self.assertTrue((self.output / "LICENSE").read_bytes())
         binary = self.output / "pstack-gatekeeper"
         self.assertTrue(os.access(binary, os.X_OK))
@@ -109,3 +116,16 @@ class OfflineGate(unittest.TestCase):
                                            env=os.environ | {"GOTOOLCHAIN": "local"})
         self.assertIn("go1.25.0", metadata)
         self.assertIn("CGO_ENABLED=0", metadata)
+
+        managed = self.root / "pstack-nm"
+        managed.mkdir()
+        executable = shutil.copy2(binary, managed / "no-mistakes")
+        stamp = managed / "build"
+        stamp.write_text("wrong")
+        command = [executable, "export", "--help"]
+        rejected = subprocess.run(command, cwd=managed, env=env, capture_output=True, text=True)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertIn("wrong managed build", rejected.stderr)
+        stamp.write_text(key)
+        accepted = subprocess.run(command, cwd=managed, env=env, capture_output=True, text=True)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)

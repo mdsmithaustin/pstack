@@ -31,11 +31,15 @@ def inventory(root, gate):
 
 def collect(args, gate, work, stage):
     archive = stage / ARCHIVE
-    shutil.copyfile(args.archive or gate.download(work), archive)
+    if args.archive is None:
+        shutil.copyfile(gate.download(work), archive)
+        os.environ["GOPROXY"] = "https://proxy.golang.org"
+    else:
+        shutil.copyfile(args.archive, archive)
+        os.environ["GOPROXY"] = args.proxy.resolve().as_uri()
     source = gate.unpack(archive, work)
     locks = [source / "go.mod", source / "go.sum"]
     pinned = [path.read_bytes() for path in locks]
-    os.environ["GOPROXY"] = args.proxy.resolve().as_uri() if args.proxy else "https://proxy.golang.org"
     subprocess.run(["go", "mod", "download"], cwd=source, check=True)
     if pinned != [path.read_bytes() for path in locks]:
         raise ValueError("Module download changed the pinned go.mod or go.sum")
@@ -64,6 +68,8 @@ def main():
     for command in (online, offline):
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.command == "collect" and (args.archive is None) != (args.proxy is None):
+        parser.error("Supply --archive and --proxy together")
     output = args.output.absolute()
     if output.exists() or output.is_symlink():
         parser.error("Choose a new output directory")

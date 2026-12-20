@@ -42,7 +42,7 @@ registration alone. It does not qualify a release.
 Set `PSTACK_GATE_MEDIA` to a directory containing `no-mistakes.tar.gz` and
 `modules.tar.gz`. The module archive must have the proxy entries at its root.
 The tests unpack a copy and use `collect --archive FILE --proxy DIRECTORY`
-to replace both online sources.
+to replace both online sources. Supply both options together or omit both.
 
 ```sh
 python3 -m unittest -v tools.test_offline_gate
