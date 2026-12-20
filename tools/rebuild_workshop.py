@@ -321,6 +321,9 @@ def check_guidance(text, value_options):
             if re.match(r"lavish-axi(?![\w-])", target) or re.match(
                 r"(?:@?[^@\s/]+(?:/[^@\s/]+)?@)?(?i:https?://registry\.npmjs\.org)(?::\d+)?"
                 r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#\x60),])", target
+            ) or re.match(
+                r"(?:github:|(?:git\+)?https?://github\.com/)?kunchenguid/lavish-axi"
+                r"(?:\.git)?(?=$|[#\x60),])", target, re.IGNORECASE
             ):
                 raise ValueError("Unexpected upstream command in Workshop package")
             if not selected:
@@ -347,10 +350,16 @@ def check_workshop(source, archive, env, prefix):
     value_options = npm_value_options(package, env, prefix)
     for text in (readme, help_text, poll_help):
         check_guidance(text, value_options)
-    escapes = {"n": "\n", "r": "\r", "t": "\t"}
+
+    def decode_escape(match: re.Match[str]):
+        token = match[1]
+        if token[0] in "ux":
+            return chr(int(token[1:], 16))
+        return {"n": "\n", "r": "\r", "t": "\t"}.get(token, token)
+
     for path in (package / "dist").rglob("*"):
         if path.suffix in {".mjs", ".js"}:
-            script = re.sub(r"""\\([\\'"nrt])""", lambda m: escapes.get(m[1], m[1]), path.read_text())
+            script = re.sub(r"""\\([\\/'"nrt]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})""", decode_escape, path.read_text())
             check_guidance(script, value_options)
     for command in ("setup", "share", "export", "update"):
         result = subprocess.run([*prefix, "node", "dist/cli.mjs", command, "--help"], cwd=package,

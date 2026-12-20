@@ -83,8 +83,13 @@ the packed `dist` files with the build before publication. It requires the
 PStack Workshop name in the packed README and top-level help and rejects
 the former `Lavish Editor` name in both help outputs. It checks the README,
 top-level help, and poll help for the hidden layout inbox. It also scans
-that guidance and packed JavaScript under `dist` for `/lavish` invocations and
-`npx` commands that select the upstream `lavish-axi` package. The CLI rejects
+that guidance and packed JavaScript under `dist` for literal `/lavish` invocations
+and `npx` commands that select the upstream `lavish-axi` package. The scan
+recognizes the npm name, aliases, registry tarballs, and GitHub shorthand
+and HTTPS references to `kunchenguid/lavish-axi`. It decodes common JavaScript
+escapes, including two-digit hex and four-digit Unicode escapes. Dynamically
+assembled commands and deprecated npm option abbreviations can escape detection.
+The CLI rejects
 `setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.

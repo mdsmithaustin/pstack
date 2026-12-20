@@ -506,6 +506,50 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
             with self.subTest(guidance=guidance):
                 workshop.check_guidance(guidance, options)
 
+    def test_packed_script_guidance_with_escapes_and_github_packages(self):
+        # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
+        env = workshop.environment(self.root)
+        cli = b"""
+if (['setup', 'share', 'export', 'update'].includes(process.argv[2])) {
+  console.log('VALIDATION_ERROR')
+  process.exit(2)
+}
+console.log('PStack Workshop: lavish-axi poll')
+"""
+        rejected = (
+            r"\u002flavish", r"npx\x20lavish-axi",
+            "npx --yes github:kunchenguid/lavish-axi",
+            "npx kunchenguid/lavish-axi#main",
+            "npx --package=git+https://github.com/kunchenguid/lavish-axi.git#main -c review",
+        )
+        allowed = (
+            r"\u002flavish-tools", r"npx\x20lavish-axi-tools",
+            r"\\u002flavish", r"npx\\x20lavish-axi",
+            "npx github:another/lavish-axi", "npx kunchenguid/lavish-axi-tools",
+            "npx https://example.org/kunchenguid/lavish-axi.git",
+            "npx prettier kunchenguid/lavish-axi",
+        )
+        for script in ("client.mjs", "chrome-client.js"):
+            for index, command in enumerate((*rejected, *allowed)):
+                with self.subTest(script=script, command=command):
+                    source = self.root / script / str(index)
+                    (source / "dist").mkdir(parents=True)
+                    (source / "dist/cli.mjs").write_bytes(cli)
+                    (source / "dist" / script).write_text(f'alert("Run {command}")')
+                    archive(self.candidate, {
+                        "README.md": b"PStack Workshop", "dist/cli.mjs": cli,
+                        "dist/" + script: (source / "dist" / script).read_bytes(),
+                    })
+                    (source / "test").mkdir()
+                    for fixture in ("artifact-sdk-bundle", "chrome-client-queue"):
+                        (source / f"test/{fixture}.test.js").touch()
+                    with patch.object(workshop, "run_workshop_tests"):
+                        if command in rejected:
+                            with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
+                                workshop.check_workshop(source, self.candidate, env, [])
+                        else:
+                            workshop.check_workshop(source, self.candidate, env, [])
+
     def test_npm_metadata_uses_rebuild_environment_and_prefix(self):
         env = workshop.environment(self.root)
         prefix = [sys.executable, "-c", """
