@@ -3387,7 +3387,8 @@
    "live_case": "Run /setup-pstack with multi_agent_v2 off, then with both flags on. Check the proposed changes and verify that declining leaves both flags unchanged.",
    "owners": [
     "skills/setup-pstack/SKILL.md",
-    "skills/anyharness/SKILL.md"
+    "skills/anyharness/SKILL.md",
+    "skills/anyharness/scripts/check-tools.py"
    ],
    "scenario": "setup-run"
   },
@@ -3398,7 +3399,8 @@
    "live_case": "Run /setup-pstack with task or plan tools disabled. Check that it shows the setting and waits for consent before changing it.",
    "owners": [
     "skills/setup-pstack/SKILL.md",
-    "skills/anyharness/SKILL.md"
+    "skills/anyharness/SKILL.md",
+    "skills/anyharness/scripts/check-tools.py"
    ],
    "scenario": "setup-run"
   },
