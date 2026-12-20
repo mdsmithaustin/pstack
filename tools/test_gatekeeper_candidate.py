@@ -35,9 +35,26 @@ class GatekeeperCandidate(unittest.TestCase):
         recipe = [sys.executable, "-IB", RECIPE]
         subprocess.run([*recipe, "collect", "--archive", source, "--proxy", root / "proxy",
                         "--output", inputs], check=True)
-        result = subprocess.check_output([*recipe, "candidate", "--inputs", inputs, "--output", package], text=True)
-        self.assertIn("passed legacy upgrade and rollback", result)
-        record = json.loads((package / "build.json").read_bytes())
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), NO_MISTAKES_TELEMETRY="0")
+
+        def build(output):
+            result = subprocess.check_output([*recipe, "candidate", "--inputs", inputs, "--output", output], text=True)
+            self.assertIn("passed legacy upgrade and rollback", result)
+            receipt = json.loads((output / "build.json").read_bytes())
+            self.assertEqual(receipt["build"], receipt["input_sha256"][:24])
+            version = subprocess.check_output([output / "pstack-gatekeeper", "--version"], cwd=root, env=env, text=True)
+            self.assertIn(f'PStack Gatekeeper v0.1.0-rc.1 build {receipt["build"]} upstream {receipt["revision"]}', version)
+            return receipt
+
+        record = build(package)
+        self.assertEqual(build(root / "repeat")["build"], record["build"])
+        license_bytes = (package / "LICENSE").read_bytes()
+        (inputs / "LICENSE").write_bytes(license_bytes)
+        inventory = inputs / "inventory.json"
+        manifest = json.loads(inventory.read_bytes())
+        manifest["files"]["LICENSE"] = hashlib.sha256(license_bytes).hexdigest()
+        inventory.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        self.assertNotEqual(build(root / "changed")["build"], record["build"])
         binary = package / "pstack-gatekeeper"
         with tarfile.open(source) as archive:
             license_file = archive.extractfile("no-mistakes-" + record["revision"] + "/LICENSE")
@@ -46,11 +63,6 @@ class GatekeeperCandidate(unittest.TestCase):
             self.assertEqual((package / "LICENSE").read_bytes(), license_file.read())
         for file in (binary, package / "LICENSE"):
             self.assertEqual(record["files"][file.name], hashlib.sha256(file.read_bytes()).hexdigest())
-        self.assertEqual(record["build"], record["input_sha256"][:24])
-        env = dict(PATH=os.environ["PATH"], HOME=str(root), NO_MISTAKES_TELEMETRY="0")
-        version = subprocess.check_output([binary, "--version"], cwd=root, env=env, text=True)
-        for token in ("PStack Gatekeeper", "v0.1.0-rc.1", record["build"], record["revision"]):
-            self.assertIn(token, version)
         help_text = subprocess.check_output([binary, "--help"], cwd=root, env=env, text=True)
         self.assertIn("PStack Gatekeeper", help_text)
         self.assertNotIn("skill", help_text)
@@ -61,6 +73,7 @@ class GatekeeperCandidate(unittest.TestCase):
         trial.mkdir(mode=0o700)
         env["NM_HOME"] = str(trial)
         for args, message in [(("skill", "install"), 'unknown command "skill"'),
+                              (("update", "--help"), 'unknown command "update"'),
                               (("init",), "pstack trial requires --skip-user-skill")]:
             result = subprocess.run([binary, *args], cwd=root, env=env, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
