@@ -53,6 +53,44 @@ class Gatekeeper(unittest.TestCase):
             self.assertIn((installed / dependency).resolve(), links)
         return installed / "poteto-mode"
 
+    def test_restore_missing_dependency_link(self):
+        for missing, retained in (("anyharness", "poteto-mode"), ("poteto-mode", "anyharness")):
+            with self.subTest(missing=missing):
+                fixture = test_gate_readiness.Readiness()
+                self.addCleanup(fixture.doCleanups)
+                fixture.setUp()
+                fixture.gate()
+                mode = self.install(fixture.repo, fixture.env)
+                installed = mode.parent
+                entry = installed / "gatekeeper/SKILL.md"
+                dependencies = linked_files(entry)
+                config = fixture.repo / ".git/config"
+                before = config.read_bytes()
+                edited = installed / retained / "SKILL.md"
+                custom = edited.read_bytes() + b"\nLocal project instructions\n"
+                edited.write_bytes(custom)
+                link = installed / missing
+                shared = fixture.repo / ".agents/skills" / missing
+                link.unlink()
+                self.assertFalse((link / "SKILL.md").exists())
+                self.assertTrue((shared / "SKILL.md").is_file())
+
+                subprocess.run(["skills", "add", str(ROOT), "--skill", missing,
+                                "--agent", "claude-code", "--symlink", "--yes"],
+                               cwd=fixture.repo, env=dict(fixture.env, DISABLE_TELEMETRY="1", CI="1"),
+                               check=True, timeout=90)
+
+                self.assertTrue(link.is_symlink())
+                self.assertTrue(link.samefile(shared))
+                self.assertEqual(linked_files(entry), dependencies)
+                self.assertEqual(edited.read_bytes(), custom)
+                self.assertEqual(config.read_bytes(), before)
+                self.assertFalse((fixture.repo / ".no-mistakes.yaml").exists())
+                result = subprocess.check_output([sys.executable, "-IB", mode / "scripts/no-mistakes.py",
+                                                  "readiness"], cwd=fixture.repo, env=fixture.env)
+                self.assertEqual(json.loads(result)["status"], "upstream")
+                self.assertFalse(fixture.marker.exists())
+
     def test_symlink(self):
         # GK-1 "Make `/gatekeeper` an explicit entry point for checking, running and recovering a gate."
         fixture = test_gate_readiness.Readiness()
