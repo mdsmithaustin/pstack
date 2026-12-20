@@ -73,7 +73,7 @@ For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` wh
 | `conflict` | Check the remote, home and hooks. Do not switch binaries, remove a remote or bypass the gate. |
 | `host` or `outer-run` | Return control to the host or the active validation run. |
 
-Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. Add `--brief-gated` if the caller requires a gate even without a tracked file.
+Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. When the brief requires a gate, follow [gated publish's `--brief-gated` rule](../skills/poteto-mode/references/gated-publish.md) for readiness and plan calls, even without a tracked file.
 
 For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
 
