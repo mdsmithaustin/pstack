@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # PStack Gatekeeper
 
-Use only on explicit request. First run `python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" readiness`. Leave registration and setup unchanged.
+Use only on explicit request. First run `python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" readiness`. Append `--brief-gated` when the brief requires a gate. Leave registration and setup unchanged.
 
 Before following any gate instructions, confirm that [gated publish](../poteto-mode/references/gated-publish.md) and [usage-limit recovery](../poteto-mode/references/usage-limit-recovery.md) are unmodified files installed with Gatekeeper from the same PStack release or revision. For separate or edited copies, confirm that both files have been compared and reconciled with that revision. If either file is missing or compatibility is uncertain, report readiness and the gap, then stop without committing, running gate commands or consulting upstream guidance.
 
