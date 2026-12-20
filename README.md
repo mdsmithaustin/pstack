@@ -73,18 +73,20 @@ The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode 
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
 ```
 
-For an existing project or global installation, select only the skills missing from the target you use. Leave installed copies and local edits in place. If you already have both dependencies, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+For an existing project or global installation, select only the skills missing from the target you use. Leave installed copies and local edits in place. If only Gatekeeper is missing, run `npx skills add mdsmithaustin/pstack --skill gatekeeper` for the project or append `-g` for a global installation.
+
+**Check compatibility before using Gatekeeper.** Install Gatekeeper and Poteto Mode from the same PStack release or source revision. For older, separately installed or edited copies, compare the files your agent loads under `poteto-mode/references/` with [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) at Gatekeeper’s revision. Manually merge the required changes while preserving local edits. If either file is missing or you cannot confirm compatibility, stop after readiness and leave gate operations pending.
 
 Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
 
-For explicit run and recovery requests, [install the full suite](#install) or select only the missing skills to complete an existing installation. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
+For explicit run and recovery requests, [install the full suite](#install) or select only the missing skills to complete an existing installation. Apply the same compatibility check before running or recovering a gate. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
 
-To add [Gatekeeper](#install-gatekeeper) to an existing global installation, use `npx skills add mdsmithaustin/pstack -g --skill gatekeeper` if only Gatekeeper is missing. Include only missing dependencies in the selection. Keep locally edited skills out of bulk updates.
+To add Gatekeeper to an existing global installation, use `npx skills add mdsmithaustin/pstack -g --skill gatekeeper` if only Gatekeeper is missing. Include only missing dependencies in the selection. Keep locally edited skills out of bulk updates. After either a selective install or a full update, [check Poteto Mode against Gatekeeper’s release](#install-gatekeeper) before using the shortcut.
 
 For an unmodified full-suite installation, use discovery to install new skills while updating the ones you already have.
 
