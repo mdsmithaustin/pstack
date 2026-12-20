@@ -40,7 +40,12 @@ To install the full suite, run this command from your project root.
 npx skills add mdsmithaustin/pstack
 ```
 
-pick the targets you use at the prompt, including `hermes-agent` for hermes. `-g` installs user-level instead of per-project.
+Choose the targets you use at the prompt. `-g` installs at user scope.
+
+For a Hermes 1.0.7 project, trust only the chosen project locally. Use one discovery directory for Gatekeeper or the full suite. When both `.hermes/skills` and `.agents/skills` contain the same project skills, Hermes hides those commands even with symlinks.
+
+- For Hermes alone, select only `hermes-agent`.
+- For a mixed project, select Codex for the shared `.agents/skills` directory and Claude Code if needed. Omit `hermes-agent` to avoid a second copy.
 
 ### Install Anyharness alone or with Unslop
 

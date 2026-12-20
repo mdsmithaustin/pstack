@@ -12,6 +12,11 @@ from tools import test_gate_readiness, test_managed_gate
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def linked_files(document):
+    links = re.findall(r"\]\(([^)]+)\)", document.read_text())
+    return {(document.parent / link).resolve(strict=True) for link in links}
+
+
 class Gatekeeper(unittest.TestCase):
     def install(self, project, env, *options):
         stock = project / ".agents/skills/no-mistakes/SKILL.md"
@@ -41,13 +46,11 @@ class Gatekeeper(unittest.TestCase):
         # GK-6 "Installation alone never enrolls a repository."
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse((project / ".no-mistakes.yaml").exists())
+        links = linked_files(entry)
         for dependency in ("anyharness/references/harness-adapter.md",
                            "poteto-mode/references/gated-publish.md",
                            "poteto-mode/references/usage-limit-recovery.md"):
-            self.assertTrue((installed / dependency).is_file(), dependency)
-        links = re.findall(r"\]\(([^)]+)\)", entry.read_text())
-        for link in links:
-            self.assertTrue((entry.parent / link).is_file(), link)
+            self.assertIn((installed / dependency).resolve(), links)
         return installed / "poteto-mode"
 
     def test_symlink(self):
@@ -85,4 +88,8 @@ class Gatekeeper(unittest.TestCase):
         self.assertFalse((fixture.root / "invoked").exists())
         # GK-4 "Poteto Mode must still work without the optional shortcut."
         (mode.parent / "gatekeeper").rename(fixture.root / "removed")
+        (fixture.repo / ".agents/skills/gatekeeper").rename(fixture.root / "removed-codex")
         self.assertEqual(fixture.call("readiness"), result)
+        publish = mode / "references/gated-publish.md"
+        self.assertIn(publish.resolve(), linked_files(mode / "references/usage-limit-recovery.md"))
+        self.assertIn(publish.resolve(), linked_files(mode / "SKILL.md"))

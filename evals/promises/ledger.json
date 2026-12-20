@@ -6877,15 +6877,6 @@
    ],
    "text": "When you or the repository's contributor instructions ask for recaps, Poteto also invokes [pr-recap](../../skills/pr-recap/SKILL.md), which defines the reviewer recap and its comment format."
   },
-  "3cc321218576": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "installer-offers-hermes-target",
-   "sources": [
-    "port"
-   ],
-   "text": "Choose the targets you use, including `hermes-agent` for Hermes."
-  },
   "3d1cf9c0d7a8": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -7468,6 +7459,15 @@
     "upstream"
    ],
    "text": "No role runs above `xhigh`."
+  },
+  "4d5c3b339f0a": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "installer-offers-hermes-target",
+   "sources": [
+    "port"
+   ],
+   "text": "For Hermes 1.0.7, [choose one project skill directory](../../README.md#install) with `hermes-agent` alone or the Codex target for mixed projects."
   },
   "4df436366520": {
    "class": "context",
