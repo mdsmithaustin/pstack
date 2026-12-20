@@ -7461,6 +7461,10 @@
    "text": "No role runs above `xhigh`."
   },
   "4d5c3b339f0a": {
+   "also": [
+    "installer-delivers-skills",
+    "hermes-install-trust-and-link"
+   ],
    "class": "promise",
    "file": "01-setup.md",
    "promise": "installer-offers-hermes-target",
