@@ -80,7 +80,8 @@ the single upstream setup help entry in that tree before the build. The pilot
 builds from source without the published npm reference archive and omits
 upstream `plugin.json` and `skills/` from its package. The recipe compares
 the packed `dist` files with the build before publication. It checks that
-the packed README and CLI help describe the pilot. The CLI rejects
+the packed README and CLI help describe the pilot without advertising the
+hidden layout inbox. The CLI rejects
 `setup`, `share`, `export`, and `update`. Rebuild the pilot to update it.
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.
@@ -89,13 +90,18 @@ The recipe runs the SDK and packed-client tests. It appends the pilot chrome
 tests to the upstream fixture and selects only the `Workshop chrome` cases.
 Every named pilot test must pass before publication.
 The SDK fixture checks pin controls, keyboard shortcuts, and upload receipts.
-The chrome fixture checks that sending B leaves A queued, that accepted
-brief writes deliver the committed revision before their success receipts,
-and that diagram retries preserve both accepted and refused write receipts.
-It checks that the canvas receives updates during startup and that a late
-listener clears the waiting banner. Invalid canvas data leaves feedback
-queued with a visible error. After a failed refresh, the warning clears
-once both the snapshot and the diagrams have recovered.
+The chrome fixture checks that sending B leaves A queued and that a successful
+brief-write receipt follows delivery of the committed revision or a newer one.
+If neither revision can be loaded, the receipt
+confirms the save and asks the reviewer to reload before editing again.
+Diagram retries preserve both accepted and refused write receipts.
+The tests also check that the canvas receives the newest startup revision
+when ready and that a late listener clears the waiting banner. Invalid
+canvas data leaves feedback queued with a visible error. Overlapping
+refresh tests cover retries and out-of-order snapshot and diagram reads,
+including retries started after another refresh begins. The refresh warning
+clears when failed snapshot and diagram reads recover.
+Other warnings, such as a server upgrade, persist independently.
 
 Keep this package separate from the clean rebuild. Both archives use the
 same filename. The pilot still needs Workshop's surrounding modules and
@@ -104,8 +110,8 @@ runtime dependencies. Installed sessions continue to use the existing bridge.
 ## Exercise the packed server in a disposable Workshop
 
 Run this separate trial from the PStack checkout with external networking
-disabled and loopback available. Use the pilot archive SHA-256 recorded
-from the trusted build report as `pilot_digest`. Supply the digest-named
+disabled and loopback available. Set `pilot_digest` to `archive_sha256`
+from the trusted pilot build report. Supply the digest-named
 tarballs for the Workshop runtime lock under `inputs/reference`.
 The published editor tarball is unnecessary. Keep logs and inputs private.
 
@@ -125,8 +131,9 @@ and live listener responses, a saved brief and its revision on disk, and
 same-origin and forbidden cross-origin Figma status requests. No account
 or model login is needed.
 
-The trial discards the session, cache and copy on exit. Source package
-publication and full browser verification run separately.
+The trial closes the session and discards the session, cache and copy on
+exit. If startup fails after writing session state, it attempts shutdown
+before discarding the copy. Full browser verification runs separately.
 
 ## Compare against the npm reference
 
