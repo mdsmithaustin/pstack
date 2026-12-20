@@ -1,0 +1,165 @@
+diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+index 29f35ac..c1c2977 100644
+--- a/cmd/no-mistakes/main.go
++++ b/cmd/no-mistakes/main.go
+@@ -29,0 +30,3 @@ func main() {
++	if len(os.Args) == 2 && (os.Args[1] == "--help" || os.Args[1] == "--version") {
++		os.Exit(cli.Execute())
++	}
+@@ -185,10 +187,0 @@ func run() int {
+-	if handled, err := maybeHandleBackgroundCheck(os.Args[1:]); handled {
+-		if err != nil {
+-			fmt.Fprintln(os.Stderr, err)
+-			return 1
+-		}
+-		return 0
+-	}
+-
+-	// This trial stays on its pinned source.
+-
+diff --git a/internal/cli/axi.go b/internal/cli/axi.go
+index 31b5947..4866b50 100644
+--- a/internal/cli/axi.go
++++ b/internal/cli/axi.go
+@@ -17 +16,0 @@ import (
+-	"github.com/kunchenguid/no-mistakes/internal/skill"
+@@ -26,4 +24,0 @@ const recentRunsHomeLimit = 10
+-// newAxiCmd builds the agent-facing command tree. Everything under `axi`
+-// follows AXI conventions: TOON on stdout, progress on stderr, structured
+-// errors, and explicit exit codes. It is the surface an agent (or the
+-// /no-mistakes skill) drives; humans use the bare `no-mistakes` TUI instead.
+@@ -33,2 +28,2 @@ func newAxiCmd() *cobra.Command {
+-		Short: "Agent interface: drive no-mistakes from an autonomous agent",
+-		Long: "Agent eXperience Interface for no-mistakes. Prints token-efficient TOON\n" +
++		Short: "Agent interface: drive PStack Gatekeeper from an autonomous agent",
++		Long: "Agent eXperience Interface for PStack Gatekeeper. Prints token-efficient TOON\n" +
+@@ -36 +31 @@ func newAxiCmd() *cobra.Command {
+-			"Running `no-mistakes axi` with no subcommand shows the current state.",
++			"Running `pstack-gatekeeper axi` with no subcommand shows the current state.",
+@@ -195 +190 @@ func runAxiHome(cmd *cobra.Command) error {
+-		{Key: "description", Value: skill.Description},
++		{Key: "description", Value: "PStack Gatekeeper validates changes before a push"},
+@@ -258 +253 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, `Run `+"`"+`no-mistakes axi run --intent "<what the user set out to accomplish>"`+"`"+` to validate your changes`)
++		help = append(help, `Run `+"`"+`pstack-gatekeeper axi run --intent "<what the user set out to accomplish>"`+"`"+` to validate your changes`)
+@@ -265 +260 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, "Run `no-mistakes axi answer --question <id> --answer \"<one of its options>\"` for each question in the gate; the reviewer resumes when none are open, and the answer that closes the last one follows the run to its next gate or outcome")
++		help = append(help, "Run `pstack-gatekeeper axi answer --question <id> --answer \"<one of its options>\"` for each question in the gate; the reviewer resumes when none are open, and the answer that closes the last one follows the run to its next gate or outcome")
+@@ -267 +262 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, "Run `no-mistakes axi respond --action complete-coverage` to review only the remaining paths using stored coverage")
++		help = append(help, "Run `pstack-gatekeeper axi respond --action complete-coverage` to review only the remaining paths using stored coverage")
+@@ -269 +264 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, "Run `no-mistakes axi respond --action approve` to clear the current gate")
++		help = append(help, "Run `pstack-gatekeeper axi respond --action approve` to clear the current gate")
+@@ -271 +266 @@ func runAxiHome(cmd *cobra.Command) error {
+-		help = append(help, "Run `no-mistakes axi status` to inspect the active run")
++		help = append(help, "Run `pstack-gatekeeper axi status` to inspect the active run")
+@@ -277,2 +272,2 @@ func runAxiHome(cmd *cobra.Command) error {
+-	help = append(help, "The calling agent drives AXI gates but does not replace the configured pipeline agent; run `no-mistakes doctor` if no native agent or ACP runner is available")
+-	help = append(help, "How to drive the pipeline: `no-mistakes axi run --help`, or the `/no-mistakes` skill (loaded when you invoke `/no-mistakes`)")
++	help = append(help, "The calling agent drives AXI gates but does not replace the configured pipeline agent; run `pstack-gatekeeper doctor` if no native agent or ACP runner is available")
++	help = append(help, "How to drive the pipeline: `pstack-gatekeeper axi run --help`")
+@@ -313 +308 @@ func repoInitHelp(err error) []string {
+-		return []string{"Run `no-mistakes init` to set up the gate in this repository"}
++		return []string{"Use the PStack wrapper to set up the gate in this repository"}
+diff --git a/internal/cli/init.go b/internal/cli/init.go
+index 27d717e..40c2ffb 100644
+--- a/internal/cli/init.go
++++ b/internal/cli/init.go
+@@ -18 +17,0 @@ import (
+-	"github.com/kunchenguid/no-mistakes/internal/skill"
+@@ -33 +32 @@ func newInitCmd() *cobra.Command {
+-		Short: "Initialize no-mistakes gate for the current repository",
++		Short: "Initialize PStack Gatekeeper for the current repository",
+@@ -83,9 +81,0 @@ func newInitCmd() *cobra.Command {
+-				// Install the agent skill at user level so agents can drive
+-				// no-mistakes via `/no-mistakes` in any repo. Best-effort: a
+-				// skill write failure must not undo a successful gate setup. With
+-				// --skip-user-skill the installer is not invoked at all.
+-				var skillErr error
+-				if !skipUserSkill {
+-					_, skillErr = installUserSkill()
+-				}
+-
+@@ -111,7 +100,0 @@ func newInitCmd() *cobra.Command {
+-				if skipUserSkill {
+-					fmt.Fprintf(w, "  %s  %s\n", sDim.Render(" skill"), sDim.Render("skipped: --skip-user-skill"))
+-				} else if skillErr != nil {
+-					fmt.Fprintf(w, "  %s  %s\n", sDim.Render(" skill"), sYellow.Render("skipped: "+skillErr.Error()))
+-				} else {
+-					fmt.Fprintf(w, "  %s  %s %s\n", sDim.Render(" skill"), sGreen.Render("/no-mistakes"), sDim.Render("installed for agents at user level"))
+-				}
+@@ -121,3 +103,0 @@ func newInitCmd() *cobra.Command {
+-				if legacy := skill.Vendored(repo.WorkingPath); len(legacy) > 0 {
+-					fmt.Fprintf(w, "  %s  %s\n", sDim.Render("  note"), sDim.Render("vendored skill copy ("+strings.Join(legacy, ", ")+") is no longer needed and can be removed"))
+-				}
+@@ -133 +113 @@ func newInitCmd() *cobra.Command {
+-	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Do not install or refresh the /no-mistakes agent skill at user level (~/.claude/skills and ~/.agents/skills)")
++	cmd.Flags().BoolVar(&skipUserSkill, "skip-user-skill", false, "Required for private trial initialization")
+diff --git a/internal/cli/root.go b/internal/cli/root.go
+index 799b409..8e2f140 100644
+--- a/internal/cli/root.go
++++ b/internal/cli/root.go
+@@ -9 +8,0 @@ import (
+-	"github.com/kunchenguid/no-mistakes/internal/buildinfo"
+@@ -11,0 +11 @@ import (
++	"github.com/kunchenguid/no-mistakes/internal/ipc"
+@@ -58,3 +58,3 @@ func newRootCmd() *cobra.Command {
+-		Use:     "no-mistakes",
+-		Short:   "Local Git proxy that validates code before pushing to the configured target",
+-		Version: buildinfo.String(),
++		Use:     "pstack-gatekeeper",
++		Short:   "PStack Gatekeeper validates changes before a push",
++		Version: "PStack Gatekeeper @VERSION@ build " + ipc.PstackBuild + " upstream @REVISION@",
+@@ -87 +86,0 @@ func newRootCmd() *cobra.Command {
+-	cmd.AddCommand(newSkillCmd())
+@@ -90 +88,0 @@ func newRootCmd() *cobra.Command {
+-	cmd.AddCommand(newUpdateCmd())
+diff --git a/internal/cli/skill.go b/internal/cli/skill.go
+deleted file mode 100644
+index 13af677..0000000
+--- a/internal/cli/skill.go
++++ /dev/null
+@@ -1,42 +0,0 @@
+-package cli
+-
+-import (
+-	"fmt"
+-
+-	"github.com/kunchenguid/no-mistakes/internal/skill"
+-	"github.com/spf13/cobra"
+-)
+-
+-func newSkillCmd() *cobra.Command {
+-	cmd := &cobra.Command{
+-		Use:   "skill",
+-		Short: "Manage the /no-mistakes agent skill",
+-	}
+-	cmd.AddCommand(&cobra.Command{
+-		Use:   "install",
+-		Short: "Install or refresh the user-level agent skill",
+-		Long: "Install or refresh /no-mistakes in ~/.claude/skills and ~/.agents/skills.\n" +
+-			"Works outside a Git repository, without registering a gate or starting the daemon.",
+-		Args: cobra.NoArgs,
+-		RunE: func(cmd *cobra.Command, args []string) error {
+-			written, err := installUserSkill()
+-			if err != nil {
+-				return err
+-			}
+-			for _, path := range written {
+-				fmt.Fprintf(cmd.OutOrStdout(), "Installed ~/%s\n", path)
+-			}
+-			return nil
+-		},
+-	})
+-	return cmd
+-}
+-
+-// installUserSkill is shared by init's best-effort install and skill install.
+-func installUserSkill() ([]string, error) {
+-	written, err := skill.InstallUser()
+-	if err != nil {
+-		return written, fmt.Errorf("install user skill: %w", err)
+-	}
+-	return written, nil
+-}

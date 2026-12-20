@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 WRAPPER = Path(__file__).resolve().parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
 GO = "go1.25.0"
+VERSION = "v0.1.0-rc.1"
 ARCHIVE = "no-mistakes.tar.gz"
 
 
@@ -49,12 +50,45 @@ def collect(args, gate, work, stage):
     (stage / "inventory.json").write_text(record + "\n", encoding="utf-8")
 
 
-def build(inputs, gate, stage):
-    os.environ["GOPROXY"] = (inputs / "proxy").as_uri()
-    binary = gate.prepare(inputs / ARCHIVE)
+def package(binary, stage):
     shutil.copy2(binary, stage / "pstack-gatekeeper")
     shutil.copyfile(binary.with_name("LICENSE"), stage / "LICENSE")
-    (stage / "build-id").write_text(binary.parent.name + "\n", encoding="ascii")
+
+
+def candidate(inputs, gate, work, stage, target):
+    legacy = gate.prepare(inputs / ARCHIVE)
+    print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
+    wrapper = work / WRAPPER.name
+    shutil.copyfile(WRAPPER, wrapper)
+    shutil.copytree(WRAPPER.with_suffix(""), wrapper.with_suffix(""))
+    recipe = Path(__file__).resolve()
+    adapter = recipe.with_name("candidate-wrapper.patch")
+    subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", adapter], cwd=work, check=True)
+    patch = wrapper.with_suffix("") / gate.PATCH.name
+    port = recipe.with_name("gatekeeper.patch").read_bytes()
+    patch.write_bytes(gate.PATCH.read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
+                      .replace(b"@REVISION@", gate.REV.encode()))
+    digest = gate.managed().file_hash
+    record = dict(schema=1, component="pstack-gatekeeper", version=VERSION, mode="local", target=target,
+                  upstream="kunchenguid/no-mistakes", revision=gate.REV, source=gate.SHA256, go=GO,
+                  inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
+                  wrapper=digest(wrapper), patch=digest(patch))
+    key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    patch.with_name("input.sha256").write_text(key, encoding="ascii")
+    api = runpy.run_path(str(wrapper))
+    binary = api["prepare"](inputs / ARCHIVE)
+    print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
+    package(binary, stage)
+    version = subprocess.check_output([stage / "pstack-gatekeeper", "--version"], text=True)
+    if f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}" not in version:
+        raise ValueError(f"Unexpected candidate identity: {version}")
+    files = {file.name: digest(file) for file in stage.iterdir()}
+    receipt = dict(record, input_sha256=key, build=binary.parent.name, files=files)
+    (stage / "build.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    upgrade = runpy.run_path(str(recipe.parents[1] / "check_gate_upgrade.py"))
+    upgrade["round_trip"](WRAPPER, wrapper, (gate.REV, legacy.parent.name),
+                          (gate.REV, binary.parent.name), package=stage)
+    print("passed legacy upgrade and rollback", flush=True)
 
 
 def main():
@@ -63,9 +97,11 @@ def main():
     online = commands.add_parser("collect")
     online.add_argument("--archive", type=Path)
     online.add_argument("--proxy", type=Path)
-    offline = commands.add_parser("build")
-    offline.add_argument("--inputs", type=Path, required=True)
-    for command in (online, offline):
+    offline = commands.add_parser("build", help="Rebuild the legacy managed gate")
+    pilot = commands.add_parser("candidate", help="Package Gatekeeper and rehearse a legacy upgrade")
+    for command in (offline, pilot):
+        command.add_argument("--inputs", type=Path, required=True)
+    for command in (online, offline, pilot):
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "collect" and (args.archive is None) != (args.proxy is None):
@@ -75,7 +111,7 @@ def main():
         parser.error("Choose a new output directory")
 
     gate = SimpleNamespace(**runpy.run_path(str(WRAPPER)))
-    inputs = args.inputs.resolve() if args.command == "build" else None
+    inputs = args.inputs.resolve() if args.command != "collect" else None
     if inputs is not None:
         if output.resolve().is_relative_to(inputs):
             parser.error("Keep output outside the input directory")
@@ -102,7 +138,13 @@ def main():
             if inputs is None:
                 collect(args, gate, work, stage)
             else:
-                build(inputs, gate, stage)
+                os.environ["GOPROXY"] = (inputs / "proxy").as_uri()
+                if args.command == "candidate":
+                    candidate(inputs, gate, work, stage, f"{system}-{arch}")
+                else:
+                    binary = gate.prepare(inputs / ARCHIVE)
+                    package(binary, stage)
+                    (stage / "build-id").write_text(binary.parent.name + "\n", encoding="ascii")
             stage.rename(output)
     print(output)
 

@@ -1,0 +1,8 @@
+--- a/no-mistakes.py
++++ b/no-mistakes.py
+@@ -36,3 +36,2 @@ def runtime():
+-    digest = hashlib.sha256(f"{platform.system()} {platform.machine()} {SHA256}".encode())
+-    digest.update(PATCH.read_bytes())
+-    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
++    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
++    return cache / "pstack" / "pstack-gatekeeper" / build

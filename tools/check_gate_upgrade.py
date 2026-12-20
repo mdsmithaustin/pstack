@@ -1,4 +1,6 @@
 """Exercise the installed candidate against the pull request's actual base suite."""
+from contextlib import closing
+import filecmp
 import hashlib
 import json
 import os
@@ -6,6 +8,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -40,7 +43,24 @@ def base_wrapper(repo, base, candidate, directory):
     return previous
 
 
-def round_trip(previous, candidate, old, new):
+def pending_upgrade(home, call, candidate):
+    with closing(sqlite3.connect(home / "state.sqlite")) as db:
+        db.execute("""INSERT INTO runs(id, repo_id, branch, head_sha, base_sha, created_at, updated_at)
+                      SELECT 'pending-check', id, 'topic', 'head', 'base', 1, 1 FROM repos""")
+        db.commit()
+    try:
+        call(candidate, "upgrade")
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 2 or "Resolve custody for run 'pending-check'" not in json.loads(error.output)["reason"]:
+            raise
+    else:
+        raise ValueError("Upgrade ignored pending work")
+    with closing(sqlite3.connect(home / "state.sqlite")) as db:
+        db.execute("UPDATE runs SET status='cancelled' WHERE id='pending-check'")
+        db.commit()
+
+
+def round_trip(previous, candidate, old, new, *, package=None):
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp).resolve()
@@ -50,11 +70,21 @@ def round_trip(previous, candidate, old, new):
                    XDG_CACHE_HOME=os.environ["XDG_CACHE_HOME"], GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
                    GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
 
+        sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
+        gate = runpy.run_path(str(candidate))
+        digest = gate["managed"]().file_hash
+        if package:
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_bytes(b"operator edit")
+
         def run(*args, extra=None):
             return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
 
         def call(wrapper, *args):
-            return json.loads(run(sys.executable, "-IB", wrapper, *args))
+            result = json.loads(run(sys.executable, "-IB", wrapper, *args))
+            if package and (sentinel.read_bytes() != b"operator edit" or os.path.lexists(root / ".claude/skills")):
+                raise ValueError("Agent skills changed")
+            return result
 
         def change(wrapper, action):
             preview = call(wrapper, action)
@@ -69,6 +99,11 @@ def round_trip(previous, candidate, old, new):
             inventory = run(info["binary"], "axi", "status", "--branch", "main", extra=info["environment"])
             if "branch-publication.v1" not in inventory:
                 raise ValueError("Cannot read the managed gate's branch inventory")
+            if package:
+                scope = inventory.split("\ninventory_complete:", 1)[0]
+                if (gate["snapshot"](inventory) or gate["field"](scope, "  branch") != "main"
+                        or gate["field"](scope, "  repository_id") != Path(info["gate"]).stem):
+                    raise ValueError("Unexpected branch inventory")
             return Path(info["environment"]["NM_HOME"])
 
         run("git", "init", "-q", "-b", "main")
@@ -83,15 +118,29 @@ def round_trip(previous, candidate, old, new):
             raise ValueError("New checkout was enrolled without approval")
         change(previous, "activate")
         first = verify(previous, old)
+        if package:
+            run("git", "worktree", "add", "-q", "-b", "topic", root / "linked")
+            checkout = root / "linked"
+            pending_upgrade(first, call, candidate)
+        original = config.read_bytes()
+        executable = digest(first / "no-mistakes")
         history = (first / "state.sqlite").read_bytes()
         change(candidate, "upgrade")
         second = verify(candidate, new)
         if second == first:
             raise ValueError("Upgrade reused the previous gate")
+        if package:
+            if not filecmp.cmp(package / "pstack-gatekeeper", second / "no-mistakes", shallow=False):
+                raise ValueError("Installed binary differs from the package")
+            checkout = root / "project"
+            if verify(candidate, new) != second:
+                raise ValueError("Worktrees disagree about the active generation")
         env["XDG_CACHE_HOME"] = str(root / "empty")
         change(candidate, "rollback")
         if verify(candidate, old) != first or (first / "state.sqlite").read_bytes() != history:
             raise ValueError("Rollback did not restore the previous gate and database")
+        if config.read_bytes() != original or digest(first / "no-mistakes") != executable:
+            raise ValueError("Rollback changed the original executable or Git settings")
         change(candidate, "deactivate")
         if config.read_bytes() != before or call(candidate, "readiness")["status"] != "off":
             raise ValueError("Deactivation did not restore the checkout")

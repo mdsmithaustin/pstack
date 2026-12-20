@@ -39,6 +39,32 @@ Look for `pstack-gatekeeper`, `LICENSE` and the legacy IPC identifier in
 `build-id` under `engine`. This command leaves the installed cache and repository
 registration alone. It does not qualify a release.
 
+## Rehearse a Gatekeeper upgrade offline
+
+Use the same verified inputs for both builds. Keep the checkout with the
+[Gatekeeper patch](gatekeeper.patch) and [temporary wrapper patch](candidate-wrapper.patch).
+
+```sh
+python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --output "$work/candidate"
+"$work/candidate/pstack-gatekeeper" --version
+```
+
+A nonzero exit from either command means the rehearsal failed. Check for
+`passed legacy upgrade and rollback`. Compare the version, build ID and
+upstream revision with `candidate/build.json`. That record also contains
+the target, input digest and SHA-256 hashes of the executable and `LICENSE`.
+
+The recipe activates the legacy build in a disposable repository. It checks
+that pending work blocks an upgrade, then upgrades from a linked worktree.
+It checks both worktrees, rolls back with an empty cache and compares the
+original database, executable and Git settings. After deactivation, it
+checks that an upstream registration blocks activation.
+
+Use the candidate for local tests only. The candidate omits the upstream
+skill installer and updater. The installed wrapper still selects the legacy
+build. Keep using the [existing setup procedure](../../docs/integration-build.md)
+for live repositories.
+
 ## Test with retained archives
 
 Export `PSTACK_GATE_MEDIA` with the path to a directory containing
@@ -50,6 +76,7 @@ to replace both online sources. Supply both options together or omit both.
 
 ```sh
 python3 -m unittest discover -s tools -p test_offline_gate.py -v
+python3 -m unittest discover -s tools -p test_gatekeeper_candidate.py -v
 ```
 
 The rehearsal activates a copy of the rebuilt binary in a disposable Git
