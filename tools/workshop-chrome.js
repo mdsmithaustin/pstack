@@ -91,7 +91,7 @@ for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"
       fetchImpl: async (url) => {
         if (url.endsWith("/brief")) {
           writes++;
-          return { ok: outcome === "accepted", json: async () => ({ error }) };
+          return { ok: outcome === "accepted", json: async () => (error ? { error } : { sequence: 1 }) };
         }
         if (url.endsWith("/snapshot.json")) return snapshot.promise;
         if (writes && url.endsWith("/mermaid-sources")) {
@@ -122,3 +122,62 @@ for (const [outcome, error] of [["accepted", ""], ["refused", "Revision changed"
     assert.ok(inline.posted.some((m) => m.type === "lavish-whiteboard:sourceChanged" && m.sourceHash === "new"));
   });
 }
+
+test("Workshop chrome reports only unresolved snapshot failures", async () => {
+  for (const caller of ["reload", "refused", "accepted"]) {
+    for (const delivered of caller === "accepted" ? [3, 2, 1, 0] : [3, 0]) {
+      const retry = Promise.withResolvers();
+      const snapshots = [{ ok: false }, retry.promise, { ok: true, json: async () => ({ sequence: delivered }) }];
+      const chrome = await createChromeHarness({
+        fetchImpl: async (url) => {
+          if (url.endsWith("/snapshot.json")) return snapshots.shift();
+          if (url.endsWith("/brief")) {
+            const ok = caller === "accepted";
+            return { ok, json: async () => (ok ? { sequence: 2 } : { error: "Conflict" }) };
+          }
+          return whiteboardFetch(url);
+        },
+      });
+      const reload = chrome.eventSource().listeners.get("reload");
+      if (caller === "reload") reload();
+      else chrome.sendFrameMessage({ type: "workshop-write", id: "save-2", request: { action: "save" } });
+      await flushPromises();
+      chrome.runTimers(800);
+      await flushPromises();
+      if (delivered) {
+        reload();
+        await flushPromises();
+        assert.ok(chrome.postedToFrame.some((m) => m.type === "workshop-update" && m.snapshot.sequence === delivered));
+      }
+      retry.reject(new Error("Snapshot unavailable"));
+      await flushPromises();
+      assert.equal(chrome.element("outdatedBanner").hidden, delivered > 0 || caller === "accepted", caller);
+      const receipts = chrome.postedToFrame.filter((m) => m.type === "workshop-saved");
+      assert.equal(receipts.length, caller === "reload" ? 0 : 1);
+      if (caller === "refused") assert.equal(receipts[0].error, "Conflict");
+      if (caller === "accepted") {
+        if (delivered >= 2) assert.equal(receipts[0].error, "");
+        else assert.match(receipts[0].error, /Saved.*Reload/);
+      }
+    }
+  }
+});
+
+test("Workshop chrome waits for the committed revision before acknowledging a write", async () => {
+  const snapshots = [1, 2];
+  const chrome = await createChromeHarness({
+    fetchImpl: async (url) => {
+      if (url.endsWith("/brief")) return { ok: true, json: async () => ({ sequence: 2 }) };
+      if (url.endsWith("/snapshot.json")) return { ok: true, json: async () => ({ sequence: snapshots.shift() }) };
+      return whiteboardFetch(url);
+    },
+  });
+  chrome.sendFrameMessage({ type: "workshop-write", id: "save-2", request: { action: "save" } });
+  await flushPromises();
+  assert.ok(!chrome.postedToFrame.some((m) => m.type === "workshop-saved"));
+  chrome.runTimers(800);
+  await flushPromises();
+  const messages = chrome.postedToFrame.filter((m) => m.type === "workshop-saved" || m.snapshot?.sequence === 2);
+  assert.deepEqual(messages.map((m) => m.type), ["workshop-update", "workshop-saved"]);
+  assert.equal(messages[1].error, "");
+});
