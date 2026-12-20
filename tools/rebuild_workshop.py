@@ -295,12 +295,15 @@ console.log(JSON.stringify([...options]))
 
 def check_guidance(text, value_options):
     text = re.sub(r"\\\r?\n", "", text)
-    if re.search(r"(?<![\w./])/lavish(?![\w-])", text) or any(marker in text for marker in (
+    invocation = r"""(?:^|[\s"'‘“`*(\[])/lavish(?=$|[\s"'’”`*)\],;:!?]|\.(?!\w))"""
+    if re.search(invocation, text) or any(marker in text for marker in (
         "SessionStart", "chat.pluginLocations", "registerCopilotPlugin",
         "lavish-axi setup", "lavish-axi export", "lavish-axi share", "npm install -g lavish-axi",
     )):
         raise ValueError("Unexpected upstream command or registration in Workshop package")
-    command = re.compile(r"""(?:[^\\'"\r\n;&|<>]|\\.|'[^'\r\n]*'|"(?:[^"\\\r\n]|\\.)*")*""")
+    command = re.compile(
+        r"""(?:[^\\'"`\r\n;&|<>]|\\.|(?<=[\s=])(?:'[^'\r\n]*'|"(?:[^"\\\r\n]|\\.)*"))*"""
+    )
     for start in re.finditer(r"""(?:\bnpx|'npx'|"npx")[ \t]+""", text):
         args = iter(shlex.split(command.match(text, start.end()).group()))
         selected = False
@@ -318,12 +321,13 @@ def check_guidance(text, value_options):
             else:
                 package = next(args, "") if arg == "--" else arg
             target = re.sub(r"^(?:@?[^@\s]+@)?npm:", "", package)
-            if re.match(r"lavish-axi(?![\w-])", target) or re.match(
+            target = target.rstrip(".,)]’”")
+            if re.fullmatch(r"lavish-axi(?:@[^/:]*)?", target) or re.match(
                 r"(?:@?[^@\s/]+(?:/[^@\s/]+)?@)?(?i:https?://registry\.npmjs\.org)(?::\d+)?"
-                r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#\x60),])", target
+                r"/lavish-axi/-/lavish-axi-[^/?#]+\.tgz(?=$|[?#])", target
             ) or re.match(
                 r"(?:github:|(?:git\+)?https?://github\.com/)?kunchenguid/lavish-axi"
-                r"(?:\.git)?(?=$|[#\x60),])", target, re.IGNORECASE
+                r"(?:\.git)?(?=$|#)", target, re.IGNORECASE
             ):
                 raise ValueError("Unexpected upstream command in Workshop package")
             if not selected:

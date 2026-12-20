@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import io
+from itertools import product
 import json
 import os
 import shutil
@@ -408,6 +409,9 @@ test.todo("pending");
         for target in ("README.md", "help", "poll", "client.mjs", "chrome-client.js", "whiteboard/whiteboard.js"):
             commands = [
                 "/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest",
+                '"/lavish" or "review"', "‘/lavish’", "Use /lavish.",
+                '"npx lavish-axi" or "review"', "'npx --package=lavish-axi@1' or 'review'",
+                '“npx github:kunchenguid/lavish-axi”', "`npx lavish-axi`.",
                 "npx 'lavish-axi@latest'", 'npx --yes "lavish-axi"',
                 '"npx" --yes lavish-axi@latest', "'npx' -p lavish-axi -c review",
                 "npx --package=lavish-axi -c 'lavish-axi poll review.html'",
@@ -496,6 +500,10 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
             "npx -p prettier -c 'lavish-axi poll review.html'",
             "npx -c 'prettier review.html' && lavish-axi poll review.html",
             "npx --yes lavish-axi-tools",
+            "npx lavish-axi/other-project", "npx lavish-axi.tools",
+            "npx -p lavish-axi/other-project review", "npx --package=lavish-axi.tools@latest review",
+            "npx review@npm:lavish-axi.tools", "npx prettier /lavish/example.html",
+            "https://example.org/?next=/lavish", "npx prettier /lavish.html",
             'npx --cache "./npm cache" prettier lavish-axi',
             "npx --loglevel error prettier review.html\nlavish-axi poll review.html",
             "npx --yes \\\n  prettier review.html && lavish-axi poll review.html",
@@ -521,6 +529,10 @@ console.log('PStack Workshop: lavish-axi poll')
             "npx --yes github:kunchenguid/lavish-axi",
             "npx kunchenguid/lavish-axi#main",
             "npx --package=git+https://github.com/kunchenguid/lavish-axi.git#main -c review",
+            "npx github:kunchenguid/lavish-axi", "npx kunchenguid/lavish-axi",
+            "npx --package=git+https://github.com/kunchenguid/lavish-axi.git",
+            "npx -p https://registry.npmjs.org/lavish-axi/-/lavish-axi-0.1.100.tgz",
+            "npx --package=review@npm:lavish-axi@latest", "npx lavish-axi",
         )
         allowed = (
             r"\u002flavish-tools", r"npx\x20lavish-axi-tools",
@@ -528,14 +540,17 @@ console.log('PStack Workshop: lavish-axi poll')
             "npx github:another/lavish-axi", "npx kunchenguid/lavish-axi-tools",
             "npx https://example.org/kunchenguid/lavish-axi.git",
             "npx prettier kunchenguid/lavish-axi",
+            "npx lavish-axi/other-project", "npx --package=lavish-axi.tools review",
+            "npx prettier /lavish/example.html", "https://example.org/?next=/lavish",
         )
+        templates = ('alert("Run {}")', 'const tip = "Run {}"; const label = "Review";')
         for script in ("client.mjs", "chrome-client.js"):
-            for index, command in enumerate((*rejected, *allowed)):
-                with self.subTest(script=script, command=command):
+            for index, (template, command) in enumerate(product(templates, (*rejected, *allowed))):
+                with self.subTest(script=script, template=template, command=command):
                     source = self.root / script / str(index)
                     (source / "dist").mkdir(parents=True)
                     (source / "dist/cli.mjs").write_bytes(cli)
-                    (source / "dist" / script).write_text(f'alert("Run {command}")')
+                    (source / "dist" / script).write_text(template.format(command))
                     archive(self.candidate, {
                         "README.md": b"PStack Workshop", "dist/cli.mjs": cli,
                         "dist/" + script: (source / "dist" / script).read_bytes(),
