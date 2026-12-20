@@ -222,6 +222,44 @@ class InventoryTest(unittest.TestCase):
             for file in (manifest, path):
                 shutil.copyfile(self.template / file, self.root / file)
 
+    def test_root_engines_match_reviewed_workshop_runtime(self):
+        reviewed = {"node": ">=22"}
+        self.assertEqual(self.read()[WORKSHOP]["inputs"]["runtime"], reviewed)
+        for path in (WORKSHOP_LOCK, TEST_LOCK):
+            manifest_path = Path(path).with_name("package.json")
+            manifest = json.loads((self.template / manifest_path).read_text())
+            lock = json.loads((self.template / path).read_text())
+            root = lock["packages"][""]
+            manifest["engines"] = root["engines"] = reviewed
+            (self.root / manifest_path).write_text(json.dumps(manifest))
+            (self.root / path).write_text(json.dumps(lock))
+            self.assertEqual(self.read()[WORKSHOP]["inputs"]["runtime"], reviewed)
+
+            del manifest["engines"], root["engines"]
+            valid = {"engines": reviewed}
+            invalid = [
+                ({}, valid), (valid, {}), ({"engines": {}}, valid),
+                (valid, {"engines": {"node": ">=20"}}),
+                (valid, {"engines": {**reviewed, "npm": ">=10"}}),
+            ]
+            if path == WORKSHOP_LOCK:
+                invalid.append(({}, {}))
+            for value in (None, {}, [], {"node": None}, {"node": "*"}, {"node": ">=20"}):
+                invalid.append(({"engines": value}, {"engines": value}))
+            for declared, locked in invalid:
+                with self.subTest(path=path, declared=declared, locked=locked):
+                    (self.root / manifest_path).write_text(json.dumps(manifest | declared))
+                    lock["packages"][""] = root | locked
+                    (self.root / path).write_text(json.dumps(lock))
+                    for mode in ("--write", "--check"):
+                        result = cli(self.root, mode)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn(b"engines", result.stderr)
+                        for metadata in (GATE_META, WORKSHOP_META):
+                            self.assertEqual((self.root / metadata).read_bytes(), (self.template / metadata).read_bytes())
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
     def test_root_pin_groups_require_exact_locked_versions_and_agree(self):
         absent = object()
         for path, dependency in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):

@@ -13,6 +13,8 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 The inventory validates required tracked inputs, reviewed version pins, and platform targets. The integration workflow must pin its verification actions to full commit hashes. Both npm manifests must agree with their locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. Optional declarations cannot override required pins. Root peer metadata must agree with the lock, and optional peers still require an exact locked version. The inventory checks compatible locked versions for required dependencies and installed peers, along with registry URLs and SHA-512 integrity fields. Archive contents require separate verification.
 
+Workshop requires `engines` to declare Node `>=22` in both the manifest and lock root. The verification project may omit `engines` from both files or declare the same reviewed requirement in both.
+
 For Workshop, the inventory also validates the pins in the [source rebuild probe](../rebuild_workshop.md) and the required entries and SHA-256 fields in its reference manifest. The probe's Lavish version must match the Workshop npm manifest. The rebuild procedure checks the actual reference files against those digests.
 
 ## Format

@@ -198,6 +198,12 @@ def npm_lock(root, path, group_name, required):
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError(f"Expected npm lockfile v3: {path}")
     packages = lock["packages"]
+    if path == WORKSHOP_LOCK or "engines" in manifest or "engines" in packages[""]:
+        engines = manifest.get("engines")
+        if engines != packages[""].get("engines"):
+            raise ValueError(f"Manifest and lock disagree: {path} engines")
+        if engines != {"node": ">=22"}:
+            raise ValueError(f"Expected reviewed Node engines in {path}")
     project_overrides = manifest.get("overrides", {})
     if not isinstance(project_overrides, dict):
         raise ValueError(f"Invalid overrides in {path}")
