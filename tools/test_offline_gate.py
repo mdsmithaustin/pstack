@@ -1,0 +1,111 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+
+RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
+WRAPPER = RECIPE.parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
+MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
+COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
+
+
+class OfflineGate(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(dir="/tmp")
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.output = self.root / "output"
+
+    def recipe(self, *args, **env):
+        return subprocess.run([sys.executable, "-IB", RECIPE, *args, "--output", self.output],
+                              env=os.environ | env, capture_output=True, text=True)
+
+    def test_preserves_existing_output(self):
+        self.output.mkdir()
+        result = self.recipe("build", "--inputs", self.root / "missing")
+        self.assertEqual(result.returncode, 2)
+        self.assertTrue(self.output.is_dir())
+
+    def test_rejects_other_go_patch_before_fetch(self):
+        go = self.root / "go"
+        go.write_text("#!/bin/sh\nprintf 'go1.25.1\\nlinux\\namd64\\n'\n")
+        go.chmod(0o755)
+        result = self.recipe("collect", PATH=str(self.root))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("go1.25.1", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_build_rejects_substituted_archive(self):
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+        (inputs / "no-mistakes.tar.gz").write_bytes(b"substitute")
+        result = self.recipe("build", "--inputs", inputs)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("source digest", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def media(self):
+        if not MEDIA:
+            self.skipTest("Set PSTACK_GATE_MEDIA to the retained archives")
+        proxy = self.root / "proxy"
+        with tarfile.open(Path(MEDIA) / "modules.tar.gz") as modules:
+            modules.extractall(proxy, filter="data")
+        return ("collect", "--archive", Path(MEDIA) / "no-mistakes.tar.gz", "--proxy", proxy)
+
+    def test_modified_module_fails_collection(self):
+        args = self.media()
+        with zipfile.ZipFile(self.root / "proxy" / COBRA, "a") as module:
+            module.writestr("github.com/spf13/cobra@v1.10.2/extra.txt", "changed")
+        result = self.recipe(*args)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_missing_cobra_with_warm_cache(self):
+        result = self.recipe(*self.media())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = self.output.rename(self.root / "inputs")
+        cache = self.root / "modules"
+        shutil.copytree(inputs / "proxy", cache / "cache/download")
+        (inputs / "proxy" / COBRA).unlink()
+        args = ("build", "--inputs", inputs)
+        result = self.recipe(*args)
+        self.assertIn("inventory mismatch", result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        manifest = inputs / "inventory.json"
+        record = json.loads(manifest.read_bytes())
+        del record["files"][f"proxy/{COBRA}"]
+        manifest.write_text(json.dumps(record))
+        result = self.recipe(*args, GOMODCACHE=str(cache), GOPROXY=(self.root / "proxy").as_uri(),
+                             GOPRIVATE="*", GONOPROXY="*", GOFLAGS="-mod=mod")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(inputs / "proxy" / COBRA), result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_rebuild_with_legacy_id(self):
+        result = self.recipe(*self.media())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = self.output.rename(self.root / "inputs")
+        archive = (inputs / "no-mistakes.tar.gz").read_bytes()
+        self.assertEqual(archive, (Path(MEDIA) / "no-mistakes.tar.gz").read_bytes())
+        digest = hashlib.sha256(archive).hexdigest()
+        key = hashlib.sha256(f"{platform.system()} {platform.machine()} {digest}".encode())
+        key.update((WRAPPER.with_suffix("") / "anyharness.patch").read_bytes())
+        result = self.recipe("build", "--inputs", inputs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.output / "build-id").read_text().strip(), key.hexdigest()[:24])
+        self.assertTrue((self.output / "LICENSE").read_bytes())
+        binary = self.output / "pstack-gatekeeper"
+        self.assertTrue(os.access(binary, os.X_OK))
+        metadata = subprocess.check_output(["go", "version", "-m", binary], text=True,
+                                           env=os.environ | {"GOTOOLCHAIN": "local"})
+        self.assertIn("go1.25.0", metadata)
+        self.assertIn("CGO_ENABLED=0", metadata)
