@@ -2,6 +2,7 @@ import base64
 import hashlib
 import io
 import json
+import shutil
 from pathlib import Path
 import tarfile
 import tempfile
@@ -136,16 +137,47 @@ class RebuildWorkshop(unittest.TestCase):
             workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
         run.assert_not_called()
 
+    def test_collection_rejects_missing_or_altered_tracked_inputs(self):
+        for path in workshop.WORKSHOP.iterdir():
+            if path.is_file():
+                shutil.copyfile(path, self.source / path.name)
+        with patch.object(workshop, "WORKSHOP", self.source):
+            for name, message in (("app.jsx", "Expected reference file"), ("NOTICE.txt", "SHA-256 mismatch")):
+                with self.subTest(name=name):
+                    path = self.source / name
+                    original = path.read_bytes()
+                    if name == "app.jsx":
+                        path.unlink()
+                    else:
+                        path.write_bytes(b"altered")
+                    folder = self.reference / name
+                    with self.assertRaisesRegex(ValueError, message):
+                        workshop.collect_reference(folder, {})
+                    self.assertFalse((folder / "reference.json").exists())
+                    path.write_bytes(original)
+
+    def test_reference_rejects_injected_directories_and_links_before_installation(self):
+        workshop.collect_reference(self.reference, {})
+        digest = hashlib.sha256((self.reference / "reference.json").read_bytes()).hexdigest()
+        project = self.reference / "project"
+        run = self.enterContext(patch.object(workshop, "run"))
+        for name in ("workshop/editor/dist/whiteboard", "workshop/editor/dist/design", "tests/node_modules"):
+            with self.subTest(name=name):
+                path = project / name
+                path.mkdir(parents=True)
+                with self.assertRaisesRegex(ValueError, "Expected reference file"):
+                    workshop.build_reference(self.reference, self.out / path.name, self.root, {}, {}, digest)
+                shutil.rmtree(project / Path(name).parts[0] / Path(name).parts[1])
+        manifest = project / "tests/package.json"
+        manifest.unlink()
+        manifest.symlink_to(workshop.TESTS / "package.json")
+        with self.assertRaisesRegex(ValueError, "Expected reference file"):
+            workshop.build_reference(self.reference, self.out / "link", self.root, {}, {}, digest)
+        run.assert_not_called()
+
     def test_reference_records_measured_target_and_editor(self):
         identity = {"os": "darwin", "arch": "arm64", "abi": "test", "node": "pinned", "npm": "test"}
-        tests = self.root / "tests"
-        tests.mkdir()
-        for folder in (self.source, tests):
-            for name in ("package.json", "package-lock.json"):
-                (folder / name).write_text('{"packages":{}}')
-        (self.source / "build.mjs").write_text("build")
-        with patch.object(workshop, "WORKSHOP", self.source), patch.object(workshop, "TESTS", tests):
-            workshop.collect_reference(self.reference, identity)
+        workshop.collect_reference(self.reference, identity)
         digest = hashlib.sha256((self.reference / "reference.json").read_bytes()).hexdigest()
 
         def execute(cwd, env, *args, prefix):
@@ -153,7 +185,8 @@ class RebuildWorkshop(unittest.TestCase):
                 (cwd / "editor").mkdir()
                 (cwd / "editor/index.html").write_bytes(b"editor")
 
-        with patch.object(workshop, "offline_prefix", return_value=[]), patch.object(workshop, "run", execute):
+        with (patch.object(workshop, "offline_prefix", return_value=[]),
+              patch.object(workshop, "verify_integrity"), patch.object(workshop, "run", execute)):
             workshop.build_reference(self.reference, self.out, self.root, {}, identity, digest)
         report = json.loads((self.out / "editor.json").read_text())
         self.assertEqual(report["toolchain"], identity)

@@ -192,13 +192,22 @@ def source_inputs(folder, scratch):
 
 def collect_reference(folder, identity):
     project = folder / "project"
-    for source, dest in ((WORKSHOP, project / "workshop"), (TESTS, project / "tests")):
-        dest.mkdir(parents=True)
-        names = ("package.json", "package-lock.json") if source == TESTS else tuple(
-            p.name for p in source.iterdir() if p.is_file() and p.suffix in {".jsx", ".css", ".mjs", ".json", ".txt"})
-        for name in names:
-            shutil.copyfile(source / name, dest / name)
-    write_json(folder / "reference.json", {"toolchain": identity, "files": files(project)})
+    pins = json.loads(Path(__file__).with_name("rebuild_workshop_inputs.json").read_text())
+    sources = {"workshop": WORKSHOP, "tests": TESTS}
+    for name, source in sources.items():
+        if source.is_symlink() or not source.is_dir():
+            raise ValueError(f"Expected directory: {source}")
+        (project / name).mkdir(parents=True)
+    for relative in pins:
+        name, filename = Path(relative).parts
+        source = sources[name] / filename
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Expected reference file: {source}")
+        shutil.copyfile(source, project / relative)
+    snapshot = files(project)
+    if {name: entry["sha256"] for name, entry in snapshot.items()} != pins:
+        raise ValueError("Reference input SHA-256 mismatch")
+    write_json(folder / "reference.json", {"toolchain": identity, "files": snapshot})
     return locked_tarballs((project / "workshop", project / "tests"))
 
 
@@ -288,8 +297,19 @@ def build_reference(folder, output, scratch, env, identity, digest):
     inventory = json.loads(manifest.read_text())
     if inventory["toolchain"] != identity:
         raise ValueError("Restore with the collected toolchain and target")
+    project = folder / "project"
+    if project.is_symlink() or {p.name for p in project.iterdir()} != {"workshop", "tests"}:
+        raise ValueError(f"Unexpected reference project: {project}")
     for name in ("workshop", "tests"):
-        shutil.copytree(folder / "project" / name, output / name, symlinks=True)
+        source = project / name
+        if source.is_symlink() or not source.is_dir():
+            raise ValueError(f"Expected directory: {source}")
+        dest = output / name
+        dest.mkdir(parents=True)
+        for path in source.iterdir():
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Expected reference file: {path}")
+            shutil.copy(path, dest / path.name)
     if files(output) != inventory["files"]:
         raise ValueError("Reference inputs are incomplete or changed")
     projects = (output / "workshop", output / "tests")

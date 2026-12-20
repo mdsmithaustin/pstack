@@ -20,7 +20,10 @@ the npm release's gitHead against the source revision, and the pnpm
 It retains all tarballs in both npm locks and the pnpm store for the
 current target. The source archive and store include the build assets
 and whiteboard fonts. The reference inputs include a snapshot of Workshop's
-scripts, assets, manifests and both npm locks. Save both input subdirectories
+scripts, assets, manifests and both npm locks. Collection verifies these
+70 files against the Git blob contents pinned in `tools/rebuild_workshop_inputs.json`.
+Restore accepts only regular files in the two flat project directories.
+Save both input subdirectories
 and record the two printed inventory digests separately in trusted recovery
 metadata.
 
