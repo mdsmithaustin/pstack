@@ -43,8 +43,9 @@ identifier.
 
 The `candidate` command builds both the legacy gate and the Gatekeeper
 candidate from the same verified inputs. Both builds run the `TestPstack`
-checks above. Keep the checkout with the
-[Gatekeeper patch](gatekeeper.patch) and [temporary wrapper patch](candidate-wrapper.patch).
+checks above. The candidate also runs the CLI mutation policy test. Keep the
+checkout with the [Gatekeeper patch](gatekeeper.patch) and
+[temporary wrapper patch](candidate-wrapper.patch).
 
 ```sh
 python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --output "$work/candidate"
@@ -67,25 +68,33 @@ command without a registration. For example, run
 `"$work/candidate/pstack-gatekeeper" axi run --help`. A nonzero exit or
 a missing `pstack-gatekeeper axi run` usage line indicates a failed check.
 The rehearsal checks help for each listed command. The candidate requires
-attended approvals.
+attended approvals and omits `--yes`.
 
 Operational examples show two choices for the home and executable. Use
 both values from the same mode and quote paths in the shell.
 
-- For a managed gate, use `environment.NM_HOME` and `binary` from the
-  wrapper's `readiness` result in the checkout. The rehearsal uses these
-  values for `axi status --branch main` in each worktree.
+- During the managed rehearsal, the temporary candidate wrapper returns
+  `environment.NM_HOME` and `binary` from `readiness`. The recipe uses these
+  values for `axi status --branch main` in each worktree. The registered
+  executable retains the name `no-mistakes`.
 - For a private trial, keep the existing trial `NM_HOME` and use the packaged
   executable, for example `"$work/candidate/pstack-gatekeeper" axi status`.
   Trial readiness does not return the managed fields.
 
-Outside a private home, the standalone package supports only help and version.
+The standalone package supports only help and version without a valid trial
+home. Profile validation (`pstack-check`) requires a validated trial or
+managed home. The `axi run --pstack-profiles` flag applies to attended runs in
+both modes.
+
 Help marks commands that require a private trial as `trial-only`. For example,
 managed gates support `axi sync` and `daemon status`, while `sync` and
-`daemon start` require a trial. In a fresh disposable checkout with an origin
-and the trial `NM_HOME` set, use the packaged executable with
-`init --skip-user-skill`. Keep that executable and home for subsequent
-commands. The installed wrapper selects the legacy build for trial plans.
+`daemon start` require a trial. For a new private trial, set `NM_HOME` to an
+existing absolute directory named `pstack-nm-trial` under a private temporary
+directory. In a fresh disposable checkout with an origin, run the packaged
+executable with `init --skip-user-skill`. The flag is required. Keep that
+executable and home for subsequent commands. Use the packaged executable's
+`axi run --help` to plan trial validation. The installed wrapper selects the
+legacy build for trial plans.
 
 The recipe activates the legacy build in a disposable repository. It checks
 that pending work blocks an upgrade, then upgrades from a linked worktree.
@@ -98,12 +107,12 @@ activation. Each wrapper call checks that the fixture's operator-edited
 absent.
 
 The candidate omits automatic skill installation and refresh, the `skill`
-command, and the `update` command. Private trial initialization still requires
-`--skip-user-skill`.
+command, and the `update` command.
 
 Use both offline outputs for local staging only. Both commands use temporary
-caches, and the rehearsal uses a disposable registration. For live repositories,
-the installed wrapper selects the legacy gate. Follow the
+caches. When the rehearsal exits, its temporary wrapper and disposable
+registration are removed. For live repositories, the installed wrapper
+selects the legacy gate. Follow the
 [existing setup procedure](../../docs/integration-build.md).
 
 ## Test with retained archives
@@ -125,6 +134,8 @@ inventory for `main` in a disposable repository with no runs, then deactivates
 the copy. The candidate test checks that identical input inventories produce
 the same build ID and a distinct inventory produces a different ID. It runs
 the upgrade rehearsal for each build and checks attribution, the packaged
-license and file hashes, the removed commands, and the private trial guard.
+license and file hashes, and the removed commands. It checks acceptance and
+rejection of profiles in both modes, and verifies private trial initialization
+with `--skip-user-skill`, branch inventory, and preservation of agent skills.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
