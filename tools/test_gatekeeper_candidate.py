@@ -2,13 +2,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
 
-from check_gate_upgrade import verify_profiles
+from check_gate_upgrade import WRAPPER, verify_profiles
 
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
@@ -111,7 +112,8 @@ class GatekeeperCandidate(unittest.TestCase):
             self.assertTrue(os.access(gate / "hooks" / hook, os.X_OK))
         status = run(binary, "axi", "status", "--branch", "main")
         self.assertIn("branch-publication.v1", status)
-        self.assertIn(f"repository_id: {gate.stem}", status)
+        scope = status.split("\ninventory_complete:", 1)[0]
+        self.assertEqual(runpy.run_path(str(WRAPPER))["field"](scope, "  repository_id"), gate.stem)
         for output in (initialized, run(binary, "runs"), run(binary, "axi", "status")):
             self.assertIn("packaged pstack-gatekeeper", output)
             self.assertIn("trial NM_HOME", output)
