@@ -253,6 +253,35 @@ class InventoryTest(unittest.TestCase):
         (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
         self.assert_rejected(b"Unsupported npm range")
 
+    def test_check_rejects_floating_action_refs(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for action in ("checkout", "setup-python", "setup-go", "setup-node", "upload-artifact"):
+            with self.subTest(action=action):
+                prefix = f"actions/{action}@"
+                ref = original.split(prefix, 1)[1].split()[0]
+                workflow.write_text(original.replace(prefix + ref, prefix + "main", 1))
+                result = cli(self.root, "--check")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"Expected full commit for actions/{action}".encode(), result.stderr)
+
+    def test_optional_declarations_cannot_replace_direct_pins(self):
+        for path, dependency in ((WORKSHOP_LOCK, "react"), (TEST_LOCK, "playwright")):
+            manifest_path = Path(path).with_name("package.json")
+            for location in ("manifest", "lock", "both"):
+                with self.subTest(dependency=dependency, location=location):
+                    manifest = json.loads((self.template / manifest_path).read_text())
+                    lock = json.loads((self.template / path).read_text())
+                    if location != "lock":
+                        manifest["optionalDependencies"] = {dependency: "latest"}
+                    if location != "manifest":
+                        lock["packages"][""]["optionalDependencies"] = {dependency: "latest"}
+                    (self.root / manifest_path).write_text(json.dumps(manifest))
+                    (self.root / path).write_text(json.dumps(lock))
+                    self.assert_rejected(b"Optional declarations override direct pins")
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
     def test_duplicate_setup_versions(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()

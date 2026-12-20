@@ -82,11 +82,19 @@ def match_pin(root, file, pattern):
     return matches[0]
 
 
+def action_commit(root, action):
+    ref = match_pin(root, CI, rf"""^[ \t-]*uses:[ \t]*["']?actions/{action}@([^\n]*)$""")
+    match = re.fullmatch(r"([0-9a-f]{40})(?:[ \t]+#.*)?", ref)
+    if not match:
+        raise ValueError(f"Expected full commit for actions/{action} in {CI}")
+    return match[1]
+
+
 def setup_version(root, tool):
-    match_pin(root, CI, rf"""^[ \t-]*uses:[ \t]*["']?actions/setup-{tool}@""")
+    commit = action_commit(root, f"setup-{tool}")
     match_pin(root, CI, rf"""(?:^[ \t]*|[{{,][ \t]*)["']?{tool}-version(?:-file)?["']?[ \t]*:""")
     pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
-    return match_pin(root, CI, rf'^      - uses: actions/setup-{tool}@[^\n]+\n        with:\n'
+    return match_pin(root, CI, rf'^      - uses: actions/setup-{tool}@{commit}(?:[ \t]+#.*)?\n        with:\n'
                                rf'          {tool}-version: "({pattern})"$')
 
 
@@ -173,6 +181,10 @@ def npm_lock(root, path, group_name, required):
         declared = manifest.get(group, {})
         if packages[""].get(group, {}) != declared:
             raise ValueError(f"Manifest and lock disagree: {path} {group}")
+        for source in (manifest, packages[""]):
+            conflicts = set(declared).intersection(source.get("optionalDependencies", {}))
+            if conflicts:
+                raise ValueError(f"Optional declarations override direct pins in {path}: {sorted(conflicts)}")
         for name, version in declared.items():
             if packages.get("node_modules/" + name, {}).get("version") != version:
                 raise ValueError(f"Expected exact locked version: {name} in {path}")
@@ -238,6 +250,8 @@ def inventory(root):
     if runner != "ubuntu-24.04":
         raise ValueError(f"Unreviewed OS baseline in {CI}: {runner}")
     baselines = {"linux-amd64": runner, "darwin-arm64": None}
+    action_commit(root, "checkout")
+    action_commit(root, "upload-artifact")
     python = setup_version(root, "python")
     go = setup_version(root, "go")
     node = setup_version(root, "node")
