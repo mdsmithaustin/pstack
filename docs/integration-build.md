@@ -224,7 +224,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 ## Review dependency updates
 
-Dependabot checks GitHub Actions, the Bun projects, the scanner and the two Workshop npm manifests weekly. For a Lavish or OpenUI update, check the upstream license, update the matching version in `NOTICE.txt` and run the Workshop tests. For Lavish, also review the editor changes and update the version assertion in `bridge.mjs`. A manifest-only PR will need those edits before the required build passes.
+Dependabot checks GitHub Actions, the Bun projects, the scanner and the two Workshop npm manifests weekly. For a Lavish or OpenUI update, check the upstream license, update the matching version in `NOTICE.txt` and run the Workshop tests. For Lavish, also review the editor changes, update the version assertion in `bridge.mjs` and follow the [inventory validation requirements for the source rebuild probe](../tools/integrations/README.md#validation). A manifest-only PR will need those edits before the required build passes.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 
