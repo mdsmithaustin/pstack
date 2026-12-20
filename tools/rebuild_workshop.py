@@ -24,7 +24,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "4d8963c57f7563099c4c4a4c585fa7e9962737b875786f9bfb63ae43665504b2"
+PATCH_SHA256 = "485b1871298553d41d64a7cb16c42ab6990b5e2eb45a00a044cc64234a01f660"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -296,6 +296,7 @@ def check_workshop(source, archive, env, prefix):
             "Workshop chrome sends only B and keeps A queued",
             "Workshop chrome reports only unresolved snapshot failures",
             "Workshop chrome warns when only an older snapshot request succeeds",
+            "Workshop chrome credits a retry started after another refresh began",
             "Workshop chrome waits for the committed revision before acknowledging a write",
             "Workshop chrome retries a failed diagram read and ignores late revisions",
             "Workshop chrome retries diagrams without changing the accepted write receipt",

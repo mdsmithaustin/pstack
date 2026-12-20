@@ -652,26 +652,27 @@
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4638,61 @@
+@@ -4803,7 +4638,62 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
 -    if (reloaded) refreshWhiteboardSource();
 -  });
 -});
-+let nextSnapshotRequest = 0;
-+let lastSuccessfulSnapshotRequest = 0;
++let snapshotReads = 0;
++let lastSuccessfulSnapshotRead = 0;
 +async function refreshWorkshop(minimum = 0) {
-+  const request = ++nextSnapshotRequest;
++  const readsBeforeRefresh = snapshotReads;
 +  try {
-+    await refreshWithRetry(() => readWorkshopSnapshot(request, minimum));
++    await refreshWithRetry(() => readWorkshopSnapshot(minimum));
 +  } catch (error) {
 +    if (minimum) throw error;
-+    if (request > lastSuccessfulSnapshotRequest) showRefreshFailure();
++    if (lastSuccessfulSnapshotRead <= readsBeforeRefresh) showRefreshFailure();
 +  }
 +}
-+async function readWorkshopSnapshot(request, minimum) {
++async function readWorkshopSnapshot(minimum) {
 +  if (minimum && workshopSeq >= minimum) return;
++  const request = ++snapshotReads;
 +  const response = await fetch("/artifact/" + encodeURIComponent(key) + "/snapshot.json", { cache: "no-store" });
 +  if (!response.ok) throw Error("Could not read workshop revision");
 +  const snapshot = await response.json();
@@ -682,7 +683,7 @@
 +    postToFrame({ type: "workshop-update", snapshot });
 +    workshopSeq = sequence;
 +  }
-+  if (sequence === workshopSeq) lastSuccessfulSnapshotRequest = Math.max(lastSuccessfulSnapshotRequest, request);
++  if (sequence === workshopSeq) lastSuccessfulSnapshotRead = Math.max(lastSuccessfulSnapshotRead, request);
 +  if (snapshot.streaming) return;
 +  refreshWithRetry(() => refreshDiagrams(sequence)).catch(() => {
 +    if (diagramRefreshPending(sequence)) showRefreshFailure();

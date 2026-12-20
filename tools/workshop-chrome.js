@@ -215,3 +215,36 @@ test("Workshop chrome warns when only an older snapshot request succeeds", async
     assert.deepEqual(receipts.map((m) => m.error), caller === "refused" ? ["Conflict"] : []);
   }
 });
+
+test("Workshop chrome credits a retry started after another refresh began", async () => {
+  for (const caller of ["reload", "refused"]) {
+    const latestRetry = Promise.withResolvers();
+    const snapshots = [
+      { ok: false },
+      { ok: false },
+      { ok: true, json: async () => ({ sequence: 3 }) },
+      latestRetry.promise,
+    ];
+    const chrome = await createChromeHarness({
+      fetchImpl: async (url) => {
+        if (url.endsWith("/snapshot.json")) return snapshots.shift();
+        if (url.endsWith("/brief")) return { ok: false, json: async () => ({ error: "Conflict" }) };
+        return whiteboardFetch(url);
+      },
+    });
+    const reload = chrome.eventSource().listeners.get("reload");
+    reload();
+    await flushPromises();
+    if (caller === "reload") reload();
+    else chrome.sendFrameMessage({ type: "workshop-write", id: "save-3", request: { action: "save" } });
+    await flushPromises();
+    chrome.runTimers(800);
+    await flushPromises();
+    assert.ok(chrome.postedToFrame.some((m) => m.type === "workshop-update" && m.snapshot.sequence === 3));
+    latestRetry.reject(new Error("Latest retry failed"));
+    await flushPromises();
+    assert.equal(chrome.element("outdatedBanner").hidden, true, caller);
+    const receipts = chrome.postedToFrame.filter((m) => m.type === "workshop-saved");
+    assert.deepEqual(receipts.map((m) => m.error), caller === "refused" ? ["Conflict"] : []);
+  }
+});
