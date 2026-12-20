@@ -25,7 +25,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "2fb9a8078af51287c97b8bb9d74d365f4207e269f6ccd7fb44494aca19e93df3"
+PATCH_SHA256 = "29b09f6ccfafefa722e33d84f742a0e98c9d56aff51d3777cb17a2404371551e"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -289,7 +289,12 @@ def check_workshop(source, archive, env, prefix):
         raise ValueError("Workshop guidance advertises the hidden layout inbox")
     if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
         raise ValueError("Missing Workshop guidance")
-    invocation = re.compile(r"(?<![\w./])/lavish(?![\w-])|\bnpx\s+(?:-\S+\s+)*lavish-axi(?![\w-])")
+    if "Lavish Editor" in help_text + poll_help:
+        raise ValueError("Unexpected upstream editor name in Workshop help")
+    invocation = re.compile(
+        r"(?<![\w./])/lavish(?![\w-])|"
+        r"""\bnpx\s+(?:[^\s;&|<>]+\s+)*(?:[\\'"]*(?:--package=|-p=?))?[\\'"]*lavish-axi(?![\w-])"""
+    )
     modules = (path.read_text() for path in (package / "dist").rglob("*") if path.suffix in {".mjs", ".js"})
     for text in (readme, help_text, poll_help, *modules):
         if invocation.search(text) or any(marker in text for marker in (

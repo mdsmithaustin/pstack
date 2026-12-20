@@ -405,8 +405,19 @@ test.todo("pending");
     def test_workshop_rejects_upstream_instructions_in_packed_guidance(self):
         # WT-4 "Check generated help and agent prompts for instructions to invoke `/lavish` or fetch `lavish-axi` through npx."
         env = workshop.environment(self.root)
-        for target in ("help", "poll", "chrome-client.js", "whiteboard/whiteboard.js"):
-            for command in ("/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest"):
+        for target in ("README.md", "help", "poll", "chrome-client.js", "whiteboard/whiteboard.js"):
+            commands = [
+                "/lavish", "npx lavish-axi", "npx --yes lavish-axi@latest",
+                "npx 'lavish-axi@latest'", 'npx --yes "lavish-axi"',
+                "npx --package=lavish-axi -c 'lavish-axi poll review.html'",
+                'npx --package "lavish-axi@latest" -c "lavish-axi poll review.html"',
+                "npx -p lavish-axi lavish-axi poll review.html",
+                "npx --registry https://registry.npmjs.org lavish-axi",
+                'npx "--package=lavish-axi" -c review',
+            ]
+            if target in ("help", "poll"):
+                commands.append("Lavish Editor")
+            for command in commands:
                 with self.subTest(target=target, command=command):
                     source = self.root / target / command.replace("/", "_")
                     dist = source / "dist"
@@ -423,7 +434,10 @@ if (mode === '{target}') console.log(process.env.INSTRUCTION)
                         script.parent.mkdir(exist_ok=True)
                         script.write_text(f"alert({json.dumps(env['INSTRUCTION'])})")
                     payload = {"dist/" + name: (dist / name).read_bytes() for name in workshop.files(dist)}
-                    archive(self.candidate, {"README.md": b"PStack Workshop", **payload})
+                    readme = "PStack Workshop"
+                    if target == "README.md":
+                        readme += "\n" + env["INSTRUCTION"]
+                    archive(self.candidate, {"README.md": readme.encode(), **payload})
                     with self.assertRaisesRegex(ValueError, "Unexpected upstream"):
                         workshop.check_workshop(source, self.candidate, env, [])
 
