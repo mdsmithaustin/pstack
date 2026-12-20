@@ -24,7 +24,7 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-PATCH_SHA256 = "b270787ce5c281208348161ed5425f57ebdd8903b72b1329a561a9c3173a9b99"
+PATCH_SHA256 = "0f9c8c81a5343994bb1364c13394f3282a0c0e538ea608b52252d11bb5c00557"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -282,7 +282,10 @@ def check_workshop(source, archive, env, prefix):
     if files(package / "dist") != files(source / "dist"):
         raise ValueError("Packed editor differs from the build")
     help_text = run(package, env, "node", "dist/cli.mjs", "--help", prefix=prefix, capture=True)
+    poll_help = run(package, env, "node", "dist/cli.mjs", "poll", "--help", prefix=prefix, capture=True)
     readme = (package / "README.md").read_text()
+    if "Layout issues inbox" in help_text + poll_help + readme:
+        raise ValueError("Workshop guidance advertises the hidden layout inbox")
     if "PStack Workshop" not in readme or "PStack Workshop" not in help_text or "lavish-axi poll" not in help_text:
         raise ValueError("Missing Workshop guidance")
     modules = (path.read_text() for path in (package / "dist").glob("*.mjs"))
