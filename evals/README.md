@@ -223,9 +223,12 @@ research decision after the screen works. It is not a CI or release gate.
 
 Use one grounded judge verdict per answer as an initial development budget.
 Inspect the prompt and rationale before repeating threshold-close or disputed
-judgments. `skill-ci run` defaults to a Claude judge. For Claude answers with a
-Codex judge, set `--judge-backend codex --judge-model MODEL`. The direct harness
-examples below also record judge transcripts explicitly.
+judgments. The default judge for `skill-ci run` is Claude Opus. Codex answers
+and Codex judges default to `gpt-6-luna`. Set `--codex-model` and `--judge-model`
+explicitly to preserve model choices across runner versions. Use fresh run
+directories to compare runner versions. For Claude answers with a Codex judge,
+set `--judge-backend codex --judge-model MODEL`. The direct harness examples below
+also record judge transcripts explicitly.
 
 Follow the [paid-screen sandbox and adapter guidance](#paid-screen) when
 adapting this example to another corpus.
