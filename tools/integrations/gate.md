@@ -189,8 +189,9 @@ selected repository. Once the trial has no active runs, run
 A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
 Keep the executable and trial home intact until shutdown succeeds.
 The trial-only `daemon uninstall` command neither inspects nor removes
-services. It leaves the private daemon running and retains the active-run
-refusal check.
+services. It leaves the private daemon running. On macOS, it refuses when
+pipeline runs are active. On Linux, it reports that service removal is
+unavailable without checking for active runs.
 
 ### Check the upgrade
 
