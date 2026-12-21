@@ -67,7 +67,7 @@ npx skills add mdsmithaustin/pstack -s anyharness unslop
 
 ### Install Gatekeeper
 
-The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks in a fresh installation, install these three skills.
+The optional [Gatekeeper skill](./skills/gatekeeper/SKILL.md) needs Poteto Mode for the wrapper and publication rules, and Anyharness for the adapter. For status checks through the shortcut in a fresh installation, install these three skills.
 
 ```sh
 npx skills add mdsmithaustin/pstack --skill gatekeeper poteto-mode anyharness
@@ -81,9 +81,9 @@ After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./s
 
 Keep a separate copy of local edits. Compare changed files with the source at Gatekeeper's revision. Restore missing or changed files from that revision only when you can preserve those edits. If you need different rules, leave the shortcut on hold. Run the status check again after repair.
 
-Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. The [offline build pilot](./tools/integrations/gate.md) is a separate developer workflow. [Migration remains blocked](./docs/stock-handoff-probe.md).
+Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. For offline status and recovery without the shortcut, see the [local Gatekeeper package](./docs/integration-build.md#build-and-use-the-local-gatekeeper-package). [Migration remains blocked](./docs/stock-handoff-probe.md).
 
-For explicit run and recovery requests, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
+For explicit run and recovery requests through the shortcut, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).

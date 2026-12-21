@@ -1,0 +1,151 @@
+#!/usr/bin/env -S python3 -IB
+"""Inspect or recover PStack Gatekeeper offline. No command enrolls a checkout."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import stat
+import subprocess
+import sys
+
+RECEIPT = "@receipt-sha256@"
+ROOT = Path(__file__).absolute().parents[1]
+TARGETS = {("Linux", "x86_64"): ("linux", "amd64"), ("Darwin", "arm64"): ("darwin", "arm64")}
+
+
+def checked_bytes(path):
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("Unsafe package path. Restore the package from trusted inputs.")
+    return path.read_bytes()
+
+
+def verify_package():
+    data = checked_bytes(ROOT / "receipt.json")
+    if hashlib.sha256(data).hexdigest() != RECEIPT:
+        raise ValueError("Package receipt changed. Restore the package from trusted inputs.")
+    receipt = json.loads(data)
+    host = os.uname()
+    if (host.sysname, host.machine) not in TARGETS or receipt["target"] != [host.sysname, host.machine]:
+        raise ValueError("Rebuild this package for the current system and architecture.")
+    source = checked_bytes(Path(__file__).absolute()).replace(RECEIPT.encode(), b"@receipt-sha256@", 1)
+    if hashlib.sha256(source).hexdigest() != receipt["launcher_sha256"]:
+        raise ValueError("Launcher changed. Restore the package from trusted inputs.")
+    for name, digest in receipt["files"].items():
+        if hashlib.sha256(checked_bytes(ROOT / name)).hexdigest() != digest:
+            raise ValueError("Package file changed. Restore the package from trusted inputs.")
+    lib = ROOT / "libexec"
+    if os.path.lexists(lib / "no-mistakes/__pycache__"):
+        raise ValueError("Unexpected Python cache in the private package.")
+    binary = lib / receipt["build"] / "pstack-gatekeeper"
+    if not os.access(binary, os.X_OK):
+        raise ValueError("Private engine is not executable.")
+    return receipt, binary
+
+
+def status(info):
+    state = info["status"]
+    owner = {"upstream": "upstream", "managed": "pstack-gatekeeper"}.get(state)
+    reason = info["reason"]
+    if state == "required":
+        reason = "A gate is required. This clone has no local registration."
+    elif state == "managed":
+        reason = "PStack Gatekeeper manages this clone."
+    return dict(status=state, owner=owner, worktrees=info.get("worktrees", []), reason=reason, offer=None)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+        epilog="Keep the package for recovery even if you remove the optional skill. "
+               "Removal checks cover the current checkout and selected state directory only. No files are deleted.")
+    parser.add_argument("--version", action="store_true", help="Show the verified local build.")
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("status", help="Show the local owner and linked worktrees.")
+    commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
+    commands.add_parser("check-removal", help="Check the current checkout and selected state directory.",
+                        description="Check the current checkout (if any) and selected state directory without deleting files.")
+    for action, help_text in (("rollback", "Restore the previous generation or deactivate if none exists."),
+                              ("deactivate", "Remove the managed registration and keep its data.")):
+        command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
+        command.add_argument("--accept", metavar="DIGEST", help="Apply this exact reviewed preview.")
+    args = parser.parse_args()
+    if args.version == bool(args.command):
+        parser.error("Choose one command or --version.")
+    receipt, binary = verify_package()
+    if args.version:
+        print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
+        return
+    adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
+    managed = adapter["managed"]()
+    if args.command == "check-removal":
+        result = managed.check_removal(adapter["git"], adapter["optional_git"], adapter["repository"])
+        print(json.dumps(result, indent=2))
+        return
+
+    lifecycle = args.command in ("rollback", "deactivate")
+
+    def repository():
+        if "NO_MISTAKES_GATE" in os.environ:
+            return adapter["repository"]()
+        git, optional_git = adapter["git"], adapter["optional_git"]
+        root, worktrees, common = managed.verify_checkout(git)
+        if root is None:
+            raise ValueError("Run this check inside a Git working tree.")
+        shared = lifecycle or (
+            len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
+                                               r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
+        if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
+            return dict(status="conflict", worktrees=worktrees,
+                        reason="Gate routing differs across worktrees. Leave the registration unchanged.")
+        if lifecycle and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
+                                          r"^includeif\.hasconfig:") is not None for folder in worktrees):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+        info = adapter["repository"](worktrees=worktrees if shared else ())
+        if info["root"] != str(root):
+            raise ValueError("Checkout changed during inspection. Check Git metadata.")
+        if info["main"] and info["status"] != "host":
+            marker = managed.location(info) / "registered"
+            try:
+                entry = marker.lstat()
+            except FileNotFoundError:
+                registered = False
+            else:
+                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+                    raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
+                registered = True
+            if registered != (info["status"] == "managed"):
+                if registered and (info["status"] in ("upstream", "trial")
+                                   or "no-mistakes" not in adapter["git"]("remote").splitlines()):
+                    reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
+                              "registration and restore the original routing before retrying. Do not switch gates.")
+                    return dict(status="conflict", reason=reason, worktrees=worktrees)
+                info["status"] = "conflict"
+        if info["status"] == "conflict":
+            return dict(status="conflict", reason="Stop publication. Verify this clone's gate registration and remote.",
+                        worktrees=worktrees)
+        return dict(info, worktrees=worktrees)
+
+    if lifecycle:
+        os.umask(0o077)
+        result = managed.switch(args.command, args.accept, repository, adapter["git"], binary, receipt["revision"])
+        print(json.dumps(result, indent=2))
+        return
+    result = status(repository())
+    if args.command == "recover":
+        result["next"] = {
+            "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",
+            "off": "No registration to recover. Check team requirements before publishing.",
+            "required": "Stop publication. Ask the team which gate to register for this checkout.",
+            "upstream": "Use the upstream gate for recovery. Keep this registration intact.",
+        }.get(result["status"], result["reason"])
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        reason = str(error) if isinstance(error, ValueError) else "Check the installation and Git checkout."
+        print(json.dumps(dict(route="hold", reason=reason)))
+        sys.exit(2)
