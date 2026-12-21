@@ -105,6 +105,18 @@ def verify_cli(binary, identity):
         raise ValueError("Missing candidate subcommands")
 
 
+def verify_trial_help(binary):
+    """#708 and #709. Private launch and service help contradicted trial behavior."""
+    for path in (("daemon",), ("daemon", "uninstall")):
+        help_text = subprocess.check_output([binary, *path, "--help"], text=True)
+        if "Private trials do not inspect or remove services" not in help_text or "--force" in help_text:
+            raise ValueError(f"Unexpected trial service guidance for {' '.join(path)}")
+    launch = subprocess.check_output([binary, "axi", "run", "--help"], text=True)
+    if not all(term in launch for term in ("feature branch", "committed changes", "clean working tree",
+                                           "outside the checkout")):
+        raise ValueError("Incomplete private trial launch prerequisites")
+
+
 def candidate(inputs, gate, work, stage, target):
     legacy = gate.prepare(inputs / ARCHIVE)
     print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
@@ -130,6 +142,7 @@ def candidate(inputs, gate, work, stage, target):
     print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
     package(binary, stage)
     verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}")
+    verify_trial_help(stage / "pstack-gatekeeper")
     files = {file.name: digest(file) for file in stage.iterdir()}
     receipt = dict(record, input_sha256=key, build=binary.parent.name, files=files)
     (stage / "build.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")

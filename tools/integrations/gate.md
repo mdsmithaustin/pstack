@@ -108,25 +108,39 @@ then supply intent. Keep the profile JSON, `--no-publish-intent` and any
 endpoint flags unchanged. Push alone includes `--skip pr`. If the accepted
 plan is unavailable, stop.
 
-For a new private trial, start in a fresh disposable checkout with an
-`origin` remote and no existing gate. Use a short temporary path for the
-daemon socket. An absolute home ending in `pstack-nm-trial` selects a
-private daemon without a user service. Stop it before you discard the
-checkout.
+For a new private trial, start on the default branch in a fresh disposable
+clone with an `origin` remote and no gate. Check that Git can create
+commits in the clone. Use an absolute path for `work`.
+Keep the package and intent file outside the checkout.
+
+The example creates a feature branch and commits a sample change.
+Use a clone where `gatekeeper-trial.txt` does not exist. Stop on any
+error. An absolute home ending in `pstack-nm-trial` selects a private
+daemon without a user service. Keep its socket path short.
 
 ```sh
 binary="$work/candidate/pstack-gatekeeper"
+git switch -c gatekeeper-trial || exit 1
+(set -C && printf '%s\n' 'Gatekeeper trial' > gatekeeper-trial.txt) || exit 1
+git add -- gatekeeper-trial.txt || exit 1
+git commit -m 'Add a Gatekeeper trial note' || exit 1
 trial=$(mktemp -d /tmp/gate.XXXXXXXX) || exit 1
+intent_file="$trial/intent.txt"
+printf '%s\n' 'Add a Gatekeeper trial note' > "$intent_file" || exit 1
 home=$(cd "$trial" && pwd -P) || exit 1
 home="$home/pstack-nm-trial"
 mkdir -m 700 "$home" || exit 1
-NM_HOME="$home" "$binary" init --skip-user-skill
+NM_HOME="$home" "$binary" init --skip-user-skill && git status --short
 ```
 
-Stop on a nonzero exit. Initialization requires `--skip-user-skill`.
-It refuses an existing gate. Keep Push, PR and CI excluded in private trials.
+Initialization requires `--skip-user-skill` and refuses an existing gate.
+Before launch, confirm the commit succeeded and `git status --short`
+printed nothing. The gate refuses the default branch and a dirty working
+tree. For a different change, commit it on your feature branch and put its
+goal in the external intent file.
+
+Keep Push, PR and CI excluded in private trials.
 The candidate enforces these exclusions even if you omit `--skip push,pr,ci`.
-Set `intent_file` to an existing file containing the user's intent.
 Start a private validation directly with
 `NM_HOME="$home" "$binary" axi run --intent-file "$intent_file" --skip push,pr,ci`.
 If you chose a trial profile, pass its JSON as one argument to
@@ -174,6 +188,8 @@ selected repository. After a private trial, run
 `NM_HOME="$home" "$binary" daemon stop`.
 A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
 Keep the executable and trial home intact until shutdown succeeds.
+The trial-only `daemon uninstall` command neither inspects nor removes
+services. It does not stop the private daemon.
 
 ### Check the upgrade
 

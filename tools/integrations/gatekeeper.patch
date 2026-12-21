@@ -110,7 +110,7 @@ index 09a2885..1d781aa 100644
 -			"Protected-path and Test unvalidated-work refusals require an explicit\n" +
 -			"response, even with --yes, and so does an open review question, which is\n" +
 -			"settled by `axi answer` rather than by a verdict.\n\n" +
-+		Long: managedLaunch + "\nPrivate trials always skip Push, PR and CI (--skip push,pr,ci).\n" +
++		Long: managedLaunch + "\n" + trialSetup + "\nPrivate trials always skip Push, PR and CI (--skip push,pr,ci).\n" +
 +			"Validate the current branch. Stay attached until the first approval gate,\n" +
 +			"CI readiness, or a final outcome. Answer open review questions with `axi answer`.\n\n" +
 @@ -189 +184 @@ func newAxiRunCmd() *cobra.Command {
@@ -173,10 +173,35 @@ index afa8341..0689e32 100644
 @@ -699 +699 @@ func newDaemonStopCmd() *cobra.Command {
 -					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s. Remove it with `no-mistakes daemon uninstall`.\n", path)
 +					fmt.Fprintf(cmd.OutOrStdout(), "  Service starts again at the next login; LaunchAgent remains at %s.\n", path)
-@@ -713 +713 @@ func newDaemonUninstallCmd() *cobra.Command {
+@@ -710,0 +711 @@ func newDaemonUninstallCmd() *cobra.Command {
++	const trialUninstall = "Private trials do not inspect or remove services. Use daemon stop to stop the trial daemon."
+@@ -713 +714 @@ func newDaemonUninstallCmd() *cobra.Command {
 -		Short: "Stop and remove this instance's managed daemon service",
-+		Short: "Check for an installed service. Private trials install none.",
-@@ -867 +867 @@ func newDaemonRunCmd() *cobra.Command {
++		Short: trialUninstall,
+@@ -733 +734,3 @@ func newDaemonUninstallCmd() *cobra.Command {
+-				if definition == "" {
++				if filepath.Base(p.Root()) == "pstack-nm-trial" {
++					fmt.Fprintln(cmd.OutOrStdout(), trialUninstall)
++				} else if definition == "" {
+@@ -742 +745,2 @@ func newDaemonUninstallCmd() *cobra.Command {
+-	cmd.Flags().BoolVar(&force, "force", false, "uninstall the daemon service even when pipeline runs are active")
++	cmd.Flags().BoolVar(&force, "force", false, "allow the no-op during an active run")
++	cmd.Flags().Lookup("force").Hidden = true
+@@ -805,2 +809,8 @@ func guardDestructiveDaemonLifecycle(p *paths.Paths, stderr io.Writer, action string, force bool) error {
+-	if force {
+-		fmt.Fprintf(stderr, "FORCE: %s will stop/restart the daemon while %d active pipeline runs are in progress\n", action, len(runs))
++	warning := "will stop/restart the daemon"
++	hint := "; pass --force to stop/restart the daemon anyway"
++	if action == "daemon uninstall" && filepath.Base(p.Root()) == "pstack-nm-trial" {
++		warning = "leaves the trial daemon running"
++		hint = ""
++	}
++	if force {
++		fmt.Fprintf(stderr, "FORCE: %s %s while %d active pipeline runs are in progress\n", action, warning, len(runs))
+@@ -810 +820 @@ func guardDestructiveDaemonLifecycle(p *paths.Paths, stderr io.Writer, action string, force bool) error {
+-	return fmt.Errorf("refusing %s because %d active pipeline runs are in progress; pass --force to stop/restart the daemon anyway\n%s", action, len(runs), lifecycle.RunList(runs))
++	return fmt.Errorf("refusing %s because %d active pipeline runs are in progress%s\n%s", action, len(runs), hint, lifecycle.RunList(runs))
+@@ -867 +877 @@ func newDaemonRunCmd() *cobra.Command {
 -	cmd.Flags().StringVar(&root, "root", "", "override no-mistakes data directory")
 +	cmd.Flags().StringVar(&root, "root", "", "override PStack Gatekeeper data directory")
 diff --git a/internal/cli/eject.go b/internal/cli/eject.go
@@ -283,9 +308,10 @@ index 799b409..247d86f 100644
 -	"github.com/kunchenguid/no-mistakes/internal/buildinfo"
 @@ -11,0 +12 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
-@@ -52,0 +54,48 @@ func Execute() int {
+@@ -52,0 +54,49 @@ func Execute() int {
 +const managedLaunch = "For new managed runs, use the readiness binary and environment. Pass the accepted plan's arguments exactly once, preserving --pstack-profiles, --no-publish-intent and endpoint flags."
-+const trialGuidance = "For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME. Start with axi run --intent-file PATH --skip push,pr,ci. Pass the selected profile as one JSON argument to --pstack-profiles. Omit the flag if no profile was selected. Private trials never publish."
++const trialSetup = "For a new private run, use a feature branch with committed changes and a clean working tree. Keep the intent file outside the checkout."
++const trialGuidance = "For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME. " + trialSetup + " Start with axi run --intent-file PATH --skip push,pr,ci. Pass the selected profile as one JSON argument to --pstack-profiles. Omit the flag if no profile was selected. Private trials never publish."
 +
 +func ShowInfo(args []string, managedCommand func([]string) bool) bool {
 +	if len(args) == 0 {

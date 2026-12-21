@@ -131,3 +131,18 @@ class GatekeeperCandidate(unittest.TestCase):
             self.assertIn("packaged pstack-gatekeeper", output)
             self.assertIn("trial NM_HOME", output)
             self.assertNotIn("wrapper to plan validation", output)
+
+
+class TrialGuide(unittest.TestCase):
+    def test_launch_prerequisites(self):
+        """#708. The example tried to validate the default branch of a fresh checkout."""
+        guide = RECIPE.with_suffix(".md").read_text(encoding="utf-8")
+        trial = guide.split("For a new private trial", 1)[1].split("### Use a returned command", 1)[0]
+        setup, launch, _ = trial.partition('axi run --intent-file "$intent_file" --skip push,pr,ci')
+        self.assertTrue(launch)
+        for command in ("git switch -c ", "git commit ", "git status --short"):
+            self.assertIn(command, setup)
+        self.assertLess(setup.index("git switch -c "), setup.index("git commit "))
+        self.assertLess(setup.index("git commit "), setup.index("git status --short"))
+        self.assertIn('intent_file="$trial/intent.txt"', setup)
+        self.assertIn("outside the checkout", setup)
