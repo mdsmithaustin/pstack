@@ -532,7 +532,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    if (!restore && !stage) persist()
+    if (!restore) persist(stage)
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
       save(
@@ -698,7 +698,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       }
       try {
         publish({ stage })
-        persist(stage)
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
         else await commit()

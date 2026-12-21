@@ -323,13 +323,16 @@ export async function launch(dir, target, investigator, commit) {
   try {
     const record = await receive()
     if (commit) {
+      child.send('activate', error => {
+        if (error) stopped.abort()
+      })
+      if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
       await commit(async staging => {
         const ready = file(staging)
         fs.writeFileSync(ready, JSON.stringify(record), { flag: 'wx' })
-        child.send('activate', error => {
-          if (error) stopped.abort()
+        await promisify(child.send.bind(child))('published').catch(() => {
+          throw Error('Workshop listener failed to start. Retry this command.')
         })
-        if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
         try {
           fs.linkSync(ready, file(dir))
         } catch (error) {
@@ -356,7 +359,10 @@ async function listen(dir, target) {
     process.send(record)
     const [message] = await Promise.race([activation, released])
     if (message !== 'activate') return
+    const publication = once(process, 'message')
     process.send('active')
+    const [result] = await Promise.race([publication, released])
+    if (result !== 'published') return
     await released
     if (listener(dir)?.pid !== process.pid) return
   } else {

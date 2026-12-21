@@ -324,8 +324,18 @@ try {
     }
   `)
   for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'success']) {
+    if (outcome === 'silent') workshop('close')
     const saved = fs.readFileSync(dir + '/state.json')
-    const args = ['--import', barrier, launcher, 'open', dir, ...illustrated]
+    const prior = workshop('status')
+    async function checkRevision() {
+      const response = await request(origin + '/artifact/' + pathname.split('/').at(-1) + '/snapshot.json')
+      assert.equal(response.status, 200)
+      assert.equal((await response.json()).sequence, JSON.parse(saved).sequence)
+      assertPublishedSequence(JSON.parse(saved).sequence)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assert.deepEqual(workshop('status'), prior)
+    }
+    const args = ['--import', barrier, launcher, prior.ended ? 'reopen' : 'open', dir, ...illustrated]
     const pending = new Promise(resolve => {
       execFile(process.execPath, args, {
         env: { ...env, OUTCOME: outcome }, timeout: 20000,
@@ -333,8 +343,10 @@ try {
     })
     let result
     try {
-      for (let n = 0; n < 200 && !fs.existsSync(waiting); n++) await delay(25)
-      assert.ok(fs.existsSync(waiting))
+      const marker = outcome === 'silent' ? silent : waiting
+      for (let n = 0; n < 200 && !fs.existsSync(marker); n++) await delay(25)
+      assert.ok(fs.existsSync(marker))
+      await checkRevision()
       assert.equal(workshop('status').listener, null)
       assert.equal((await (await lifecycle()).json()).active, false)
       for (const cmd of ['open', 'reopen']) {
@@ -352,8 +364,8 @@ try {
     } finally {
       fs.writeFileSync(release, '')
       if (outcome === 'silent') {
-        for (let n = 0; n < 100 && !fs.existsSync(silent); n++) await delay(20)
-        assert.ok(fs.existsSync(silent))
+        assert.equal(fs.existsSync(waiting), false)
+        await checkRevision()
         assert.equal(workshop('status').listener, null)
         assert.equal((await (await lifecycle()).json()).active, false)
         assert.equal(fs.existsSync(calls), false)
@@ -379,6 +391,7 @@ try {
       assert.equal(fs.existsSync(calls), false)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
       assertPublishedSequence(JSON.parse(saved).sequence)
+      await checkRevision()
     }
   }
   const sequenceAfterOpen = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
