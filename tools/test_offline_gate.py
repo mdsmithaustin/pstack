@@ -834,7 +834,33 @@ class OfflineGate(unittest.TestCase):
                         json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
                     )
                     for folder in (checkout, linked):
+                        for command in ("status", "recover"):
+                            info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                            self.assertEqual(info["status"], "trial")
                         removal_held(folder, settings)
+
+                    def trial_conflict(folder):
+                        config = folder / ".git/config"
+                        before = config.read_bytes()
+                        head = run("git", "rev-parse", "HEAD", cwd=folder)
+                        for command in ("status", "recover"):
+                            info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                            self.assertEqual(info["status"], "conflict")
+                            self.assertIsNone(info["owner"])
+                            if command == "recover":
+                                self.assertEqual(info["next"], info["reason"])
+                            self.assertEqual(config.read_bytes(), before)
+                            self.assertEqual(run("git", "rev-parse", "HEAD", cwd=folder), head)
+
+                    foreign = root / "foreign"
+                    run("git", "clone", origin, foreign)
+                    run("git", "remote", "add", remote, gate, cwd=foreign)
+                    trial_conflict(foreign)
+                    other_gate = gate.with_name("abcdef012345.git")
+                    shutil.copytree(gate, other_gate)
+                    run("git", "remote", "set-url", remote, other_gate, cwd=checkout)
+                    trial_conflict(checkout)
+                    run("git", "remote", "set-url", remote, gate, cwd=checkout)
                     run("git", "worktree", "remove", linked, cwd=checkout)
                     self.assertEqual(
                         json.loads(

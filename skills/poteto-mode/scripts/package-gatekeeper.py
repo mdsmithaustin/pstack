@@ -80,8 +80,12 @@ def stage_adapter(source, destination):
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
         fallback = 'return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")'
-        if text.count(fallback) != 1:
+        trial = "        trial_home(gate)\n"
+        if text.count(fallback) != 1 or text.count(trial) != 1:
             raise ValueError("Gate ownership rules changed. Review the isolated package.")
+        text = text.replace(trial, '''        if not managed().registered_trial(trial_home(gate), main, gate):
+            return dict(info, status="conflict", reason="Trial registration and checkout disagree.")
+''')
         text = text.replace(fallback, 'return dict(info, status="conflict", reason="Unregistered gate location.")')
         text = text.replace('os.environ.get("NM_HOME") or Path.home() / ".no-mistakes"', 'os.environ.get("NM_HOME", "")')
         text = text.replace('    if info["status"] == "upstream":\n'
@@ -93,6 +97,20 @@ def stage_adapter(source, destination):
             raise ValueError("Removal rules changed. Review the isolated package.")
         text = text.replace(exemption, '        status = repository(worktrees=worktrees)["status"]\n'
                             '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
+        text += '''
+
+def registered_trial(home, main, gate):
+    database = home / "state.sqlite"
+    if not main or database.is_symlink() or not database.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT id, working_path FROM repos WHERE id = ? OR working_path = ?",
+                              (gate.stem, str(main))).fetchall()
+            return rows == [(gate.stem, str(main))]
+    except sqlite3.Error:
+        return False
+'''
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")
     text = text.replace("pstack.noMistakesOffer", "pstack.gatekeeperOffer")
     text = text.replace("pstack-nm", "pstack-gatekeeper").replace("NM_HOME", "PSTACK_GATEKEEPER_HOME")
