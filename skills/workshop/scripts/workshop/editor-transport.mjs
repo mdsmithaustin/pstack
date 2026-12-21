@@ -21,5 +21,7 @@ globalThis.fetch = async (url, options) => {
   }
 }
 
+const kill = process.kill
+process.kill = (pid, signal) => signal === 0 ? kill(pid, 0) : process.exit(editorDisconnected)
 process.argv[1] = import.meta.dirname + '/editor/dist/cli.mjs'
 await import('./editor/dist/cli.mjs')

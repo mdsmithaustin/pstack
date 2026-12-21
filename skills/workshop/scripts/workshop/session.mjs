@@ -731,7 +731,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     write(site + '/snapshot.json', inline(data))
     write(
       file,
-      '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
+      '<!doctype html><html lang="en" data-lavish-annotate="off" data-lavish-live-reload-root><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
         read(root + '/style.css') +
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +

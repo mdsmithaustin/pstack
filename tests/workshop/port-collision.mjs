@@ -45,10 +45,12 @@ function checkSequence(expected) {
   assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence, expected)
   assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence, expected)
 }
-async function reuse() {
+async function reuse(active) {
   const editor = await processId()
   for (const cmd of ['open', 'reopen']) {
+    if (active) fs.utimesSync(dir + '/listener.json', new Date(), new Date())
     assert.equal(workshop(cmd).url, first.url)
+    if (active) assert.deepEqual(fs.readFileSync(dir + '/state.json'), active, cmd)
     assert.equal(await processId(), editor)
   }
 }
@@ -160,14 +162,15 @@ try {
       assert.equal(recovered.key, draft.key)
       assert.equal(recovered.listener.pid, process.pid)
       assert.match(fs.readFileSync(page, 'utf8'), /<title>PStack Workshop<\/title>/)
-      assert.equal((await fetch(first.url)).status, 200)
+      assert.equal((await fetch(first.url, { headers: { connection: 'close' } })).status, 200)
       assert.equal(await processId(), editor)
     }
     const active = fs.readFileSync(dir + '/state.json')
-    await reuse()
+    await reuse(active)
     execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
       ...options, env: { ...env, LAVISH_AXI_STATE_DIR: dir + '/runtime' },
     })
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), active, 'stop')
     for (const cmd of ['open', 'reopen']) {
       fs.unlinkSync(page)
       await raceOnSavedPort(cmd, active)
@@ -201,7 +204,7 @@ try {
       lavish('stop', '--port', port)
     }
     assert.equal(workshop('open').url, first.url)
-    assert.equal((await fetch(first.url)).status, 200)
+    assert.equal((await fetch(first.url, { headers: { connection: 'close' } })).status, 200)
   } finally {
     fs.unlinkSync(listener)
   }
