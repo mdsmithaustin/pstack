@@ -60,7 +60,7 @@
   "workshop/rebase.mjs": "151fa2356b847cc5ad020e1906e4029af149607af69ab4bc439ee20a5791c30b",
   "workshop/reconcile.mjs": "3886abcdf96beece8b72f0114aa622a9b8fb98ff0d08c8dcda06782f2eac6391",
   "workshop/recovery.mjs": "d06d934af91ed33fcec13019f8cfd7c7a62eebd9b877a552321ec8a6f57a375e",
-  "workshop/responder.mjs": "72c157282bfb0f8d45da463fa7e02d212281e3ab3054d5b25a0189998aa1a67d",
+  "workshop/responder.mjs": "000082e8e6545c31608c8f71a9833698c6cf5093a096d52eb4771cf18687c943",
   "workshop/scenario.mjs": "64fd9df541e80d6e456e9f2e6c2b8d647d4343a0fb7d3fb0af9900c81472f34a",
   "workshop/sections.mjs": "6042ce2c9553cae87947004aa382e471cecbfdd6a79a43c1eec225d054d0efb4",
   "workshop/sequence.mjs": "cea396d73a20edc816c9958ce072ab1ebeb132345b8465c93a4d9dd768ae5cc8",

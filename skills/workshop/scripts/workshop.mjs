@@ -189,14 +189,9 @@ try {
     async function ensureListener({ figma, investigator }, commit) {
       if (target?.watchFigma && !figma) throw Error('Link a Figma frame before watching')
       const current = checkedListener()
-      const started = target && !current ? await launch(dir, target, investigator) : null
-      try {
-        commit?.()
-        return started ?? current
-      } catch (error) {
-        if (started && listener(dir)?.pid === started.pid) await pause(dir)
-        throw error
-      }
+      if (target && !current) return launch(dir, target, investigator, commit)
+      commit?.()
+      return current
     }
     const live = checkedListener()
     const result = await run(

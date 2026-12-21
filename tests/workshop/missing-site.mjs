@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
 
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
@@ -106,6 +107,7 @@ function resumeAfterPoll(cmd, args, replacement) {
 
 // de91fa59 could not resume after publication saved state.json but missed site/index.html.
 const seed = JSON.parse(fs.readFileSync(scripts + '/workshop/example.json'))
+seed.design.questions[0].recommendation = seed.design.questions[0].options[0]
 seed.walkthrough = [{ title: 'Invitation', caption: 'Check delivery.', png: 'invitation.png' }]
 fs.writeFileSync(temp + '/invitation.png', Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
@@ -175,7 +177,13 @@ try {
   const conflict = resumeAfterPoll('open', route, { pid: process.pid, harness: 'codex' })
   assert.equal(conflict.status, 1)
   assert.match(conflict.stderr, /before switching routes/)
-  fs.writeFileSync(temp + '/grok', '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const calls = temp + '/calls'
+  fs.writeFileSync(temp + '/grok', `#!${process.execPath}
+    const fs = require('node:fs')
+    const state = JSON.parse(fs.readFileSync(${JSON.stringify(dir + '/state.json')}))
+    fs.appendFileSync(${JSON.stringify(calls)}, state.sequence + '\\n')
+    console.log('{"scenes":[]}')
+  `, { mode: 0o700 })
   fs.mkdirSync(dir + '/pause')
   try {
     const failed = resumeAfterPoll('open', route)
@@ -186,9 +194,10 @@ try {
   }
   const before = fs.readFileSync(dir + '/state.json')
   const reviewState = JSON.parse(before)
-  function publicationFailure(cmd, expected, options = []) {
-    const result = spawnSync(process.execPath, [...options, launcher, cmd, dir, ...route], {
-      env: { ...process.env, PATH: temp }, encoding: 'utf8', timeout: 20000,
+  const env = { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') }
+  function publicationFailure(cmd, expected, options = [], args = route) {
+    const result = spawnSync(process.execPath, [...options, launcher, cmd, dir, ...args], {
+      env, encoding: 'utf8', timeout: 20000,
     })
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, expected)
@@ -217,11 +226,17 @@ try {
     import fs from 'node:fs'
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      if (to === ${JSON.stringify(dir + '/state.json')}) throw Error('Review write interrupted')
+      if (to === ${JSON.stringify(dir + '/state.json')}) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+        throw Error('Review write interrupted')
+      }
       rename(from, to)
     }
   `)
   publicationFailure('open', /Review write interrupted/, ['--import', interrupted])
+  const illustrated = [...route, '--illustrate']
+  publicationFailure('reopen', /Review write interrupted/, ['--import', interrupted], illustrated)
+  assert.equal(fs.existsSync(calls), false)
   const routed = resumeAfterPoll('reopen', route)
   assert.equal(routed.status, 0, routed.stderr)
   const { listener } = JSON.parse(routed.stdout)
@@ -232,6 +247,13 @@ try {
   assert.notEqual(listener.pid, process.pid)
   assert.deepEqual(workshop('status').listener, listener)
   assert.equal(workshop('pause').listener, null)
+  assert.equal(fs.existsSync(calls), false)
+  const resumed = JSON.parse(execFileSync(process.execPath, [launcher, 'open', dir, ...illustrated], { env }))
+  assert.equal(resumed.listener.illustrate, true)
+  const sequenceAfterOpen = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+  for (let n = 0; n < 100 && !fs.existsSync(calls); n++) await delay(50)
+  assert.equal(workshop('pause').listener, null)
+  assert.equal(fs.readFileSync(calls, 'utf8'), sequenceAfterOpen + '\n')
 } finally {
   if (!workshop('status').ended) workshop('close')
   fs.rmSync(temp, { recursive: true, force: true })

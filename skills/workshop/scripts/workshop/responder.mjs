@@ -301,18 +301,29 @@ export async function pause(dir) {
   throw Error('Listener is still stopping. Check status before retrying.')
 }
 
-export async function launch(dir, target, investigator) {
+export async function launch(dir, target, investigator, commit) {
   if (listener(dir)) throw Error('A listener is already active')
   fs.rmSync(file(dir), { force: true })
   fs.rmSync(stop(dir), { force: true })
   const env = { ...hostEnv('CODEX_HOME'), ...routeEnv(target), ...(investigator && routeEnv(investigator)) }
-  const child = fork(here, [dir, JSON.stringify(target)], {
+  const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
     detached: true, stdio: 'ignore', env, execArgv: [],
   })
   return new Promise((resolve, reject) => {
+    let failure
     child.once('error', reject)
-    child.once('exit', () => reject(Error('Workshop listener failed to start')))
+    child.once('exit', () => reject(failure ?? Error('Workshop listener failed to start')))
     child.once('message', (record) => {
+      if (commit) {
+        try {
+          commit()
+        } catch (error) {
+          failure = error
+          child.disconnect()
+          return
+        }
+        child.send('activate')
+      }
       child.disconnect()
       child.unref()
       resolve(record)
@@ -326,7 +337,6 @@ async function listen(dir, target) {
   const controller = new AbortController()
   const { signal } = controller
   fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
-  process.send(record)
   let renewed = Date.now()
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
@@ -357,6 +367,14 @@ async function listen(dir, target) {
     fs.rmSync(dir + '/illustration-error.txt', { force: true })
   }
   try {
+    if (process.argv[4] === 'resume') {
+      const activation = new Promise(resolve => {
+        process.once('message', resolve)
+        process.once('disconnect', () => resolve(null))
+      })
+      process.send(record)
+      if (await activation !== 'activate') return
+    } else process.send(record)
     for (;;) {
       if (fs.existsSync(stop(dir))) break
       if (target.illustrate) {
