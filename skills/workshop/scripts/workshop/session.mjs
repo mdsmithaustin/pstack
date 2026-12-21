@@ -209,6 +209,7 @@ async function canResume(dir) {
   const state = parse(dir + '/state.json')
   const file = dir + '/site/index.html'
   if (!await checkPort(dir, state.port) || state.ended || !state.url || !fs.existsSync(file)) return false
+  if (fs.lstatSync(file).isSymbolicLink()) return false
   const { origin, key } = await editorSession(file, state)
   const options = { method: 'POST', headers: { origin } }
   const response = await editorRequest(origin, editorStateId(dir), origin + '/api/' + key + '/listener', options, 3000)
@@ -472,7 +473,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       delete state.returnKey
       delete state.returnDigest
       delete state.returnAcks
-      fs.rmSync(dir + '/poteto.md', { force: true })
+      if (stage) stage(dir + '/poteto.md')
+      else fs.rmSync(dir + '/poteto.md', { force: true })
     }
     const data = {
       figma: (state.figma || state.nextFigma) && {
@@ -526,21 +528,22 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
+    const write = stage ?? save
     publishSnapshots(dir, site, state.walkthrough, base, draft)
     if (!preview) {
-      save(site + '/walkthrough.html', walkthrough(dir, state))
-      save(dir + '/brief.md', data.finalBrief)
-      if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
+      write(site + '/walkthrough.html', walkthrough(dir, state))
+      write(dir + '/brief.md', data.finalBrief)
+      if (data.returnReady) write(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
     if (!restore) persist(stage)
     if (!preview) {
-      save(dir + '/current.json', JSON.stringify(m, null, 2))
-      save(
+      write(dir + '/current.json', JSON.stringify(m, null, 2))
+      write(
         dir + '/handoff.md',
         markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
       )
       if (draft)
-        save(
+        write(
           dir + '/proposal.md',
           markdown(
             draft,
@@ -552,9 +555,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
             state.polls,
           ),
         )
+      else if (stage) stage(dir + '/proposal.md')
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
-    const write = stage ?? save
     write(site + '/snapshot.json', inline(data))
     write(
       file,
@@ -656,7 +659,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       throw Error('Review ended. Use reopen only at the operator’s request.')
     const restore = existing && !fs.existsSync(file)
     function prepareSite() {
-      fs.cpSync(root + '/assets', site, { recursive: true })
+      fs.cpSync(root + '/assets', site, {
+        recursive: true,
+        filter: (src, dest) => !existing || !fs.statSync(dest, { throwIfNoEntry: false })?.isFile() ||
+          !fs.readFileSync(src).equals(fs.readFileSync(dest)),
+      })
       if (state.base.returnsLab) palette(dir)
     }
     if (!existing || restore) {
@@ -671,38 +678,54 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     if (existing) {
       if (!restore) prepareSite()
       const staging = fs.mkdtempSync(dir + '/resume-')
+      let assets
+      const current = staging + '/current'
       const changes = []
       function stage(dest, text) {
-        const next = staging + '/' + path.basename(dest)
-        fs.writeFileSync(next, text)
-        const previous = fs.existsSync(dest) ? next + '.old' : null
-        if (previous) fs.copyFileSync(dest, previous)
-        changes.push({ dest, next, previous, text })
+        const name = path.relative(dir, dest)
+        const previous = staging + '/old/' + name
+        const next = staging + '/new/' + name
+        if (fs.existsSync(dest)) {
+          if (!fs.statSync(dest).isFile()) throw Error('Expected a file at ' + dest)
+          if (read(dest) === text) return
+          fs.linkSync(dest, previous)
+        } else if (text === undefined) return
+        if (text !== undefined) fs.writeFileSync(next, text)
+        changes.push({ dest, name, previous })
       }
       async function commit(claimListener) {
-        await claimListener?.(staging)
-        const applied = []
-        try {
-          for (const change of changes) {
-            fs.renameSync(change.next, change.dest)
-            applied.push(change)
-          }
-        } catch (error) {
-          for (const { dest, previous, text } of applied.reverse()) {
-            if (!fs.existsSync(dest) || read(dest) !== text) continue
-            if (previous) fs.renameSync(previous, dest)
-            else fs.unlinkSync(dest)
-          }
-          throw error
+        const activate = await claimListener?.(staging)
+        for (const { dest, name, previous } of changes) {
+          if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
+            throw Error('Review changed. Retry this command.')
+          fs.symlinkSync(current + '/' + name, staging + '/link')
+          fs.renameSync(staging + '/link', dest)
         }
+        if (activate) await activate()
+        else fs.renameSync(staging + '/publish', current)
       }
       try {
+        assets = fs.mkdtempSync(site + '/resume-')
+        for (const version of ['old', 'new']) {
+          fs.mkdirSync(staging + '/' + version)
+          fs.mkdirSync(assets + '/' + version)
+          fs.symlinkSync(assets + '/' + version, staging + '/' + version + '/site', 'dir')
+        }
+        fs.symlinkSync('old', current, 'dir')
+        fs.symlinkSync('new', staging + '/publish', 'dir')
         publish({ stage })
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
         else await commit()
         return result
       } finally {
+        for (const { dest, name } of changes) {
+          if (!fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink() ||
+              fs.readlinkSync(dest) !== current + '/' + name) continue
+          if (fs.existsSync(dest)) fs.renameSync(current + '/' + name, dest)
+          else fs.unlinkSync(dest)
+        }
+        if (assets) fs.rmSync(assets, { recursive: true, force: true })
         fs.rmSync(staging, { recursive: true, force: true })
       }
     }

@@ -267,7 +267,7 @@ export function listener(dir) {
   let record
   try {
     record = JSON.parse(fs.readFileSync(file(dir)))
-    if (record.publishing && fs.existsSync(dir + '/' + record.publishing + '/index.html')) return null
+    if (record.publishing && fs.existsSync(dir + '/' + record.publishing + '/current/listener.json')) return null
     delete record.publishing
   } catch (error) {
     if (error.code === 'ENOENT') return null
@@ -338,7 +338,7 @@ export async function launch(dir, target, investigator, commit) {
   try {
     const record = await receive()
     await commit(async staging => {
-      const ready = file(staging)
+      const ready = file(staging + '/old')
       fs.writeFileSync(ready, JSON.stringify({ ...record, publishing: path.basename(staging) }), { flag: 'wx' })
       reservation = fs.statSync(ready)
       try {
@@ -351,7 +351,21 @@ export async function launch(dir, target, investigator, commit) {
         if (error) stopped.abort()
       })
       if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
-      if (!ownsReservation()) throw Error('A listener is already active')
+      return async () => {
+        if (!ownsReservation()) throw Error('A listener is already active')
+        if (child.connected) {
+          const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
+          child.send(staging, error => {
+            if (error) stopped.abort()
+          })
+          await done.catch(error => {
+            if (error.name !== 'AbortError') throw error
+          })
+        }
+        fs.rmSync(staging + '/publish', { force: true })
+        if (fs.readlinkSync(staging + '/current') !== 'new')
+          throw Error('Workshop listener failed to start. Retry this command.')
+      }
     })
     return record
   } catch (error) {
@@ -374,8 +388,12 @@ async function listen(dir, target) {
     process.send(record)
     const [message] = await Promise.race([activation, released])
     if (message !== 'activate') return
+    const publication = once(process, 'message')
     process.send('active')
-    await released
+    const [staging] = await Promise.race([publication, released])
+    if (!staging || fs.statSync(file(dir)).ino !== fs.statSync(file(staging + '/old')).ino) return
+    fs.renameSync(staging + '/publish', staging + '/current')
+    process.disconnect()
     if (listener(dir)?.pid !== process.pid) return
   } else {
     fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })

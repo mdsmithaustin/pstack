@@ -279,7 +279,13 @@ try {
   fs.writeFileSync(childFixture, `
     import fs from 'node:fs'
     if (process.env.OUTCOME === 'fresh') process.exit(1)
-    if (process.env.OUTCOME === 'exit') {
+    if (process.env.OUTCOME === 'write-failure') {
+      const rename = fs.renameSync
+      fs.renameSync = (from, to) => {
+        if (to.endsWith('/current')) throw Error('Write interrupted')
+        rename(from, to)
+      }
+    } else if (['exit', 'late-exit'].includes(process.env.OUTCOME)) {
       setInterval(() => {
         if (fs.existsSync(${JSON.stringify(temp + '/waiting')})) process.exit(1)
       }, 10)
@@ -302,7 +308,7 @@ try {
     import fs from 'node:fs'
     import children from 'node:child_process'
     import { syncBuiltinESMExports } from 'node:module'
-    if (['fresh', 'exit', 'silent'].includes(process.env.OUTCOME)) {
+    if (['fresh', 'exit', 'silent', 'late-exit', 'write-failure'].includes(process.env.OUTCOME)) {
       const fork = children.fork
       children.fork = (module, args, options) => fork(module, args, {
         ...options, execArgv: ['--import', ${JSON.stringify(childFixture)}],
@@ -325,13 +331,15 @@ try {
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
     }
+    const late = ['late-exit', 'write-failure'].includes(outcome)
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      if (to === ${JSON.stringify(dir + '/state.json')}) {
+      if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
         hold()
         if (outcome === 'interrupt') throw Error('Review write interrupted')
       }
       rename(from, to)
+      if (late && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) hold()
     }
   `)
   const fresh = temp + '/fresh'
@@ -344,14 +352,34 @@ try {
   } finally {
     if (fs.existsSync(fresh + '/state.json')) execFileSync(process.execPath, [launcher, 'close', fresh])
   }
-  for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'success']) {
+  for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'late-exit', 'write-failure', 'success']) {
     if (outcome !== 'interrupt' && !workshop('status').ended) workshop('close')
+    fs.rmSync(exited, { force: true })
     const saved = fs.readFileSync(dir + '/state.json')
     const prior = workshop('status')
-    async function checkRevision() {
-      const response = await request(origin + '/artifact/' + pathname.split('/').at(-1) + '/snapshot.json')
+    async function checkServed(sequence) {
+      const key = pathname.split('/').at(-1)
+      const artifact = origin + '/artifact/' + key
+      const response = await request(artifact + '/snapshot.json')
       assert.equal(response.status, 200)
-      assert.equal((await response.json()).sequence, JSON.parse(saved).sequence)
+      assert.equal((await response.json()).sequence, sequence)
+      const begin = async (type, body) => {
+        const result = await fetch(origin + '/api/' + key + '/' + type + '-loads/begin', {
+          method: 'POST', headers: { origin, connection: 'close', 'content-type': 'application/json' },
+          body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
+        })
+        assert.equal(result.status, 200)
+        return result.json()
+      }
+      const { chrome_load_token } = await begin('chrome', {})
+      const load = await begin('artifact', { chrome_load_token })
+      const page = await request(artifact + '/index.html?' + new URLSearchParams(load))
+      assert.equal(page.status, 200)
+      const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
+      assert.equal(JSON.parse(payload).sequence, sequence)
+    }
+    async function checkRevision() {
+      await checkServed(JSON.parse(saved).sequence)
       assertPublishedSequence(JSON.parse(saved).sequence)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
       assert.deepEqual(workshop('status'), prior)
@@ -377,7 +405,7 @@ try {
       }
       assert.equal(fs.existsSync(calls), false)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
-      if (outcome === 'exit') {
+      if (outcome === 'exit' || outcome === 'late-exit') {
         for (let n = 0; n < 100 && !fs.existsSync(exited); n++) await delay(20)
         assert.ok(fs.existsSync(exited))
         await checkRevision()
@@ -396,6 +424,8 @@ try {
       fs.rmSync(waiting, { force: true })
       fs.unlinkSync(release)
     }
+    for (const name of [dir + '/state.json', file, dir + '/site/snapshot.json']) assert.ok(fs.lstatSync(name).isFile())
+    for (const folder of [dir, dir + '/site']) assert.ok(!fs.readdirSync(folder).some(name => name.startsWith('resume-')))
     if (outcome === 'success') {
       assert.ifError(result.error)
       const resumed = JSON.parse(result.stdout)
@@ -404,6 +434,7 @@ try {
       const published = JSON.parse(fs.readFileSync(dir + '/state.json'))
       assert.ok(published.sequence > JSON.parse(saved).sequence)
       assertPublishedSequence(published.sequence)
+      await checkServed(published.sequence)
       assert.deepEqual(workshop('status').listener, resumed.listener)
       assert.equal((await (await lifecycle()).json()).active, true)
     } else {
