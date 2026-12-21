@@ -176,7 +176,8 @@ try {
     const liveBeforePause = cmd === 'close' && listener(dir) && await checkPort(dir)
     if (['close', 'pause'].includes(cmd)) await pause(dir)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
-    function checkedListener() {
+    function checkedListener(result) {
+      if (result && target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
       const live = listener(dir)
       if (live && cmd !== 'status' && !supervision) {
         if (!opening || arg) throw Error('Pause the listener before taking over this session')
@@ -186,10 +187,9 @@ try {
       if (target && !live) checkHost(target)
       return live
     }
-    async function ensureListener({ figma, investigator }, commit) {
-      if (target?.watchFigma && !figma) throw Error('Link a Figma frame before watching')
-      const current = checkedListener()
-      if (target && !current) return launch(dir, target, investigator, commit)
+    async function ensureListener(result, commit) {
+      const current = checkedListener(result)
+      if (target && !current) return launch(dir, target, result.investigator, commit)
       commit?.()
       return current
     }
@@ -200,14 +200,14 @@ try {
       arg,
       figma,
       plan,
-      { resumingListener: live && opening, liveBeforePause, ensureListener },
+      { reuseListener: live && opening && checkedListener, liveBeforePause, ensureListener },
     )
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)
       process.exit(0)
     }
     if (!opening) result.listener = live
-    else if (result.listener === undefined) result.listener = await ensureListener(result)
+    else if (cmd === 'open' && arg) result.listener = await ensureListener(result)
     console.log(JSON.stringify(result))
   } else
     throw Error(

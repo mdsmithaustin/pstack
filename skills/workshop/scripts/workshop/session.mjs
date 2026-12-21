@@ -215,13 +215,13 @@ async function canResume(dir) {
     .catch(() => null)
   if (response?.status === 409) return false
   const listener = response?.ok && await response.json().catch(() => null)
-  if (typeof listener?.active === 'boolean') return true
+  if (typeof listener?.active === 'boolean') return listener.active
   await checkPort(dir, state.port)
   throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
 }
 
 export async function run(cmd, dir, arg, links, plan, options = {}) {
-  const { resumingListener } = options
+  const { reuseListener } = options
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -280,12 +280,17 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       await delay(250)
     }
   }
-  if (cmd === 'status' || (resumingListener && await canResume(dir))) return session('status', dir, arg, stateFile)
+  if (cmd === 'status') return session('status', dir, arg, stateFile)
+  if (reuseListener && await canResume(dir)) {
+    const result = await session('status', dir, arg, stateFile)
+    const listener = reuseListener(result)
+    if (listener) return { ...result, listener }
+  }
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (resumingListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (reuseListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
   for (;;) {
@@ -646,9 +651,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     return status()
   }
   if (cmd === 'open' || cmd === 'reopen') {
+    if (existing) await checkPort(dir, state.port)
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
-    if (existing) await checkPort(dir, state.port)
     const restore = existing && !fs.existsSync(file)
     function prepareSite() {
       fs.cpSync(root + '/assets', site, { recursive: true })
@@ -763,7 +768,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         throw Error('Review ended. Reopen only at the operator’s request.')
       if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
       const advice = replying
-        ? 'Check the conversation before retrying. If the reply is already visible, run pause DIR and avoid retrying to prevent a duplicate.'
+        ? 'Check the conversation before retrying. If the reply is already visible, run pause DIR. The receipt stays pending. Polling, restarting the listener, revise DIR and browser brief edits can duplicate the reply. Use status DIR or read the saved files without editing.'
         : 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
       const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
       const resume = live ? '' : ' Run open DIR to resume.'

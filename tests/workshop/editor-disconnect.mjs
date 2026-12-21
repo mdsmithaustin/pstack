@@ -116,6 +116,7 @@ try {
     const reply = '/api/' + new URL(first.url).pathname.split('/').at(-1) + '/agent-reply'
     await refused('next', [['POST', reply, true]], /check the conversation/i)
     await refused('next', [['POST', reply, true]], /already visible.*duplicate/i)
+    await refused('next', [['POST', reply, true]], /pause DIR.*receipt stays pending.*revise.*browser brief edits.*status DIR/i)
     partial = false
     await refused('next')
     fs.writeFileSync(dir + '/state.json', saved)

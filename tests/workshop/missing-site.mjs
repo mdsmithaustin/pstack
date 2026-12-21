@@ -42,7 +42,7 @@ async function checkCollision(url) {
   try {
     const id = await processId()
     assert.ok(id)
-    for (const cmd of ['close', 'reopen']) {
+    for (const cmd of ['close', 'open', 'reopen']) {
       const result = spawnSync(process.execPath, [launcher, cmd, dir], { encoding: 'utf8', timeout: 20000 })
       assert.equal(result.status, 1)
       assert.match(result.stderr, new RegExp(`port ${port} is in use`, 'i'))
@@ -54,6 +54,11 @@ async function checkCollision(url) {
   } finally {
     lavish('stop', '--port', port)
   }
+  const ended = spawnSync(process.execPath, [launcher, 'open', dir], { encoding: 'utf8', timeout: 20000 })
+  assert.equal(ended.status, 1)
+  assert.match(ended.stderr, /review ended.*reopen/i)
+  assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+  assert.equal(fs.existsSync(file), false)
 }
 
 function assertPublishedSequence(sequence) {
@@ -237,6 +242,26 @@ try {
   const illustrated = [...route, '--illustrate']
   publicationFailure('reopen', /Review write interrupted/, ['--import', interrupted], illustrated)
   assert.equal(fs.existsSync(calls), false)
+  const departure = temp + '/departure.mjs'
+  fs.writeFileSync(departure, `
+    import fs from 'node:fs'
+    const json = Response.prototype.json
+    Response.prototype.json = async function () {
+      const body = await json.call(this)
+      if (typeof body?.active === 'boolean') {
+        fs.unlinkSync(${JSON.stringify(listenerFile)})
+        fs.writeFileSync(${JSON.stringify(temp + '/observed')}, String(body.active))
+      }
+      return body
+    }
+  `)
+  for (const cmd of ['open', 'reopen']) {
+    fs.writeFileSync(listenerFile, JSON.stringify({ ...live, illustrate: true }))
+    if (cmd === 'reopen') fs.utimesSync(listenerFile, 1, 1)
+    publicationFailure(cmd, /Review write interrupted/, ['--import', departure, '--import', interrupted], illustrated)
+    assert.equal(fs.readFileSync(temp + '/observed', 'utf8'), String(cmd === 'open'))
+    assert.equal(fs.existsSync(calls), false)
+  }
   const routed = resumeAfterPoll('reopen', route)
   assert.equal(routed.status, 0, routed.stderr)
   const { listener } = JSON.parse(routed.stdout)

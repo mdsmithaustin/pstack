@@ -68,7 +68,9 @@ Workshop verifies the editor on the same connection before polling or delivering
 
 Check Conversation after an interrupted poll. The editor may have removed feedback from the queue before Workshop received it. A retry cannot recover that feedback. Ask the reviewer to resend any missing feedback.
 
-Workshop keeps a saved reply until the editor confirms delivery. Check Conversation before retrying. If the reply is missing, run `next DIR` to send the saved reply. If it is already visible, another poll can send a duplicate. Run `pause DIR` and continue in this conversation to avoid resending it. Resuming the listener can also resend the saved reply.
+Workshop keeps a saved reply until the editor confirms delivery. Check Conversation before retrying. If the reply is missing, run `next DIR` to send the saved reply. If the reply is already visible, run `pause DIR`. Pausing stops the listener but leaves the receipt pending. Polling with `next` or `exchange`, restarting the listener, running `revise`, `preview`, `reply`, `resolve`, `sync` or `refresh`, and editing the brief in the browser can all resend the reply, even before an edit is validated.
+
+To avoid a duplicate, keep the listener paused and use `status DIR`, read the saved files or inspect Conversation without editing. You can discuss changes here without applying them in Workshop.
 
 ## Supervise the interview
 
