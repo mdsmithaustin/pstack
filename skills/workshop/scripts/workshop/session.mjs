@@ -620,7 +620,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     try {
       session = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])]).session
     } catch (error) {
-      await checkPort(dir, state.port)
+      if (existing) await checkPort(dir, state.port)
       throw error
     }
     if (!session?.url || session.status === 'ended')

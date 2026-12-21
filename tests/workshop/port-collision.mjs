@@ -28,8 +28,8 @@ const lavish = (...args) => decode(execFileSync(process.execPath, [stock, ...arg
 // PC-1 "Force a port collision and require a safe retry or clear refusal."
 const first = workshop('open', scripts + '/workshop/example.json')
 const { port, origin } = new URL(first.url)
-async function processId() {
-  const response = await fetch(origin + '/health', {
+async function processId(server = origin) {
+  const response = await fetch(server + '/health', {
     headers: { connection: 'close' },
     signal: AbortSignal.timeout(3000),
   })
@@ -63,7 +63,7 @@ try {
   }
   const race = temp + '/race.mjs'
   const stockHealth = temp + '/stock-health.json'
-  const probe = `const response = await fetch(${JSON.stringify(origin + '/health')}, { signal: AbortSignal.timeout(3000) })
+  const probe = `const response = await fetch('http://127.0.0.1:' + process.env.LAVISH_AXI_PORT + '/health', { signal: AbortSignal.timeout(3000) })
     process.stdout.write(await response.text())`
   fs.writeFileSync(race, `
     import child from 'node:child_process'
@@ -71,6 +71,7 @@ try {
     import { syncBuiltinESMExports } from 'node:module'
     const exec = child.execFileSync
     child.execFileSync = (...args) => {
+      process.env.LAVISH_AXI_PORT = args[2].env.LAVISH_AXI_PORT
       exec(process.execPath, ${JSON.stringify([stock, file, '--no-open', '--no-gate'])})
       const health = exec(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(probe)}])
       fs.writeFileSync(${JSON.stringify(stockHealth)}, health, { flag: 'wx' })
@@ -84,6 +85,21 @@ try {
     assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
   } finally {
     lavish('stop', '--port', port)
+  }
+  fs.unlinkSync(stockHealth)
+  const fresh = temp + '/fresh'
+  const startup = spawnSync(process.execPath, [
+    '--import', race, launcher, 'open', fresh, scripts + '/workshop/example.json',
+  ], options)
+  const freshPort = String(JSON.parse(fs.readFileSync(fresh + '/state.json')).port)
+  try {
+    assert.equal(startup.status, 1, startup.stderr)
+    assert.match(startup.stderr, /Command failed/)
+    assert.ok(startup.stderr.includes(fresh + '/site/index.html'))
+    assert.doesNotMatch(startup.stderr, /retry this command/i)
+    assert.equal(await processId('http://127.0.0.1:' + freshPort), JSON.parse(fs.readFileSync(stockHealth)).process_id)
+  } finally {
+    lavish('stop', '--port', freshPort)
   }
   const { session } = lavish(file, '--no-open', '--no-gate')
   try {
