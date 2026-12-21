@@ -48,7 +48,7 @@ class InventoryTest(unittest.TestCase):
         cls.personas = {"agents/poteto-agent.md", "agents/comment-sicko.md"}
         cls.figma = {name for name in tracked if name.startswith("skills/poteto-mode/scripts/figma/")}
         cls.figma.add("skills/poteto-mode/scripts/figma.mjs")
-        paths = {GATE_META, WORKSHOP_META, "README.md", SCRIPT} | cls.copied | cls.personas | cls.figma
+        paths = {GATE_META, WORKSHOP_META, "CONTRIBUTING.md", SCRIPT} | cls.copied | cls.personas | cls.figma
         for component in cls.baseline["components"].values():
             paths.update(component["inputs"]["files"])
             paths.update(component["evidence"]["files"])
@@ -572,6 +572,27 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(f"Expected full commit for actions/{action}".encode(), result.stderr)
 
+    def test_selective_installer_requires_matching_exact_probe_pin(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        package = "--package=skills@1.11.0"
+        for replacement in ("", "--package=skills", "--package=skills@latest", "--package=skills@1.11.1"):
+            workflow.write_text(original.replace(package, replacement))
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(replacement=replacement, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Inventory failed", result.stderr)
+        workflow.write_text(original.replace(package, "--package=skills@1.11.1"))
+        probe = "tools/probe-subagent-install.py"
+        self.mutate(probe, "skills@1.11.0", "skills@1.11.1")
+        components = self.read()
+        for key in (GATE, WORKSHOP):
+            self.assertEqual(components[key]["evidence"]["tools"]["skills"], "1.11.1")
+        self.mutate(probe, "skills@1.11.1", "skills@latest")
+        workflow.write_text(original.replace(package, "--package=skills@latest"))
+        self.assert_rejected(b"Invalid pin")
+
     def test_optional_declarations_cannot_replace_direct_pins(self):
         for path, dependency in ((WORKSHOP_LOCK, "react"), (TEST_LOCK, "playwright")):
             manifest_path = Path(path).with_name("package.json")
@@ -802,6 +823,9 @@ class InventoryTest(unittest.TestCase):
                 ("tools/test_integration_ci.py", (GATE, WORKSHOP)),
                 ("tools/test_gate_readiness.py", (GATE,)),
                 ("tools/test_gate_review.py", (GATE,)),
+                ("README.md", (GATE,)),
+                ("tests/skills/gatekeeper/test_install.py", (GATE,)),
+                ("skills/gatekeeper/scripts/check-references.py", (GATE,)),
                 ("tools/test_managed_gate.py", (GATE,)),
                 ("tools/test_no_mistakes_wrapper.py", (GATE,)),
                 ("tools/workshop-pins.js", (WORKSHOP,)),
@@ -843,7 +867,7 @@ class InventoryTest(unittest.TestCase):
         self.assert_recipe_changes(WORKSHOP)
 
     def test_promotion_and_untracked_outputs_do_not_change_inventory(self):
-        with (self.root / "README.md").open("a") as output:
+        with (self.root / "CONTRIBUTING.md").open("a") as output:
             output.write("\nmore documentation\n")
         release = self.root / "skills/poteto-mode/scripts/no-mistakes/releases.json"
         release.write_text("{}")

@@ -303,7 +303,12 @@ def inventory(root):
     python = setup_version(root, "python")
     go = setup_version(root, "go")
     node = setup_version(root, "node")
-    installer = match_pin(root, "tools/probe-subagent-install.py", r'^INSTALLER = "skills@(\d+\.\d+\.\d+)"$')
+    probe = literal_pins(root, "tools/probe-subagent-install.py", {"INSTALLER": "skills@" + VERSION})
+    selective = match_pin(root, CI, r"^        run: npm exec --yes --package=(\S+) -- python3 -m unittest -v "
+                                    r"tests/skills/gatekeeper/test_install\.py$")
+    if selective != probe["INSTALLER"]:
+        raise ValueError("Selective Gatekeeper installer must match the pinned skills installer")
+    installer = selective.removeprefix("skills@")
     tlc_digest, tlc_version = match_pin(root, "skills/statechart/scripts/run.ts",
                                        r'checksum=sha256:([0-9a-f]{64})\]@([^"]+)"')
     if not re.fullmatch(r"\d+\.\d+\.\d+", tlc_version):
@@ -365,6 +370,7 @@ def inventory(root):
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
+                   "README.md", "tests/skills/gatekeeper/test_install.py", "skills/gatekeeper/scripts/check-references.py",
                    "tools/test_gate_readiness.py", "tools/test_gate_review.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),

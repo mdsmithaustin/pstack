@@ -11,7 +11,7 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 ## Validation
 
-The inventory validates required tracked inputs, reviewed version pins, and platform targets. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool.
+The inventory validates required tracked inputs, reviewed version pins, and platform targets. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
 
 Both npm manifests must agree with their version 3 locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. Optional declarations cannot override required pins. Root peer metadata must match the lock in JSON type and value. Optional root peers still require an exact locked version. The inventory checks compatible locked versions for required dependencies and installed peers. The esbuild packages for Linux x64 and macOS arm64 must match the esbuild version and their respective platforms.
 
@@ -30,7 +30,7 @@ The stdout record has a `schema_version` of 1 and a `components` map keyed by `p
 - `recipe_sha256` hashes the canonical `inputs` object. File hashes cover the reviewed wrapper, patch, recipe scripts, and Workshop's copied source and grilling reference.
 - `targets` maps the normalized OS and architecture to the platform record, unresolved input requirements, and candidate identities for local and prebuilt modes. Workshop includes the Node ABI. The full identity digest hashes the object `{schema_version, recipe_sha256, target, build_mode}`. The first 24 hex characters form the candidate build ID.
 - `evidence` records verification inputs. Evidence entries affect the recipe digest only when their underlying files or pins are also in `inputs`.
-  - `files` contains hashes of skill, installer, template, test, and CI inputs. Both components include the shared patch replay, integration CI, and inventory test suites. Gatekeeper includes its retained-input, wrapper, readiness, review, and managed gate tests. Workshop includes its source rebuild probe, reference manifest, rebuild tests, pilot patch, JavaScript test extensions, and packed-server trial.
+  - `files` contains hashes of skill, installer, template, test, and CI inputs. Both components include the shared patch replay, integration CI, and inventory test suites. Gatekeeper includes its retained-input, wrapper, readiness, review, and managed gate tests. Its selective installation evidence includes the root README, the install test, and the Gatekeeper reference checker. Workshop includes its source rebuild probe, reference manifest, rebuild tests, pilot patch, JavaScript test extensions, and packed-server trial.
   - `tools` records the skills installer and Gatekeeper's verification Node version. For Workshop it records the skills installer, Playwright, Java, TLC, and the source rebuild's Lavish source, patch, and archive pins, pnpm version and integrity, and Node version.
   - Workshop also has `npm_tarballs`, with the recorded versions, URLs, and integrity values from both Workshop locks.
 
