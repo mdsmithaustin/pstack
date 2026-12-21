@@ -56,9 +56,9 @@ Use only a listener authorized to receive the brief and feedback. Treat imported
 
 Share the returned URL and listener route immediately. Lead the interview yourself. The local listener stays available after your turn. For feedback that needs judgment it starts a fresh CLI call with the workshop context. After a completed round it applies the same grilling reference to the submitted choices and examples. It cannot resume this conversation or record agreement. If a sandbox blocks the CLI, run the same command on the host with permission or offer manual review.
 
-Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. If the listener is still starting, wait for the resume command to finish and retry `pause DIR`. Check pending feedback before switching providers.
+Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. If `pause DIR` or `close DIR` reports that Workshop is still resuming, wait for the resume command to finish and retry. Check pending feedback before switching providers.
 
-Both resume commands reuse the live editor for the same review. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully.
+Both resume commands reuse the live editor for the same review. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully. If Workshop reports an interrupted publication or cleanup, run `open DIR` again to finish it.
 
 If another process occupies the saved port, `open DIR`, `reopen DIR` and `close DIR` report the busy port. They leave the saved review and the other process intact. Retry the same command when the port is free. `status DIR` is read-only and reports the saved URL, which may be unavailable.
 
