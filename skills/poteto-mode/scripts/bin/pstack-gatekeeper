@@ -76,6 +76,13 @@ def main():
     if args.version:
         print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
         return
+    isolated = receipt.get("schema") == 2
+    if isolated:
+        if "NO_MISTAKES_GATE" in os.environ:
+            os.environ["PSTACK_GATEKEEPER_GATE"] = "1"
+        for key in list(os.environ):
+            if key.startswith(("NM_", "NO_MISTAKES_")):
+                del os.environ[key]
     adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
     managed = adapter["managed"]()
     if args.command == "check-removal":
@@ -86,13 +93,16 @@ def main():
     lifecycle = args.command in ("rollback", "deactivate")
 
     def repository():
-        if "NO_MISTAKES_GATE" in os.environ:
+        if ("PSTACK_GATEKEEPER_GATE" if isolated else "NO_MISTAKES_GATE") in os.environ:
             return adapter["repository"]()
         git, optional_git = adapter["git"], adapter["optional_git"]
         root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
-        shared = lifecycle or (
+        if isolated and any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+            return dict(status="conflict", reason="An existing no-mistakes remote requires separate recovery.",
+                        worktrees=worktrees)
+        shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
@@ -116,7 +126,7 @@ def main():
                 registered = True
             if registered != (info["status"] == "managed"):
                 if registered and (info["status"] in ("upstream", "trial")
-                                   or "no-mistakes" not in adapter["git"]("remote").splitlines()):
+                                   or ("pstack-gatekeeper" if isolated else "no-mistakes") not in adapter["git"]("remote").splitlines()):
                     reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
                               "registration and restore the original routing before retrying. Do not switch gates.")
                     return dict(status="conflict", reason=reason, worktrees=worktrees)

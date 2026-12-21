@@ -1,0 +1,26 @@
+diff --git a/no-mistakes.py b/no-mistakes.py
+--- a/no-mistakes.py
++++ b/no-mistakes.py
+@@ -37 +37 @@
+-    return cache / "pstack" / "pstack-gatekeeper" / build
++    return cache / "pstack" / "gatekeeper" / build
+@@ -113 +113,3 @@
+-        dist = work / "dist"
++        import runpy
++        runpy.run_path(str(PATCH.parents[1] / "gatekeeper/isolate.py"))["isolate"](source)
++        dist = work / "dist"
+@@ -143 +145,13 @@
+-        build_id = target.name
++        if "TestPstackPublication" not in {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
++                                           if event["Action"] == "pass"}:
++            raise ValueError("Missing isolated publication test")
++        objects = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
++                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence"],
++                                   cwd=source, env=env)
++        passed = {event.get("Test") for event in map(json.loads, objects.splitlines()) if event["Action"] == "pass"}
++        if not {"TestPstackArchive", "TestPstackEvidence"} <= passed:
++            raise ValueError("Missing archive or evidence test")
++        shutil.rmtree(source / "internal/skill")
++        shutil.rmtree(source / "cmd/genskill")
++        shutil.copyfile(source / ".github/actions/require-no-mistakes/verify.py", dist / "verify.py")
++        build_id = target.name

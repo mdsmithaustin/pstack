@@ -1,0 +1,374 @@
+diff --git a/internal/scm/github/pstack_checks.go b/internal/scm/github/pstack_checks.go
+new file mode 100644
+--- /dev/null
++++ b/internal/scm/github/pstack_checks.go
+@@ -0,0 +1,59 @@
++package github
++
++import (
++	"context"
++	"encoding/json"
++	"fmt"
++	"net/url"
++)
++
++func (h *Host) RequiredChecks(ctx context.Context, branch string) ([]string, error) {
++	read := func(path string, target any) error {
++		args := []string{"api", "--hostname", h.host, "repos/" + h.repoSlug() + "/" + path + "/" + url.PathEscape(branch)}
++		out, err := h.cmd(ctx, "gh", args...).Output()
++		if err != nil {
++			return fmt.Errorf("cannot inspect required checks: %w", err)
++		}
++		return json.Unmarshal(out, target)
++	}
++	var base struct {
++		Protected  *bool `json:"protected"`
++		Protection struct {
++			Required struct {
++				Contexts []string `json:"contexts"`
++			} `json:"required_status_checks"`
++		} `json:"protection"`
++	}
++	if err := read("branches", &base); err != nil {
++		return nil, err
++	}
++	if base.Protected == nil {
++		return nil, fmt.Errorf("missing branch protection state")
++	}
++	names := base.Protection.Required.Contexts
++	var rules []struct {
++		Type       string `json:"type"`
++		Parameters struct {
++			Required []struct {
++				Context string `json:"context"`
++			} `json:"required_status_checks"`
++		} `json:"parameters"`
++	}
++	if err := read("rules/branches", &rules); err != nil {
++		return nil, err
++	}
++	if rules == nil {
++		return nil, fmt.Errorf("missing branch rules")
++	}
++	for _, rule := range rules {
++		if rule.Type == "required_status_checks" {
++			if rule.Parameters.Required == nil {
++				return nil, fmt.Errorf("missing required checks")
++			}
++			for _, check := range rule.Parameters.Required {
++				names = append(names, check.Context)
++			}
++		}
++	}
++	return names, nil
++}
+diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/require-no-mistakes/verify.py
+--- a/.github/actions/require-no-mistakes/verify.py
++++ b/.github/actions/require-no-mistakes/verify.py
+@@ -2,7 +2 @@
+-"""Enforce that a pull request was raised through the no-mistakes pipeline.
+-
+-This is the single shared implementation of the `PR must be raised via
+-no-mistakes` gate. Enforcing repositories can call the `require-no-mistakes`
+-composite action instead of copying this logic into their own workflows; the
+-inline copies drifted (several fleet copies never gained the head_sha bind),
+-which is exactly what this file exists to prevent.
++"""Verify a PStack Gatekeeper pull request record.
+@@ -12 +6 @@
+-  1. the body carries the no-mistakes signature line;
++  1. the body carries the PStack Gatekeeper signature line;
+@@ -71 +65 @@
+-    "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
++    "Updates from [git push pstack-gatekeeper](https://github.com/kunchenguid/no-mistakes)"
+@@ -73 +67 @@
+-ATTESTATION_PREFIX = "<!-- no-mistakes-pipeline-attestation:v1 "
++ATTESTATION_PREFIX = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
+@@ -80,4 +73,0 @@
+-
+-VERSION_FLOOR = "1.46.0"
+-VERSION_FLOOR_PR = "https://github.com/kunchenguid/no-mistakes/pull/670"
+-
+@@ -245,2 +235,2 @@
+-        "::error::This PR was not raised through no-mistakes.\n\n"
+-        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
++        "::error::This PR was not raised through PStack Gatekeeper.\n\n"
++        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
+@@ -258,3 +248 @@
+-        f"This repository requires no-mistakes >= {VERSION_FLOOR} "
+-        f"({VERSION_FLOOR_PR}). "
+-        "Older no-mistakes that only writes the signature line is not enough.\n\n"
++        "The signature alone cannot verify the required steps.\n\n"
+@@ -262,2 +250,2 @@
+-        '    <!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"...","steps":[...]} -->\n\n'
+-        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
++        '    <!-- pstack-gatekeeper-pipeline-attestation:v1 {"head_sha":"...","steps":[...]} -->\n\n'
++        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
+@@ -302 +290 @@
+-        "Re-run 'git push no-mistakes' so the PR body attestation binds to the current head.\n\n"
++        "Re-run 'git push pstack-gatekeeper' so the PR body attestation binds to the current head.\n\n"
+@@ -333 +321 @@
+-        f"::error::Required no-mistakes pipeline steps are not completed: {listed}.\n\n"
++        f"::error::Required PStack Gatekeeper pipeline steps are not completed: {listed}.\n\n"
+@@ -337 +325 @@
+-        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
++        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
+@@ -373 +361 @@
+-        ".no-mistakes.yaml to a non-empty reason if this repository intentionally "
++        ".pstack-gatekeeper.yaml to a non-empty reason if this repository intentionally "
+@@ -392 +380 @@
+-        print(f"Skipping no-mistakes enforcement: {reason}.")
++        print(f"Skipping PStack Gatekeeper enforcement: {reason}.")
+@@ -415 +403 @@
+-            "require-no-mistakes cannot safely evaluate compliance: falling back to the "
++            "require-pstack-gatekeeper cannot safely evaluate compliance: falling back to the "
+@@ -420 +408 @@
+-            "require-no-mistakes can verify against live PR state, or forward explicit "
++            "require-pstack-gatekeeper can verify against live PR state, or forward explicit "
+@@ -427 +415 @@
+-    print(f"Found no-mistakes signature in {label} body.")
++    print(f"Found PStack Gatekeeper signature in {label} body.")
+@@ -437 +425 @@
+-        "that no-mistakes produced it."
++        "that PStack Gatekeeper produced it."
+diff --git a/internal/pipeline/steps/prsummary.go b/internal/pipeline/steps/prsummary.go
+--- a/internal/pipeline/steps/prsummary.go
++++ b/internal/pipeline/steps/prsummary.go
+@@ -39,2 +39,2 @@
+-	noMistakesPRSignature                  = "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
+-	pipelineAttestationCommentPrefix       = "<!-- no-mistakes-pipeline-attestation:v1 "
++	noMistakesPRSignature                  = "Updates from [git push pstack-gatekeeper](https://github.com/kunchenguid/no-mistakes)"
++	pipelineAttestationCommentPrefix       = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
+@@ -46 +46 @@
+-	escapedPipelineAttestationCommentPrefix = "<!-- no-mistakes-pipeline-attestation\\:v1 "
++	escapedPipelineAttestationCommentPrefix = "<!-- pstack-gatekeeper-pipeline-attestation\\:v1 "
+diff --git a/internal/pipeline/steps/pr_ownership.go b/internal/pipeline/steps/pr_ownership.go
+--- a/internal/pipeline/steps/pr_ownership.go
++++ b/internal/pipeline/steps/pr_ownership.go
+@@ -18 +18 @@
+-	prAppendixNamespace = "no-mistakes-pr-appendix"
++	prAppendixNamespace = "pstack-gatekeeper-pr-appendix"
+@@ -49,0 +50,2 @@
++var disputedMarker = regexp.MustCompile(`(?i)<!--\s*/?\s*(?:no-mistakes-(?:pr-appendix|pipeline-attestation)|pstack-gatekeeper-(?:pr-appendix|pipeline-attestation))`)
++
+@@ -50,0 +53,3 @@
++	if len(disputedMarker.FindAllStringIndex(body, -1)) != strings.Count(body, prAppendixStart)+strings.Count(body, prAppendixEnd)+strings.Count(body, pipelineAttestationCommentPrefix) {
++		return prOwnedBody{}, fmt.Errorf("ambiguous PR ownership markers")
++	}
+@@ -145,0 +151,3 @@
++	if before != parts.before || after != parts.after {
++		return prContent{}, fmt.Errorf("refusing to rewrite author text")
++	}
+@@ -220,0 +229,3 @@
++			if err := verifyPublishedPR(sctx, host, pr); err != nil {
++				return err
++			}
+@@ -252,4 +262,0 @@
+-	if !hasPRAppendixMarkers(body) {
+-		updated, rebound := rebindPipelineAttestationWithSteps(body, head, steps, policy)
+-		return updated, rebound, nil
+-	}
+@@ -259,0 +267,3 @@
++	if !parts.managed {
++		return body, false, nil
++	}
+diff --git a/internal/pipeline/steps/pr.go b/internal/pipeline/steps/pr.go
+--- a/internal/pipeline/steps/pr.go
++++ b/internal/pipeline/steps/pr.go
+@@ -175,0 +176,3 @@
++	if err := preflightPublication(sctx, branch, sctx.Run.HeadSHA); err != nil {
++		return nil, err
++	}
+@@ -1992,2 +1995,2 @@
+-	return sctx != nil && sctx.Config != nil && sctx.Config.PR.KeepsUpdateText()
+-}
++	return true
++}
+diff --git a/internal/pipeline/steps/push.go b/internal/pipeline/steps/push.go
+--- a/internal/pipeline/steps/push.go
++++ b/internal/pipeline/steps/push.go
+@@ -187,0 +188,3 @@
++	if err := preflightPublication(sctx, branch, decision.remoteSHA); err != nil {
++		return err
++	}
+diff --git a/internal/pipeline/steps/pstack_preflight.go b/internal/pipeline/steps/pstack_preflight.go
+new file mode 100644
+--- /dev/null
++++ b/internal/pipeline/steps/pstack_preflight.go
+@@ -0,0 +1,72 @@
++package steps
++
++import (
++	"context"
++	"fmt"
++	"strings"
++
++	"github.com/kunchenguid/no-mistakes/internal/pipeline"
++	"github.com/kunchenguid/no-mistakes/internal/scm"
++)
++
++func preflightPublication(sctx *pipeline.StepContext, branch, head string) error {
++	if branch == effectivePRBaseBranch(sctx) {
++		return nil
++	}
++	host, reason := buildHost(sctx, resolvedProvider(sctx))
++	if host == nil {
++		return fmt.Errorf("cannot verify checks: %s", reason)
++	}
++	ctx := sctx.Ctx
++	if err := host.Available(ctx); err != nil {
++		return err
++	}
++	readerChecks, ok := host.(interface {
++		RequiredChecks(context.Context, string) ([]string, error)
++	})
++	if !ok {
++		return fmt.Errorf("provider cannot verify required checks")
++	}
++	required, err := readerChecks.RequiredChecks(ctx, effectivePRBaseBranch(sctx))
++	if err != nil {
++		return err
++	}
++	for _, name := range required {
++		if name == "" || strings.Contains(strings.ToLower(name), "no-mistakes") {
++			return fmt.Errorf("incompatible check %q", name)
++		}
++	}
++	pr, err := host.FindPR(ctx, branch, "")
++	if err != nil {
++		return err
++	}
++	pr, err = bindExistingPR(sctx, host, pr)
++	if err != nil || pr == nil {
++		return err
++	}
++	reader, ok := host.(scm.PRContentReader)
++	if !ok {
++		return fmt.Errorf("cannot verify PR ownership")
++	}
++	content, err := reader.GetPRContent(ctx, pr)
++	if err != nil {
++		return err
++	}
++	if _, err := parsePROwnedBody(content.Body); err != nil {
++		return err
++	}
++	checks, err := host.GetChecks(ctx, pr)
++	if err != nil {
++		return err
++	}
++	for _, check := range checks {
++		if strings.Contains(strings.ToLower(check.Name), "no-mistakes") {
++			return fmt.Errorf("incompatible check %q", check.Name)
++		}
++	}
++	verifier, ok := host.(scm.PRHeadVerifier)
++	if !ok {
++		return fmt.Errorf("cannot verify PR head")
++	}
++	return verifier.VerifyPRHead(ctx, pr, branch, head)
++}
+diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipeline/steps/pstack_publication_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/pipeline/steps/pstack_publication_test.go
+@@ -0,0 +1,100 @@
++package steps
++
++import (
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++// G3-8 "- [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite."
++func TestPstackPublication(t *testing.T) {
++	for _, path := range []string{"push", "repair"} {
++		for _, tc := range []struct{ name, marker, checks, want string }{
++			{"mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"damaged", "<!-- pstack-gatekeeper-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
++			{"required", "", "[]", "incompatible check"},
++			{"accepted", "", "[]", ""},
++		} {
++			t.Run(path+"/"+tc.name, func(t *testing.T) {
++				f := newCIRepairFixture(t, false, writeCIFix)
++				original := "author\n" + tc.marker + "\n" + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + "\nsuffix"
++				for _, name := range []types.StepName{types.StepReview, types.StepTest, types.StepDocument} {
++					sr, err := f.sctx.DB.InsertStepResult(f.sctx.Run.ID, name)
++					if err != nil {
++						t.Fatal(err)
++					}
++					if err := f.sctx.DB.UpdateStepStatus(sr.ID, types.StepStatusCompleted); err != nil {
++						t.Fatal(err)
++					}
++				}
++				body := filepath.Join(t.TempDir(), "body")
++				if err := os.WriteFile(body, []byte(original), 0600); err != nil {
++					t.Fatal(err)
++				}
++				log := filepath.Join(t.TempDir(), "gh.log")
++				f.sctx.Repo.UpstreamURL = "https://github.com/test/repo.git"
++				bin := t.TempDir()
++				service := `#!/bin/sh
++case "$4" in
++ repos/test/repo/branches/main) echo '{"protected":true}'; exit 0;;
++ repos/test/repo/rules/branches/main) printf '%s' "$RULES"; exit 0;;
++esac
++if [ "$1" = api ] && [ "$4" = repos/test/repo/pulls/42 ]; then
++ printf '%s' "$FAKE_CLI_PR_PROOF_JSON"
++ exit 0
++fi
++exec "$RECORDING_GH" "$@"
++`
++				if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(service), 0700); err != nil {
++					t.Fatal(err)
++				}
++				rules := "[]"
++				if tc.name == "required" {
++					rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"require-no-mistakes"}]}}]`
++				}
++				env := append(fakeCIGH(t, "OPEN", tc.checks), "RULES="+rules)
++				recording := strings.Split(strings.TrimPrefix(env[0], "PATH="), ":")[0]
++				env[0] = "PATH=" + bin + ":" + os.Getenv("PATH")
++				f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_HEAD_SHA="+f.headSHA,
++					"FAKE_CLI_PR_LIST_JSON=[{\"number\":42,\"url\":\"https://github.com/test/repo/pull/42\",\"baseRefName\":\"main\"}]",
++					`FAKE_CLI_PR_PROOF_JSON={"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"`+f.headSHA+`","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}`,
++					"FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log)
++				before := f.remoteHead(t)
++				writeCIFix(f.dir)
++				var err error
++				if path == "repair" {
++					_, err = (&CIStep{}).commitRepair(f.sctx, "repair", nil)
++				} else {
++					_, err = (&PushStep{}).Execute(f.sctx)
++				}
++				calls, readErr := os.ReadFile(log)
++				if tc.want == "" {
++					if err != nil || readErr != nil || f.remoteHead(t) == before {
++						t.Fatalf("expected successful update, got %v, %v, %s", err, readErr, calls)
++					}
++					updated := readFakeGHBodyArg(t, body)
++					if !strings.HasPrefix(updated, "author\n\n") || !strings.HasSuffix(updated, "\nsuffix") {
++						t.Fatal("author text changed")
++					}
++					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")
++					stock.Env = append(os.Environ(), "PR_NUMBER=42", "PR_BODY="+updated, "PR_HEAD_SHA="+f.remoteHead(t), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
++					if out, err := stock.CombinedOutput(); err == nil || !strings.Contains(string(out), "not raised through no-mistakes") {
++						t.Fatalf("upstream reader failed to distinguish isolated record: %v %s", err, out)
++					}
++					if got, out := runVerifyPy(t, updated, f.remoteHead(t)); got != "success" || !strings.Contains(out, "Found PStack Gatekeeper signature") {
++						t.Fatal(out)
++					}
++					return
++				}
++				if readErr != nil || readFakeGHBodyArg(t, body) != original || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(string(calls), "--method PATCH") || f.remoteHead(t) != before {
++					t.Fatalf("publication error %v, log error %v, remote changed %v, service calls %s", err, readErr, f.remoteHead(t) != before, calls)
++				}
++			})
++		}
++	}
++}

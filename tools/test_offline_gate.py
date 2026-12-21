@@ -605,3 +605,240 @@ class OfflineGate(unittest.TestCase):
         (package / "libexec/no-mistakes.py").write_text(f"open({str(marker)!r}, 'w').close()")
         inspect("status", code=2)
         self.assertFalse(marker.exists())
+
+    def test_isolated_delivery(self):
+        """
+        G3-1 "| CLI and skills | `pstack-gatekeeper`, `/gatekeeper`, `$gatekeeper`. Keep `/setup-pstack` for setup. |"
+        G3-2 "| Team policy and local remote | `.pstack-gatekeeper.yaml` and `pstack-gatekeeper`. A policy can require a gate. Only approved local registration selects an owner. |"
+        G3-3 "| Git preference and environment | `pstack.gatekeeperOffer` and `PSTACK_GATEKEEPER_*`. Detect nested runs and sandbox restrictions before filtering inherited variables. |"
+        G3-4 "| State and cache | Use `pstack/gatekeeper/` under separate state and cache roots. Key private state by Git common directory and generation. Check socket path limits. |"
+        G3-6 "| Generated records | Give checks, PR ownership markers, attestations and evidence markers distinct identities. Verify readers before enabling writers. Preserve existing PR text and evidence or refuse an ambiguous update. |"
+        G3-7 "- [ ] **Change** Move new engine readers and writers to the [new names](#what-changes-for-an-operator). Cover hooks, the daemon, nested calls, recovery, evidence, generated commits and PR ownership. Remove embedded upstream skill installation and refresh paths."
+        G3-9 "- [ ] **Unit** Round-trip every generated name. Check hook targets, environment isolation, socket length, marker ownership, attestation consumers and the existing trial installation guard."
+        G3-10 "- [ ] **Live** Build the patched engine. Run against a local origin with both products installed. Exercise evidence publication against a local double, recovery and a PR update. Compare refs, tags, comments, logs and upstream files. Preserve author text and foreign evidence."
+        G3-11 "- [ ] **Performance** Time a local hook delivery with simulated providers against the previous engine on identical commits. Apply the shared budget."
+        G3-12 "Retain the original source archive at `91d52d7b96068808cfc2f49c872b81957028a3fc`, its SHA-256, license, patch, prior versions and the unmodified comparison binaries. Include Go 1.25.0, Python, Git and the module proxy verified against `go.sum`. Use fresh caches, `GOTOOLCHAIN=local`, `GOWORK=off`, read-only module files, native target and CGO disabled. Run the [offline recipe](../tools/integrations/gate.md) against local archives. Require a passing `TestPstack` in all eight packages and the expected IPC identifier. Archive the launcher, help, engine, license and full build receipt. Verify the branch inventory on the installed package."
+        """
+        result = self.recipe(*self.media())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = self.output.rename(self.root / "inputs")
+        result = self.recipe("candidate", "--inputs", inputs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pilot = self.output.resolve()
+        pkg = self.root.resolve() / "package"
+        digest = hashlib.sha256((inputs / "inventory.json").read_bytes()).hexdigest()
+        subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                WRAPPER.with_name("package-gatekeeper.py"),
+                "--isolated",
+                "--inputs",
+                inputs,
+                "--inventory-sha256",
+                digest,
+                "--output",
+                pkg,
+            ],
+            check=True,
+        )
+        receipt = json.loads((pkg / "receipt.json").read_text())
+        self.assertEqual(receipt["schema"], 2)
+        version = subprocess.check_output([pkg / "bin/pstack-gatekeeper", "--version"], text=True)
+        self.assertIn("PStack Gatekeeper", version)
+        self.assertIn(receipt["build"], version)
+        self.check_delivery(pkg, pilot, receipt)
+
+    def check_delivery(self, pkg, pilot, receipt):
+        import sqlite3
+        import statistics
+        import time
+        from contextlib import ExitStack, closing
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp, ExitStack() as cleanup:
+            root = Path(temp).resolve()
+            env = dict(
+                HOME=str(root),
+                PATH=os.environ["PATH"],
+                GIT_ALLOW_PROTOCOL="file",
+                GIT_CONFIG_NOSYSTEM="1",
+                GIT_CONFIG_GLOBAL=os.devnull,
+                NO_MISTAKES_TELEMETRY="0",
+                PSTACK_GATEKEEPER_TELEMETRY="0",
+            )
+
+            def run(*args, cwd=root, settings=env, expect=None):
+                p = subprocess.run(args, cwd=cwd, env=settings, text=True, capture_output=True, timeout=45)
+                if expect:
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn(expect, p.stderr)
+                elif p.returncode:
+                    raise RuntimeError((p.args, p.stdout, p.stderr))
+                return p.stdout.strip()
+
+            origin = root / "origin.git"
+            run("git", "init", "--bare", "-b", "main", origin)
+            seed = root / "seed"
+            run("git", "clone", origin, seed)
+            for team in ("no-mistakes", "pstack-gatekeeper"):
+                (seed / ("." + team + ".yaml")).write_text(
+                    "commands:\n  test: 'test -s fixture.txt'\n  lint: 'test -s fixture.txt'\n"
+                )
+            run("git", "add", ".", cwd=seed)
+            run("git", "config", "user.name", "fixture", cwd=seed)
+            run("git", "config", "user.email", "fixture@example.org", cwd=seed)
+            run("git", "commit", "-qm", "base", cwd=seed)
+            run("git", "push", "origin", "main", cwd=seed)
+            sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_bytes(b"operator edit")
+            hooks = []
+            for name, folder, prefix, remote in [
+                ("pilot", pilot, "NM_", "no-mistakes"),
+                ("isolated", pkg / "libexec" / receipt["build"], "PSTACK_GATEKEEPER_", "pstack-gatekeeper"),
+            ]:
+                binary = folder / "pstack-gatekeeper"
+                checkout = root / name
+                run("git", "clone", origin, checkout)
+                run("git", "config", "user.name", "fixture", cwd=checkout)
+                run("git", "config", "user.email", "fixture@example.org", cwd=checkout)
+                home = root / ("pstack-nm-trial" if name == "pilot" else "pstack-gatekeeper-trial")
+                home.mkdir(mode=0o700)
+                settings = env | {prefix + "HOME": str(home), prefix + "TEST_START_DAEMON": "1"}
+                agent = root / (name + "-claude")
+                agent.write_text(
+                    """#!/bin/sh
+    cat >/dev/null
+    test "$(cat fixture.txt)" = "test fixture" || exit 1
+    printf '%s %s %s\\n' "${NO_MISTAKES_GATE:-absent}" "${PSTACK_GATEKEEPER_GATE:-absent}" "${NM_HOME:-absent}" >> """
+                    + str(root / (name + ".events"))
+                    + """
+    echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"summary":"Read fixture.txt","tested":["cat fixture.txt"],"testing_summary":"Read test fixture","artifacts":[{"label":"cat fixture.txt","content":"test fixture"}],"scenarios":[{"name":"read fixture","live":true,"result":"pass","evidence":"cat fixture.txt","reason":""}],"verdict":"go","risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
+    """
+                )
+                agent.chmod(0o700)
+                (home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
+                if name == "isolated":
+                    settings["NM_HOME"] = str(root / "pstack-nm-trial")
+                    run(binary, "init", cwd=checkout, settings=settings, expect="requires --skip-user-skill")
+                    for conflict in ("no-mistakes", "pstack-gatekeeper"):
+                        run("git", "remote", "add", conflict, str(origin), cwd=checkout)
+                        before = (checkout / ".git/config").read_bytes()
+                        run(
+                            binary,
+                            "init",
+                            "--skip-user-skill",
+                            cwd=checkout,
+                            settings=settings,
+                            expect="already occupied",
+                        )
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                        run("git", "remote", "remove", conflict, cwd=checkout)
+
+                def stop(binary=binary, home=home, settings=settings, checkout=checkout):
+                    if (home / "socket").exists():
+                        run(binary, "daemon", "stop", cwd=checkout, settings=settings)
+                    self.assertFalse((home / "socket").exists())
+
+                cleanup.callback(stop)
+                run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings)
+                self.assertTrue((home / "socket").is_socket())
+                gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))
+                self.assertEqual(gate.parent, home / "repos")
+                self.assertEqual(sentinel.read_bytes(), b"operator edit")
+                for hook in ["pre-receive", "post-receive"]:
+                    self.assertIn(str(binary), (gate / "hooks" / hook).read_text())
+                self.assertIn("running", run(binary, "daemon", "status", cwd=checkout, settings=settings))
+                if name == "isolated":
+                    launcher = pkg / "bin/pstack-gatekeeper"
+                    self.assertEqual(
+                        json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
+                    )
+                    self.assertEqual(
+                        json.loads(
+                            run(launcher, "recover", cwd=checkout, settings=settings | {"NO_MISTAKES_GATE": "1"})
+                        )["status"],
+                        "outer-run",
+                    )
+                    self.assertIn(
+                        "inventory_complete: true",
+                        run(binary, "axi", "status", "--branch", "main", cwd=checkout, settings=settings),
+                    )
+                    long = root / ("x" * 85) / home.name
+                    long.mkdir(parents=True)
+                    run(
+                        binary,
+                        "daemon",
+                        "status",
+                        cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(long)},
+                        expect="socket path too long",
+                    )
+                    stop()
+                    run(binary, "daemon", "start", cwd=checkout, settings=settings)
+                    self.assertTrue((home / "socket").is_socket())
+
+                hooks.append((name, remote, checkout, settings, home))
+            (seed / "fixture.txt").write_text("test fixture\n")
+            run("git", "add", "fixture.txt", cwd=seed)
+            run("git", "commit", "-qm", "fixture", cwd=seed)
+            head = run("git", "rev-parse", "HEAD", cwd=seed)
+            for _, _, checkout, _, _ in hooks:
+                run("git", "fetch", seed, head, cwd=checkout)
+            samples = {name: [] for name, *_ in hooks}
+            for index in range(6):
+                for name, remote, checkout, settings, home in hooks:
+                    branch = f"fixture-{index}"
+                    start = time.monotonic_ns()
+                    p = subprocess.run(
+                        [
+                            "git",
+                            "push",
+                            "-o",
+                            remote + ".skip=push,pr,ci",
+                            "-o",
+                            remote + ".intent=Rml4dHVyZQ==",
+                            remote,
+                            head + ":refs/heads/" + branch,
+                        ],
+                        cwd=checkout,
+                        env=settings,
+                        text=True,
+                        capture_output=True,
+                        timeout=40,
+                    )
+                    elapsed = (time.monotonic_ns() - start) / 1e6
+
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertIn("Pipeline started", p.stderr)
+                    with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
+                        for _ in range(100):
+                            row = db.execute(
+                                "select id,head_sha,status,error from runs where branch in (?,?)",
+                                (branch, "refs/heads/" + branch),
+                            ).fetchone()
+                            if row and row[2] not in ("pending", "running"):
+                                break
+                            time.sleep(0.1)
+
+                        if not row or row[2] != "completed":
+                            self.fail(f"{name} run incomplete: {row}")
+                        self.assertEqual(row[1], head)
+                        steps = dict(db.execute("select step_name,status from step_results where run_id=?", (row[0],)))
+                        for step in ("intent", "rebase", "review", "test", "document", "lint"):
+                            self.assertEqual(steps[step], "completed")
+                        for step in ("push", "pr", "ci"):
+                            self.assertEqual(steps[step], "skipped")
+                    if index:
+                        samples[name].append(elapsed)
+            for name in samples:
+                events = (root / (name + ".events")).read_text().splitlines()
+                self.assertGreaterEqual(len(events), 6)
+                expected = "absent 1 absent" if name == "isolated" else f"1 absent {root / 'pstack-nm-trial'}"
+                self.assertEqual(set(events), {expected})
+            self.assertEqual(sentinel.read_bytes(), b"operator edit")
+            print(samples)
+            old, new = map(statistics.median, samples.values())
+            limit = max(old * 1.2, old + 100)
+            print(head, "medians", old, new, "limit", limit)
+            self.assertLessEqual(new, limit)

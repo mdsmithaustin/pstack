@@ -1,0 +1,162 @@
+diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+--- a/cmd/no-mistakes/main.go
++++ b/cmd/no-mistakes/main.go
+@@ -29,0 +30,14 @@
++	if _, nested := os.LookupEnv("NO_MISTAKES_GATE"); nested {
++		if err := os.Setenv("PSTACK_GATEKEEPER_GATE", "1"); err != nil {
++			panic(err)
++		}
++	}
++	for _, entry := range os.Environ() {
++		key, _, _ := strings.Cut(entry, "=")
++		if strings.HasPrefix(key, "NM_") || strings.HasPrefix(key, "NO_MISTAKES_") {
++			if err := os.Unsetenv(key); err != nil {
++				panic(err)
++			}
++		}
++	}
++
+diff --git a/internal/paths/paths.go b/internal/paths/paths.go
+--- a/internal/paths/paths.go
++++ b/internal/paths/paths.go
+@@ -74,0 +75,3 @@
++	}
++	if len(filepath.Join(resolved, "socket")) >= 104 {
++		return fmt.Errorf("PStack Gatekeeper socket path too long")
+diff --git a/internal/cli/init.go b/internal/cli/init.go
+--- a/internal/cli/init.go
++++ b/internal/cli/init.go
+@@ -39 +39 @@
+-				if existing, err := git.HasRemote(cmd.Context(), ".", "pstack-gatekeeper"); err != nil {
++				if err := gate.CheckVacant(cmd.Context()); err != nil {
+@@ -41,2 +40,0 @@
+-				} else if existing {
+-					return fmt.Errorf("pstack trial requires a fresh checkout without an existing gate")
+diff --git a/internal/gate/gate.go b/internal/gate/gate.go
+--- a/internal/gate/gate.go
++++ b/internal/gate/gate.go
+@@ -466,0 +467,3 @@
++	if err := CheckVacant(ctx); err != nil {
++		return err
++	}
+diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
+new file mode 100644
+--- /dev/null
++++ b/internal/gate/vacant.go
+@@ -0,0 +1,37 @@
++package gate
++
++import (
++	"context"
++	"fmt"
++	"strings"
++
++	"github.com/kunchenguid/no-mistakes/internal/git"
++)
++
++func CheckVacant(ctx context.Context) error {
++	rows, err := git.RunRaw(ctx, ".", "worktree", "list", "--porcelain", "-z")
++	if err != nil {
++		return err
++	}
++	seen := false
++	for _, row := range strings.Split(string(rows), "\x00") {
++		path, ok := strings.CutPrefix(row, "worktree ")
++		if !ok {
++			continue
++		}
++		seen = true
++		remotes, err := git.Run(ctx, path, "remote")
++		if err != nil {
++			return err
++		}
++		for _, remote := range strings.Split(remotes, "\n") {
++			if remote == "no-mistakes" || remote == "pstack-gatekeeper" {
++				return fmt.Errorf("gate remote already occupied in a linked checkout")
++			}
++		}
++	}
++	if !seen {
++		return fmt.Errorf("could not inspect linked checkouts")
++	}
++	return nil
++}
+diff --git a/internal/gate/pstack_test.go b/internal/gate/pstack_test.go
+new file mode 100644
+index 0000000..e5e504c
+--- /dev/null
++++ b/internal/gate/pstack_test.go
+@@ -0,0 +1,33 @@
++package gate
++
++import (
++	"context"
++	"path/filepath"
++	"testing"
++)
++
++func TestPstackArchive(t *testing.T) {
++	ctx := context.Background()
++	work := initReconcileRepo(t)
++	live := reconcileGit(t, work, "rev-parse", "HEAD")
++	writeReconcileFile(t, work, "private", "private")
++	reconcileGit(t, work, "add", "private")
++	reconcileGit(t, work, "commit", "-m", "submitted")
++	submitted := reconcileGit(t, work, "rev-parse", "HEAD")
++	bare := filepath.Join(t.TempDir(), "gate.git")
++	reconcileGit(t, "", "init", "--bare", bare)
++	reconcileGit(t, bare, "fetch", work, submitted+":refs/heads/feature")
++	result, err := ReconcileStaleBranch(ctx, bare, work, "feature", live, submitted, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if result.ArchivedTag != "refs/tags/pstack-gatekeeper/abandoned/feature/"+submitted || !ArchivedHeadRecorded(ctx, bare, "feature", submitted) {
++		t.Fatalf("missing archive %+v", result)
++	}
++	if err := RestoreReconciledBranch(ctx, bare, "feature", result); err != nil {
++		t.Fatal(err)
++	}
++	if reconcileGit(t, bare, "rev-parse", "refs/heads/feature") != submitted {
++		t.Fatal("restored wrong head")
++	}
++}
+diff --git a/internal/evidence/pstack_test.go b/internal/evidence/pstack_test.go
+new file mode 100644
+index 0000000..e113b22
+--- /dev/null
++++ b/internal/evidence/pstack_test.go
+@@ -0,0 +1,34 @@
++package evidence
++
++import (
++	"context"
++	"strings"
++	"testing"
++)
++
++// G3-5 "| Git objects | Use `refs/pstack-gatekeeper/`, archive tags under `refs/tags/pstack-gatekeeper/` and the optional `pstack-gatekeeper/evidence` branch. Leave user branches and PStack snapshot conventions alone. |"
++func TestPstackEvidence(t *testing.T) {
++	remote, work := newRepoWithRemote(t)
++	source := writeEvidence(t, t.TempDir(), map[string]string{"proof.txt": "first"})
++	old := runGit(t, remote, "rev-parse", "main")
++	runGit(t, remote, "update-ref", "refs/heads/no-mistakes/evidence", old)
++	req := baseRequest(remote, work, source)
++	req.Dir = ".pstack-gatekeeper/evidence"
++	req.Message = "pstack-gatekeeper: evidence"
++	for range 2 {
++		result, err := Publish(context.Background(), req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if result.Branch != "pstack-gatekeeper/evidence" || runGit(t, remote, "rev-parse", "refs/heads/pstack-gatekeeper/evidence") != result.CommitSHA {
++			t.Fatal("missing independent evidence branch")
++		}
++		marker := runGit(t, remote, "show", result.CommitSHA+":.pstack-gatekeeper-evidence")
++		if !strings.Contains(marker, "pstack-gatekeeper") {
++			t.Fatal(marker)
++		}
++	}
++	if runGit(t, remote, "rev-parse", "refs/heads/no-mistakes/evidence") != old || runGit(t, remote, "rev-parse", "main") != old {
++		t.Fatal("foreign ref changed")
++	}
++}

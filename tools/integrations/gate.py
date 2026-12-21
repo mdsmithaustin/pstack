@@ -56,7 +56,8 @@ def package(binary, stage):
     shutil.copyfile(binary.with_name("LICENSE"), stage / "LICENSE")
 
 
-def verify_cli(binary, identity):
+def verify_cli(binary, identity, isolated=False):
+    home = "PSTACK_GATEKEEPER_HOME" if isolated else "NM_HOME"
     for flag in ("--version", "-v"):
         if subprocess.check_output([binary, flag], text=True).strip() != identity:
             raise ValueError(f"Unexpected candidate identity for {flag}")
@@ -85,14 +86,14 @@ def verify_cli(binary, identity):
             raise ValueError("Incomplete launch or reattachment guidance")
         if path == ("axi", "answer"):
             with tempfile.TemporaryDirectory() as directory:
-                trial = Path(directory) / "pstack-nm-trial"
+                trial = Path(directory) / ("pstack-gatekeeper-trial" if isolated else "pstack-nm-trial")
                 trial.mkdir(mode=0o700)
                 trial_help = subprocess.check_output([binary, *path, "--help"], text=True,
-                                                     env=dict(os.environ, NM_HOME=str(trial)))
+                                                     env={**os.environ, home: str(trial)})
             for output in (help_text, trial_help):
                 example = next((line for line in output.splitlines() if "axi status" in line), "")
-                if not all(value in example for value in ("readiness.environment.NM_HOME", "readiness.binary",
-                                                          "existing trial NM_HOME", "packaged pstack-gatekeeper")):
+                if not all(value in example for value in (f"readiness.environment.{home}", "readiness.binary",
+                                                          f"existing trial {home}", "packaged pstack-gatekeeper")):
                     raise ValueError("Expected managed and private trial status guidance")
         for args in ((*path, "-h"), ("help", *path)):
             if subprocess.check_output([binary, *args], text=True) != help_text:
@@ -117,9 +118,10 @@ def verify_trial_help(binary):
         raise ValueError("Incomplete private trial launch prerequisites")
 
 
-def candidate(inputs, gate, work, stage, target):
-    legacy = gate.prepare(inputs / ARCHIVE)
-    print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
+def candidate(inputs, gate, work, stage, target, isolated=False):
+    if not isolated:
+        legacy = gate.prepare(inputs / ARCHIVE)
+        print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
     wrapper = work / WRAPPER.name
     shutil.copyfile(WRAPPER, wrapper)
     shutil.copytree(WRAPPER.with_suffix(""), wrapper.with_suffix(""))
@@ -135,17 +137,35 @@ def candidate(inputs, gate, work, stage, target):
                   upstream="kunchenguid/no-mistakes", revision=gate.REV, source=gate.SHA256, go=GO,
                   inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
                   wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
+    if isolated:
+        scripts = WRAPPER.parent / "gatekeeper"
+        record["isolation"] = {name: digest(scripts / name) for name in
+                               ("isolate.py", "fixtures.patch", "publication.patch", "storage.patch", "wrapper.patch")}
+        shutil.copytree(scripts, work / "gatekeeper")
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", scripts / "wrapper.patch"],
+                       cwd=work, check=True)
+        record["wrapper"] = digest(wrapper)
+        record["schema"] = 2
     key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
     patch.with_name("input.sha256").write_text(key, encoding="ascii")
     api = runpy.run_path(str(wrapper))
     binary = api["prepare"](inputs / ARCHIVE)
     print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
     package(binary, stage)
-    verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}")
+    verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}",
+               isolated=isolated)
     verify_trial_help(stage / "pstack-gatekeeper")
+    if isolated:
+        shutil.copyfile(binary.with_name("verify.py"), stage / "verify.py")
     files = {file.name: digest(file) for file in stage.iterdir()}
     receipt = dict(record, input_sha256=key, build=binary.parent.name, files=files)
     (stage / "build.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    if isolated:
+        symbols = subprocess.check_output(["go", "tool", "nm", binary], text=True)
+        if "internal/skill." in symbols or "internal/ipc.PstackBuild" not in symbols:
+            raise ValueError("Unexpected isolated engine symbols")
+        (stage / "build-id").write_text(key[:24] + "\n")
+        return
     upgrade = runpy.run_path(str(recipe.parents[1] / "check_gate_upgrade.py"))
     upgrade["round_trip"](WRAPPER, wrapper, (gate.REV, legacy.parent.name),
                           (gate.REV, binary.parent.name), package=stage)
@@ -160,9 +180,10 @@ def main():
     online.add_argument("--proxy", type=Path)
     offline = commands.add_parser("build", help="Rebuild the legacy managed gate")
     pilot = commands.add_parser("candidate", help="Package Gatekeeper and rehearse a legacy upgrade")
-    for command in (offline, pilot):
+    isolated = commands.add_parser("isolated", help="Build the isolated engine for disposable trials")
+    for command in (offline, pilot, isolated):
         command.add_argument("--inputs", type=Path, required=True)
-    for command in (online, offline, pilot):
+    for command in (online, offline, pilot, isolated):
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "collect" and (args.archive is None) != (args.proxy is None):
@@ -170,6 +191,8 @@ def main():
     output = args.output.absolute()
     if args.command == "candidate" and output.name == "pstack-nm":
         parser.error("pstack-nm is reserved for managed gates. Choose another candidate output name.")
+    if args.command == "isolated" and output.name in ("pstack-nm", "pstack-gatekeeper"):
+        parser.error("Choose a directory outside managed generations.")
     if output.exists() or output.is_symlink():
         parser.error("Choose a new output directory")
 
@@ -202,8 +225,8 @@ def main():
                 collect(args, gate, work, stage)
             else:
                 os.environ["GOPROXY"] = (inputs / "proxy").as_uri()
-                if args.command == "candidate":
-                    candidate(inputs, gate, work, stage, f"{system}-{arch}")
+                if args.command in ("candidate", "isolated"):
+                    candidate(inputs, gate, work, stage, f"{system}-{arch}", args.command == "isolated")
                 else:
                     binary = gate.prepare(inputs / ARCHIVE)
                     package(binary, stage)

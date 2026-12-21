@@ -1,5 +1,6 @@
 """Build a local PStack Gatekeeper candidate without activating it or installing skills."""
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ def main():
     parser.add_argument("--inventory-sha256", required=True,
                         help="SHA-256 of inventory.json recorded separately at trusted collection time.")
     parser.add_argument("--output", required=True, type=Path, help="New private package directory.")
+    parser.add_argument("--isolated", action="store_true", help="Build the isolated engine for disposable trials.")
     args = parser.parse_args()
     output = args.output.absolute()
     inputs = args.inputs.resolve()
@@ -36,13 +38,20 @@ def main():
         parser.error("Unexpected inventory digest. Check your trusted recovery media.")
 
     adapter = runpy.run_path(str(SCRIPTS / "no-mistakes.py"))
-    key = adapter["runtime"]().name
+    key = "staging" if args.isolated else adapter["runtime"]().name
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp, tempfile.TemporaryDirectory() as home:
         stage = Path(tmp)
         engine = stage / "libexec" / key
         engine.parent.mkdir()
-        subprocess.run([sys.executable, "-IB", RECIPE, "build", "--inputs", inputs, "--output", engine],
+        command = "isolated" if args.isolated else "build"
+        subprocess.run([sys.executable, "-IB", RECIPE, command, "--inputs", inputs, "--output", engine],
                        check=True, stdout=subprocess.DEVNULL)
+        if args.isolated:
+            record = json.loads((engine / "build.json").read_bytes())
+            key = record["input_sha256"][:24]
+            if record["schema"] != 2 or record["inventory"] != args.inventory_sha256 or record["build"] != key:
+                parser.error("Unexpected isolated build receipt.")
+            engine = engine.rename(engine.parent / key)
         if (engine / "build-id").read_text() != key + "\n":
             parser.error("The offline build does not match this checkout and target.")
         metadata = subprocess.check_output(
@@ -59,11 +68,33 @@ def main():
     print(output / LAUNCHER)
 
 
+def stage_adapter(source, destination):
+    text = source.read_text()
+    if source.name == "no-mistakes.py":
+        handlers = {"managed", "git", "optional_git", "policy_at", "repository", "trial_home", "wrapper_offer"}
+        nodes = ast.parse(text).body
+        selected = [node for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
+                    or isinstance(node, ast.FunctionDef) and node.name in handlers
+                    or isinstance(node, ast.Assign) and node.targets[0].id == "PATCH"]
+        if {node.name for node in selected if isinstance(node, ast.FunctionDef)} != handlers:
+            raise ValueError("Lifecycle adapter changed. Review the isolated package.")
+        text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
+    text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")
+    text = text.replace("pstack.noMistakesOffer", "pstack.gatekeeperOffer")
+    text = text.replace("pstack-nm", "pstack-gatekeeper").replace("NM_HOME", "PSTACK_GATEKEEPER_HOME")
+    text = text.replace("NO_MISTAKES_", "PSTACK_GATEKEEPER_")
+    destination.write_text(text)
+
+
 def package(stage, engine, revision, inventory_sha256, target):
+    isolated = (engine / "build.json").is_file()
     for name in ("no-mistakes.py", "no-mistakes/managed.py"):
         destination = engine.parent / name
         destination.parent.mkdir(exist_ok=True)
-        shutil.copyfile(SCRIPTS / name, destination)
+        if isolated:
+            stage_adapter(SCRIPTS / name, destination)
+        else:
+            shutil.copyfile(SCRIPTS / name, destination)
     launcher = stage / LAUNCHER
     launcher.parent.mkdir()
     source = (SCRIPTS / LAUNCHER).read_bytes()
@@ -72,6 +103,8 @@ def package(stage, engine, revision, inventory_sha256, target):
     receipt = dict(version="0.0.0-local", revision=revision, build=engine.name,
                    target=target, inventory_sha256=inventory_sha256,
                    launcher_sha256=hashlib.sha256(source).hexdigest(), files=files)
+    if isolated:
+        receipt.update(schema=2, version=json.loads((engine / "build.json").read_bytes())["version"])
     data = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
     (stage / "receipt.json").write_bytes(data)
     pin = hashlib.sha256(data).hexdigest().encode()
