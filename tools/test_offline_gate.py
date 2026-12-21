@@ -24,9 +24,14 @@ COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
 
 class OfflineGate(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(tempfile.mkdtemp(dir="/tmp"))
+        self.retain_fixture = False
+
+        def cleanup():
+            if not self.retain_fixture:
+                shutil.rmtree(self.root)
+
+        self.addCleanup(cleanup)
         self.output = self.root / "output"
 
     def recipe(self, *args, cwd=None, **env):
@@ -680,8 +685,9 @@ class OfflineGate(unittest.TestCase):
         import time
         from contextlib import ExitStack, closing
 
-        with tempfile.TemporaryDirectory(dir="/tmp") as temp, ExitStack() as cleanup:
-            root = Path(temp).resolve()
+        with ExitStack() as cleanup:
+            root = self.root.resolve() / "delivery"
+            root.mkdir(mode=0o700)
             env = dict(
                 HOME=str(root),
                 PATH=os.environ["PATH"],
@@ -702,6 +708,16 @@ class OfflineGate(unittest.TestCase):
                 return p.stdout.strip()
 
             launcher = pkg / "bin/pstack-gatekeeper"
+
+            def stop(binary, home, settings, checkout):
+                try:
+                    if os.path.lexists(home / "socket"):
+                        run(binary, "daemon", "stop", cwd=checkout, settings=settings)
+                    self.assertFalse(os.path.lexists(home / "socket"))
+                except BaseException as error:
+                    self.retain_fixture = True
+                    error.add_note(f"Retained daemon fixture at {self.root}")
+                    raise
 
             def removal_held(folder, trial_settings):
                 refusal = subprocess.run([launcher, "check-removal"], cwd=folder, env=trial_settings,
@@ -835,12 +851,7 @@ class OfflineGate(unittest.TestCase):
                         self.assertEqual((checkout / ".git/config").read_bytes(), before)
                         run("git", "remote", "remove", conflict, cwd=checkout)
 
-                def stop(binary=binary, home=home, settings=settings, checkout=checkout):
-                    if (home / "socket").exists():
-                        run(binary, "daemon", "stop", cwd=checkout, settings=settings)
-                    self.assertFalse((home / "socket").exists())
-
-                cleanup.callback(stop)
+                cleanup.callback(stop, binary, home, settings, checkout)
                 run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings)
                 self.assertTrue((home / "socket").is_socket())
                 gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))
@@ -891,6 +902,18 @@ class OfflineGate(unittest.TestCase):
                     run("git", "clone", origin, foreign)
                     run("git", "remote", "add", remote, gate, cwd=foreign)
                     trial_conflict(foreign)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", foreign, cwd=folder)
+                        trial_conflict(checkout)
+                        run("git", "remote", "set-url", "origin", origin, cwd=folder)
+                        run("git", "remote", "set-url", "--push", "origin", foreign, cwd=folder)
+                        trial_conflict(checkout)
+                        run("git", "config", "--unset", "remote.origin.pushurl", cwd=folder)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", foreign, cwd=folder)
+                    trial_conflict(checkout)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", origin, cwd=folder)
                     other_gate = gate.with_name("abcdef012345.git")
                     shutil.copytree(gate, other_gate)
                     run("git", "remote", "set-url", remote, other_gate, cwd=checkout)
@@ -922,7 +945,7 @@ class OfflineGate(unittest.TestCase):
                         settings=settings | {"PSTACK_GATEKEEPER_HOME": str(long)},
                         expect="socket path too long",
                     )
-                    stop()
+                    stop(binary, home, settings, checkout)
                     run(binary, "daemon", "start", cwd=checkout, settings=settings)
                     self.assertTrue((home / "socket").is_socket())
 
@@ -1014,9 +1037,21 @@ class OfflineGate(unittest.TestCase):
                     for folder in (checkout, root):
                         self.assertEqual(json.loads(run(launcher, "check-removal", cwd=folder, settings=control))["status"], "empty")
                         removal_held(folder, settings)
-                    run(binary, "daemon", "stop", cwd=checkout, settings=settings)
-                    self.assertFalse((home / "socket").exists())
+                    stop(binary, home, settings, checkout)
                     removal_held(checkout, settings)
+                    database = home / "state.sqlite"
+                    files = [checkout / ".git/config", gate / "config", gate / "config.worktree", *retained]
+                    before = [path.read_bytes() for path in files]
+                    saved = database.rename(home / "saved.sqlite")
+                    try:
+                        run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings,
+                            expect="repository already occupied")
+                        self.assertFalse(database.exists())
+                        self.assertEqual([path.read_bytes() for path in files], before)
+                        for hook, identity in zip(retained, identities):
+                            self.assertTrue(os.path.samestat(hook.stat(), identity))
+                    finally:
+                        saved.rename(database)
             self.assertEqual(sentinel.read_bytes(), b"operator edit")
             print(samples)
             old, new = map(statistics.median, samples.values())

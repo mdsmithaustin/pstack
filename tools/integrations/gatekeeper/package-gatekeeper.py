@@ -84,7 +84,7 @@ def stage_adapter(source, destination, build):
         trial = "        trial_home(gate)\n"
         if text.count(fallback) != 1 or text.count(trial) != 1:
             raise ValueError("Gate ownership rules changed. Review the isolated package.")
-        text = text.replace(trial, f'''        if not managed().registered_trial(trial_home(gate), main, gate):
+        text = text.replace(trial, f'''        if not managed().registered_trial(trial_home(gate), info, gate, worktrees, git):
             return dict(info, status="conflict", reason="Trial registration and checkout disagree.")
         binary = PATCH.parents[1] / {build!r} / "pstack-gatekeeper"
         scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\\0")
@@ -107,16 +107,18 @@ def stage_adapter(source, destination, build):
                             '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
         text += '''
 
-def registered_trial(home, main, gate):
+def registered_trial(home, info, gate, worktrees, git):
+    main = info["main"]
     database = home / "state.sqlite"
     if not main or database.is_symlink() or not database.is_file():
         return False
     try:
+        origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute("SELECT id, working_path FROM repos WHERE id = ? OR working_path = ?",
-                              (gate.stem, str(main))).fetchall()
-            return rows == [(gate.stem, str(main))]
-    except sqlite3.Error:
+            rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
+                              (gate.stem, main)).fetchall()
+            return rows == [(gate.stem, main, origin)]
+    except (sqlite3.Error, ValueError, subprocess.SubprocessError):
         return False
 '''
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")

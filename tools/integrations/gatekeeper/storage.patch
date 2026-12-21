@@ -47,24 +47,28 @@ diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 diff --git a/internal/cli/init.go b/internal/cli/init.go
 --- a/internal/cli/init.go
 +++ b/internal/cli/init.go
-@@ -39 +39 @@
+@@ -39 +39,5 @@
 -				if existing, err := git.HasRemote(cmd.Context(), ".", "pstack-gatekeeper"); err != nil {
-+				if err := gate.CheckVacant(cmd.Context()); err != nil {
-@@ -41,2 +40,0 @@
++				trial, err := paths.New()
++				if err != nil {
++					return err
++				}
++				if err := gate.CheckVacant(cmd.Context(), trial); err != nil {
+@@ -41,2 +44,0 @@
 -				} else if existing {
 -					return fmt.Errorf("pstack trial requires a fresh checkout without an existing gate")
 diff --git a/internal/gate/gate.go b/internal/gate/gate.go
 --- a/internal/gate/gate.go
 +++ b/internal/gate/gate.go
 @@ -466,0 +467,3 @@
-+	if err := CheckVacant(ctx); err != nil {
++	if err := CheckVacant(ctx, p); err != nil {
 +		return err
 +	}
 diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/gate/vacant.go
-@@ -0,0 +1,65 @@
+@@ -0,0 +1,92 @@
 +package gate
 +
 +import (
@@ -75,10 +79,12 @@ new file mode 100644
 +	"path/filepath"
 +	"strings"
 +
++	"github.com/kunchenguid/no-mistakes/internal/db"
 +	"github.com/kunchenguid/no-mistakes/internal/git"
++	"github.com/kunchenguid/no-mistakes/internal/paths"
 +)
 +
-+func CheckVacant(ctx context.Context) error {
++func CheckVacant(ctx context.Context, p *paths.Paths) error {
 +	common, err := git.RunRaw(ctx, ".", "rev-parse", "--path-format=absolute", "--git-common-dir")
 +	if err != nil {
 +		return err
@@ -127,6 +133,31 @@ new file mode 100644
 +	}
 +	if !seen {
 +		return fmt.Errorf("could not inspect linked checkouts")
++	}
++	root, err := git.FindMainRepoRoot(".")
++	if err != nil {
++		return err
++	}
++	id := repoID(root)
++	if _, err := os.Lstat(p.RepoDir(id)); !os.IsNotExist(err) {
++		return fmt.Errorf("gate repository already occupied")
++	}
++	if _, err := os.Lstat(p.DB()); os.IsNotExist(err) {
++		return nil
++	}
++	d, err := db.OpenReadOnly(p.DB())
++	if err != nil {
++		return fmt.Errorf("cannot verify gate registration")
++	}
++	defer d.Close()
++	repos, err := d.GetRepos()
++	if err != nil {
++		return fmt.Errorf("cannot verify gate registration")
++	}
++	for _, repo := range repos {
++		if repo.ID == id || repo.WorkingPath == root {
++			return fmt.Errorf("gate registration already occupied")
++		}
 +	}
 +	return nil
 +}
