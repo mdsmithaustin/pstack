@@ -1,9 +1,58 @@
+import io
+import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
-from trial import KEY, grade, graph_query, score, summarize
+from trial import KEY, grade, graph_query, report, score, summarize, trial
 
 
 class TrialTest(unittest.TestCase):
+    def test_serial_pairs_and_offline_replay(self):
+        sessions = []
+
+        def command(cwd, binary, action, *args, **kwargs):
+            if action == "--version":
+                return "1.6.7"
+            if action == "ls-tree":
+                files = {f"src/{site.split(':')[0]}" for sites in KEY.values() for site in sites}
+                return "\n".join(file for file in files if file.startswith(args[-1] + "/"))
+            if action == "show":
+                return "\n" * 1900
+            if action == "callers":
+                return json.dumps(dict(symbol=args[0], callers=[]))
+            self.assertEqual(action, "init")
+            return ""
+
+        def session(args, *, stdout, **kwargs):
+            answer = args[args.index("-o") + 1]
+            sessions.append(answer.stem)
+            answer.write_text("[]")
+            stdout.write('{"type":"turn.completed","usage":{"input_tokens":1}}\n')
+
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("trial.command", command),
+            patch("trial.subprocess.run", session),
+            redirect_stdout(io.StringIO()),
+        ):
+            root = Path(directory)
+            out = root / "results"
+            trial(root, out, root / "codegraph")
+            with redirect_stdout(io.StringIO()) as output:
+                report(out)
+            self.assertEqual(json.loads(output.getvalue())["decision"], "stop")
+
+        source_first = ["0-source", "0-graph", "1-graph", "1-source", "2-source", "2-graph"]
+        graph_first = ["0-graph", "0-source", "1-source", "1-graph", "2-graph", "2-source"]
+        expected = []
+        for case in range(0, 20, 2):
+            expected.extend(f"{case:02}-{suffix}" for suffix in source_first)
+            expected.extend(f"{case + 1:02}-{suffix}" for suffix in graph_first)
+        self.assertEqual(sessions, expected)
+
     def test_only_distinct_verified_calls_count(self):
         answer = '["api.py:1","api.py","payments.py:1","api.py:6","api.py:6"]'
         self.assertEqual(

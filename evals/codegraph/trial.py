@@ -4,7 +4,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from statistics import median
@@ -252,12 +251,7 @@ no ./ prefix), or [] if none. Use this source guide without delegating:
         print(prefix.name, row, flush=True)
 
 
-def run_task(case, task, repo, graph, guide, out):
-    for repeat in range(3):
-        run_pair(case, task, repo, graph, guide, out, repeat)
-
-
-def trial(inputs, out, binary, workers):
+def trial(inputs, out, binary):
     out.mkdir()
     guide = (
         Path(__file__).resolve().parents[2] / "skills/how/references/code-search.md"
@@ -291,7 +285,6 @@ def trial(inputs, out, binary, workers):
                     (folder / "jobs.py").write_text(LIVE)
                     (folder / "legacy.py").unlink()
         (out / "versions.json").write_text(json.dumps(info))
-        jobs = []
         for case, (task, expected) in enumerate(KEY.items()):
             name = task.split("/")[0] if "/" in task else "demo"
             repo = root / name
@@ -302,12 +295,8 @@ def trial(inputs, out, binary, workers):
                 evidence[location] = (repo / path).read_text().splitlines()[int(line) - 1]
             (out / f"{case:02}.key").write_text(json.dumps(evidence))
             graph = partial(command, index, binary, env=env)
-            jobs.append((case, task, repo, graph, guide, out))
-        with ThreadPoolExecutor(workers) as pool:
-            run_task(*jobs[0])
-            futures = [pool.submit(run_task, *job) for job in jobs[1:]]
-            for future in futures:
-                future.result()
+            for repeat in range(3):
+                run_pair(case, task, repo, graph, guide, out, repeat)
 
 
 def summarize(rows, cold):
@@ -390,6 +379,6 @@ if __name__ == "__main__":
     if len(sys.argv) == 2:
         report(Path(sys.argv[1]))
     else:
-        inputs, out, binary = [Path(arg).resolve() for arg in sys.argv[1:4]]
-        trial(inputs, out, binary, int(sys.argv[4]))
+        inputs, out, binary = [Path(arg).resolve() for arg in sys.argv[1:]]
+        trial(inputs, out, binary)
         report(out)
