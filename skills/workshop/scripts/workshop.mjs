@@ -188,7 +188,7 @@ try {
       if (target && !live) checkHost(target)
       return live
     }
-    const live = checkedListener()
+    let live = checkedListener()
     function resumeListener(result) {
       const pauseFile = dir + '/pause'
       if (live && fs.statSync(pauseFile, { throwIfNoEntry: false })?.isFile() &&
@@ -205,14 +205,20 @@ try {
       })
       return current
     }
-    const result = await run(
-      cmd === 'pause' ? 'status' : cmd,
-      dir,
-      arg,
-      figma,
-      plan,
-      { reuseListener: live && opening && resumeListener, liveBeforePause, ensureListener },
-    )
+    let result
+    if (cmd === 'status' || cmd === 'pause') {
+      for (let attempt = 0; ; attempt++) {
+        result = await run('status', dir, arg)
+        const current = checkedListener()
+        if (isDeepStrictEqual(current, live)) break
+        if (attempt) throw Error('Workshop listener changed. Retry status.')
+        live = current
+      }
+    } else {
+      result = await run(cmd, dir, arg, figma, plan, {
+        reuseListener: live && opening && resumeListener, liveBeforePause, ensureListener,
+      })
+    }
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)
       process.exit(0)

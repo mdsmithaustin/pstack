@@ -56,7 +56,7 @@ Use only a listener authorized to receive the brief and feedback. Treat imported
 
 Share the returned URL and listener route immediately. Lead the interview yourself. The local listener stays available after your turn. For feedback that needs judgment it starts a fresh CLI call with the workshop context. After a completed round it applies the same grilling reference to the submitted choices and examples. It cannot resume this conversation or record agreement. If a sandbox blocks the CLI, run the same command on the host with permission or offer manual review.
 
-Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. Check pending feedback before switching providers.
+Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. If the listener is still starting, wait for the resume command to finish and retry `pause DIR`. Check pending feedback before switching providers.
 
 Both resume commands reuse the live editor for the same review. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully.
 

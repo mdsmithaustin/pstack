@@ -327,6 +327,20 @@ try {
       syncBuiltinESMExports()
     }
     const outcome = process.env.OUTCOME
+    if (outcome === 'status') {
+      const read = fs.readFileSync
+      fs.readFileSync = (name, ...args) => {
+        if (name === ${JSON.stringify(dir + '/state.json')}) {
+          fs.writeFileSync(${JSON.stringify(release)}, '')
+          const deadline = Date.now() + 5000
+          while (JSON.parse(read(name)).ended) {
+            if (Date.now() >= deadline) throw Error('Review did not reopen')
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+          }
+        }
+        return read(name, ...args)
+      }
+    }
     function hold() {
       fs.writeFileSync(${JSON.stringify(waiting)}, '')
       const deadline = Date.now() + 15000
@@ -518,7 +532,7 @@ try {
         env: { ...env, OUTCOME: outcome }, timeout: 20000,
       }, (error, stdout, stderr) => resolve({ error, stdout, stderr }))
     })
-    let result
+    let result, transition
     try {
       const marker = outcome === 'silent' ? silent : waiting
       for (let n = 0; n < 200 && !fs.existsSync(marker); n++) await delay(25)
@@ -526,6 +540,13 @@ try {
       await checkRevision()
       assert.equal(workshop('status').listener, null)
       assert.equal((await (await lifecycle()).json()).active, false)
+      if (['conflict', 'silent', 'success'].includes(outcome)) {
+        const paused = spawnSync(process.execPath, [launcher, 'pause', dir], { env, encoding: 'utf8', timeout: 5000 })
+        assert.equal(paused.status, 1, paused.stderr)
+        assert.match(paused.stderr, /resuming.*retry pause/i)
+        assert.equal(fs.existsSync(dir + '/pause'), false)
+        await checkRevision()
+      }
       for (const cmd of ['open', 'reopen']) {
         const other = spawnSync(process.execPath, [launcher, cmd, dir, ...illustrated], { env, encoding: 'utf8', timeout: 5000 })
         assert.equal(other.status, 1, other.stderr)
@@ -539,6 +560,11 @@ try {
         await checkRevision()
       }
       if (outcome === 'conflict') fs.writeFileSync(listenerFile, JSON.stringify(live), { flag: 'wx' })
+      if (outcome === 'success') {
+        transition = JSON.parse(execFileSync(process.execPath, ['--import', barrier, launcher, 'status', dir], {
+          env: { ...env, OUTCOME: 'status' }, timeout: 7000,
+        }))
+      }
     } finally {
       fs.writeFileSync(release, '')
       if (outcome === 'silent') {
@@ -557,6 +583,8 @@ try {
     if (outcome === 'success') {
       assert.ifError(result.error)
       const resumed = JSON.parse(result.stdout)
+      assert.equal(transition.ended, false)
+      assert.deepEqual(transition.listener, resumed.listener)
       assert.equal(resumed.listener.illustrate, true)
       assert.equal(resumed.ended, false)
       const published = JSON.parse(fs.readFileSync(dir + '/state.json'))
