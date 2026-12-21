@@ -11,6 +11,7 @@ const launcher = scripts + '/workshop.mjs'
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-missing-site-'))
 const dir = path.resolve(temp, 'review')
 const file = dir + '/site/index.html'
+const env = { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') }
 
 function preload(name, source) {
   const url = pathToFileURL(path.join(temp, name))
@@ -109,7 +110,7 @@ function resumeAfterPoll(cmd, args, replacement) {
   `)
   try {
     const result = spawnSync(process.execPath, ['--import', poll, launcher, cmd, dir, ...args], {
-      env: { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') },
+      env,
       encoding: 'utf8', timeout: 20000,
     })
     assert.equal(fs.readFileSync(lock + '.released', 'utf8'), String(process.pid))
@@ -200,21 +201,32 @@ try {
   assert.equal(conflict.status, 1)
   assert.match(conflict.stderr, /before switching routes/)
   const calls = temp + '/calls'
-  const harness = `
+  const main = path.join(temp, 'grok.cjs')
+  fs.writeFileSync(main, `
     const fs = require('node:fs')
     const state = JSON.parse(fs.readFileSync(${JSON.stringify(dir + '/state.json')}))
     fs.appendFileSync(${JSON.stringify(calls)}, state.sequence + '\\n')
     console.log('{"scenes":[]}')
-  `
-  if (process.platform === 'win32') {
-    const main = path.join(temp, 'grok.cjs')
-    const config = path.join(temp, 'grok.json')
-    fs.writeFileSync(main, harness)
-    fs.writeFileSync(config, JSON.stringify({ main, output: path.join(temp, 'grok.exe') }))
-    execFileSync(process.execPath, ['--build-sea', config])
-  } else {
-    fs.writeFileSync(temp + '/grok', `#!${process.execPath}${harness}`, { mode: 0o700 })
-  }
+  `)
+  fs.copyFileSync(process.execPath, path.join(temp, process.platform === 'win32' ? 'grok.exe' : 'grok'))
+  const harness = preload('harness.mjs', `
+    import children from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    if (process.send) {
+      const spawn = children.ChildProcess.prototype.spawn
+      children.ChildProcess.prototype.spawn = function (options) {
+        if (options.file === 'grok') options.args.splice(1, 0, ${JSON.stringify(main)})
+        return spawn.call(this, options)
+      }
+    } else {
+      const fork = children.fork
+      children.fork = (module, args, options) => fork(module, args, {
+        ...options, execArgv: [...options.execArgv, '--import', import.meta.url],
+      })
+      syncBuiltinESMExports()
+    }
+  `)
+  env.NODE_OPTIONS = '--import=' + harness
   fs.mkdirSync(dir + '/pause')
   try {
     const failed = resumeAfterPoll('open', route)
@@ -225,7 +237,6 @@ try {
   }
   const before = fs.readFileSync(dir + '/state.json')
   const reviewState = JSON.parse(before)
-  const env = { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') }
   function publicationFailure(cmd, expected, options = [], args = route) {
     const result = spawnSync(process.execPath, [...options, launcher, cmd, dir, ...args], {
       env, encoding: 'utf8', timeout: 20000,

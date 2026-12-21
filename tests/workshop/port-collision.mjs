@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright'
 
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
@@ -12,7 +13,7 @@ const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readines
 const stock = process.argv[2] || cache + '/node_modules/lavish-axi/dist/cli.mjs'
 const { decode } = createRequire(cache + '/package.json')('@toon-format/toon')
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-port-'))
-const dir = temp + '/review'
+const dir = path.resolve(temp, 'review')
 const env = {
   ...process.env,
   LAVISH_AXI_STATE_DIR: temp + '/stock',
@@ -68,7 +69,7 @@ try {
     assert.match(result.stderr, new RegExp(`port ${port} is in use`, 'i'))
     assert.match(result.stderr, /retry|try again/i)
   }
-  const race = temp + '/race.mjs'
+  const race = pathToFileURL(path.join(temp, 'race.mjs'))
   const stockHealth = temp + '/stock-health.json'
   const probe = `const response = await fetch('http://127.0.0.1:' + process.env.LAVISH_AXI_PORT + '/health', { signal: AbortSignal.timeout(3000) })
     process.stdout.write(await response.text())`
@@ -88,7 +89,7 @@ try {
   `)
   async function raceOnSavedPort(cmd, before) {
     try {
-      refuse(cmd, '--import', race)
+      refuse(cmd, '--import', race.href)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
       checkSequence(JSON.parse(before).sequence)
       assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
@@ -101,9 +102,9 @@ try {
   await raceOnSavedPort('close', saved)
   fs.unlinkSync(dir + '/site/index.html')
   await raceOnSavedPort('reopen', saved)
-  const fresh = temp + '/fresh'
+  const fresh = path.resolve(temp, 'fresh')
   const startup = spawnSync(process.execPath, [
-    '--import', race, launcher, 'open', fresh, scripts + '/workshop/example.json',
+    '--import', race.href, launcher, 'open', fresh, scripts + '/workshop/example.json',
   ], options)
   const freshPort = String(JSON.parse(fs.readFileSync(fresh + '/state.json')).port)
   try {
