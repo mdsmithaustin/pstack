@@ -386,6 +386,18 @@ class OfflineGate(unittest.TestCase):
         shared_config = config.read_bytes()
         approvals = {action: inspect(action)["digest"] for action in ("rollback", "deactivate")}
         local_config = Path(run("git", "rev-parse", "--absolute-git-dir", cwd=linked).strip()) / "config.worktree"
+        local_target = root / "local-settings"
+        for folder, path in ((checkout, config.with_name("config.worktree")), (linked, local_config)):
+            path.symlink_to(local_target)
+            for dangling in (True, False):
+                if not dangling:
+                    local_target.touch()
+                for action in ("status", "recover", "rollback", "deactivate"):
+                    inspect(action, cwd=folder, code=2)
+                inspect("deactivate", "--accept", approvals["deactivate"], code=2)
+                self.assertEqual(config.read_bytes(), shared_config)
+            path.unlink()
+            local_target.unlink()
         for setting in ("remote.no-mistakes.url", "remote.no-mistakes.pushurl", "url.other.pushInsteadOf"):
             value = first_url if setting.startswith("url.") else str(other)
             run("git", "config", "--worktree", setting, value, cwd=linked)
@@ -452,6 +464,19 @@ class OfflineGate(unittest.TestCase):
         record2 = json.loads(second_manifest.read_bytes())
         record2["previous"] = first["generation"]
         second_manifest.write_text(json.dumps(record2))
+        unmodified = config.read_bytes()
+        run("git", "config", "extensions.worktreeConfig", "true")
+        approved = inspect("rollback")["digest"]
+        shared_config = config.read_bytes()
+        for rule in ("insteadOf", "pushInsteadOf"):
+            run("git", "config", "--worktree", "url.other." + rule, first_url, cwd=linked)
+            local = local_config.read_bytes()
+            inspect("rollback", code=2)
+            inspect("rollback", "--accept", approved, code=2)
+            self.assertEqual(config.read_bytes(), shared_config)
+            self.assertEqual(local_config.read_bytes(), local)
+            local_config.unlink()
+        config.write_bytes(unmodified)
         rollback = inspect("rollback", cwd=linked)
         second_config = config.read_bytes()
         unrelated = root / "operator-file"
@@ -483,6 +508,10 @@ class OfflineGate(unittest.TestCase):
             self.assertEqual(result["status"], "empty")
             inspect("check-removal", cwd=copied / subdir, code=2, XDG_STATE_HOME=str(alternate))
         run("git", "config", "extensions.worktreeConfig", "true")
+        local_config.symlink_to(local_target)
+        inspect("check-removal", cwd=linked, code=2, XDG_STATE_HOME=str(alternate))
+        inspect("check-removal", cwd=checkout, code=2, XDG_STATE_HOME=str(alternate))
+        local_config.unlink()
         for owner, sibling in ((linked, checkout), (checkout, linked)):
             run("git", "config", "--worktree", "remote.no-mistakes.url", first_url, cwd=owner)
             inspect("check-removal", cwd=sibling, code=2, XDG_STATE_HOME=str(alternate))
