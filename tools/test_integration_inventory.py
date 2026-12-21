@@ -716,11 +716,6 @@ class InventoryTest(unittest.TestCase):
     def test_candidate_patches_change_gatekeeper_identities(self):
         """R-7: Changing a patch, build recipe, toolchain or lock changes the affected input digest."""
         paths = ("tools/integrations/candidate-wrapper.patch", "tools/integrations/gatekeeper.patch")
-        with (self.root / "tools/integrations/gate.py").open("a") as recipe:
-            for name in paths:
-                (self.root / name).touch()
-                recipe.write(f'\nPath(__file__).with_name("{Path(name).name}")\n')
-        subprocess.run(["git", "add", *paths], cwd=self.root, check=True)
         before = self.read()
         for name in paths:
             with self.subTest(name=name):
@@ -734,6 +729,40 @@ class InventoryTest(unittest.TestCase):
                 path.unlink()
                 self.assert_rejected(name.encode())
                 path.write_bytes(contents)
+
+    def test_missing_candidate_patches_block_all_modes(self):
+        for name in ("candidate-wrapper.patch", "gatekeeper.patch"):
+            path = self.root / "tools/integrations" / name
+            contents = path.read_bytes()
+            path.unlink()
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(name=name, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(name.encode(), result.stderr)
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+            path.write_bytes(contents)
+
+    def test_decoded_workflow_actions_in_all_modes(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for addition, expected in (
+                (r'      - "us\u0065s": vendor/action@main', 1),
+                (r'  extra: {"us\u0065s": vendor/repo/.github/workflows/build.yml@main}', 1),
+                (r'      - "us\u0065s": vendor/action@' + "a" * 40, 0),
+                ("      # {uses: vendor/action@main}", 0),
+                ("      - run: 'echo {uses: vendor/action@main}'", 0),
+                ("      - run: |\n          echo example\n          uses: vendor/action@main", 0)):
+            workflow.write_text(original + addition + "\n")
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(addition=addition, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, expected, result.stderr.decode())
+                    if expected:
+                        self.assertIn(b"Expected full commit", result.stderr)
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
 
     def test_added_workflow_action_requires_full_commit(self):
         """R-8: Reject floating refs, ambiguous targets and unverified inputs."""
@@ -1039,6 +1068,20 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual(components, original)
             (self.root / path).write_bytes(contents)
             (self.root / checker).write_text(source)
+
+    def test_candidate_verification_only_changes_gate_evidence(self):
+        for name in ("tools/test_gatekeeper_candidate.py", "tools/integrations/gate.md"):
+            with self.subTest(name=name):
+                path = self.root / name
+                contents = path.read_bytes()
+                path.write_bytes(contents + b"\n")
+                components = self.read()
+                files = components[GATE]["evidence"]["files"]
+                self.assertEqual(files[name], hashlib.sha256(path.read_bytes()).hexdigest())
+                files[name] = self.baseline["components"][GATE]["evidence"]["files"][name]
+                self.assertEqual(components, self.baseline["components"])
+                self.assertEqual(cli(self.root, "--check").returncode, 0)
+                path.write_bytes(contents)
 
     def test_verification_sources_only_change_expected_evidence(self):
         original = self.baseline["components"]

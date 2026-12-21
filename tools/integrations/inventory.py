@@ -108,19 +108,23 @@ def match_pin(root, file, pattern):
 def workflow_actions(root):
     required = ("actions/checkout", "actions/upload-artifact", "actions/setup-python",
                 "actions/setup-go", "actions/setup-node")
-    pattern = r"""(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?uses["']?[ \t]*:[ \t]*([^\n,}]*)"""
-    workflow = (root / CI).read_text()
-    scripts = r"""^( *)(?:- +)?["']?run["']? *: *(?:[|>].*\n(?:\1 +.*(?:\n|$)|\n)*|.*)"""
-    workflow = re.sub(scripts, "", workflow, flags=re.MULTILINE | re.IGNORECASE)
+    decoded = subprocess.check_output([
+        "ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))"
+    ], input=(root / CI).read_bytes())
+    workflow = json.loads(decoded)
+    jobs = workflow["jobs"].values()
+    steps = [step for job in jobs for key, value in job.items() if key.lower() == "steps" for step in value]
     actions = {}
-    for value in re.findall(pattern, workflow, re.MULTILINE | re.IGNORECASE):
-        ref = re.split(r"[ \t]+#", value, maxsplit=1)[0].strip()
-        if ref.startswith(("'", '"')) and ref.endswith(ref[0]):
-            ref = ref[1:-1]
-        if ref.startswith("./"):
-            continue
-        name, _, commit = ref.partition("@")
-        actions.setdefault(name, []).append(commit)
+    for item in (*jobs, *steps):
+        for key, ref in item.items():
+            if key.lower() != "uses":
+                continue
+            if not isinstance(ref, str):
+                raise ValueError(f"Expected full commit in {CI}")
+            if ref.startswith("./"):
+                continue
+            name, _, commit = ref.partition("@")
+            actions.setdefault(name, []).append(commit)
     for name in required:
         if len(actions.get(name, ())) != 1:
             raise ValueError(f"Expected one pin for {name} in {CI}")
@@ -383,10 +387,9 @@ def inventory(root):
         raise ValueError("Expected exact TLC version")
     java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
     recipe_files = ("tools/rebase_integrations.py",)
-    gate_source_text = (root / GATE_RECIPE).read_text()
-    patches = tuple(f"tools/integrations/{name}" for name in ("candidate-wrapper.patch", "gatekeeper.patch")
-                    if name in gate_source_text)
-    gate_files = file_hashes(root, tracked, recipe_files + patches + (GATE_RECIPE, WRAPPER,
+    gate_files = file_hashes(root, tracked, recipe_files + (GATE_RECIPE, WRAPPER,
+                                            "tools/integrations/candidate-wrapper.patch",
+                                            "tools/integrations/gatekeeper.patch",
                                             GATE_SKILL + "/scripts/package-gatekeeper.py",
                                             GATE_SKILL + "/scripts/bin/pstack-gatekeeper",
                                             WRAPPER.removesuffix(".py") + "/anyharness.patch",
@@ -444,6 +447,7 @@ def inventory(root):
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
+                   "tools/test_gatekeeper_candidate.py", "tools/integrations/gate.md",
                    "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
                    "skills/gatekeeper/agents/openai.yaml",
                    "tools/test_gate_readiness.py", "tools/test_gate_review.py",
