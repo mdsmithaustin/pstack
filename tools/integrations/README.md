@@ -11,15 +11,17 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 ## Validation
 
-The inventory validates required tracked inputs, reviewed version pins, and platform targets. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
+The inventory validates required tracked inputs, reviewed version pins, and platform targets. The `--write` mode validates both components before writing either record. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
 
 The inventory requires both [Gatekeeper reference compatibility digests](../../CONTRIBUTING.md#contributor-checks) to match the tracked Poteto Mode reference files.
 
-The Workshop runtime and test projects each require a single `package-lock.json`. All three modes reject a sibling `npm-shrinkwrap.json`, even if it is untracked, because npm gives it precedence. This validation occurs before either skill record is written.
+The Workshop runtime and test projects each require a single `package-lock.json`. All three modes reject a sibling `npm-shrinkwrap.json`, even if it is untracked, because npm gives it precedence.
 
-Both npm manifests must agree with their version 3 locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. The runtime project requires the `cross-spawn` override for `lavish-axi`. Optional declarations cannot override required pins. Root peer metadata must match the lock in JSON type and value. Optional root peers still require an exact locked version.
+Both npm manifests must agree with their version 3 locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. The runtime project requires the `cross-spawn` override for `lavish-axi`. A root optional dependency cannot also appear in the dependency, development, or peer declarations. Root peer metadata must match the lock in JSON type and value. Optional root peers still require an exact locked version.
 
-The inventory checks locked versions for all transitive dependencies, including optional packages and installed peers. A transitive optional peer can be absent. Both projects and their required packages must support Linux x64 with glibc and macOS arm64. Optional packages can target a single platform. Each target needs a compatible esbuild binary at the locked esbuild version.
+Every transitive dependency, including an optional dependency, must resolve to a compatible locked version. A transitive optional peer can be absent. When present, its locked version must satisfy the declared range. The inventory rejects unsupported ranges when checking locked versions.
+
+Both projects and the packages reachable through required dependency paths must support Linux x64 with glibc and macOS arm64. Optional-only packages and peers can target a single platform. A root peer with `"optional": true` in `peerDependenciesMeta` must still support both targets if a separate required path reaches it. When a project locks esbuild at the root, both target binaries must match its version and support their respective platforms.
 
 Each locked npm dependency must use the registry tarball URL for its package name and version and contain a valid SHA-512 integrity value. Across both lockfiles, each URL must have a single integrity value and each integrity value must identify a single URL. Archive contents require separate verification.
 
