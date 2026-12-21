@@ -146,3 +146,42 @@ class TrialGuide(unittest.TestCase):
         self.assertLess(setup.index("git commit "), setup.index("git status --short"))
         self.assertIn('intent_file="$trial/intent.txt"', setup)
         self.assertIn("outside the checkout", setup)
+
+        reviewed = r"""binary="$work/candidate/pstack-gatekeeper"
+git switch -c gatekeeper-trial || exit 1
+(set -C && printf '%s\n' 'Gatekeeper trial' > gatekeeper-trial.txt) || exit 1
+git add -- gatekeeper-trial.txt || exit 1
+git commit -m 'Add a Gatekeeper trial note' || exit 1
+trial=$(mktemp -d /tmp/gate.XXXXXXXX) || exit 1
+intent_file="$trial/intent.txt"
+printf '%s\n' 'Add a Gatekeeper trial note' > "$intent_file" || exit 1
+home=$(cd "$trial" && pwd -P) || exit 1
+home="$home/pstack-nm-trial"
+mkdir -m 700 "$home" || exit 1
+"""
+        self.assertEqual(setup.split("```sh\n", 1)[1].split("\n```", 1)[0],
+                         reviewed + 'NM_HOME="$home" "$binary" init --skip-user-skill && git status --short')
+        with tempfile.TemporaryDirectory(dir=".") as directory:
+            root = Path(directory).resolve()
+            checkout = root / "clone"
+            env = dict(PATH=os.environ["PATH"], HOME=str(root), work=str(root),
+                       GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
+                       GIT_AUTHOR_NAME="fixture", GIT_AUTHOR_EMAIL="fixture@example.org",
+                       GIT_COMMITTER_NAME="fixture", GIT_COMMITTER_EMAIL="fixture@example.org")
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, text=True).strip()
+
+            git("init", "-q", "-b", "main", "origin")
+            git("-C", "origin", "commit", "-qm", "base", "--allow-empty")
+            git("clone", "-q", "origin", "clone")
+            self.assertEqual(git("-C", "clone", "branch", "--show-current"), "main")
+            script = reviewed.replace("/tmp/gate.", '"$HOME"/gate.')
+            subprocess.run(["sh", "-c", script], cwd=checkout, env=env, check=True, capture_output=True)
+            self.assertEqual(git("-C", "clone", "branch", "--show-current"), "gatekeeper-trial")
+            self.assertEqual(git("-C", "clone", "rev-parse", "HEAD^"), git("-C", "clone", "rev-parse", "origin/main"))
+            self.assertEqual(git("-C", "clone", "show", "HEAD:gatekeeper-trial.txt"), "Gatekeeper trial")
+            self.assertEqual(git("-C", "clone", "status", "--short"), "")
+            intent, = root.glob("gate.*/intent.txt")
+            self.assertFalse(intent.resolve().is_relative_to(checkout))
+            self.assertTrue(intent.read_text(encoding="utf-8").strip())
