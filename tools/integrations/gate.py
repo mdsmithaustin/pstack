@@ -139,10 +139,14 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
                   wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
     if isolated:
         scripts = WRAPPER.parent / "gatekeeper"
-        record["isolation"] = {name: digest(scripts / name) for name in
-                               ("isolate.py", "fixtures.patch", "publication.patch", "storage.patch", "wrapper.patch")}
-        shutil.copytree(scripts, work / "gatekeeper")
-        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", scripts / "wrapper.patch"],
+        fixtures = recipe.parents[2] / "tests/skills/poteto-mode/scripts/gatekeeper/fixtures.patch"
+        staged = work / "gatekeeper"
+        staged.mkdir()
+        record["isolation"] = {}
+        for source in (scripts / "isolate.py", fixtures, scripts / "publication.patch",
+                       scripts / "storage.patch", scripts / "wrapper.patch"):
+            record["isolation"][source.name] = digest(shutil.copyfile(source, staged / source.name))
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", staged / "wrapper.patch"],
                        cwd=work, check=True)
         record["wrapper"] = digest(wrapper)
         record["schema"] = 2

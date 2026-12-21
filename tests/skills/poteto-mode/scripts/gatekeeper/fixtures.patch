@@ -1,0 +1,481 @@
+diff --git a/cmd/no-mistakes/main_test.go b/cmd/no-mistakes/main_test.go
+--- a/cmd/no-mistakes/main_test.go
++++ b/cmd/no-mistakes/main_test.go
+@@ -390 +390 @@
+-	root := filepath.Join(dir, "pstack-nm-trial")
++	root := filepath.Join(dir, "pstack-gatekeeper-trial")
+@@ -394 +394 @@
+-	t.Setenv("NM_HOME", root)
++	t.Setenv("PSTACK_GATEKEEPER_HOME", root)
+diff --git a/internal/branchsync/gatekeeper_test.go b/internal/branchsync/gatekeeper_test.go
+--- a/internal/branchsync/gatekeeper_test.go
++++ b/internal/branchsync/gatekeeper_test.go
+@@ -8,2 +8,2 @@
+-		"pstack-nm-trial": ` [--pstack-profiles "<selected trial profile JSON>"]`,
+-		"pstack-nm":       " <accepted plan arguments>",
++		"pstack-gatekeeper-trial": ` [--pstack-profiles "<selected trial profile JSON>"]`,
++		"pstack-gatekeeper":       " <accepted plan arguments>",
+@@ -11 +11 @@
+-		t.Setenv("NM_HOME", home)
++		t.Setenv("PSTACK_GATEKEEPER_HOME", home)
+diff --git a/internal/cli/gatekeeper_test.go b/internal/cli/gatekeeper_test.go
+--- a/internal/cli/gatekeeper_test.go
++++ b/internal/cli/gatekeeper_test.go
+@@ -12 +12 @@
+-			"endpoint flags", "packaged pstack-gatekeeper", "trial NM_HOME", "reattach, use axi run without launch arguments"} {
++			"endpoint flags", "packaged pstack-gatekeeper", "trial PSTACK_GATEKEEPER_HOME", "reattach, use axi run without launch arguments"} {
+diff --git a/internal/daemon/gatekeeper_test.go b/internal/daemon/gatekeeper_test.go
+--- a/internal/daemon/gatekeeper_test.go
++++ b/internal/daemon/gatekeeper_test.go
+@@ -10,2 +10,2 @@
+-	t.Setenv("NM_TEST_START_DAEMON", "")
+-	if err := os.Unsetenv("NM_TEST_START_DAEMON"); err != nil {
++	t.Setenv("PSTACK_GATEKEEPER_TEST_START_DAEMON", "")
++	if err := os.Unsetenv("PSTACK_GATEKEEPER_TEST_START_DAEMON"); err != nil {
+@@ -14,2 +14,2 @@
+-	for _, home := range []string{"pstack-nm-trial", "pstack-nm", "ordinary"} {
+-		t.Setenv("NM_HOME", filepath.Join(t.TempDir(), home))
++	for _, home := range []string{"pstack-gatekeeper-trial", "pstack-gatekeeper", "ordinary"} {
++		t.Setenv("PSTACK_GATEKEEPER_HOME", filepath.Join(t.TempDir(), home))
+diff --git a/internal/git/hook_test.go b/internal/git/hook_test.go
+--- a/internal/git/hook_test.go
++++ b/internal/git/hook_test.go
+@@ -974,0 +975,3 @@
++	if err := os.Link(filepath.Join(dir, "no-mistakes"), filepath.Join(dir, "pstack-gatekeeper")); err != nil {
++		t.Fatal(err)
++	}
+diff --git a/internal/pipeline/gatekeeper_test.go b/internal/pipeline/gatekeeper_test.go
+--- a/internal/pipeline/gatekeeper_test.go
++++ b/internal/pipeline/gatekeeper_test.go
+@@ -14 +14 @@
+-	for _, home := range []string{"pstack-nm-trial", "pstack-nm"} {
++	for _, home := range []string{"pstack-gatekeeper-trial", "pstack-gatekeeper"} {
+@@ -28 +28 @@
+-		if home == "pstack-nm-trial" {
++		if home == "pstack-gatekeeper-trial" {
+@@ -42 +42 @@
+-		root := paths.WithRoot(filepath.Join(p.Root(), "pstack-nm-trial"))
++		root := paths.WithRoot(filepath.Join(p.Root(), "pstack-gatekeeper-trial"))
+diff --git a/internal/pipeline/steps/document_test.go b/internal/pipeline/steps/document_test.go
+--- a/internal/pipeline/steps/document_test.go
++++ b/internal/pipeline/steps/document_test.go
+@@ -659 +659 @@
+-	root := filepath.Join(t.TempDir(), "pstack-nm-trial")
++	root := filepath.Join(t.TempDir(), "pstack-gatekeeper-trial")
+@@ -664 +664 @@
+-	t.Setenv("NM_HOME", root)
++	t.Setenv("PSTACK_GATEKEEPER_HOME", root)
+diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipeline/steps/pstack_publication_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/pipeline/steps/pstack_publication_test.go
+@@ -0,0 +1,212 @@
++package steps
++
++import (
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/config"
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++func TestPstackRunEvidence(t *testing.T) {
++	f := newCIRepairFixture(t, false, nil)
++	f.sctx.Config = config.Merge(config.DefaultGlobalConfig(), &config.RepoConfig{})
++	f.sctx.Config.Test.Evidence.StoreInRepo = true
++	f.sctx.EvidenceDir = t.TempDir()
++	if err := os.WriteFile(filepath.Join(f.sctx.EvidenceDir, "proof.txt"), []byte("first"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	const ref = "refs/heads/pstack-gatekeeper/evidence"
++	for range 2 {
++		if publishRunEvidence(f.sctx) == nil {
++			t.Fatalf("evidence publication failed: %v", *f.logs)
++		}
++		subject := gitCmd(t, f.upstream, "log", "-1", "--format=%s", ref)
++		if subject != "pstack-gatekeeper: evidence for feature (run "+f.sctx.Run.ID+")" {
++			t.Fatalf("unexpected evidence subject %q", subject)
++		}
++		proof, err := exec.Command("git", "-C", f.upstream, "cat-file", "blob", ref+":.pstack-gatekeeper/evidence/feature/proof.txt").Output()
++		if err != nil || string(proof) != "first" {
++			t.Fatalf("published proof.txt = %q, error %v", proof, err)
++		}
++	}
++}
++
++// G3-8 "- [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite."
++func TestPstackPublication(t *testing.T) {
++	for _, path := range []string{"push", "repair", "pr"} {
++		type scenario struct{ name, marker, checks, want string }
++		cases := []scenario{
++			{"mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"damaged", "<!-- pstack-gatekeeper-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
++			{"later-bound", "", "[]", "incompatible check"},
++			{"later-configured", "", "[]", "incompatible check"},
++			{"later-invalid", "", "[]", "missing branch rule type"},
++			{"required", "", "[]", "incompatible check"},
++			{"classic", "", "[]", "incompatible check"},
++			{"missing-protection", "", "[]", "missing classic"},
++			{"missing-type", "", "[]", "missing branch rule type"},
++			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
++			{"missing-reports", "", "null", "missing reported checks"},
++			{"accepted", "", "[]", ""},
++		}
++		if path == "pr" {
++			cases = append(cases, scenario{"plain", "", "[]", ""})
++		} else {
++			cases = append(cases,
++				scenario{"base-mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++				scenario{"base-required", "", "[]", "incompatible check"},
++				scenario{"base-configured", "", "[]", "incompatible check"},
++				scenario{"base-accepted", "", "[]", ""},
++			)
++		}
++		for _, tc := range cases {
++			t.Run(path+"/"+tc.name, func(t *testing.T) {
++				f := newCIRepairFixture(t, false, writeCIFix)
++				baseBranch := strings.HasPrefix(tc.name, "base-")
++				if strings.HasPrefix(tc.name, "later-") {
++					f.sctx.Config.PR.BaseBranch = "release"
++					gitCmd(t, f.upstream, "update-ref", "refs/heads/release", "refs/heads/main")
++				}
++				if baseBranch {
++					f.sctx.Config.PR.BaseBranch = "feature"
++				}
++				prefix, suffix := "author\n" + tc.marker + "\n\n", "\nsuffix"
++				original := prefix + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + suffix
++				if tc.name == "plain" {
++					original = "author\n\nKeep this paragraph verbatim."
++					prefix, suffix = original+"\n\n", ""
++				}
++				for _, name := range []types.StepName{types.StepReview, types.StepTest, types.StepDocument} {
++					sr, err := f.sctx.DB.InsertStepResult(f.sctx.Run.ID, name)
++					if err != nil {
++						t.Fatal(err)
++					}
++					if err := f.sctx.DB.UpdateStepStatus(sr.ID, types.StepStatusCompleted); err != nil {
++						t.Fatal(err)
++					}
++				}
++				body := filepath.Join(t.TempDir(), "body")
++				if err := os.WriteFile(body, []byte(original), 0600); err != nil {
++					t.Fatal(err)
++				}
++				log := filepath.Join(t.TempDir(), "gh.log")
++				f.sctx.Repo.UpstreamURL = "https://github.com/test/repo.git"
++				bin := t.TempDir()
++				service := `#!/bin/sh
++case "$4" in
++ repos/test/repo/branches/main) printf '%s' "$PROTECTION"; exit 0;;
++ repos/test/repo/branches/feature|repos/test/repo/branches/release) printf '%s' "$FEATURE_PROTECTION"; exit 0;;
++ repos/test/repo/rules/branches/*)
++   if [ "$5 $6" != "--paginate --slurp" ]; then printf '%s' "$FIRST"; exit 0; fi
++   case "$4" in
++     */main) printf '[%s,%s]' "$FIRST" "$RULES";;
++     */release) printf '[%s,%s]' "$FIRST" "$RELEASE_RULES";;
++     */feature) echo '[[]]';;
++     *) exit 1;;
++   esac
++   exit 0;;
++esac
++if [ "$1" = api ] && [ "$4" = repos/test/repo/pulls/42 ]; then
++ printf '%s' "$FAKE_CLI_PR_PROOF_JSON"
++ exit 0
++fi
++exec "$RECORDING_GH" "$@"
++`
++				if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(service), 0700); err != nil {
++					t.Fatal(err)
++				}
++				first := "[" + strings.Repeat(`{"type":"deletion"},`, 29) + `{"type":"deletion"}]`
++				rules, releaseRules := "[]", "[]"
++				protection := `{"protected":true,"protection":{"required_status_checks":{"contexts":["build"]}}}`
++				featureProtection := `{"protected":false}`
++				const conflict = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"require-no-mistakes"}]}}]`
++				switch tc.name {
++				case "base-configured":
++					featureProtection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
++				case "missing-protection":
++					protection = `{"protected":true}`
++				case "classic":
++					protection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
++				case "missing-type":
++					first = `[{}]`
++				case "later-invalid":
++					rules = `[{}]`
++				case "required", "base-required":
++					first = conflict
++				case "later-bound":
++					rules = conflict
++				case "later-configured":
++					releaseRules = conflict
++				}
++				env := append(fakeCIGH(t, "OPEN", tc.checks), "FIRST="+first, "RELEASE_RULES="+releaseRules, "RULES="+rules, "PROTECTION="+protection, "FEATURE_PROTECTION="+featureProtection)
++				recording := strings.Split(strings.TrimPrefix(env[0], "PATH="), ":")[0]
++				env[0] = "PATH=" + bin + ":" + os.Getenv("PATH")
++				f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_HEAD_SHA="+f.headSHA,
++					"FAKE_CLI_PR_LIST_JSON=[{\"number\":42,\"url\":\"https://github.com/test/repo/pull/42\",\"baseRefName\":\"main\"}]",
++					`FAKE_CLI_PR_PROOF_JSON={"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"`+f.headSHA+`","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}`,
++					"FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log)
++				before := f.remoteHead(t)
++				mainBefore := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
++				var err error
++				if path != "pr" {
++					writeCIFix(f.dir)
++				}
++				switch path {
++				case "pr":
++					_, err = (&PRStep{}).Execute(f.sctx)
++				case "repair":
++					_, err = (&CIStep{}).commitRepair(f.sctx, "repair", nil)
++				case "push":
++					_, err = (&PushStep{}).Execute(f.sctx)
++				}
++				calls, readErr := os.ReadFile(log)
++				if gitCmd(t, f.upstream, "rev-parse", "refs/heads/main") != mainBefore {
++					t.Fatal("PR base changed")
++				}
++				if f.sctx.Config.PR.BaseBranch == "release" && gitCmd(t, f.upstream, "rev-parse", "refs/heads/release") != mainBefore {
++					t.Fatal("configured base changed")
++				}
++				if tc.want == "" {
++					if err != nil || readErr != nil || (f.remoteHead(t) == before) != (path == "pr") {
++						t.Fatalf("expected successful update, got %v, %v, %s", err, readErr, calls)
++					}
++					updated := readFakeGHBodyArg(t, body)
++					if baseBranch {
++						if updated != original {
++							t.Fatal("base push changed PR text")
++						}
++						return
++					}
++					if path == "pr" && (updated == original || strings.Count(string(calls), "--method PATCH") != 1) {
++						t.Fatalf("expected one direct PR update, got %s", calls)
++					}
++					beforeText, appendix, opened := strings.Cut(updated, "<!-- pstack-gatekeeper-pr-appendix:v1 sha256=")
++					_, afterText, closed := strings.Cut(appendix, "<!-- /pstack-gatekeeper-pr-appendix:v1 -->")
++					if !opened || !closed || beforeText != prefix || afterText != suffix {
++						t.Fatalf("author text changed: prefix %q, suffix %q", beforeText, afterText)
++					}
++					if !strings.Contains(appendix, "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)") {
++						t.Fatal("missing PStack signature link")
++					}
++					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")
++					stock.Env = append(os.Environ(), "PR_NUMBER=42", "PR_BODY="+updated, "PR_HEAD_SHA="+f.remoteHead(t), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
++					if out, err := stock.CombinedOutput(); err == nil || !strings.Contains(string(out), "not raised through no-mistakes") {
++						t.Fatalf("upstream reader failed to distinguish isolated record: %v %s", err, out)
++					}
++					if got, out := runVerifyPy(t, updated, f.remoteHead(t)); got != "success" || !strings.Contains(out, "Found PStack Gatekeeper signature") {
++						t.Fatal(out)
++					}
++					return
++				}
++				if readErr != nil || readFakeGHBodyArg(t, body) != original || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(string(calls), "--method PATCH") || f.remoteHead(t) != before {
++					t.Fatalf("publication error %v, log error %v, remote changed %v, service calls %s", err, readErr, f.remoteHead(t) != before, calls)
++				}
++			})
++		}
++	}
++}
+diff --git a/internal/paths/pstack_test.go b/internal/paths/pstack_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/paths/pstack_test.go
+@@ -0,0 +1,25 @@
++package paths
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestPstackSocketPath(t *testing.T) {
++	for _, tc := range []struct {
++		system string
++		size   int
++		valid  bool
++	}{
++		{"darwin", 103, true},
++		{"darwin", 104, false},
++		{"linux", 105, true},
++		{"linux", 107, true},
++		{"linux", 108, false},
++	} {
++		path := "/é" + strings.Repeat("x", tc.size-len("/é/socket")) + "/socket"
++		if err := checkSocketPath(path, tc.system); (err == nil) != tc.valid {
++			t.Fatalf("%s socket path of %d bytes: %v", tc.system, tc.size, err)
++		}
++	}
++}
+diff --git a/internal/gate/pstack_test.go b/internal/gate/pstack_test.go
+new file mode 100644
+index 0000000..e5e504c
+--- /dev/null
++++ b/internal/gate/pstack_test.go
+@@ -0,0 +1,42 @@
++package gate
++
++import (
++	"context"
++	"path/filepath"
++	"testing"
++)
++
++func TestPstackArchive(t *testing.T) {
++	ctx := context.Background()
++	work := initReconcileRepo(t)
++	live := reconcileGit(t, work, "rev-parse", "HEAD")
++	writeReconcileFile(t, work, "private", "private")
++	reconcileGit(t, work, "add", "private")
++	reconcileGit(t, work, "commit", "-m", "submitted")
++	submitted := reconcileGit(t, work, "rev-parse", "HEAD")
++	bare := filepath.Join(t.TempDir(), "gate.git")
++	reconcileGit(t, "", "init", "--bare", bare)
++	reconcileGit(t, bare, "fetch", work, submitted+":refs/heads/feature")
++	legacy := "refs/tags/no-mistakes-abandoned/feature/" + submitted
++	reconcileGit(t, bare, "update-ref", legacy, live)
++	result, err := ReconcileStaleBranch(ctx, bare, work, "feature", live, submitted, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	archive := "refs/tags/pstack-gatekeeper/abandoned/feature/" + submitted
++	if result.ArchivedTag != archive || !ArchivedHeadRecorded(ctx, bare, "feature", submitted) {
++		t.Fatalf("missing archive %+v", result)
++	}
++	if reconcileGit(t, bare, "rev-parse", "--verify", archive) != submitted || reconcileGit(t, bare, "rev-parse", "--verify", legacy) != live {
++		t.Fatal("wrong archive target or changed legacy tag")
++	}
++	if err := RestoreReconciledBranch(ctx, bare, "feature", result); err != nil {
++		t.Fatal(err)
++	}
++	if reconcileGit(t, bare, "rev-parse", "refs/heads/feature") != submitted {
++		t.Fatal("restored wrong head")
++	}
++	if reconcileGit(t, bare, "rev-parse", "--verify", legacy) != live {
++		t.Fatal("restoration changed legacy tag")
++	}
++}
+diff --git a/internal/evidence/pstack_test.go b/internal/evidence/pstack_test.go
+new file mode 100644
+index 0000000..e113b22
+--- /dev/null
++++ b/internal/evidence/pstack_test.go
+@@ -0,0 +1,58 @@
++package evidence
++
++import (
++	"context"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++// G3-5 "| Git objects | Use `refs/pstack-gatekeeper/`, archive tags under `refs/tags/pstack-gatekeeper/` and the optional `pstack-gatekeeper/evidence` branch. Leave user branches and PStack snapshot conventions alone. |"
++func TestPstackEvidence(t *testing.T) {
++	remote, work := newRepoWithRemote(t)
++	source := writeEvidence(t, t.TempDir(), map[string]string{"proof.txt": "first"})
++	old := runGit(t, remote, "rev-parse", "main")
++	runGit(t, remote, "update-ref", "refs/heads/no-mistakes/evidence", old)
++	req := baseRequest(remote, work, source)
++	req.Dir = ".pstack-gatekeeper/evidence"
++	req.Message = "pstack-gatekeeper: evidence"
++	for range 2 {
++		result, err := Publish(context.Background(), req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if result.Branch != "pstack-gatekeeper/evidence" || runGit(t, remote, "rev-parse", "refs/heads/pstack-gatekeeper/evidence") != result.CommitSHA {
++			t.Fatal("missing independent evidence branch")
++		}
++		proof, err := exec.Command("git", "-C", remote, "cat-file", "blob", result.CommitSHA+":.pstack-gatekeeper/evidence/fm/add-login/proof.txt").Output()
++		if err != nil || string(proof) != "first" {
++			t.Fatalf("published proof.txt = %q, error %v", proof, err)
++		}
++		marker := runGit(t, remote, "show", result.CommitSHA+":.pstack-gatekeeper-evidence")
++		if !strings.Contains(marker, "pstack-gatekeeper") {
++			t.Fatal(marker)
++		}
++	}
++	const ref = "refs/heads/pstack-gatekeeper/evidence"
++	const marker = ".pstack-gatekeeper-evidence"
++	runGit(t, work, "fetch", "origin", ref)
++	runGit(t, work, "checkout", "--detach", "FETCH_HEAD")
++	if err := os.WriteFile(filepath.Join(work, marker), []byte("foreign evidence\n"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	runGit(t, work, "commit", "-am", "replace evidence marker")
++	runGit(t, work, "push", "origin", "HEAD:"+ref)
++	foreign := runGit(t, remote, "rev-parse", ref)
++	req.SourceDir = writeEvidence(t, t.TempDir(), map[string]string{"proof.txt": "replacement"})
++	if _, err := Publish(context.Background(), req); err == nil || !strings.Contains(err.Error(), "invalid "+marker+" marker") {
++		t.Fatalf("expected foreign evidence refusal, got %v", err)
++	}
++	if runGit(t, remote, "rev-parse", ref) != foreign || runGit(t, remote, "show", ref+":"+marker) != "foreign evidence" {
++		t.Fatal("foreign evidence changed")
++	}
++	if runGit(t, remote, "rev-parse", "refs/heads/no-mistakes/evidence") != old || runGit(t, remote, "rev-parse", "main") != old {
++		t.Fatal("foreign ref changed")
++	}
++}
+diff --git a/internal/branchsync/pstack_recovery_test.go b/internal/branchsync/pstack_recovery_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/branchsync/pstack_recovery_test.go
+@@ -0,0 +1,50 @@
++package branchsync
++
++import (
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++func TestPstackRecoveryRefs(t *testing.T) {
++	expectAnchor := func(repo, suffix, foreign, want string) {
++		t.Helper()
++		legacy := "refs/no-mistakes/" + suffix
++		private := "refs/pstack-gatekeeper/" + suffix
++		mustRun(t, repo, "update-ref", legacy, foreign)
++		t.Cleanup(func() {
++			if got := mustRun(t, repo, "rev-parse", legacy); got != foreign {
++				t.Errorf("foreign %s moved to %s", legacy, got)
++			}
++			if got := mustRun(t, repo, "rev-parse", private); got != want {
++				t.Errorf("%s = %s, want %s", private, got, want)
++			}
++		})
++	}
++
++	f := newRebasedRecoverFixture(t, types.RunCancelled)
++	for _, repo := range []string{f.local, f.gate} {
++		expectAnchor(repo, "recover/"+f.run.ID, f.base, f.preserved)
++	}
++	expectAnchor(f.local, "recover-local/"+f.run.ID, f.base, f.submitted)
++	if state := f.service.Recover(f.ctx, false); !state.Recovered || !state.Changed || !f.custodyReturned() {
++		t.Fatalf("adopt preserved head: %#v", state)
++	}
++	if got := mustRun(t, f.local, "rev-parse", "HEAD"); got != f.preserved {
++		t.Fatalf("recovered HEAD = %s, want %s", got, f.preserved)
++	}
++
++	g := newRecoverFixture(t, types.RunCancelled)
++	moved := mustRun(t, g.gate, "commit-tree", g.preserved+"^{tree}", "-p", g.preserved, "-m", "independent gate work")
++	mustRun(t, g.gate, "update-ref", "refs/heads/feature/recover", moved)
++	expectAnchor(g.gate, "recover-gate/"+g.run.ID, g.base, moved)
++	if state := g.service.Recover(g.ctx, true); !state.Recovered || state.Changed {
++		t.Fatalf("keep local head: %#v", state)
++	}
++
++	r, live := newRemoteRewrittenFixture(t)
++	expectAnchor(r.service.GateDir, "recover-rewritten/"+r.run.ID+"/1", r.base, r.pushed)
++	if state := r.service.Recover(r.ctx, false); !state.Recovered || state.Recovery == nil || state.Recovery.RequiredHead != live {
++		t.Fatalf("recover rewritten remote: %#v", state)
++	}
++}

@@ -642,9 +642,14 @@ class OfflineGate(unittest.TestCase):
             ],
             check=True,
         )
+        pkg = pkg.rename(self.root.resolve() / "installed")
         receipt = json.loads((pkg / "receipt.json").read_text())
         self.assertEqual(receipt["schema"], 2)
-        version = subprocess.check_output([pkg / "bin/pstack-gatekeeper", "--version"], text=True)
+        build = json.loads((pkg / "libexec" / receipt["build"] / "build.json").read_bytes())
+        fixtures = RECIPE.parents[2] / "tests/skills/poteto-mode/scripts/gatekeeper/fixtures.patch"
+        self.assertEqual(build["isolation"]["fixtures.patch"], hashlib.sha256(fixtures.read_bytes()).hexdigest())
+        self.assertFalse(list(pkg.rglob("*.patch")))
+        version = subprocess.check_output([pkg / "bin/pstack-gatekeeper", "--version"], text=True, cwd=self.root)
         self.assertIn("PStack Gatekeeper", version)
         self.assertIn(receipt["build"], version)
         self.check_delivery(pkg, pilot, receipt)

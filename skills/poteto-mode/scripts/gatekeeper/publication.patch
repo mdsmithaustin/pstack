@@ -2,7 +2,7 @@ diff --git a/internal/scm/github/pstack_checks.go b/internal/scm/github/pstack_c
 new file mode 100644
 --- /dev/null
 +++ b/internal/scm/github/pstack_checks.go
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,71 @@
 +package github
 +
 +import (
@@ -14,9 +14,9 @@ new file mode 100644
 +)
 +
 +func (h *Host) RequiredChecks(ctx context.Context, branch string) ([]string, error) {
-+	read := func(path string, target any) error {
++	read := func(path string, target any, flags ...string) error {
 +		args := []string{"api", "--hostname", h.host, "repos/" + h.repoSlug() + "/" + path + "/" + url.PathEscape(branch)}
-+		out, err := h.cmd(ctx, "gh", args...).Output()
++		out, err := h.cmd(ctx, "gh", append(args, flags...)...).Output()
 +		if err != nil {
 +			return fmt.Errorf("cannot inspect required checks: %w", err)
 +		}
@@ -40,7 +40,7 @@ new file mode 100644
 +	if *base.Protected && names == nil {
 +		return nil, fmt.Errorf("missing classic required checks")
 +	}
-+	var rules []struct {
++	var pages [][]struct {
 +		Type       string `json:"type"`
 +		Parameters struct {
 +			Required []struct {
@@ -48,22 +48,27 @@ new file mode 100644
 +			} `json:"required_status_checks"`
 +		} `json:"parameters"`
 +	}
-+	if err := read("rules/branches", &rules); err != nil {
++	if err := read("rules/branches", &pages, "--paginate", "--slurp"); err != nil {
 +		return nil, err
 +	}
-+	if rules == nil {
++	if len(pages) == 0 {
 +		return nil, fmt.Errorf("missing branch rules")
 +	}
-+	for _, rule := range rules {
-+		if strings.TrimSpace(rule.Type) == "" {
-+			return nil, fmt.Errorf("missing branch rule type")
++	for _, rules := range pages {
++		if rules == nil {
++			return nil, fmt.Errorf("missing branch rules page")
 +		}
-+		if rule.Type == "required_status_checks" {
-+			if rule.Parameters.Required == nil {
-+				return nil, fmt.Errorf("missing required checks")
++		for _, rule := range rules {
++			if strings.TrimSpace(rule.Type) == "" {
++				return nil, fmt.Errorf("missing branch rule type")
 +			}
-+			for _, check := range rule.Parameters.Required {
-+				names = append(names, check.Context)
++			if rule.Type == "required_status_checks" {
++				if rule.Parameters.Required == nil {
++					return nil, fmt.Errorf("missing required checks")
++				}
++				for _, check := range rule.Parameters.Required {
++					names = append(names, check.Context)
++				}
 +			}
 +		}
 +	}
@@ -93,7 +98,7 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 +  1. the body carries the PStack Gatekeeper signature line;
 @@ -71 +65 @@
 -    "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
-+    "Updates from [git push pstack-gatekeeper](https://github.com/kunchenguid/no-mistakes)"
++    "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
 @@ -73 +67 @@
 -ATTESTATION_PREFIX = "<!-- no-mistakes-pipeline-attestation:v1 "
 +ATTESTATION_PREFIX = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
@@ -150,7 +155,7 @@ diff --git a/internal/pipeline/steps/prsummary.go b/internal/pipeline/steps/prsu
 @@ -39,2 +39,2 @@
 -	noMistakesPRSignature                  = "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
 -	pipelineAttestationCommentPrefix       = "<!-- no-mistakes-pipeline-attestation:v1 "
-+	noMistakesPRSignature                  = "Updates from [git push pstack-gatekeeper](https://github.com/kunchenguid/no-mistakes)"
++	noMistakesPRSignature                  = "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
 +	pipelineAttestationCommentPrefix       = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
 @@ -46 +46 @@
 -	escapedPipelineAttestationCommentPrefix = "<!-- no-mistakes-pipeline-attestation\\:v1 "
@@ -295,168 +300,4 @@ new file mode 100644
 +		return fmt.Errorf("cannot verify PR head")
 +	}
 +	return verifier.VerifyPRHead(ctx, pr, branch, head)
-+}
-diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipeline/steps/pstack_publication_test.go
-new file mode 100644
---- /dev/null
-+++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,159 @@
-+package steps
-+
-+import (
-+	"os"
-+	"os/exec"
-+	"path/filepath"
-+	"strings"
-+	"testing"
-+
-+	"github.com/kunchenguid/no-mistakes/internal/types"
-+)
-+
-+// G3-8 "- [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite."
-+func TestPstackPublication(t *testing.T) {
-+	for _, path := range []string{"push", "repair", "pr"} {
-+		type scenario struct{ name, marker, checks, want string }
-+		cases := []scenario{
-+			{"mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
-+			{"damaged", "<!-- pstack-gatekeeper-pr-appendix:v1 broken -->", "[]", "ownership"},
-+			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
-+			{"required", "", "[]", "incompatible check"},
-+			{"classic", "", "[]", "incompatible check"},
-+			{"missing-protection", "", "[]", "missing classic"},
-+			{"missing-type", "", "[]", "missing branch rule type"},
-+			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
-+			{"missing-reports", "", "null", "missing reported checks"},
-+			{"accepted", "", "[]", ""},
-+		}
-+		if path == "pr" {
-+			cases = append(cases, scenario{"plain", "", "[]", ""})
-+		} else {
-+			cases = append(cases,
-+				scenario{"base-mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
-+				scenario{"base-required", "", "[]", "incompatible check"},
-+				scenario{"base-configured", "", "[]", "incompatible check"},
-+				scenario{"base-accepted", "", "[]", ""},
-+			)
-+		}
-+		for _, tc := range cases {
-+			t.Run(path+"/"+tc.name, func(t *testing.T) {
-+				f := newCIRepairFixture(t, false, writeCIFix)
-+				baseBranch := strings.HasPrefix(tc.name, "base-")
-+				if baseBranch {
-+					f.sctx.Config.PR.BaseBranch = "feature"
-+				}
-+				prefix, suffix := "author\n" + tc.marker + "\n\n", "\nsuffix"
-+				original := prefix + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + suffix
-+				if tc.name == "plain" {
-+					original = "author\n\nKeep this paragraph verbatim."
-+					prefix, suffix = original+"\n\n", ""
-+				}
-+				for _, name := range []types.StepName{types.StepReview, types.StepTest, types.StepDocument} {
-+					sr, err := f.sctx.DB.InsertStepResult(f.sctx.Run.ID, name)
-+					if err != nil {
-+						t.Fatal(err)
-+					}
-+					if err := f.sctx.DB.UpdateStepStatus(sr.ID, types.StepStatusCompleted); err != nil {
-+						t.Fatal(err)
-+					}
-+				}
-+				body := filepath.Join(t.TempDir(), "body")
-+				if err := os.WriteFile(body, []byte(original), 0600); err != nil {
-+					t.Fatal(err)
-+				}
-+				log := filepath.Join(t.TempDir(), "gh.log")
-+				f.sctx.Repo.UpstreamURL = "https://github.com/test/repo.git"
-+				bin := t.TempDir()
-+				service := `#!/bin/sh
-+case "$4" in
-+ repos/test/repo/branches/main) printf '%s' "$PROTECTION"; exit 0;;
-+ repos/test/repo/rules/branches/main) printf '%s' "$RULES"; exit 0;;
-+ repos/test/repo/branches/feature) printf '%s' "$FEATURE_PROTECTION"; exit 0;;
-+ repos/test/repo/rules/branches/feature) echo '[]'; exit 0;;
-+esac
-+if [ "$1" = api ] && [ "$4" = repos/test/repo/pulls/42 ]; then
-+ printf '%s' "$FAKE_CLI_PR_PROOF_JSON"
-+ exit 0
-+fi
-+exec "$RECORDING_GH" "$@"
-+`
-+				if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(service), 0700); err != nil {
-+					t.Fatal(err)
-+				}
-+				rules := "[]"
-+				protection := `{"protected":true,"protection":{"required_status_checks":{"contexts":["build"]}}}`
-+				featureProtection := `{"protected":false}`
-+				switch tc.name {
-+				case "base-configured":
-+					featureProtection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
-+				case "missing-protection":
-+					protection = `{"protected":true}`
-+				case "classic":
-+					protection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
-+				case "missing-type":
-+					rules = `[{}]`
-+				case "required", "base-required":
-+					rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"require-no-mistakes"}]}}]`
-+				}
-+				env := append(fakeCIGH(t, "OPEN", tc.checks), "RULES="+rules, "PROTECTION="+protection, "FEATURE_PROTECTION="+featureProtection)
-+				recording := strings.Split(strings.TrimPrefix(env[0], "PATH="), ":")[0]
-+				env[0] = "PATH=" + bin + ":" + os.Getenv("PATH")
-+				f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_HEAD_SHA="+f.headSHA,
-+					"FAKE_CLI_PR_LIST_JSON=[{\"number\":42,\"url\":\"https://github.com/test/repo/pull/42\",\"baseRefName\":\"main\"}]",
-+					`FAKE_CLI_PR_PROOF_JSON={"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"`+f.headSHA+`","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}`,
-+					"FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log)
-+				before := f.remoteHead(t)
-+				mainBefore := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
-+				var err error
-+				if path != "pr" {
-+					writeCIFix(f.dir)
-+				}
-+				switch path {
-+				case "pr":
-+					_, err = (&PRStep{}).Execute(f.sctx)
-+				case "repair":
-+					_, err = (&CIStep{}).commitRepair(f.sctx, "repair", nil)
-+				case "push":
-+					_, err = (&PushStep{}).Execute(f.sctx)
-+				}
-+				calls, readErr := os.ReadFile(log)
-+				if gitCmd(t, f.upstream, "rev-parse", "refs/heads/main") != mainBefore {
-+					t.Fatal("PR base changed")
-+				}
-+				if tc.want == "" {
-+					if err != nil || readErr != nil || (f.remoteHead(t) == before) != (path == "pr") {
-+						t.Fatalf("expected successful update, got %v, %v, %s", err, readErr, calls)
-+					}
-+					updated := readFakeGHBodyArg(t, body)
-+					if baseBranch {
-+						if updated != original {
-+							t.Fatal("base push changed PR text")
-+						}
-+						return
-+					}
-+					if path == "pr" && (updated == original || strings.Count(string(calls), "--method PATCH") != 1) {
-+						t.Fatalf("expected one direct PR update, got %s", calls)
-+					}
-+					beforeText, appendix, opened := strings.Cut(updated, "<!-- pstack-gatekeeper-pr-appendix:v1 sha256=")
-+					_, afterText, closed := strings.Cut(appendix, "<!-- /pstack-gatekeeper-pr-appendix:v1 -->")
-+					if !opened || !closed || beforeText != prefix || afterText != suffix {
-+						t.Fatalf("author text changed: prefix %q, suffix %q", beforeText, afterText)
-+					}
-+					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")
-+					stock.Env = append(os.Environ(), "PR_NUMBER=42", "PR_BODY="+updated, "PR_HEAD_SHA="+f.remoteHead(t), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
-+					if out, err := stock.CombinedOutput(); err == nil || !strings.Contains(string(out), "not raised through no-mistakes") {
-+						t.Fatalf("upstream reader failed to distinguish isolated record: %v %s", err, out)
-+					}
-+					if got, out := runVerifyPy(t, updated, f.remoteHead(t)); got != "success" || !strings.Contains(out, "Found PStack Gatekeeper signature") {
-+						t.Fatal(out)
-+					}
-+					return
-+				}
-+				if readErr != nil || readFakeGHBodyArg(t, body) != original || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(string(calls), "--method PATCH") || f.remoteHead(t) != before {
-+					t.Fatalf("publication error %v, log error %v, remote changed %v, service calls %s", err, readErr, f.remoteHead(t) != before, calls)
-+				}
-+			})
-+		}
-+	}
 +}

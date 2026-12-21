@@ -11,9 +11,9 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +        dist = work / "dist"
 @@ -143 +145,13 @@
 -        build_id = target.name
-+        if "TestPstackPublication" not in {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
++        if not {"TestPstackPublication", "TestPstackRunEvidence"} <= {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
 +                                           if event["Action"] == "pass"}:
-+            raise ValueError("Missing isolated publication test")
++            raise ValueError("Missing isolated publication or evidence test")
 +        objects = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
 +                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence", "./internal/paths", "./internal/branchsync"],
 +                                   cwd=source, env=env)
