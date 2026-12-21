@@ -19,10 +19,50 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 --- a/internal/paths/paths.go
 +++ b/internal/paths/paths.go
-@@ -74,0 +75,3 @@
+@@ -6,0 +7 @@
++	"runtime"
+@@ -74,0 +76,11 @@
 +	}
-+	if len(filepath.Join(resolved, "socket")) >= 104 {
++	return checkSocketPath(filepath.Join(resolved, "socket"), runtime.GOOS)
++}
++
++func checkSocketPath(path, system string) error {
++	limit := 108
++	if system == "darwin" {
++		limit = 104
++	}
++	if len(path) >= limit {
 +		return fmt.Errorf("PStack Gatekeeper socket path too long")
+diff --git a/internal/paths/pstack_test.go b/internal/paths/pstack_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/paths/pstack_test.go
+@@ -0,0 +1,25 @@
++package paths
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestPstackSocketPath(t *testing.T) {
++	for _, tc := range []struct {
++		system string
++		size   int
++		valid  bool
++	}{
++		{"darwin", 103, true},
++		{"darwin", 104, false},
++		{"linux", 105, true},
++		{"linux", 107, true},
++		{"linux", 108, false},
++	} {
++		path := "/é" + strings.Repeat("x", tc.size-len("/é/socket")) + "/socket"
++		if err := checkSocketPath(path, tc.system); (err == nil) != tc.valid {
++			t.Fatalf("%s socket path of %d bytes: %v", tc.system, tc.size, err)
++		}
++	}
++}
 diff --git a/internal/cli/init.go b/internal/cli/init.go
 --- a/internal/cli/init.go
 +++ b/internal/cli/init.go

@@ -300,7 +300,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,159 @@
 +package steps
 +
 +import (
@@ -315,8 +315,9 @@ new file mode 100644
 +
 +// G3-8 "- [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite."
 +func TestPstackPublication(t *testing.T) {
-+	for _, path := range []string{"push", "repair"} {
-+		for _, tc := range []struct{ name, marker, checks, want string }{
++	for _, path := range []string{"push", "repair", "pr"} {
++		type scenario struct{ name, marker, checks, want string }
++		cases := []scenario{
 +			{"mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
 +			{"damaged", "<!-- pstack-gatekeeper-pr-appendix:v1 broken -->", "[]", "ownership"},
 +			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
@@ -326,12 +327,19 @@ new file mode 100644
 +			{"missing-type", "", "[]", "missing branch rule type"},
 +			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"missing-reports", "", "null", "missing reported checks"},
-+			{"base-mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
-+			{"base-required", "", "[]", "incompatible check"},
-+			{"base-configured", "", "[]", "incompatible check"},
-+			{"base-accepted", "", "[]", ""},
 +			{"accepted", "", "[]", ""},
-+		} {
++		}
++		if path == "pr" {
++			cases = append(cases, scenario{"plain", "", "[]", ""})
++		} else {
++			cases = append(cases,
++				scenario{"base-mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++				scenario{"base-required", "", "[]", "incompatible check"},
++				scenario{"base-configured", "", "[]", "incompatible check"},
++				scenario{"base-accepted", "", "[]", ""},
++			)
++		}
++		for _, tc := range cases {
 +			t.Run(path+"/"+tc.name, func(t *testing.T) {
 +				f := newCIRepairFixture(t, false, writeCIFix)
 +				baseBranch := strings.HasPrefix(tc.name, "base-")
@@ -339,6 +347,9 @@ new file mode 100644
 +					f.sctx.Config.PR.BaseBranch = "feature"
 +				}
 +				original := "author\n" + tc.marker + "\n" + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + "\nsuffix"
++				if tc.name == "plain" {
++					original = "author\n\nKeep this paragraph verbatim."
++				}
 +				for _, name := range []types.StepName{types.StepReview, types.StepTest, types.StepDocument} {
 +					sr, err := f.sctx.DB.InsertStepResult(f.sctx.Run.ID, name)
 +					if err != nil {
@@ -395,11 +406,16 @@ new file mode 100644
 +					"FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log)
 +				before := f.remoteHead(t)
 +				mainBefore := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
-+				writeCIFix(f.dir)
 +				var err error
-+				if path == "repair" {
++				if path != "pr" {
++					writeCIFix(f.dir)
++				}
++				switch path {
++				case "pr":
++					_, err = (&PRStep{}).Execute(f.sctx)
++				case "repair":
 +					_, err = (&CIStep{}).commitRepair(f.sctx, "repair", nil)
-+				} else {
++				case "push":
 +					_, err = (&PushStep{}).Execute(f.sctx)
 +				}
 +				calls, readErr := os.ReadFile(log)
@@ -407,7 +423,7 @@ new file mode 100644
 +					t.Fatal("PR base changed")
 +				}
 +				if tc.want == "" {
-+					if err != nil || readErr != nil || f.remoteHead(t) == before {
++					if err != nil || readErr != nil || (f.remoteHead(t) == before) != (path == "pr") {
 +						t.Fatalf("expected successful update, got %v, %v, %s", err, readErr, calls)
 +					}
 +					updated := readFakeGHBodyArg(t, body)
@@ -417,7 +433,14 @@ new file mode 100644
 +						}
 +						return
 +					}
-+					if !strings.HasPrefix(updated, "author\n\n") || !strings.HasSuffix(updated, "\nsuffix") {
++					if path == "pr" && (updated == original || strings.Count(string(calls), "--method PATCH") != 1) {
++						t.Fatalf("expected one direct PR update, got %s", calls)
++					}
++					if tc.name == "plain" {
++						if !strings.HasPrefix(updated, original+"\n\n<!-- pstack-gatekeeper-pr-appendix:") {
++							t.Fatal("plain author text changed")
++						}
++					} else if !strings.HasPrefix(updated, "author\n\n") || !strings.HasSuffix(updated, "\nsuffix") {
 +						t.Fatal("author text changed")
 +					}
 +					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")

@@ -15,11 +15,11 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +                                           if event["Action"] == "pass"}:
 +            raise ValueError("Missing isolated publication test")
 +        objects = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
-+                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence"],
++                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence", "./internal/paths"],
 +                                   cwd=source, env=env)
 +        passed = {event.get("Test") for event in map(json.loads, objects.splitlines()) if event["Action"] == "pass"}
-+        if not {"TestPstackArchive", "TestPstackEvidence"} <= passed:
-+            raise ValueError("Missing archive or evidence test")
++        if not {"TestPstackArchive", "TestPstackEvidence", "TestPstackSocketPath"} <= passed:
++            raise ValueError("Missing archive, evidence or socket path test")
 +        shutil.rmtree(source / "internal/skill")
 +        shutil.rmtree(source / "cmd/genskill")
 +        shutil.copyfile(source / ".github/actions/require-no-mistakes/verify.py", dist / "verify.py")
