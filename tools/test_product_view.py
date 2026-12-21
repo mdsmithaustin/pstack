@@ -226,6 +226,27 @@ class ProductView(unittest.TestCase):
             self.assertIn("worker", self.scan()["members"])
             file.write_text(original)
 
+    def test_called_bootstrap_helper(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        helper = """def configure():
+    os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
+"""
+        for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
+            path = self.root / filename
+            original = path.read_text()
+            for called in (False, True):
+                with self.subTest(filename=filename, called=called):
+                    source = original.replace("import os\n", "import os\n" + helper)
+                    if called:
+                        source = source.replace(statement, "configure(); " + statement)
+                    path.write_text(source)
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]],
+                                     ["supported", "candidate" if called else "supported"])
+                    self.assertEqual("worker" in data["members"], not called)
+            path.write_text(original)
+
     def test_explicit_broker_listeners(self):
         self.configure_kafka()
         for environment, status in [
@@ -334,6 +355,41 @@ networks:
                     data = self.scan()
                     self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
                     self.assertNotIn("worker", data["members"])
+
+    def test_container_name_ownership(self):
+        self.configure_kafka()
+        for host, expected in [
+            ("broker", ["supported", "candidate"]),
+            ("orders", ["candidate", "supported"]),
+        ]:
+            for network in ("default", "back"):
+                with self.subTest(host=host, network=network):
+                    self.compose.write_text(self.binding + f"""  other:
+    image: nginx
+    container_name: {host}
+    networks: [{network}]
+networks:
+  back: {{}}
+""")
+                    data = self.scan()
+                    statuses = expected if network == "default" else ["supported"] * 2
+                    self.assertEqual([e["status"] for e in data["checkout"]], statuses)
+                    self.assertEqual("worker" in data["members"], network == "back")
+
+    def test_isolated_service(self):
+        self.configure_kafka()
+        for name, expected in [
+            ("broker", ["supported", "candidate"]),
+            ("worker", ["supported", "candidate"]),
+            ("orders", ["candidate", "candidate"]),
+            ("web", ["candidate", "supported"]),
+        ]:
+            with self.subTest(name=name):
+                key = f"  {name}:\n"
+                self.compose.write_text(self.binding.replace(key, key + "    network_mode: none\n"))
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], expected)
+                self.assertNotIn("worker", data["members"])
 
     def test_network_alias_ownership(self):
         self.configure_kafka()
@@ -586,6 +642,10 @@ networks:
             "self.client = consumer\n    self.client.subscribe(topics)",
             "clients[0] = consumer\n    clients[0].unsubscribe()",
             "change_subscription(consumer)",
+            'other = KafkaConsumer("other")\n    change_subscription(consumer if enabled else other)',
+            "change_subscription(client=None if enabled else consumer)",
+            "self.client = consumer if enabled else None",
+            "return consumer if enabled else None",
         ]:
             with self.subTest(action=action):
                 worker.write_text(source.replace("    for message", f"    {action}\n    for message"))
@@ -927,6 +987,22 @@ class Worker:
         self.client.write_text(f"{{ var fetch = stub; }} const checkout = () => {call};")
         self.assertFalse(self.scan()["checkout"])
         self.client.write_text(f"function helper() {{ var fetch = stub; }} const checkout = () => {call};")
+        self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
+
+    def test_fetch_member_access(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for expression in ("client. ", "client. /* comment */ ", "client?.\n", "client."):
+            with self.subTest(expression=expression):
+                self.client.write_text(f"function checkout() {{ return {expression}{call}; }}")
+                self.assertFalse(self.scan()["checkout"])
+        for target in ("globalThis.fetch", "window . fetch", "self['fetch']"):
+            with self.subTest(target=target):
+                self.client.write_text(f"{target} = stub; function checkout() {{ return {call}; }}")
+                data = self.scan()
+                self.assertFalse(data["checkout"])
+                self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+        self.client.write_text(f"function checkout() {{ if (typeof globalThis.fetch === 'function') return {call}; }}")
         self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
 
     def test_shadowed_fetch(self):

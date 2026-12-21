@@ -170,18 +170,21 @@ def python_facts(text):
             )
         return ast.unparse(item) in environments
 
-    def scope(node, outer):
+    def scope(node, outer, check_calls=True):
         writes = defaultdict(list)
         environments = outer.get("os.environ", {"os.environ"}).copy()
+        called = set()
 
         def collect(item, direct=False, parent=None):
             if isinstance(item, (*functions, ast.ClassDef)):
-                writes[item.name].append(None)
+                writes[item.name].append(item)
                 return
             if isinstance(item, ast.Lambda):
                 return
             if isinstance(item, ast.arg):
                 writes[item.arg].append(None)
+            if check_calls and isinstance(item, ast.Call) and isinstance(item.func, ast.Name):
+                called.add(item.func.id)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
             if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
@@ -231,9 +234,20 @@ def python_facts(text):
         names["os.environ"] = environments
         for name, values in writes.items():
             names[name] = values[0] if len(values) == 1 else None
+        for name in called:
+            helper = names.get(name)
+            if isinstance(helper, functions) and bootstrap in scope(helper, names, check_calls=False):
+                names[bootstrap] = None
+                break
         return names
 
     def consumer_refs(expression, names):
+        if isinstance(expression, (ast.Compare, ast.UnaryOp)):
+            return
+        if isinstance(expression, ast.IfExp):
+            yield from consumer_refs(expression.body, names)
+            yield from consumer_refs(expression.orelse, names)
+            return
         for ref in ast.walk(expression):
             if isinstance(ref, ast.Name) and isinstance(names.get(ref.id), frozenset):
                 yield from names[ref.id]
@@ -313,10 +327,6 @@ def python_facts(text):
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
-            if isinstance(node.func, ast.Attribute) and node.func.attr in {
-                "subscribe", "unsubscribe", "assign"
-            }:
-                changed.update(consumer_refs(node.func.value, names))
             if (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
@@ -331,17 +341,16 @@ def python_facts(text):
                     dict(bound=producer, owner=owner),
                 )
         for child in ast.iter_child_nodes(node):
-            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load) and isinstance(
-                names.get(child.id), frozenset
+            if (
+                isinstance(node, ast.Call) and child is not node.func and not isinstance(child, ast.keyword)
+                or isinstance(node, (ast.keyword, ast.Return, ast.Yield, ast.YieldFrom, ast.Starred,
+                                     ast.List, ast.Tuple, ast.Set, ast.Dict, ast.NamedExpr))
+                or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign"}
+                or isinstance(node, ast.Assign) and child is node.value
+                and any(not isinstance(t, ast.Name) for t in node.targets)
+                or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
-                if (
-                    isinstance(node, (ast.Call, ast.keyword, ast.Return, ast.Yield, ast.Starred,
-                                      ast.List, ast.Tuple, ast.Set, ast.Dict, ast.NamedExpr))
-                    or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign"}
-                    or isinstance(node, ast.Assign) and any(not isinstance(t, ast.Name) for t in node.targets)
-                    or isinstance(node, ast.AnnAssign) and not isinstance(node.target, ast.Name)
-                ):
-                    changed.update(names[child.id])
+                changed.update(consumer_refs(child, names))
             yield from walk(child, names, symbol, owner, enclosing, direct=isinstance(node, ast.Module))
 
     yield from walk(tree, scope(tree, {}))
@@ -355,6 +364,8 @@ def fetches(text):
     binding_header = re.compile(r"\b(?:for(?:\s+await)?|catch)\s*\(")
     block_start = re.compile(r"\s*(\{)")
     assignment = re.compile(r"\s*=(?!=|>)")
+    space = r"(?:\s|/\*.*?\*/|//[^\n]*\n)*"
+    write = rf"{space}(?:\?\?|\|\||&&)?=(?!=|>)"
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
@@ -364,10 +375,12 @@ def fetches(text):
         r"(?P<boundary>=>)\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
         rf"|\b(?:const|let|var|class)\s+{target}"
-        rf"|(?P<assignment>(?<![\w.$]){target}"
-        r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
+        rf"|(?P<assignment>(?<![\w.$]){target}{write}))"
+        rf"|(?P<global_write>\b(?:globalThis|window|self|global){space}"
+        rf"""(?:\.{space}fetch|\[\s*["']fetch["']\s*\]){write})"""
         rf"|(?P<header>{binding_header.pattern})"
-        r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
+        rf"|(?P<call>(?:(?P<member>\.{space})|(?<![\w.$]))fetch\s*\()"
+        r"|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
     )
@@ -410,6 +423,8 @@ def fetches(text):
                 elif value in "]}" and assignment.match(text, token.end()):
                     if binds_fetch(text[opening:token.end()]):
                         shadowed.add(function)
+        elif token["global_write"]:
+            shadowed.add(-1)
         elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
@@ -423,13 +438,13 @@ def fetches(text):
             parameters = token["args"] if token["boundary"] else token["params"]
             if parameters is None or token["typed"] or binds_fetch(parameters):
                 shadowed.add(token.start())
-        elif token["header"] or value in ("{", "(", "[") or value.startswith("fetch"):
+        elif token["header"] or value in ("{", "(", "[") or token["call"]:
             if value == "{" and not control.search(text, 0, token.start()):
                 scopes.append(("", False, token.start(), scopes[-1][3]))
                 shadowed.add(token.start())
                 continue
             symbol = scopes[-1][0]
-            if value.startswith("fetch"):
+            if token["call"] and not token["member"]:
                 line += text.count("\n", offset, token.start())
                 offset = token.start()
                 calls.append((line, symbol, token.end(), tuple(scope[2] for scope in scopes)))
@@ -533,28 +548,32 @@ def deployment(path, text, root):
     for name, service in data["services"].items():
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
+        if "network_mode" in service:
+            if service["network_mode"] != "none" or "networks" in service:
+                raise ValueError
+            attached = []
         if not isinstance(attached, (list, dict)) or not all(
             network in available and re.fullmatch(r"[\w.-]+", network) for network in attached
         ):
             raise ValueError
         networks = supported.intersection(attached)
-        if isinstance(attached, dict):
-            for network, options in attached.items():
-                if options is not None:
-                    if not isinstance(options, dict):
-                        raise ValueError
-                    if options.keys() - {"aliases"}:
-                        networks.discard(network)
-                names = (options or {}).get("aliases", [])
-                if not isinstance(names, list):
+        for network in attached:
+            options = attached[network] if isinstance(attached, dict) else None
+            if options is not None:
+                if not isinstance(options, dict):
                     raise ValueError
-                for alias in names:
-                    if not re.fullmatch(r"[\w.-]+", alias):
-                        raise ValueError
-                    host = alias.lower().rstrip(".")
-                    if host != name.lower().rstrip("."):
-                        aliases[network].add(host)
-        if "network_mode" in service or "profiles" in service:
+                if options.keys() - {"aliases"}:
+                    networks.discard(network)
+            names = (options or {}).get("aliases", [])
+            if not isinstance(names, list):
+                raise ValueError
+            for alias in [*names, service.get("container_name", name)]:
+                if not re.fullmatch(r"[\w.-]+", alias):
+                    raise ValueError
+                host = alias.lower().rstrip(".")
+                if host != name.lower().rstrip("."):
+                    aliases[network].add(host)
+        if "profiles" in service:
             raise ValueError
         env = service.get("environment", {})
         if isinstance(env, list):
