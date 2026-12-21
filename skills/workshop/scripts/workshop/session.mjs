@@ -424,6 +424,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   const lock = dir + '/session.lock'
   const resuming = cmd === 'reopen' || (cmd === 'open' && !arg)
   const owner = resuming && resumeLock(lock, process.pid)
+  const listenerCommand = options.listener || cmd === 'listen' || cmd === 'watch-figma'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
@@ -451,7 +452,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (fd !== undefined) release(!owner)
       if (error.code !== 'EEXIST') throw error
       if (!sessionOwner(lock, true) && attempt < 2) continue
-      if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
+      if (listenerCommand) return { event: 'busy' }
       if (Date.now() >= deadline) {
         if (cmd === 'close' || resuming) await checkPort(dir)
         throw Error('Another workshop command is active')
@@ -460,14 +461,20 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     }
   }
   try {
+    if (listenerCommand && !fs.existsSync(dir + '/site/index.html')) return { event: 'busy' }
     if (fs.existsSync(stateFile)) {
       const reviewDir = fs.realpathSync(dir)
       for (const { staging, assets } of interruptedPublications(reviewDir)) {
+        if (listenerCommand) return { event: 'busy' }
         if (resuming || cmd === 'close') {
           const live = await checkPort(dir)
           if (cmd === 'close' && live) options = { ...options, liveBeforePause: true }
         }
-        finishPublication(reviewDir, staging, assets)
+        try {
+          finishPublication(reviewDir, staging, assets)
+        } catch (error) {
+          throw Error(`Workshop publication is unfinished. Resolve the file error and retry this command. ${error.message}`, { cause: error })
+        }
       }
     }
     if (pendingPublication) {
@@ -914,7 +921,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
           finishPublication(dir, staging, assets)
         } catch (error) {
           if (!assets && publicationVersion(staging) === 'new')
-            throw Error('The review was saved. Open the review again to finish publishing.', { cause: error })
+            throw Error(`The review was saved. Open the review again to finish publishing. ${error.message}`, { cause: error })
           console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
         }
       }

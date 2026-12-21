@@ -573,6 +573,13 @@ try {
       (error, stdout, stderr) => resolve({ error, stderr })))
   })
   assertPublishedSequence(openedSequence)
+  for (const cmd of ['open', 'reopen', 'close']) {
+    const retry = blocked(cmd)
+    assert.equal(retry.status, 1, retry.stderr)
+    assert.match(retry.stderr, /retry.*snapshot is busy/i)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), committedBytes)
+    assertPublishedSequence(openedSequence)
+  }
   const recoveredReview = workshop('open')
   assert.equal(recoveredReview.url, first.url)
   assert.equal(recoveredReview.key, first.key)
@@ -606,11 +613,48 @@ try {
     }
   }
   fs.linkSync(temp + '/grok', temp + '/grok.exe')
-  const replacement = JSON.parse(execFileSync(process.execPath, ['--import', denied, launcher, 'open', dir, ...route], {
+  const blockedListener = temp + '/blocked-listener.mjs'
+  fs.writeFileSync(blockedListener, `
+    import children from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const fork = children.fork
+    children.fork = (module, args, options) => fork(module, args, {
+      ...options, execArgv: ['--import', ${JSON.stringify(denied)}],
+      env: { ...options.env, BLOCK_SNAPSHOT: '1' },
+    })
+    syncBuiltinESMExports()
+  `)
+  const replacement = JSON.parse(execFileSync(process.execPath, ['--import', denied, '--import', blockedListener, launcher, 'open', dir, ...route], {
     env, timeout: 20000,
   }))
   assert.equal(replacement.listener.harness, 'grok')
   assert.deepEqual(workshop('status').listener, replacement.listener)
+  const priorSequence = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+  fs.unlinkSync(file)
+  const failedResume = blocked('open')
+  assert.equal(failedResume.status, 1, failedResume.stderr)
+  assert.match(failedResume.stderr, /saved.*finish publishing/i)
+  const savedReview = fs.readFileSync(dir + '/state.json')
+  const savedSequence = JSON.parse(savedReview).sequence
+  assert.ok(savedSequence > priorSequence)
+  for (const cmd of ['open', 'reopen']) {
+    const stamp = fs.statSync(listenerFile).mtimeMs
+    const retry = blocked(cmd)
+    assert.equal(retry.status, 1, retry.stderr)
+    assert.match(retry.stderr, /retry.*snapshot is busy/i)
+    for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
+    assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
+    assert.deepEqual(workshop('status').listener, replacement.listener)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), savedReview)
+    assertPublishedSequence(priorSequence)
+  }
+  const finished = workshop('open')
+  assert.deepEqual(finished.listener, replacement.listener)
+  assert.equal(finished.url, first.url)
+  assert.equal(finished.key, first.key)
+  assert.deepEqual(fs.readFileSync(dir + '/state.json'), savedReview)
+  assertPublishedSequence(savedSequence)
+  await checkServed(savedSequence)
   assert.equal(workshop('pause').listener, null)
   const cleanup = temp + '/cleanup.mjs'
   fs.writeFileSync(cleanup, `
@@ -654,6 +698,14 @@ try {
     assert.equal(workshop('status').ended, false)
     assertPublishedSequence(committed.sequence)
     await checkServed(committed.sequence)
+    if (folder === dir && retry === dir && !uncertain) {
+      const repeated = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, dir], {
+        env: { ...env, DESTINATION: path.join(fs.realpathSync(dir), path.relative(dir, dest)) }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(repeated.status, 1, repeated.stderr)
+      assert.match(repeated.stderr, /retry.*cleanup interrupted/i)
+      assertPublishedSequence(committed.sequence)
+    }
     const resumed = JSON.parse(execFileSync(process.execPath, ['--import', cleanup, launcher, 'open', retry]))
     assert.equal(resumed.url, first.url)
     assert.equal(resumed.key, first.key)

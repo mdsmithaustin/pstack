@@ -415,6 +415,14 @@ async function listen(dir, target) {
       renewed = now.getTime()
     }
   }, 200)
+  async function saveResult(cmd, arg) {
+    while (!signal.aborted) {
+      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true })
+      if (result.event !== 'busy') return result
+      await delay(100)
+    }
+    return { event: 'busy' }
+  }
   let illustrated
   async function illustrate(state) {
     const model = state.draft || state.base
@@ -427,7 +435,7 @@ async function listen(dir, target) {
       if (signal.aborted || !Array.isArray(raw?.scenes) || !raw.scenes.length) return
       const scenes = raw.scenes.filter(s => s?.kind && batch.some(q => q.id === s.id))
       const valid = illustrations(model, { scenes })
-      if (Object.keys(valid).length) await run('illustrate', dir, { key: state.key, raw: { scenes } })
+      if (Object.keys(valid).length) await saveResult('illustrate', { key: state.key, raw: { scenes } })
       const missed = batch.filter(q => !valid[q.id])
       if (!retry && missed.length && raw.scenes.length > Object.keys(valid).length) await draw(missed, true)
     }
@@ -466,7 +474,7 @@ async function listen(dir, target) {
             investigationPrompt,
           )
         } catch {}
-        if (!signal.aborted) await run('investigated', dir, { id, key, result })
+        if (!signal.aborted) await saveResult('investigated', { id, key, result })
         continue
       }
       if (!request.pending && request.followUp?.kind !== 'pending') await delay(80)
@@ -533,13 +541,13 @@ async function listen(dir, target) {
               if (signal.aborted) break
             }
             if (signal.aborted) break
-            const outcome = await run('continuation', dir, { key: request.key, result, retry })
+            const outcome = await saveResult('continuation', { key: request.key, result, retry })
             if (!outcome.validation) break
             data.correction = { previous: result, error: outcome.validation }
           }
           continue
         }
-        const respond = (answer) => run('reply', dir, { ...answer, key: request.key })
+        const respond = (answer) => saveResult('reply', { ...answer, key: request.key })
         try {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
@@ -548,7 +556,7 @@ async function listen(dir, target) {
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)
-            if (!signal.aborted) await run('illustrate', dir, { key: request.key, raw, id })
+            if (!signal.aborted) await saveResult('illustrate', { key: request.key, raw, id })
             continue
           }
           const item = request.pending.length === 1 && request.pending[0]
