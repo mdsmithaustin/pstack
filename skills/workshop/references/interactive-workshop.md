@@ -58,9 +58,9 @@ Share the returned URL and listener route immediately. Lead the interview yourse
 
 Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. If `pause DIR` or `close DIR` reports that Workshop is still resuming, wait for the resume command to finish and retry. Check pending feedback before switching providers.
 
-Both resume commands reuse the live editor for the same review. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully.
+Both resume commands reuse the live editor for the same review and keep its saved URL. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully. Publishing a proposal after resuming refreshes the graph in the open editor and preserves unsent Conversation text.
 
-If Workshop reports an interrupted publication or cleanup, resolve the reported file error first. For example, release the lock on a busy file. Run `open DIR` again to finish publication. The listener can appear active in `status DIR` while it waits. It resumes processing feedback once publication finishes.
+If Workshop reports an interrupted publication or cleanup, resolve the reported file error first. For example, release the lock on a busy file. Retry `open DIR` with the same flags, or `reopen DIR` if you were reopening an ended review. The listener can appear active in `status DIR` while it waits. It resumes processing feedback once publication finishes.
 
 If another process occupies the saved port, `open DIR`, `reopen DIR` and `close DIR` report the busy port. They leave the saved review and the other process intact. Retry the same command when the port is free. `status DIR` is read-only and reports the saved URL, which may be unavailable.
 
@@ -70,7 +70,7 @@ Workshop verifies the editor on the same connection before polling or delivering
 
 Check Conversation after an interrupted poll. The editor may have removed feedback from the queue before Workshop received it. A retry cannot recover that feedback. Ask the reviewer to resend any missing feedback.
 
-Workshop keeps a saved reply until the editor confirms delivery. Check Conversation before retrying. If the reply is missing, run `next DIR` to send the saved reply. If the reply is already visible, run `pause DIR`. Pausing stops the listener but leaves the receipt pending. Polling with `next` or `exchange`, restarting the listener, running `revise`, `preview`, `reply`, `resolve`, `sync` or `refresh`, and editing the brief in the browser can all resend the reply, even before an edit is validated.
+Workshop keeps a saved reply until the editor confirms delivery. If a listener is active, run `pause DIR` before checking Conversation and retrying. Pausing stops the listener but leaves the receipt pending. If the reply is missing, run `next DIR` to send the saved reply. If the reply is already visible, keep the listener paused. Polling with `next` or `exchange`, restarting the listener, running `revise`, `preview`, `reply`, `resolve`, `sync` or `refresh`, and editing the brief in the browser can all resend the reply, even before an edit is validated.
 
 To avoid a duplicate, keep the listener paused and use `status DIR`, read the saved files or inspect Conversation without editing. You can discuss changes here without applying them in Workshop.
 
