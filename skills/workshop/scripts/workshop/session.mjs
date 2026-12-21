@@ -680,13 +680,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         changes.push({ dest, next, previous, text })
       }
       async function commit(claimListener) {
+        await claimListener?.(staging)
         const applied = []
         try {
           for (const change of changes) {
             fs.renameSync(change.next, change.dest)
             applied.push(change)
           }
-          await claimListener?.(staging)
         } catch (error) {
           for (const { dest, previous, text } of applied.reverse()) {
             if (!fs.existsSync(dest) || read(dest) !== text) continue

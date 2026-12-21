@@ -278,6 +278,7 @@ try {
   const silent = temp + '/silent'
   fs.writeFileSync(childFixture, `
     import fs from 'node:fs'
+    if (process.env.OUTCOME === 'fresh') process.exit(1)
     if (process.env.OUTCOME === 'exit') {
       setInterval(() => {
         if (fs.existsSync(${JSON.stringify(temp + '/waiting')})) process.exit(1)
@@ -301,7 +302,7 @@ try {
     import fs from 'node:fs'
     import children from 'node:child_process'
     import { syncBuiltinESMExports } from 'node:module'
-    if (['exit', 'silent'].includes(process.env.OUTCOME)) {
+    if (['fresh', 'exit', 'silent'].includes(process.env.OUTCOME)) {
       const fork = children.fork
       children.fork = (module, args, options) => fork(module, args, {
         ...options, execArgv: ['--import', ${JSON.stringify(childFixture)}],
@@ -309,22 +310,42 @@ try {
       })
       syncBuiltinESMExports()
     }
+    const outcome = process.env.OUTCOME
+    function hold() {
+      fs.writeFileSync(${JSON.stringify(waiting)}, '')
+      const deadline = Date.now() + 15000
+      while (!fs.existsSync(${JSON.stringify(release)})) {
+        if (Date.now() >= deadline) throw Error('Publication timed out')
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+      }
+    }
+    const link = fs.linkSync
+    fs.linkSync = (from, to) => {
+      if (to === ${JSON.stringify(listenerFile)} && outcome === 'conflict') hold()
+      link(from, to)
+      if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
+    }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (to === ${JSON.stringify(dir + '/state.json')}) {
-        fs.writeFileSync(${JSON.stringify(waiting)}, '')
-        const deadline = Date.now() + 15000
-        while (!fs.existsSync(${JSON.stringify(release)})) {
-          if (Date.now() >= deadline) throw Error('Publication timed out')
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
-        }
-        if (process.env.OUTCOME === 'interrupt') throw Error('Review write interrupted')
+        hold()
+        if (outcome === 'interrupt') throw Error('Review write interrupted')
       }
       rename(from, to)
     }
   `)
+  const fresh = temp + '/fresh'
+  try {
+    const failed = spawnSync(process.execPath, ['--import', barrier, launcher, 'open', fresh, temp + '/design.json', ...route], {
+      env: { ...env, OUTCOME: 'fresh' }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.equal(failed.stderr.trim(), 'Workshop: Workshop listener failed to start')
+  } finally {
+    if (fs.existsSync(fresh + '/state.json')) execFileSync(process.execPath, [launcher, 'close', fresh])
+  }
   for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'success']) {
-    if (outcome === 'silent') workshop('close')
+    if (outcome !== 'interrupt' && !workshop('status').ended) workshop('close')
     const saved = fs.readFileSync(dir + '/state.json')
     const prior = workshop('status')
     async function checkRevision() {
@@ -359,6 +380,7 @@ try {
       if (outcome === 'exit') {
         for (let n = 0; n < 100 && !fs.existsSync(exited); n++) await delay(20)
         assert.ok(fs.existsSync(exited))
+        await checkRevision()
       }
       if (outcome === 'conflict') fs.writeFileSync(listenerFile, JSON.stringify(live), { flag: 'wx' })
     } finally {
@@ -378,6 +400,10 @@ try {
       assert.ifError(result.error)
       const resumed = JSON.parse(result.stdout)
       assert.equal(resumed.listener.illustrate, true)
+      assert.equal(resumed.ended, false)
+      const published = JSON.parse(fs.readFileSync(dir + '/state.json'))
+      assert.ok(published.sequence > JSON.parse(saved).sequence)
+      assertPublishedSequence(published.sequence)
       assert.deepEqual(workshop('status').listener, resumed.listener)
       assert.equal((await (await lifecycle()).json()).active, true)
     } else {

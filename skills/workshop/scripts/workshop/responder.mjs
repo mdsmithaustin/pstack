@@ -267,6 +267,8 @@ export function listener(dir) {
   let record
   try {
     record = JSON.parse(fs.readFileSync(file(dir)))
+    if (record.publishing && fs.existsSync(dir + '/' + record.publishing + '/index.html')) return null
+    delete record.publishing
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
@@ -310,38 +312,51 @@ export async function launch(dir, target, investigator, commit) {
   const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
     detached: true, stdio: 'ignore', env, execArgv: [],
   })
+  if (!commit) return new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('exit', () => reject(Error('Workshop listener failed to start')))
+    child.once('message', (record) => {
+      child.disconnect()
+      child.unref()
+      resolve(record)
+    })
+  })
   const stopped = new AbortController()
   child.once('exit', () => stopped.abort())
   child.once('disconnect', () => stopped.abort())
   async function receive() {
-    const signal = commit ? AbortSignal.any([stopped.signal, AbortSignal.timeout(5000)]) : stopped.signal
+    const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(5000)])
     const [message] = await once(child, 'message', { signal }).catch(() => {
       throw Error('Workshop listener failed to start. Retry this command.')
     })
     return message
   }
+  let reservation
+  function ownsReservation() {
+    return reservation && fs.statSync(file(dir), { throwIfNoEntry: false })?.ino === reservation.ino
+  }
   try {
     const record = await receive()
-    if (commit) {
+    await commit(async staging => {
+      const ready = file(staging)
+      fs.writeFileSync(ready, JSON.stringify({ ...record, publishing: path.basename(staging) }), { flag: 'wx' })
+      reservation = fs.statSync(ready)
+      try {
+        fs.linkSync(ready, file(dir))
+      } catch (error) {
+        if (error.code === 'EEXIST') throw Error('A listener is already active')
+        throw error
+      }
       child.send('activate', error => {
         if (error) stopped.abort()
       })
       if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
-      await commit(async staging => {
-        const ready = file(staging)
-        fs.writeFileSync(ready, JSON.stringify(record), { flag: 'wx' })
-        await promisify(child.send.bind(child))('published').catch(() => {
-          throw Error('Workshop listener failed to start. Retry this command.')
-        })
-        try {
-          fs.linkSync(ready, file(dir))
-        } catch (error) {
-          if (error.code === 'EEXIST') throw Error('A listener is already active')
-          throw error
-        }
-      })
-    }
+      if (!ownsReservation()) throw Error('A listener is already active')
+    })
     return record
+  } catch (error) {
+    if (ownsReservation()) fs.unlinkSync(file(dir))
+    throw error
   } finally {
     if (child.connected) child.disconnect()
     child.unref()
@@ -359,10 +374,7 @@ async function listen(dir, target) {
     process.send(record)
     const [message] = await Promise.race([activation, released])
     if (message !== 'activate') return
-    const publication = once(process, 'message')
     process.send('active')
-    const [result] = await Promise.race([publication, released])
-    if (result !== 'published') return
     await released
     if (listener(dir)?.pid !== process.pid) return
   } else {
