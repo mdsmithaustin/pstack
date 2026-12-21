@@ -124,6 +124,10 @@ class InventoryTest(unittest.TestCase):
         self.assertIs(type(inputs["packaging_revision"]), int)
         self.assertEqual(inputs["packaging_revision"], 1)
         self.assertEqual(inputs["runtime"], runtimes[key])
+        gaps = json.loads((self.root / TOOLCHAIN).read_text())["unresolved"]
+        expected = sorted(gaps["common"] + gaps[key])
+        self.assertEqual(record["targets"]["linux-amd64"]["unresolved"], expected)
+        self.assertEqual(record["targets"]["darwin-arm64"]["unresolved"], expected + ["OS baseline"])
 
     def test_canonical_repeat_and_content(self):
         first = cli(self.root)
