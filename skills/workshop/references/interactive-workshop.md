@@ -62,6 +62,10 @@ Both resume commands reuse the live editor for the same review. If an interrupte
 
 If another process occupies the saved port, `open DIR`, `reopen DIR` and `close DIR` report the busy port. They leave the saved review and the other process intact. Retry the same command when the port is free. `status DIR` is read-only and reports the saved URL, which may be unavailable.
 
+If `close DIR` cannot confirm shutdown, it preserves the saved review. Retry the command after the connection recovers or the port becomes free.
+
+Workshop verifies the editor on the same connection before polling or delivering a reply. If the editor has stopped, resume with `open DIR` before retrying. If another process occupies the port, wait until it is free before resuming. Workshop keeps a saved reply until delivery is confirmed. If reply delivery is unconfirmed, check Conversation before retrying with `next DIR`.
+
 ## Supervise the interview
 
 For routine factual questions the lead can add `--investigation FILE` to the initial live launch. Supply a private file outside the site. Include only short, approved excerpts that the selected model may read, one fact per source. Keep labels safe to display. For example, use `{"sources":[{"id":"delivery","label":"Queue contract §3","text":"Delivery retries twice."}]}`. The listener sees the catalog. A separate call receives only the claim and requested excerpts. The browser cannot choose files, commands or providers.
