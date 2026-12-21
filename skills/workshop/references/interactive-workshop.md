@@ -58,7 +58,7 @@ Share the returned URL and listener route immediately. Lead the interview yourse
 
 Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. Check pending feedback before switching providers.
 
-Both resume commands reuse the live editor for the same review. If another process occupies the saved port, Workshop reports the busy port and leaves the saved review and the other process intact. Retry the same command when the port is free. `status DIR` reports the saved URL, which may be unavailable.
+Both resume commands reuse the live editor for the same review. If another process occupies the saved port, `open DIR`, `reopen DIR` and `close DIR` report the busy port. They leave the saved review and the other process intact. Retry the same command when the port is free. `status DIR` reports the saved URL, which may be unavailable.
 
 ## Supervise the interview
 

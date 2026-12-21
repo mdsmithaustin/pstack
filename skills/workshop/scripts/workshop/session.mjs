@@ -412,7 +412,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       responses: t.stale ? [] : tally(t),
     })),
   })
-  function publish(preview, step = 0) {
+  function publish({ preview, step = 0, saveState = true } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
@@ -488,7 +488,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    persist()
+    if (saveState) persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
       save(
@@ -610,12 +610,13 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       throw Error('Review ended. Use reopen only at the operator’s request.')
     const existing = fs.existsSync(stateFile)
     if (existing) await checkPort(dir, state.port)
+    const restore = existing && !fs.existsSync(file)
     function publishSite() {
       fs.cpSync(root + '/assets', site, { recursive: true })
       if (state.base.returnsLab) palette(dir)
-      publish()
+      publish({ saveState: !restore })
     }
-    if (!existing) publishSite()
+    if (!existing || restore) publishSite()
     let session
     try {
       session = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])]).session
@@ -627,7 +628,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       throw Error('Review ended. Reopen only at the operator’s request.')
     state.url = session.url
     state.ended = false
-    if (existing) publishSite()
+    if (existing && !restore) publishSite()
     else persist()
     return status()
   }
@@ -658,6 +659,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   }
   if (cmd === 'close') {
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
+    await checkPort(dir, state.port)
     editor(['stop', '--port', String(state.port)])
     state.ended = true
     persist()
@@ -1376,7 +1378,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (response.changes.length) model = apply(model, response.changes)
   if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
   if (cmd === 'preview') {
-    publish(model, response.changes.length)
+    publish({ preview: model, step: response.changes.length })
     return status()
   }
   if (response.briefEdit) {
