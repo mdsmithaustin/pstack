@@ -13,6 +13,7 @@ parser.add_argument("--baseline", action="store_true")
 args = parser.parse_args()
 root = args.workspace.resolve()
 repos = {f"app{i}" for i in range(20)}
+expected = {(name, f"f{i}.py", "route", "GET", f"/{i}") for name in repos for i in range(500)}
 if args.baseline and not any(root.iterdir()):
     for name in sorted(repos):
         repo = root / name
@@ -44,9 +45,14 @@ for _ in range(10):
     seconds = time.monotonic() - start
     if output is not None:
         data = json.loads(output)
+        routes = {
+            (item["repo"], item["path"], item["type"], item.get("method"), item["value"])
+            for item in data["inventory"]
+        }
         if (
             {repo["path"] for repo in data["repositories"]} != repos
-            or len(data["inventory"]) != 10000
+            or len(data["inventory"]) != len(expected)
+            or routes != expected
             or data["gaps"]
         ):
             raise RuntimeError("incomplete scan")

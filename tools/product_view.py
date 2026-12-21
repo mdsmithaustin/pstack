@@ -68,7 +68,9 @@ def repository(root, repo):
             .removesuffix(".git")
         )
     revision = git("rev-parse", "--verify", "--quiet", "HEAD") or "unborn"
-    status = git("status", "--porcelain", "-z", "--ignore-submodules=all")
+    status = git(
+        "status", "--porcelain", "--untracked-files=normal", "-z", "--ignore-submodules=all"
+    )
     identity = origin or str(common.relative_to(root))
     return dict(
         path=str(repo.relative_to(root)),
@@ -102,6 +104,14 @@ def files(root):
         "*.key",
         "*password*",
         "*private_key*",
+        "*api[-_.]token*",
+        "*apitoken*",
+        "*access[-_.]token*",
+        "*auth[-_.]token*",
+        "token.*",
+        "*[-_.]token.*",
+        "*api[-_.]key*",
+        "*apikey*",
     ):
         args += ["--iglob", "!" + pattern]
     output = subprocess.run(args, cwd=root, capture_output=True)
@@ -115,9 +125,9 @@ def files(root):
 def python_facts(text):
     tree = ast.parse(text)
 
-    def literal(call):
-        if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
-            return call.args[0].value
+    def literal(arg):
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            return arg.value
 
     apps = set()
     producers = {}
@@ -137,61 +147,79 @@ def python_facts(text):
                     apps.add(ast.unparse(target))
                 if constructor == "KafkaProducer":
                     producers[ast.unparse(target)] = binding(node.value)
-    for fn in ast.walk(tree):
-        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            continue
-        for dec in fn.decorator_list:
-            if (
-                isinstance(dec, ast.Call)
-                and isinstance(dec.func, ast.Attribute)
-                and ast.unparse(dec.func.value) in apps
-            ):
-                method = dec.func.attr.upper()
-                if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
-                    yield dec.lineno, fn.name, "route", literal(dec), dict(method=method)
-        for call in ast.walk(fn):
-            if not isinstance(call, ast.Call):
-                continue
-            if isinstance(call.func, ast.Name) and call.func.id == "KafkaConsumer":
-                yield call.lineno, fn.name, "subscribe", literal(call), dict(bound=binding(call))
-            if isinstance(call.func, ast.Attribute) and call.func.attr == "send":
-                producer = ast.unparse(call.func.value)
+
+    def walk(node, symbol="module", owner=0):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            symbol, owner = node.name, node.lineno
+            for dec in node.decorator_list:
+                if (
+                    isinstance(dec, ast.Call)
+                    and isinstance(dec.func, ast.Attribute)
+                    and ast.unparse(dec.func.value) in apps
+                ):
+                    method = dec.func.attr.upper()
+                    if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+                        route = literal(dec.args[0]) if dec.args else None
+                        yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
+            for statement in node.body:
+                yield from walk(statement, symbol, owner)
+            return
+        if isinstance(node, (ast.Lambda, ast.ClassDef)):
+            symbol, owner = getattr(node, "name", "lambda"), None
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id == "KafkaConsumer":
+                for arg in node.args or [None]:
+                    yield node.lineno, symbol, "subscribe", literal(arg), dict(bound=binding(node))
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "send":
+                producer = ast.unparse(node.func.value)
                 yield (
-                    call.lineno,
-                    fn.name,
+                    node.lineno,
+                    symbol,
                     "send",
-                    literal(call) if producer in producers else None,
-                    dict(bound=producers.get(producer, False)),
+                    literal(node.args[0]) if node.args and producer in producers else None,
+                    dict(bound=producers.get(producer, False), owner=owner),
                 )
+        for child in ast.iter_child_nodes(node):
+            yield from walk(child, symbol, owner)
+
+    yield from walk(tree)
 
 
 def fetches(text):
-    symbol = ""
-    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
-    for number, line in enumerate(text.splitlines(), 1):
-        line = line.strip()
-        if fn := re.match(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)[^{]*\{", line):
-            symbol = fn[1]
-            line = line[fn.end() :].strip()
-        current = symbol
-        if line.startswith("}") or line.endswith("}"):
-            symbol = ""
-        if not re.search(r"\bfetch\s*\(", line) or line.startswith("//"):
-            continue
-        match = re.fullmatch(
-            r"""(?:return\s+)?(?:await\s+)?fetch\(\s*['"]https?://([\w.-]+):(\d{1,5})(/[\w./-]*)['"](?:\s*,\s*\{\s*method:\s*['"]([A-Za-z]+)['"](?:,\s*body:\s*\w+)?\s*\})?\s*\);?\s*\}?\s*""",
-            line,
-        )
-        if match:
-            yield (
-                number,
-                current,
-                "fetch",
-                match[3],
-                dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
-            )
-        else:
-            yield number, current, "fetch", None, {}
+    tokens = re.compile(
+        r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
+        r"|\bfunction\s+(\w+)\s*\([^)]*\)[^{;]*\{|=>\s*\{|[{}]|(?<![\w.$])fetch\s*\(",
+        re.S,
+    )
+    literal = re.compile(
+        r"""\s*['"]https?://([\w.-]+):(\d{1,5})(/[\w./-]*)['"]"""
+        r"""(?:\s*,\s*\{\s*method\s*:\s*['"]([A-Za-z]+)['"]"""
+        r"""(?:\s*,\s*body\s*:\s*\w+)?\s*,?\s*\})?\s*,?\s*\)"""
+    )
+    scopes = [""]
+    line, offset = 1, 0
+    for token in tokens.finditer(text):
+        value = token[0]
+        if token[1] or value.startswith("=>"):
+            scopes.append(token[1] or "")
+        elif value == "{":
+            scopes.append(scopes[-1])
+        elif value == "}" and len(scopes) > 1:
+            scopes.pop()
+        elif value.startswith("fetch"):
+            line += text.count("\n", offset, token.start())
+            offset = token.start()
+            match = literal.match(text, token.end())
+            if match:
+                yield (
+                    line,
+                    scopes[-1],
+                    "fetch",
+                    match[3],
+                    dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
+                )
+            else:
+                yield line, scopes[-1], "fetch", None, {}
 
 
 def deployment(path, text, root):
@@ -252,11 +280,9 @@ def support(source, target, configs):
             continue
         _, _, broker, networks = services[source["repo"]]
         host, ports, other, peers = services[target["repo"]]
-        if not networks & peers:
-            continue
         if source["type"] == "fetch":
-            if host == source["host"] and source["port"] in ports:
-                return evidence
+            if networks & peers and host == source["host"] and source["port"] in ports:
+                yield evidence["path"]
         elif (
             source["bound"]
             and target["bound"]
@@ -264,13 +290,12 @@ def support(source, target, configs):
             and broker == other
             and broker.split(":")[0] not in {"localhost", "127.0.0.1"}
         ):
-            return evidence
+            yield evidence["path"]
 
 
 def scan(root):
     root = root.resolve(strict=True)
     gaps = []
-    conflicts = []
     repos = {}
     inventory = []
     configs = []
@@ -336,32 +361,30 @@ def scan(root):
             subprocess.SubprocessError,
         ):
             gaps.append(f"{location}: unsupported or unreadable")
-    seen = {}
-    duplicates = set()
-    bound = {repo for _, services in configs if len(services) > 1 for repo in services}
-    available = [repo for repo, info in repos.items() if info]
-    for repo in sorted(available, key=lambda path: repos[path]["path"] not in bound):
-        info = repos[repo]
-        key = info["identity"]
-        state = (info["revision"], info["dirty"], copies[repo])
-        if key in seen:
-            other, previous = seen[key]
-            if state != previous:
-                conflicts.append([other, info["path"]])
-            else:
-                duplicates.add(info["path"])
-        else:
-            seen[key] = (info["path"], state)
-    return assemble(root, repos, inventory, configs, gaps, conflicts, duplicates)
+    return assemble(root, repos, inventory, configs, gaps, copies)
 
 
-def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
-    inventory = [item for item in inventory if item["repo"] not in duplicates]
+def entrypoint(source):
+    return (
+        source["type"] == "fetch"
+        and source["symbol"].lower() == "checkout"
+        and source["value"].rstrip("/") != "/health"
+    )
+
+
+def handler(fact):
+    return fact["repo"], fact["path"], fact["owner"]
+
+
+def assemble(root, repos, inventory, configs, gaps, copies):
     targets = defaultdict(list)
     for fact in inventory:
         if fact["type"] in ("route", "subscribe"):
             targets[fact["type"], fact["value"], fact.get("method")].append(fact)
-    links = []
+    options = []
+    http = defaultdict(set)
+    kafka = defaultdict(list)
+    evidence = {item["path"]: item for item, _ in configs}
     for source in inventory:
         kind = source["type"]
         if kind not in ("fetch", "send"):
@@ -381,13 +404,80 @@ def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
                 for t in matches
                 if (t["repo"] in declared if declared else Path(t["repo"]).name == source["host"])
             ]
-        if not matches or kind == "fetch" and len(matches) > 1:
+        choices = []
+        for target in matches:
+            paths = set(support(source, target, configs))
+            choices.append((target, paths))
+            if entrypoint(source):
+                http[handler(target)].update(paths)
+            elif kind == "send" and paths:
+                kafka[handler(source)].append(paths)
+        options.append((source, choices))
+
+    def shared(source, target, paths):
+        if entrypoint(source):
+            matches = [paths & group for group in kafka[handler(target)] if paths & group]
+            return set.intersection(*matches) if matches else set()
+        if source["type"] == "send":
+            return paths & http[handler(source)]
+        return set()
+
+    priority = defaultdict(int)
+    for source, choices in options:
+        for target, paths in choices:
+            if paths:
+                rank = 2 if shared(source, target, paths) else 1
+                for fact in (source, target):
+                    priority[fact["repo"]] = max(priority[fact["repo"]], rank)
+
+    groups = defaultdict(list)
+    for repo, info in repos.items():
+        if info:
+            state = info["revision"], info["dirty"], tuple(copies[repo])
+            groups[info["identity"], state].append(info["path"])
+    conflicts = []
+    seen = {}
+    duplicates = set()
+    for (identity, _), names in groups.items():
+        best = max(priority[name] for name in names)
+        selected = [name for name in names if priority[name] == best]
+        if best and len(selected) > 1:
+            gaps.append("Ambiguous configured copies: " + ", ".join(selected))
+            duplicates.update(names)
+            continue
+        chosen = selected[0]
+        duplicates.update(set(names) - {chosen})
+        if identity in seen:
+            conflicts.append([seen[identity], chosen])
+        else:
+            seen[identity] = chosen
+
+    inventory = [item for item in inventory if item["repo"] not in duplicates]
+    links = []
+    for source, choices in options:
+        if source["repo"] in duplicates:
+            continue
+        kind = source["type"]
+        choices = [(t, paths) for t, paths in choices if t["repo"] not in duplicates]
+        if kind == "fetch":
+            configured = [(t, paths) for t, paths in choices if paths]
+            complete = [(t, paths) for t, paths in configured if shared(source, t, paths)]
+            choices = complete or configured or choices
+        if not choices or kind == "fetch" and len(choices) > 1:
             gaps.append(
                 f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
             )
             continue
-        for target in matches:
-            config = support(source, target, configs)
+        for target, paths in choices:
+            common = shared(source, target, paths)
+            if (
+                entrypoint(source)
+                and not common
+                and any(paths & group for group in kafka[handler(target)])
+            ):
+                gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
+                paths = set()
+            config = evidence[min(common or paths)] if paths else None
             if kind == "fetch":
                 reason = (
                     "Shared Compose network and service port"
@@ -396,7 +486,7 @@ def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
                 )
             else:
                 reason = (
-                    "Shared Compose network and broker"
+                    "Both clients reach the same Compose broker"
                     if config
                     else "Shared broker and environment unproven"
                 )
@@ -413,11 +503,7 @@ def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
     members = set()
     for link in links:
         entry = link["source"]
-        if (
-            entry["type"] != "fetch"
-            or entry["symbol"].lower() != "checkout"
-            or entry["value"] == "/health"
-        ):
+        if not entrypoint(entry):
             continue
         members.add(entry["repo"])
         checkout.append(link)
@@ -426,19 +512,15 @@ def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
             members.add(route["repo"])
         for event in links:
             send = event["source"]
-            if send["type"] != "send" or any(send[k] != route[k] for k in ("repo", "path", "symbol")):
+            if send["type"] != "send" or handler(send) != handler(route):
                 continue
             if link["configuration"] and event["configuration"]:
-                deployment_configs = [
-                    (evidence, services)
-                    for evidence, services in configs
-                    if evidence == link["configuration"]
-                ]
-                shared = support(send, event["target"], deployment_configs)
-                if shared:
-                    event = dict(event, configuration=shared)
+                config = link["configuration"]
+                if config["path"] in support(send, event["target"], configs):
+                    event = dict(event, configuration=config)
                     members.add(event["target"]["repo"])
                 else:
+                    gaps.append(f"{send['repo']}/{send['path']}:{send['line']} disjoint deployments")
                     event = dict(
                         event,
                         configuration=None,

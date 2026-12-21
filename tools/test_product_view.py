@@ -1,9 +1,12 @@
 import json
+import runpy
 import shutil
 import subprocess
 import tempfile
 import unittest
+from hashlib import sha256
 from pathlib import Path
+from unittest.mock import patch
 
 fixtures = Path(__file__).resolve().parents[1] / "evals/product-view"
 cli = fixtures.parents[1] / "tools/product_view.py"
@@ -62,6 +65,119 @@ class ProductView(unittest.TestCase):
             )
             git(file.parent, "commit", "-qam", "Configure Kafka")
 
+    def assert_endpoints(self, data):
+        endpoints = [link[end] for link in data["checkout"] for end in ("source", "target")]
+        expected = [
+            ("web", "client.ts", 2),
+            ("orders", "api.py", 6),
+            ("orders", "api.py", 8),
+            ("worker", "process.py", 4),
+        ]
+        self.assertEqual([(e["repo"], e["path"], e["line"]) for e in endpoints], expected)
+        for endpoint in endpoints:
+            repo = self.root / endpoint["repo"]
+            revision = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True)
+            self.assertEqual(endpoint["revision"], revision.strip())
+            content = (repo / endpoint["path"]).read_bytes()
+            self.assertEqual(endpoint["digest"], sha256(content).hexdigest())
+            self.assertFalse(endpoint["dirty"])
+
+    def test_competing_stacks(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding.split("  worker:")[0])
+        (self.root / "docker-compose.yml").write_text(self.binding)
+        git(self.root / "worker", "remote", "add", "origin", "https://example.org/worker")
+        for name in ("worker", "orders"):
+            shutil.copytree(self.root / name, self.root / f"aaa-{name}")
+        (self.root / "compose.yml").write_text(
+            "services:\n  dev:\n    build: ./aaa-worker\n  other:\n    build: ./unrelated\n"
+        )
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual(data["members"], ["orders", "web", "worker"])
+        self.assertEqual(
+            [link["configuration"]["path"] for link in data["checkout"]], ["docker-compose.yml"] * 2
+        )
+        self.assertIn("aaa-orders", {item["repo"] for item in data["inventory"]})
+        (self.root / "docker-compose.yaml").write_text(self.binding.replace("./orders", "./aaa-orders"))
+        data = self.scan()
+        self.assertFalse(data["checkout"])
+        self.assertTrue(data["gaps"])
+
+    def test_broker_bridges_networks(self):
+        self.configure_kafka()
+        config = self.binding.replace("./worker", "./worker\n    networks: [back]")
+        config += "    networks: [default, back]\nnetworks:\n  back: {}\n"
+        for networks, status in [
+            ("default, back", "supported"),
+            ("default", "candidate"),
+            ("back", "candidate"),
+        ]:
+            self.compose.write_text(config.replace("default, back", networks))
+            data = self.scan()
+            self.assertEqual([link["status"] for link in data["checkout"]], ["supported", status])
+            self.assertEqual("worker" in data["members"], status == "supported")
+        self.compose.write_text(config.replace("./web", "./web\n    networks: [back]"))
+        self.assertEqual(self.scan()["checkout"][0]["status"], "candidate")
+
+    def test_lexical_ownership(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        source = api.read_text()
+        for prefix in ["    def helper():\n        ", "    pass\ndef create_order():\n    "]:
+            api.write_text(source.replace("    producer.send", prefix + "producer.send"))
+            data = self.scan()
+            self.assertEqual(len(data["checkout"]), 1)
+            self.assertEqual(sum(f["type"] == "send" for f in data["inventory"]), 1)
+            self.assertNotIn("worker", data["members"])
+
+    def test_consumer_topics(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text().replace("KafkaConsumer(", 'KafkaConsumer("other", dynamic, ')
+        lines = source.splitlines()
+        for body in [source, "\n".join([*lines[:2], lines[3].strip(), lines[2], *lines[4:]])]:
+            worker.write_text(body)
+            data = self.scan()
+            self.assertEqual(
+                [f["value"] for f in data["inventory"] if f["type"] == "subscribe"],
+                ["other", "order.created"],
+            )
+            self.assertIn("worker", data["members"])
+            self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+
+    def test_blocks_and_health(self):
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        api.write_text(api.read_text().replace("/health", "/health/"))
+        self.client.write_text("""export async function checkout(order: string) {
+  if (!order) {
+    throw new Error("}");
+  }
+  await fetch("http://orders:8000/health/");
+  return fetch(
+    "http://orders:8000/api/orders",
+    {method: "POST", body: order},
+  );
+}
+fetch("http://orders:8000/api/orders", {method: "POST"});
+""")
+        data = self.scan()
+        self.assertEqual(
+            [link["source"]["value"] for link in data["checkout"]], ["/api/orders", "order.created"]
+        )
+        self.assertEqual(data["checkout"][0]["source"]["line"], 6)
+        self.assertEqual(sum(f["value"] == "/health/" for f in data["inventory"]), 2)
+
+    def test_hidden_untracked(self):
+        git(self.root / "web", "config", "status.showUntrackedFiles", "no")
+        shutil.copy(self.client, self.root / "web/extra.ts")
+        data = self.scan()
+        self.assertTrue(next(r["dirty"] for r in data["repositories"] if r["path"] == "web"))
+        self.assertTrue(next(f["dirty"] for f in data["inventory"] if f["path"] == "extra.ts"))
+
     def test_bound_copies(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -73,6 +189,7 @@ class ProductView(unittest.TestCase):
                 git(repo, "remote", "add", "origin", f"https://github.com/fork/{name}")
                 shutil.copytree(repo, self.root / f"another-copy-{name}")
                 data = self.scan()
+                self.assert_endpoints(data)
                 self.assertEqual(data["members"], control["members"])
                 self.assertEqual(data["checkout"], control["checkout"])
                 self.assertEqual(data["links"], control["links"])
@@ -99,14 +216,7 @@ class ProductView(unittest.TestCase):
                 data = self.scan()
                 self.assertEqual([link["status"] for link in data["checkout"]], expected)
                 self.assertEqual("worker" in data["members"], expected == ["supported", "supported"])
-                for link in data["checkout"]:
-                    for end in ("source", "target"):
-                        evidence = link[end]
-                        self.assertTrue(
-                            evidence["digest"] and evidence["line"] and evidence["revision"]
-                        )
-                        self.assertFalse(evidence["dirty"])
-                        self.assertTrue((self.root / evidence["repo"] / evidence["path"]).is_file())
+                self.assert_endpoints(data)
 
         self.compose.write_text(self.binding.split("  worker:")[0])
         (self.root / "docker-compose.yml").write_text(
@@ -146,11 +256,15 @@ class ProductView(unittest.TestCase):
         (self.root / "web/.gitignore").write_text("ignored/\n")
         (self.root / "web/ignored").mkdir()
         git(self.root / "web/ignored", "init", "-q")
-        for path in ["ignored/x.ts", "secrets.ts", ".env.ts"]:
+        for path in ["ignored/x.ts", "secrets.ts", ".env.ts", "api-key.ts", "API_TOKEN.ts"]:
             shutil.copy(self.client, self.root / "web" / path)
+        shutil.copy(self.root / "orders/api.py", self.root / "web/api_token.py")
         (self.root / "web/link.ts").symlink_to(self.client)
-        self.assertEqual(len(self.scan()["repositories"]), 4)
-        self.assertEqual(len(self.scan()["links"]), 3)
+        data = self.scan()
+        self.assertFalse(data["gaps"])
+        self.assertEqual(len(data["repositories"]), 4)
+        self.assertEqual(len(data["links"]), 3)
+        self.assertEqual({f["path"] for f in data["inventory"]}, {"api.py", "client.ts", "process.py", "server.py"})
 
     def test_untrusted_code(self):
         flag = self.root / "executed"
@@ -170,6 +284,27 @@ class ProductView(unittest.TestCase):
         self.assertNotIn("/health", path)
         self.assertIn("/health", inventory)
         self.assertIn("api.py#L5", path)
+        self.assertIn("api.py#L7", path)
         self.assertIn("client.ts#L2", path)
         self.assertIn("process.py#L3", path)
         self.assertEqual(path.count("**candidate**"), 2)
+
+
+class Benchmark(unittest.TestCase):
+    def test_duplicate_displacing_route(self):
+        data = {
+            "repositories": [{"path": f"app{i}"} for i in range(20)],
+            "inventory": [
+                dict(repo=f"app{i}", path=f"f{j}.py", type="route", method="GET", value=f"/{j}")
+                for i in range(20) for j in range(500)
+            ],
+            "gaps": [],
+        }
+        script = fixtures / "benchmark.py"
+        with patch("sys.argv", [str(script), str(fixtures)]), patch("subprocess.check_output") as scan:
+            valid = json.dumps(data)
+            data["inventory"][-1] = data["inventory"][0]
+            scan.side_effect = [valid, json.dumps(data)]
+            with self.assertRaisesRegex(RuntimeError, "incomplete scan"):
+                runpy.run_path(str(script))
+            self.assertEqual(scan.call_count, 2)
