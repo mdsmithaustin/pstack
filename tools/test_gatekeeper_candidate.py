@@ -138,8 +138,10 @@ class TrialGuide(unittest.TestCase):
         """#708. The example tried to validate the default branch of a fresh checkout."""
         guide = RECIPE.with_suffix(".md").read_text(encoding="utf-8")
         trial = guide.split("For a new private trial", 1)[1].split("### Use a returned command", 1)[0]
-        setup, launch, _ = trial.partition('axi run --intent-file "$intent_file" --skip push,pr,ci')
-        self.assertTrue(launch)
+        launch = 'NM_HOME="$home" "$binary" axi run --intent-file "$intent_file" --skip push,pr,ci'
+        setup, example = trial.split("Start a private validation directly with\n", 1)
+        self.assertEqual(example.splitlines()[0], f"`{launch}`.")
+        self.assertNotIn('axi run --intent-file "$intent_file" --skip push,pr,ci', setup)
         for command in ("git switch -c ", "git commit ", "git status --short"):
             self.assertIn(command, setup)
         self.assertLess(setup.index("git switch -c "), setup.index("git commit "))
@@ -176,7 +178,13 @@ mkdir -m 700 "$home" || exit 1
             git("-C", "origin", "commit", "-qm", "base", "--allow-empty")
             git("clone", "-q", "origin", "clone")
             self.assertEqual(git("-C", "clone", "branch", "--show-current"), "main")
+            binary = root / "candidate/pstack-gatekeeper"
+            binary.parent.mkdir()
+            binary.write_text('#!/bin/sh\nprintf "%s\\000" "$0" "$NM_HOME" "$@" > "$HOME/launch"\n', encoding="utf-8")
+            binary.chmod(0o700)
+            env["NM_HOME"] = str(root / "ambient")
             script = reviewed.replace("/tmp/gate.", '"$HOME"/gate.')
+            script += launch + ' || exit 1\ntest "$NM_HOME" = "$HOME/ambient"'
             subprocess.run(["sh", "-c", script], cwd=checkout, env=env, check=True, capture_output=True)
             self.assertEqual(git("-C", "clone", "branch", "--show-current"), "gatekeeper-trial")
             self.assertEqual(git("-C", "clone", "rev-parse", "HEAD^"), git("-C", "clone", "rev-parse", "origin/main"))
@@ -185,3 +193,7 @@ mkdir -m 700 "$home" || exit 1
             intent, = root.glob("gate.*/intent.txt")
             self.assertFalse(intent.resolve().is_relative_to(checkout))
             self.assertTrue(intent.read_text(encoding="utf-8").strip())
+            self.assertEqual((root / "launch").read_bytes().decode().split("\0"), [
+                str(binary), str(intent.parent / "pstack-nm-trial"), "axi", "run",
+                "--intent-file", str(intent), "--skip", "push,pr,ci", "",
+            ])
