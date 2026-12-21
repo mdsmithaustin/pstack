@@ -20,6 +20,7 @@ WRAPPER = ROOT / "skills/poteto-mode/scripts/no-mistakes.py"
 IMAGE = "python:3.12-bookworm"
 FIXTURE = Path("/fixture")
 SKIP = "intent,rebase,review,test,document,lint,push,pr,ci"
+PUBLICATION_STEPS = {"review", "push", "pr"}
 
 
 def command(cwd, env, *args, expected=0, timeout=90):
@@ -113,7 +114,7 @@ def inventory(text, repository_id, branch, head, prior=None, *, publish=False):
     if prior is not None:
         require(prior != newest and rows.get(prior) == "completed", "Stock history was lost")
     elif state == "completed":
-        executed = {"review", "push", "pr"} if publish else set()
+        executed = PUBLICATION_STEPS if publish else set()
         expected = [f"    {i},{step},true,{'completed' if step in executed else 'skipped'}"
                     for i, step in enumerate(SKIP.split(","), 1)]
         require(step_count == str(len(expected)) and steps.splitlines() == expected,
@@ -299,7 +300,8 @@ def probe(root):
         head = git(cwd, "rev-parse", "refs/heads/" + branch)
         if publish:
             payload = base64.b64encode(b"Disposable fixture").decode()
-            git(cwd, "push", "-o", "no-mistakes.skip=intent,rebase,test,document,lint,ci",
+            skip = ",".join(step for step in SKIP.split(",") if step not in PUBLICATION_STEPS)
+            git(cwd, "push", "-o", "no-mistakes.skip=" + skip,
                 "-o", "no-mistakes.pr-title=" + payload, "-o", "no-mistakes.pr-body=" + payload,
                 target, branch)
         else:

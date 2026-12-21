@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from check_stock_handoff import docker_probe, inventory, main, origin_refs, record_attempt
-from check_stock_handoff import install_services, instrument, publication
+from check_stock_handoff import WRAPPER, install_services, instrument, publication
 
 
 class StockHandoff(unittest.TestCase):
@@ -271,6 +271,19 @@ class PublicationEvidence(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             publication(self.origin, "publish", self.head)
 
+    def test_pr_head_must_match_submission(self):
+        self.git(self.checkout, "push", "origin", "HEAD:publish")
+        self.create("publish")
+        path = self.origin / "publish.json"
+        saved = path.read_text()
+        for field, value in (("ref", "control"), ("sha", "a" * 40)):
+            with self.subTest(field=field):
+                pr = json.loads(saved)
+                pr["head"][field] = value
+                path.write_text(json.dumps(pr))
+                with self.assertRaises(RuntimeError):
+                    publication(self.origin, "publish", self.head)
+
     def test_control_is_not_publication(self):
         """G1-10 "Report observed writes, accepted runs, refused attempts and untested paths separately for each version." """
         self.git(self.checkout, "push", "origin", "HEAD:control")
@@ -298,7 +311,7 @@ class PublicationEvidence(unittest.TestCase):
             text = text.replace(f",{step},true,completed", f",{step},true,skipped")
         args = ("fbee15f974d9", "cand/completion-authorization", "b67dcd5ec887353798113afdbb729a9b151f4c72")
         self.assertEqual(inventory(text, *args, publish=True)[1], "completed")
-        for step in ("push", "pr"):
+        for step in ("review", "push", "pr"):
             with self.subTest(step=step), self.assertRaises(RuntimeError):
                 inventory(text.replace(f",{step},true,completed", f",{step},true,skipped"), *args, publish=True)
 
@@ -313,3 +326,6 @@ class PublicationEvidence(unittest.TestCase):
         self.git(self.root, "clone", "-q", self.origin, clone)
         self.assertEqual(self.git(linked, "remote", "get-url", "no-mistakes"), str(self.root / "gate"))
         self.assertEqual(self.git(clone, "remote"), "origin")
+        readiness = subprocess.check_output([sys.executable, "-IB", WRAPPER, "readiness"],
+                                            cwd=clone, env=self.env, text=True)
+        self.assertEqual(json.loads(readiness)["status"], "off")
