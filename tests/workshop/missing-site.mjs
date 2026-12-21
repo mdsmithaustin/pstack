@@ -428,6 +428,47 @@ try {
     const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
     assert.equal(JSON.parse(payload).sequence, sequence)
   }
+  const preparation = temp + '/preparation.mjs'
+  fs.writeFileSync(preparation, `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const write = fs.writeFileSync
+    fs.writeFileSync = (file, ...args) => {
+      write(file, ...args)
+      if (typeof file === 'string' && file.endsWith(path.join('new', 'state.json')) &&
+          process.env.STEP === 'state') process.exit(17)
+    }
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
+    }
+  `)
+  const folders = [dir, dir + '/site']
+  for (const folder of folders) {
+    fs.mkdirSync(folder + '/resume-unused')
+    fs.writeFileSync(folder + '/resume-unused/preparing', 'unrelated')
+  }
+  for (const step of ['state', 'old', 'new']) {
+    const before = fs.readFileSync(dir + '/state.json')
+    const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    assertPublishedSequence(JSON.parse(before).sequence)
+    const resumed = workshop('open')
+    assert.equal(resumed.url, first.url)
+    assert.equal(resumed.key, first.key)
+    const committed = JSON.parse(fs.readFileSync(dir + '/state.json'))
+    assert.ok(committed.sequence > JSON.parse(before).sequence)
+    assertPublishedSequence(committed.sequence)
+    for (const folder of folders) {
+      assert.deepEqual(fs.readdirSync(folder).filter(name => name.startsWith('resume-')), ['resume-unused'])
+      assert.equal(fs.readFileSync(folder + '/resume-unused/preparing', 'utf8'), 'unrelated')
+    }
+  }
+  for (const folder of folders) fs.rmSync(folder + '/resume-unused', { recursive: true })
   const denied = temp + '/denied.mjs'
   fs.writeFileSync(denied, `
     import fs from 'node:fs'

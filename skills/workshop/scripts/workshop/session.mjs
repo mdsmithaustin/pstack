@@ -249,10 +249,23 @@ function finishPublication(dir, staging, assets) {
   fs.rmSync(staging, { recursive: true, force: true })
 }
 
+function preparationId(folder) {
+  const stat = fs.lstatSync(folder, { bigint: true, throwIfNoEntry: false })
+  if (stat?.isDirectory()) return JSON.stringify([folder, String(stat.dev), String(stat.ino)])
+}
+
 function finishInterruptedPublication(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
     const staging = path.join(dir, entry.name)
+    const preparing = path.join(staging, 'preparing')
+    if (fs.lstatSync(preparing, { throwIfNoEntry: false })?.isFile() && read(preparing) === preparationId(staging)) {
+      const assets = path.join(dir, 'site', entry.name)
+      const marker = path.join(staging, 'site-owner')
+      const owned = fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile() && read(marker) === preparationId(assets)
+      finishPublication(dir, staging, owned ? assets : undefined)
+      continue
+    }
     const current = path.join(staging, 'current')
     const site = path.join(staging, 'new', 'site')
     if (fs.lstatSync(current, { throwIfNoEntry: false })?.isFile() &&
@@ -841,13 +854,18 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         }
       }
       try {
+        const preparing = path.join(staging, 'preparing')
+        fs.writeFileSync(preparing, preparationId(staging), { flag: 'wx' })
         for (const version of ['old', 'new']) fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
         publish({ stage })
         try {
           fs.symlinkSync('old', current, 'dir')
           fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
           for (const { name, link } of changes) fs.symlinkSync(path.join(current, name), link)
-          assets = fs.mkdtempSync(path.join(reviewDir, 'site', 'resume-'))
+          const folder = path.join(reviewDir, 'site', path.basename(staging))
+          fs.mkdirSync(folder, { mode: 0o700 })
+          assets = folder
+          fs.writeFileSync(path.join(staging, 'site-owner'), preparationId(assets), { flag: 'wx' })
           for (const version of ['old', 'new'])
             fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
         } catch (error) {
@@ -865,6 +883,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
           fs.renameSync(site, path.join(assets, version))
           fs.renameSync(path.join(staging, version, 'assets'), site)
         }
+        fs.unlinkSync(preparing)
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
         else await commit()
