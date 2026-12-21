@@ -744,6 +744,50 @@ class InventoryTest(unittest.TestCase):
                         self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
             path.write_bytes(contents)
 
+    def test_unrelated_workflow_scalars(self):
+        '''I8-1 "Preserve the scalar text and check both examples across all modes."'''
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for step in ("true", "'true'", "1.25", "echo test\n        env:\n          START_DATE: 2026-01-01",
+                     "echo test\n        env:\n          START_DATE: '2026-01-01'"):
+            workflow.write_text(original + f"      - run: {step}\n")
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(step=step, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    if not args:
+                        components = json.loads(result.stdout)["components"]
+                        for name, baseline in self.baseline["components"].items():
+                            self.assertEqual(components[name]["targets"], baseline["targets"])
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
+    def test_workflow_pin_checks_with_plain_scalars(self):
+        '''I8-2 "Keep the existing duplicate-key and required-pin checks."'''
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text() + "      - run: true\n"
+        pin = 'python-version: "3.12"'
+        for content, error in (
+                (original.replace(pin, "python-version: 3.12"), b"Expected one pin for python-version"),
+                (original.replace(pin, pin + "\n          " + pin), b"Expected one pin per workflow key"),
+                (original + "      - uses: vendor/action@main\n", b"Expected full commit for vendor/action")):
+            workflow.write_text(content)
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(error=error, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1, result.stderr.decode())
+                    self.assertIn(error, result.stderr)
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
+    def test_inventory_test_prerequisites(self):
+        '''I8-3 "Include Ruby with Psych and JSON in the test prerequisites in CONTRIBUTING.md so contributors can run the full test tier."'''
+        instructions = (ROOT / "CONTRIBUTING.md").read_text()
+        prerequisites = next(line for line in instructions.splitlines() if "The test tier also needs" in line)
+        for name in ("Ruby", "Psych", "JSON"):
+            self.assertIn(name, prerequisites)
+        subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "Psych::VERSION; JSON::VERSION"], check=True)
+
     def test_distinct_workflow_job_ids_preserve_both_action_pins(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()

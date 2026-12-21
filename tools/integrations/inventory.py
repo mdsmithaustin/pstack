@@ -109,6 +109,10 @@ def workflow_pins(root):
     decoder = """
 document = YAML.parse(STDIN.read)
 document.each do |node|
+  if node.scalar?
+    numeric_version = node.plain && node.value.match?(/^[0-9]+[.][0-9]+$/)
+    node.tag ||= "tag:yaml.org,2002:str" unless numeric_version
+  end
   next unless node.mapping?
   keys = node.children.each_slice(2).map do |key, _|
     abort "Expected a scalar workflow key" unless key.scalar?
@@ -161,7 +165,8 @@ puts JSON.generate(visitor.accept(document))
             raise ValueError(f"Expected one pin for {key} in {CI}")
         versions[tool] = inputs[key]
     command = r"npm exec --yes --package=(\S+) -- python3 -m unittest -v tests/skills/gatekeeper/test_install\.py"
-    installers = [match[1] for step in steps if (match := re.fullmatch(command, step.get("run", "")))]
+    installers = [match[1] for step in steps if isinstance(run := step.get("run"), str)
+                  and (match := re.fullmatch(command, run))]
     if len(installers) != 1:
         raise ValueError(f"Expected one pin for the selective installer in {CI}")
     return runners[0], versions, installers[0]
