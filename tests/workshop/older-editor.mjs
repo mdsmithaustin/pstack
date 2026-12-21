@@ -24,7 +24,6 @@ fs.writeFileSync(stub, `
   syncBuiltinESMExports()
 `)
 
-// R-5 "Send distinct feedback to each, close and reopen them in both orders and verify neither reads, redirects or modifies the other's drafts, settings or processes."
 let shutdown = false
 const server = createServer((req, res) => {
   if (req.url === '/shutdown') shutdown = true

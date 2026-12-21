@@ -19,7 +19,6 @@ try {
     await graph.getByText('Retry').first().waitFor()
     const chat = page.locator('#chatInput')
     await chat.fill('Unsent draft')
-    // R-3 "The browser sometimes displays stale content."
     for (const action of ['Resend', 'Retry', 'Resend']) {
       const { key, url } = run('open')
       assert.equal(url, first.url)
