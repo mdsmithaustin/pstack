@@ -448,6 +448,8 @@ try {
   for (const folder of folders) {
     fs.mkdirSync(folder + '/resume-unused')
     fs.writeFileSync(folder + '/resume-unused/preparing', 'unrelated')
+    fs.writeFileSync(folder + '/resume-unused/current', 'old')
+    fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
   for (const step of ['state', 'old', 'new']) {
     const before = fs.readFileSync(dir + '/state.json')
@@ -501,10 +503,11 @@ try {
       if (process.env.FILE_ONLY && type === 'dir') return symlink(target, dest, type)
       throw Object.assign(Error('Link creation denied'), { code: 'EPERM', syscall: 'symlink' })
     }
-    if (process.env.REFUSE_COMMIT || process.env.INTERRUPT_AFTER) {
+    if (process.env.REFUSE_COMMIT || process.env.INTERRUPT_AFTER || process.env.BLOCK_SNAPSHOT) {
       const rename = fs.renameSync
       fs.renameSync = (from, to) => {
         if (process.env.REFUSE_COMMIT && path.basename(from) === 'publish') throw Error('Commit refused')
+        if (process.env.BLOCK_SNAPSHOT && path.basename(from) === 'snapshot.json') throw Error('Snapshot is busy')
         rename(from, to)
         if (path.basename(to) === process.env.INTERRUPT_AFTER &&
             (path.basename(from) === 'publish' || path.basename(from) === 'snapshot.json')) process.exit(17)
@@ -548,6 +551,35 @@ try {
   assert.ok(openedSequence > activeSequence)
   assertPublishedSequence(openedSequence)
   await checkServed(openedSequence)
+  const blocked = cmd => spawnSync(process.execPath, ['--import', denied, launcher, cmd, dir], {
+    env: { ...process.env, BLOCK_SNAPSHOT: '1' }, encoding: 'utf8', timeout: 20000,
+  })
+  const unfinished = blocked('open')
+  assert.equal(unfinished.status, 1, unfinished.stderr)
+  assert.match(unfinished.stderr, /saved.*finish publishing/i)
+  const committedBytes = fs.readFileSync(dir + '/state.json')
+  const committedSequence = JSON.parse(committedBytes).sequence
+  assert.ok(committedSequence > openedSequence)
+  assertPublishedSequence(openedSequence)
+  await checkCollision(first.url, () => {
+    for (const cmd of ['open', 'reopen', 'close']) {
+      const refused = blocked(cmd)
+      assert.equal(refused.status, 1, refused.stderr)
+      assert.match(refused.stderr, new RegExp('port ' + new URL(first.url).port + ' is in use.*retry', 'i'))
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), committedBytes)
+      assertPublishedSequence(openedSequence)
+    }
+    return new Promise(resolve => execFile(process.execPath, [launcher, 'open', dir], { timeout: 20000 },
+      (error, stdout, stderr) => resolve({ error, stderr })))
+  })
+  assertPublishedSequence(openedSequence)
+  const recoveredReview = workshop('open')
+  assert.equal(recoveredReview.url, first.url)
+  assert.equal(recoveredReview.key, first.key)
+  const recoveredSequence = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+  assert.ok(recoveredSequence > committedSequence)
+  assertPublishedSequence(recoveredSequence)
+  await checkServed(recoveredSequence)
   for (const name of ['state.json', 'snapshot.json']) {
     const before = JSON.parse(fs.readFileSync(dir + '/state.json'))
     fs.writeFileSync(listenerFile, JSON.stringify(live))

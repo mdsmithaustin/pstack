@@ -281,13 +281,6 @@ function* interruptedPublications(dir) {
     }
     const current = path.join(staging, 'current')
     const site = path.join(staging, 'new', 'site')
-    if (fs.lstatSync(current, { throwIfNoEntry: false })?.isFile() &&
-        ['old', 'new'].includes(read(current)) &&
-        fs.lstatSync(path.join(staging, 'transaction'), { throwIfNoEntry: false })?.isFile() &&
-        read(path.join(staging, 'transaction')) === staging) {
-      yield { staging }
-      continue
-    }
     if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
         !['old', 'new'].includes(fs.readlinkSync(current)) ||
         !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
@@ -469,8 +462,13 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   try {
     if (fs.existsSync(stateFile)) {
       const reviewDir = fs.realpathSync(dir)
-      for (const { staging, assets } of interruptedPublications(reviewDir))
+      for (const { staging, assets } of interruptedPublications(reviewDir)) {
+        if (resuming || cmd === 'close') {
+          const live = await checkPort(dir)
+          if (cmd === 'close' && live) options = { ...options, liveBeforePause: true }
+        }
         finishPublication(reviewDir, staging, assets)
+      }
     }
     if (pendingPublication) {
       const result = await reusableSession()
