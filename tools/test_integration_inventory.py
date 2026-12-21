@@ -516,6 +516,24 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(f"Unresolved {dependency}".encode())
                 shutil.copyfile(self.template / path, self.root / path)
 
+    def test_competing_npm_shrinkwrap_blocks_inventory(self):
+        for path, dependency in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core")):
+            shrinkwrap = (self.root / path).with_name("npm-shrinkwrap.json")
+            lock = json.loads((self.root / path).read_text())
+            del lock["packages"]["node_modules/" + dependency]
+            shrinkwrap.write_text(json.dumps(lock))
+            subprocess.run(["git", "add", shrinkwrap], cwd=self.root, check=True)
+            for metadata in (GATE_META, WORKSHOP_META):
+                (self.root / metadata).write_bytes(b"unchanged")
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(path=path, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(str(shrinkwrap.relative_to(self.root)).encode(), result.stderr)
+                    for metadata in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / metadata).read_bytes(), b"unchanged")
+            subprocess.run(["git", "rm", "-q", "-f", shrinkwrap], cwd=self.root, check=True)
+
     def test_npm_inputs_must_be_tracked(self):
         for directory in ("skills/workshop/scripts/workshop", "tests/workshop"):
             for filename in ("package.json", "package-lock.json"):

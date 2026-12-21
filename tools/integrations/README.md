@@ -15,6 +15,8 @@ The inventory validates required tracked inputs, reviewed version pins, and plat
 
 The inventory requires both [Gatekeeper reference compatibility digests](../../CONTRIBUTING.md#contributor-checks) to match the tracked Poteto Mode reference files.
 
+The Workshop runtime and test projects each require a single `package-lock.json`. The inventory rejects a sibling `npm-shrinkwrap.json` because npm gives it precedence.
+
 Both npm manifests must agree with their version 3 locks and use exact versions for root dependency, development, optional, and peer declarations, as well as any project overrides. Optional declarations cannot override required pins. Root peer metadata must match the lock in JSON type and value. Optional root peers still require an exact locked version. The inventory checks compatible locked versions for required dependencies and installed peers. The esbuild packages for Linux x64 and macOS arm64 must match the esbuild version and their respective platforms.
 
 Each locked npm dependency must use the registry tarball URL for its package name and version and contain a valid SHA-512 integrity value. Across both lockfiles, each URL must have a single integrity value and each integrity value must identify a single URL. Archive contents require separate verification.

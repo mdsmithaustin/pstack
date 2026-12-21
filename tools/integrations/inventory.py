@@ -198,6 +198,9 @@ def check_integrity(integrity, source):
 
 
 def npm_lock(root, path, group_name, required):
+    shrinkwrap = Path(path).with_name("npm-shrinkwrap.json")
+    if (root / shrinkwrap).exists():
+        raise ValueError(f"Remove {shrinkwrap}: npm selects it before {path}")
     lock = json.loads((root / path).read_text(), object_pairs_hook=unique_object)
     manifest = json.loads((root / Path(path).with_name("package.json")).read_text(), object_pairs_hook=unique_object)
     missing = required.difference(manifest.get(group_name, {}))
