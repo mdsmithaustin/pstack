@@ -212,7 +212,9 @@ def repository(brief=False):
     required = brief or any(value and value != "absent" for value in (current, trusted))
     remote = "no-mistakes" in remotes
     if not remote and main and (managed().location(info) / "registered").exists():
-        return dict(info, status="conflict", reason="A managed registration lost its remote. Investigate before use.")
+        return dict(info, status="conflict", reason="A managed registration lost its remote. Investigate before use.",
+                    recovery="The managed remote is missing. Stop publication. Verify the saved registration "
+                             "and restore the original routing before retrying. Do not switch gates.")
     if not remote and not required:
         return dict(info, status="off", reason="No local registration or known gate requirement.")
     if "SANDBOX_NAME" in os.environ:

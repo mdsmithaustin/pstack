@@ -1,0 +1,38 @@
+#!/usr/bin/env -S python3 -IB
+"""Show local PStack Gatekeeper status without contacting either gate."""
+import argparse
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+
+def status():
+    adapter = runpy.run_path(str(Path(__file__).resolve().parents[1] / "no-mistakes.py"))
+    info = adapter["repository"]()
+    state = info["status"]
+    owner = {"upstream": "upstream", "managed": "pstack-gatekeeper"}.get(state)
+    worktrees = []
+    if "root" in info:
+        rows = adapter["git"]("worktree", "list", "--porcelain", "-z")
+        worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
+    reason = info["reason"]
+    if state == "required":
+        reason = "A gate is required. This clone has no local registration."
+    elif state == "managed":
+        reason = "PStack Gatekeeper manages this clone."
+    elif state == "conflict":
+        reason = info.get("recovery", "Stop publication. Verify this clone's gate registration and remote.")
+    return dict(status=state, owner=owner, worktrees=worktrees, reason=reason, offer=None)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["status"])
+    parser.parse_args()
+    try:
+        print(json.dumps(status(), indent=2))
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        print(json.dumps(dict(route="hold", reason="Cannot verify local status. Check the installation and Git checkout.")))
+        sys.exit(2)

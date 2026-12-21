@@ -1,6 +1,8 @@
+import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -285,3 +287,103 @@ esac
         self.assertTrue(result["linked"])
         self.assertTrue(result["models"]["worktree_differs"])
         self.assertFalse(self.marker.exists())
+
+    def install_launcher(self):
+        package = self.home / "portable package"
+        self.launcher = package / "bin/pstack-gatekeeper"
+        self.launcher.parent.mkdir(parents=True)
+        shutil.copy2(SCRIPTS / "bin/pstack-gatekeeper", self.launcher)
+        adapter = package / self.stock.name
+        adapter.mkdir()
+        shutil.copy2(SCRIPTS / adapter.name / "managed.py", adapter)
+        shutil.copy2(SCRIPTS / adapter.with_suffix(".py").name, package)
+        self.env["XDG_STATE_HOME"] = str(self.home / "state")
+        (self.home / "python3").symlink_to(sys.executable)
+        for tool in ("git", "touch"):
+            executable = shutil.which(tool)
+            assert executable
+            (self.home / tool).symlink_to(executable)
+        self.env["PATH"] = os.pathsep.join([str(self.home), str(self.launcher.parent)])
+
+    def status(self):
+        def snapshot():
+            return {f: f.stat().st_mtime_ns for f in self.home.rglob("*")}
+
+        before = snapshot()
+        result = subprocess.run([self.launcher, "status"], cwd=self.repo, env=self.env,
+                                text=True, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("secret", result.stdout + result.stderr)
+        self.assertEqual(before, snapshot())
+        return json.loads(result.stdout)
+
+    def test_status_without_engine_or_skills(self):
+        """G2-1 Keep the launcher available for status and recovery without an active engine or skill directory."""
+        self.install_launcher()
+        self.stock.unlink()
+        result = self.status()
+        self.assertEqual(result["status"], "off")
+        self.assertIsNone(result["owner"])
+
+    def test_linked_status_ignores_search_order(self):
+        """G2-2 Require the same owner, no downloads, no daemon start and no writes.
+        G2-6 Show the selected gate and affected worktrees in setup and status.
+        """
+        self.install_launcher()
+        self.gate()
+        main = self.repo
+        linked = self.home / "linked project"
+        self.git("worktree", "add", "-qb", "feature", str(linked))
+        self.repo = linked
+        shutil.copy2(self.stock, self.launcher.parent)
+        result = self.status()
+        self.assertEqual(result["owner"], "upstream")
+        self.assertEqual(result["status"], "upstream")
+        self.assertCountEqual(result["worktrees"], [str(main), str(linked)])
+        self.env["PATH"] = os.pathsep.join([str(self.launcher.parent), str(self.home)])
+        self.assertEqual(self.status(), result)
+        self.assertFalse(self.marker.exists())
+
+    def test_status_missing_managed_remote(self):
+        """G2-3 Keep existing status codes and muted offers."""
+        self.install_launcher()
+        key = hashlib.sha256(os.fsencode(self.repo / ".git")).hexdigest()[:16]
+        state = self.home / "state/pstack/nm" / key
+        state.mkdir(parents=True)
+        (state / "registered").touch()
+        result = self.status()
+        self.assertEqual(result["status"], "conflict")
+        self.assertIsNone(result["offer"])
+        self.assertIn("remote", result["reason"])
+        self.assertIn("restore", result["reason"])
+
+    def test_status_muted_offers(self):
+        """G2-4 Keep existing status codes and muted offers."""
+        self.install_launcher()
+        self.git("config", "--local", "pstack.noMistakesOffer", "false")
+        result = self.status()
+        self.assertEqual(result["status"], "off")
+        self.assertIsNone(result["offer"])
+
+    def test_status_with_committed_policy(self):
+        """G2-5 Installation, upgrades and status checks never enroll a clone or regenerate policy."""
+        self.install_launcher()
+        path = self.repo / ".no-mistakes.yaml"
+        path.write_text("pr: {}\n")
+        self.git("add", path.name)
+        self.git("-c", "user.name=test", "-c", "user.email=gate-fixture", "commit", "-qm", "policy")
+        self.assertEqual(self.status()["status"], "required")
+        self.assertEqual(path.read_text(), "pr: {}\n")
+
+    def test_status_separate_clone(self):
+        """G2-7 Separate clones of the same origin choose independently."""
+        self.install_launcher()
+        self.gate()
+        origin = self.git("remote", "get-url", "origin")
+        clone = self.home / "separate"
+        self.git("clone", "-q", str(self.repo), str(clone))
+        self.repo = clone
+        self.git("remote", "set-url", "origin", origin)
+        result = self.status()
+        self.assertIsNone(result["owner"])
+        self.assertEqual(result["status"], "off")
