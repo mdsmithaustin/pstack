@@ -142,7 +142,7 @@ Retained versions consume disk and include private run data. Removing a registra
 
 ## Build and use the local Gatekeeper package
 
-This opt-in developer workflow uses the [offline build recipe](../tools/integrations/gate.md). Follow its checkout, native toolchain, and input collection requirements. After the `collect` command, record the SHA-256 of `inventory.json` separately from the input directory.
+This opt-in developer workflow uses the [offline build recipe](../tools/integrations/gate.md). Follow its checkout, native toolchain, and input collection requirements. Use a native Python interpreter that matches the Go build target. After the `collect` command, record the SHA-256 of `inventory.json` separately from the input directory.
 
 ```sh
 python3 -IB -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' "$work/inputs/inventory.json"
@@ -159,7 +159,7 @@ python3 -IB skills/poteto-mode/scripts/package-gatekeeper.py \
 
 Stop on a nonzero exit from either command. Packaging prints the path to the new launcher. Keep the complete package, including `receipt.json` and `libexec/`, for offline recovery. Packaging leaves the existing setup and registration in place.
 
-Use the absolute launcher path to select this build. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
+Use the absolute launcher path to select this build. Keep native `python3` and Git on `PATH` for offline use. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
 
 ```sh
 launcher="$work/package/bin/pstack-gatekeeper"
@@ -179,13 +179,15 @@ Run these commands inside the checkout or a linked worktree. Use the original st
 
 Both commands work without the optional Gatekeeper skill. They inspect local files without changing the checkout, starting a daemon, or downloading dependencies. The JSON uses the [readiness statuses](#check-no-mistakes-for-one-checkout) with `owner` set to `pstack-gatekeeper` for `managed`, `upstream` for `upstream`, or null otherwise. It includes `worktrees` and `reason`, with `offer` always null. `recover` adds `next` with recovery guidance. Check the returned status even on exit zero. A `conflict` or a nonzero exit with `route` set to `hold` calls for investigation before publication or a gate switch.
 
+The packaged inspection checks the checkout paths and requires readable regular Git configuration files without symbolic or hard links. If worktree-specific configuration or conditional includes are in use, inspection also checks gate routing across the registered worktrees. Resolve disagreements before switching gates. If the managed remote is missing or points to another owner, verify the saved registration and restore its original routing. Clear Git environment overrides if the check reports them.
+
 For a managed registration, follow the [idle and custody checks](#upgrade-or-roll-back) before previewing a rollback or deactivation. For example, to restore the previous generation, run the following.
 
 ```sh
 "$launcher" rollback
 ```
 
-Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. Use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. Use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
 
 ### Check before removing the package
 
@@ -195,7 +197,7 @@ Keep the package while any managed registrations or retained generations exist. 
 "$launcher" check-removal
 ```
 
-This command checks the current checkout, if any, and the selected `XDG_STATE_HOME` (or the default state directory). It refuses active registrations, retained generations, and unresolved managed routing. A nonzero exit with `route` set to `hold` means you should keep the package and investigate. An `empty` status covers only the checked locations. Verify every other state directory and checkout before removing the package. The check deletes no files.
+Run the check on the host outside any active gate run. This command checks the current checkout and its linked worktrees, if any, and the selected `XDG_STATE_HOME` (or the default state directory). It refuses active registrations, retained generations, and unresolved managed routing. A nonzero exit with `route` set to `hold` means you should keep the package and investigate. An `empty` status covers only the checked locations. Verify every other state directory and checkout before removing the package. The check deletes no files.
 
 ## Plan one review
 
