@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Disprove an unsafe stock-to-managed handoff using the actual pinned engines."""
 import argparse
+import base64
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -18,6 +20,7 @@ WRAPPER = ROOT / "skills/poteto-mode/scripts/no-mistakes.py"
 IMAGE = "python:3.12-bookworm"
 FIXTURE = Path("/fixture")
 SKIP = "intent,rebase,review,test,document,lint,push,pr,ci"
+PUBLICATION_STEPS = {"review", "push", "pr"}
 
 
 def command(cwd, env, *args, expected=0, timeout=90):
@@ -77,7 +80,7 @@ def build_inputs(archive, work, bundle):
             print(f"{name} SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}", flush=True)
 
 
-def inventory(text, repository_id, branch, head, prior=None):
+def inventory(text, repository_id, branch, head, prior=None, *, publish=False):
     record = re.fullmatch(
         r'schema: branch-publication\.v1\nscope:\n'
         r'  repository_id: (.+)\n  branch: (.+)\ninventory_complete: true\n'
@@ -86,7 +89,8 @@ def inventory(text, repository_id, branch, head, prior=None):
         r'  steps\[(\d+)\]\{position,step,recorded,status\}:\n((?:    .+\n)*)'
         r'runs\[(\d+)\]\{id,created_at,status,current_step\}:\n'
         r'((?:  "[A-Z0-9]+",\d+,[a-z_]+,[a-z_]+\n)+)other_running_run_ids\[0\]:\n?', text)
-    require(record, "Expected one complete stock branch inventory")
+    if not record:
+        raise RuntimeError("Expected one complete stock branch inventory")
     repo, name, newest, selected, step_count, steps, count, history = record.groups()
     fields = {}
     for line in selected.splitlines():
@@ -110,10 +114,62 @@ def inventory(text, repository_id, branch, head, prior=None):
     if prior is not None:
         require(prior != newest and rows.get(prior) == "completed", "Stock history was lost")
     elif state == "completed":
-        expected = [f"    {i},{step},true,skipped" for i, step in enumerate(SKIP.split(","), 1)]
+        executed = PUBLICATION_STEPS if publish else set()
+        expected = [f"    {i},{step},true,{'completed' if step in executed else 'skipped'}"
+                    for i, step in enumerate(SKIP.split(","), 1)]
         require(step_count == str(len(expected)) and steps.splitlines() == expected,
-                "Expected every fixture push step to be recorded as skipped")
+                "Unexpected fixture pipeline steps")
     return newest, state
+
+
+def origin_refs(origin, env):
+    text = command(origin, env, "git", "--git-dir=.", "for-each-ref", "--format=%(refname) %(objectname)")
+    return dict(line.split() for line in text.splitlines())
+
+
+def instrument(origin):
+    hook = origin / "hooks/reference-transaction"
+    hook.write_text('#!/bin/sh\nif [ "$1" = committed ]; then cat >>transactions; fi\n')
+    hook.chmod(0o700)
+    (origin / "transactions").touch()
+
+
+def publication(origin, branch, head):
+    ref = "refs/heads/" + branch
+    events = (origin / "transactions").read_text().splitlines()
+    pr = json.loads((origin / (branch + ".json")).read_text())
+    require(events == [f"{'0' * 40} {head} {ref}"] and pr["head"]["ref"] == branch and
+            pr["head"]["sha"] == head, "Missing or unexpected publication evidence")
+    return dict(ref_events=events, pr="observed", pr_url=pr["html_url"])
+
+
+def record_attempt(origin, env, before, *, revision, stock_daemon, engine, action, branch, head,
+                   admission, run_id, writes=None):
+    after = origin_refs(origin, env)
+    require((Path(env["NM_HOME"]) / "daemon.pid").read_text() == stock_daemon, "Stock daemon changed")
+    identity = json.loads(stock_daemon)
+    require(isinstance(identity, dict) and type(identity.get("pid")) is int and identity["pid"] > 0 and
+            isinstance(identity.get("started_at"), str),
+            "Expected a positive stock daemon PID and a start time")
+    started = identity["started_at"]
+    stamp = re.fullmatch(r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.(\d{1,9}))?"
+                         r"(?:Z|[+-]\d{2}:[0-5]\d)", started, re.ASCII)
+    if not stamp:
+        raise RuntimeError("Expected an RFC3339 stock daemon start time")
+    instant = datetime.fromisoformat(started)
+    require(instant != datetime.min.replace(tzinfo=timezone.utc) or int(stamp[1] or 0),
+            "Stock daemon start time is zero")
+    require(admission != "accepted" or run_id, "Missing accepted run ID")
+    changed = sorted(ref for ref in before.keys() | after.keys() if before.get(ref) != after.get(ref))
+    evidence = dict(revision=revision, stock_daemon=identity, engine=engine, action=action,
+                    branch=branch, head=head, admission=admission, run_id=run_id, origin=origin.name,
+                    refs_before=before, refs_after=after, changed_refs=changed, pr="untested",
+                    push="untested")
+    if writes:
+        evidence.update(writes, push="observed")
+        require(after.get("refs/heads/" + branch) == head, "Origin does not match the submitted head")
+    print("ATTEMPT " + json.dumps(evidence), flush=True)
+    require(admission != "refused" or not changed, "Origin refs changed during a refused attempt")
 
 
 def inside():
@@ -126,6 +182,57 @@ def inside():
         probe(Path(tmp))
 
 
+def install_services(root):
+    ssh = root / "ssh"
+    ssh.write_text("""#!/bin/sh
+for arg do
+    case "$arg" in
+        "git-upload-pack 'probe/write.git'") exec git-upload-pack "$(dirname "$0")/fresh.git" ;;
+        "git-receive-pack 'probe/write.git'") exec git-receive-pack "$(dirname "$0")/fresh.git" ;;
+    esac
+done
+exit 1
+""")
+    ssh.chmod(0o700)
+    gh = root / "gh"
+    gh.write_text("""#!/usr/bin/env python3
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+origin = Path(__file__).parent / "fresh.git"
+args = sys.argv[1:]
+if args[:2] == ["auth", "status"]:
+    sys.exit(0)
+if args == ["api", "--hostname", "github.com", "repos/probe/write/pulls/1"]:
+    print((origin / "publish.json").read_text())
+    sys.exit(0)
+if args[args.index("--repo") + 1] != "probe/write":
+    sys.exit(1)
+if args[:2] == ["pr", "list"]:
+    print("[]")
+elif args[:2] == ["pr", "create"]:
+    branch = args[args.index("--head") + 1]
+    number = {"publish": 1, "control": 2}[branch]
+    sha = subprocess.check_output(["git", "--git-dir=" + str(origin), "rev-parse",
+                                   "refs/heads/" + branch], text=True).strip()
+    repo = dict(full_name="probe/write", owner=dict(login="probe"))
+    url = f"https://github.com/probe/write/pull/{number}"
+    pr = dict(number=number, html_url=url, state="open", merged=False, base=dict(repo=repo),
+              head=dict(ref=branch, sha=sha, repo=repo), title=args[args.index("--title") + 1],
+              body=sys.stdin.read())
+    with (origin / (branch + ".json")).open("x") as f:
+        json.dump(pr, f)
+    print(url)
+elif args[:3] == ["pr", "view", "1"]:
+    print((origin / "publish.json").read_text())
+else:
+    sys.exit(1)
+""")
+    gh.chmod(0o700)
+
+
 def probe(root):
     home = root / "home"
     stock_home = root / "stock"
@@ -135,8 +242,12 @@ def probe(root):
                XDG_STATE_HOME=str(root / "state"), XDG_CACHE_HOME=str(root / "cache"),
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file",
                GIT_TERMINAL_PROMPT="0", NO_MISTAKES_TELEMETRY="0", NO_MISTAKES_NO_UPDATE_CHECK="1")
+    install_services(root)
+    (home / ".profile").write_text(f"export PATH={root}:$PATH\n")
+    env.update(PATH=f"{root}:" + env["PATH"], GIT_ALLOW_PROTOCOL="file:ssh")
     agent = root / "claude"
-    agent.write_text("#!/bin/sh\necho 'Model invocation disabled in handoff probe' >&2\nexit 88\n")
+    disabled_agent = "#!/bin/sh\necho 'Model invocation disabled in handoff probe' >&2\nexit 88\n"
+    agent.write_text(disabled_agent)
     agent.chmod(0o700)
     (stock_home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
     stock = FIXTURE / "stock"
@@ -175,23 +286,30 @@ def probe(root):
         git(checkout, "remote", "set-head", "origin", "main")
         git(checkout, "checkout", "-qb", "task")
         git(checkout, "commit", "-qm", "task", "--allow-empty")
-        return checkout
+        return checkout, origin
 
     def init(cwd):
         run(cwd, stock, "init", "--skip-user-skill")
         return git(cwd, "remote", "get-url", "no-mistakes")
 
-    def status(cwd, branch, gate, head, prior=None):
+    def status(cwd, branch, gate, head, prior=None, *, publish=False):
         text = run(cwd, stock, "axi", "status", "--branch", branch)
-        return inventory(text, Path(gate).stem, branch, head, prior)
+        return inventory(text, Path(gate).stem, branch, head, prior, publish=publish)
 
-    def completed(cwd, branch, gate, *, stale=False):
+    def completed(cwd, branch, gate, *, stale=False, publish=False):
         target = gate if stale else "no-mistakes"
         head = git(cwd, "rev-parse", "refs/heads/" + branch)
-        git(cwd, "push", "-o", "no-mistakes.skip=" + SKIP, target, branch)
+        if publish:
+            payload = base64.b64encode(b"Disposable fixture").decode()
+            skip = ",".join(step for step in SKIP.split(",") if step not in PUBLICATION_STEPS)
+            git(cwd, "push", "-o", "no-mistakes.skip=" + skip,
+                "-o", "no-mistakes.pr-title=" + payload, "-o", "no-mistakes.pr-body=" + payload,
+                target, branch)
+        else:
+            git(cwd, "push", "-o", "no-mistakes.skip=" + SKIP, target, branch)
         until = time.monotonic() + 45
         while True:
-            run_id, state = status(cwd, branch, gate, head)
+            run_id, state = status(cwd, branch, gate, head, publish=publish)
             if state == "completed":
                 return run_id, head
             require(state in ("pending", "running") and time.monotonic() < until,
@@ -228,10 +346,13 @@ def probe(root):
         git(repo, "worktree", "add", "-qb", "linked", path)
         return path
 
-    def stale_push(cwd, gate):
+    def stale_push(cwd, gate, origin):
+        before = origin_refs(origin, env)
         run_id, head = completed(cwd, "linked", gate, stale=True)
         require(git(cwd, "--git-dir=" + gate, "rev-parse", "refs/heads/linked") ==
                 head, "Stock hook did not accept the stale path")
+        record_attempt(origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
+                       action="stale-push", branch="linked", head=head, admission="accepted", run_id=run_id)
         print(f"BLOCKER: inactive stock accepted a ref and completed run {run_id}", flush=True)
         return run_id, head
 
@@ -240,8 +361,8 @@ def probe(root):
     run(root, stock, "--version")
     run(root, stock, "--help")
     run(root, stock, "eject", "--help")
-    first = repository("first")
-    second = repository("second")
+    first, first_origin = repository("first")
+    second, _ = repository("second")
     first_gate = init(first)
     second_gate = init(second)
     prior, head = completed(first, "task", first_gate)
@@ -271,10 +392,18 @@ def probe(root):
     print("TEST ONLY: change the fixture remote while retaining the stock registration", flush=True)
     git(first, "remote", "remove", "no-mistakes")
     first_managed = managed(first, linked)
+    clone = root / "clone"
+    git(root, "clone", "-q", first_origin, clone)
+    require(call(clone, "readiness")["status"] == "off" and git(clone, "remote") == "origin",
+            "Independent clone inherited the managed gate")
+    print("ROUTING first=managed first-linked=managed clone=off", flush=True)
     reject_stock(linked, first_managed["gate"])
+    before = origin_refs(first_origin, env)
     run(first, stock, "rerun", "--intent", "Disposable fixture")
     replacement, _ = status(first, "task", first_gate, head, prior)
-    linked_run, linked_head = stale_push(linked, first_gate)
+    record_attempt(first_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
+                   action="rerun", branch="task", head=head, admission="accepted", run_id=replacement)
+    linked_run, linked_head = stale_push(linked, first_gate, first_origin)
     second_midpoint = second_checkpoint("after", (second_initial,))
 
     require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
@@ -284,7 +413,14 @@ def probe(root):
     require(status(linked, "linked", first_gate, linked_head) == (linked_run, "completed"),
             "Stock reclaim did not preserve the completed linked run")
 
-    fresh = repository("fresh")
+    fresh, fresh_origin = repository("fresh")
+    instrument(fresh_origin)
+    git(fresh, "remote", "set-url", "origin", "git@github.com:probe/write.git")
+    control = git(fresh, "rev-parse", "task")
+    git(fresh, "push", "origin", "task:control")
+    run(fresh, "gh", "pr", "create", "--head", "control", "--repo", "probe/write", "--title", "control")
+    print("WRITE_CONTROL " + json.dumps(publication(fresh_origin, "control", control)), flush=True)
+    (fresh_origin / "transactions").write_text("")
     fresh_linked = linked_checkout(fresh, "fresh-linked")
     fresh_managed = managed(fresh, fresh_linked)
     reject_stock(fresh_linked, fresh_managed["gate"])
@@ -294,15 +430,37 @@ def probe(root):
     text = run(fresh, fresh_managed["binary"], "axi", "status", "--branch", "task",
                extra=fresh_managed["environment"], expected=2)
     require("inactive managed generation" in text, "Retained managed binary refused for another reason")
+    linked_head = git(fresh_linked, "rev-parse", "refs/heads/linked")
+    before = origin_refs(fresh_origin, env)
     text = run(fresh_linked, "git", "push", fresh_managed["gate"], "linked", expected=1,
                extra={"NM_HOME": ""})
     require("inactive managed generation" in text, "Retained managed hook refused for another reason")
     git(fresh_linked, "--git-dir=" + fresh_managed["gate"], "show-ref", "--verify", "--quiet",
         "refs/heads/linked", expected=1)
+    record_attempt(fresh_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="managed",
+                   action="retained-hook", branch="linked", head=linked_head, admission="refused", run_id=None)
     reject_managed(fresh_linked, fresh_gate)
     git(fresh, "remote", "remove", "no-mistakes")
     managed(fresh, fresh_linked)
-    stale_push(fresh_linked, fresh_gate)
+    stale_push(fresh_linked, fresh_gate, fresh_origin)
+    require(not (fresh_origin / "transactions").read_text(), "Unexpected write before publication")
+    print("TEST ONLY: simulated Review on an inactive stock hook", flush=True)
+    git(fresh, "checkout", "-qb", "publish")
+    (fresh / "fixture.txt").write_text("probe\n")
+    git(fresh, "add", "fixture.txt")
+    git(fresh, "commit", "-qm", "publication fixture")
+    before = origin_refs(fresh_origin, env)
+    agent.write_text("""#!/bin/sh
+cat >/dev/null
+echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
+""")
+    try:
+        run_id, head = completed(fresh, "publish", fresh_gate, stale=True, publish=True)
+    finally:
+        agent.write_text(disabled_agent)
+    record_attempt(fresh_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
+                   action="stale-push-simulated-review", branch="publish", head=head, admission="accepted",
+                   run_id=run_id, writes=publication(fresh_origin, "publish", head))
     second_checkpoint("after-managed-first", (second_initial, second_midpoint))
 
     require(all(not (home / name / "skills").exists() for name in (".agents", ".claude")),

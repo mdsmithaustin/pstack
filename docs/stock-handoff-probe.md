@@ -18,13 +18,15 @@ python3 -IB tools/check_stock_handoff.py --archive /path/to/pinned-source.tar.gz
 The container runs with networking disabled and with a read-only mount containing
 the probe, wrapper and build outputs. It creates private homes and local Git
 remotes. It does not use the installed stock executable, its daemon, or live
-model credentials. A local agent executable fails if invoked. For each completed
-fixture push, the probe matches the newest run to the submitted repository,
+model credentials. A local agent executable fails if invoked during the admission checks.
+For each completed admission-only push, the probe matches the newest run to the submitted repository,
 branch and head and checks that every pipeline step was recorded as skipped.
 The stock `rerun` check verifies admission and retention of the previous run.
 
 The probe exercises linked worktrees and repositories starting with either
-gate. It verifies that managed activation recognizes and refuses an upstream
+gate. The `ROUTING` line confirms that the linked worktree shares the first
+managed gate while a separate clone of the same origin stays off.
+The probe verifies that managed activation recognizes and refuses an upstream
 registration without changing its fetch or push URL. It then deliberately removes
 the stock remote in both handoff fixtures and checks whether the old stock
 gate can still accept pushes and create runs. It checks that stock can reclaim
@@ -37,11 +39,43 @@ stock daemon PID must match before and after each run.
 It also checks that the retained managed binary and hook refuse requests after
 stock takes over.
 
-On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
-refuses to initialize over another home's remote. However, its `rerun` and old
-bare repository can still start runs after the managed gate takes over.
-The receipts demonstrate ref acceptance and run admission. Downstream publication
-and autonomous daemon-job exclusion remain unverified.
+Look for five `ATTEMPT` JSON records. In the first four, the upstream gate (`stock`) accepts a
+rerun and two pushes to stale gate paths. The retained PStack Gatekeeper
+hook (`managed`) refuses a push. Each record includes the pinned revision,
+the upstream daemon's PID and start time, the admission result, and the run
+ID or `null` on refusal.
+
+Compare `refs_before` and `refs_after` for the disposable origin.
+`changed_refs` lists differences between snapshots. The snapshots can miss
+temporary changes and cannot identify the writer or prove publication or
+exclusion. The first four records mark downstream `push` and `pr` as `untested`.
+
+The fifth attempt enables publication on the stale stock path. The pin requires
+Review before Push. For this case a local executable returns a simulated review
+of `fixture.txt` with no findings. The probe supplies the PR title and body.
+The stock engine runs Review, Push and PR. The other six steps must stay skipped.
+The probe restores the failing agent executable before the unrelated repository's
+final admission check.
+
+A local SSH double routes Git to the disposable bare origin. A local `gh`
+double accepts PR creation and serves the saved body and head for readback.
+The GitHub URLs in the log identify fixture data. No request leaves Docker.
+
+- `WRITE_CONTROL` records the probe's own push and PR on `control`.
+- `stale-push-simulated-review` must report `observed` for both writes on
+  `publish`. The probe matches the committed Git transaction in `ref_events`,
+  the origin ref and the PR head to the submitted commit. The PR double reads
+  the head from the origin and saves the PR separately for each branch.
+
+On Linux amd64 with pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a3fc`,
+the stock CLI refuses to initialize over another home's remote. Its `rerun` and
+old bare repository can still start runs after the managed gate takes over.
+The old hook can also publish to both local services with simulated review.
+Migration remains blocked on this pin. Other upstream revisions and targets
+remain untested. The publication case covers a new branch and PR creation.
+Live provider behavior, PR updates, competing writes during handoff, and the
+exclusion of autonomous daemon jobs remain unverified. Queued retries and
+daemon restarts are also untested.
 See the [handoff prerequisites](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream)
 for the conditions that must be met before migration can proceed.
 
