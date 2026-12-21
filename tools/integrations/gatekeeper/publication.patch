@@ -77,10 +77,36 @@ new file mode 100644
 diff --git a/internal/scm/github/github.go b/internal/scm/github/github.go
 --- a/internal/scm/github/github.go
 +++ b/internal/scm/github/github.go
-@@ -577,0 +578,3 @@
+@@ -561 +561 @@
+-	if err != nil {
++	if err != nil && len(out) == 0 {
+@@ -563,4 +563,3 @@
+-			out = []byte("[]")
+-		} else {
+-			return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
+-		}
++			return []scm.Check{}, nil
++		}
++		return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
+@@ -577,0 +577,3 @@
 +	if raw == nil {
 +		return nil, fmt.Errorf("missing reported checks")
 +	}
+@@ -594 +596,13 @@
+-	return checks, nil
++	if err == nil {
++		return checks, nil
++	}
++	var exit *exec.ExitError
++	if errors.As(err, &exit) && len(exit.Stderr) == 0 {
++		for _, check := range checks {
++			if exit.ExitCode() == 1 && check.Bucket == scm.CheckBucketFail ||
++				exit.ExitCode() == 8 && check.Bucket == scm.CheckBucketPending {
++				return checks, nil
++			}
++		}
++	}
++	return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
 diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/require-no-mistakes/verify.py
 --- a/.github/actions/require-no-mistakes/verify.py
 +++ b/.github/actions/require-no-mistakes/verify.py
@@ -107,6 +133,15 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 -VERSION_FLOOR = "1.46.0"
 -VERSION_FLOOR_PR = "https://github.com/kunchenguid/no-mistakes/pull/670"
 -
+@@ -227 +217 @@
+-    authors = parse_list(os.environ.get("NM_EXEMPT_AUTHORS") or "")
++    authors = parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_AUTHORS") or "")
+@@ -231 +221 @@
+-    if parse_bool(os.environ.get("NM_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
++    if parse_bool(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
+@@ -234 +224 @@
+-    for pattern in parse_list(os.environ.get("NM_EXEMPT_HEAD_BRANCHES") or ""):
++    for pattern in parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_HEAD_BRANCHES") or ""):
 @@ -245,2 +235,2 @@
 -        "::error::This PR was not raised through no-mistakes.\n\n"
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
@@ -194,7 +229,7 @@ diff --git a/internal/pipeline/steps/pr.go b/internal/pipeline/steps/pr.go
 --- a/internal/pipeline/steps/pr.go
 +++ b/internal/pipeline/steps/pr.go
 @@ -175,0 +176,3 @@
-+	if err := preflightPublication(sctx, branch, sctx.Run.HeadSHA); err != nil {
++	if err := preflightPublication(sctx, branch, nil); err != nil {
 +		return nil, err
 +	}
 @@ -1992,2 +1995,2 @@
@@ -206,14 +241,14 @@ diff --git a/internal/pipeline/steps/push.go b/internal/pipeline/steps/push.go
 --- a/internal/pipeline/steps/push.go
 +++ b/internal/pipeline/steps/push.go
 @@ -187,0 +188,3 @@
-+	if err := preflightPublication(sctx, branch, decision.remoteSHA); err != nil {
++	if err := preflightPublication(sctx, branch, &decision); err != nil {
 +		return err
 +	}
 diff --git a/internal/pipeline/steps/pstack_preflight.go b/internal/pipeline/steps/pstack_preflight.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_preflight.go
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,95 @@
 +package steps
 +
 +import (
@@ -229,7 +264,7 @@ new file mode 100644
 +	return strings.TrimSpace(name) == "" || strings.Contains(strings.ToLower(name), "no-mistakes")
 +}
 +
-+func preflightPublication(sctx *pipeline.StepContext, branch, head string) error {
++func preflightPublication(sctx *pipeline.StepContext, branch string, push *forcePushDecision) error {
 +	host, reason := buildHost(sctx, resolvedProvider(sctx))
 +	if host == nil {
 +		return fmt.Errorf("cannot verify checks: %s", reason)
@@ -286,6 +321,15 @@ new file mode 100644
 +	if _, err := parsePROwnedBody(content.Body); err != nil {
 +		return err
 +	}
++	verifier, ok := host.(scm.PRHeadVerifier)
++	if !ok {
++		return fmt.Errorf("cannot verify PR head")
++	}
++	if push == nil {
++		if err := verifyPublishedPR(sctx, host, pr); err != nil {
++			return err
++		}
++	}
 +	checks, err := host.GetChecks(ctx, pr)
 +	if err != nil {
 +		return err
@@ -295,9 +339,8 @@ new file mode 100644
 +			return fmt.Errorf("incompatible check %q", check.Name)
 +		}
 +	}
-+	verifier, ok := host.(scm.PRHeadVerifier)
-+	if !ok {
-+		return fmt.Errorf("cannot verify PR head")
++	if push != nil {
++		return verifier.VerifyPRHead(ctx, pr, branch, push.remoteSHA)
 +	}
-+	return verifier.VerifyPRHead(ctx, pr, branch, head)
++	return nil
 +}

@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import zipfile
 
@@ -606,6 +607,24 @@ class OfflineGate(unittest.TestCase):
         (package / "libexec/no-mistakes.py").write_text(f"open({str(marker)!r}, 'w').close()")
         inspect("status", code=2)
         self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
+    def test_verifier_settings(self):
+        """EX-1 "Yes, keep the two products’ settings separate" """
+        source = runpy.run_path(str(WRAPPER))["unpack"](Path(MEDIA) / "no-mistakes.tar.gz", self.root)
+        verifier = ".github/actions/require-no-mistakes/verify.py"
+        stock = runpy.run_path(str(source / verifier))["exemption_reason"]
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", "--include=" + verifier,
+                        RECIPE.parent / "gatekeeper/publication.patch"], cwd=source, check=True)
+        isolated = runpy.run_path(str(source / verifier))["exemption_reason"]
+        for setting, value, author in (("AUTHORS", "alice", "alice"), ("BOT_AUTHORS", "true", "ci[bot]"),
+                                       ("HEAD_BRANCHES", "topic", "bob")):
+            facts = SimpleNamespace(author=author, head_ref="topic")
+            for prefix in ("NM_", "PSTACK_GATEKEEPER_"):
+                key = prefix + "EXEMPT_" + setting
+                with self.subTest(key=key), patch.dict(os.environ, {key: value}, clear=True):
+                    self.assertEqual(bool(stock(facts)), prefix == "NM_")
+                    self.assertEqual(bool(isolated(facts)), prefix == "PSTACK_GATEKEEPER_")
 
     def test_isolated_delivery(self):
         """

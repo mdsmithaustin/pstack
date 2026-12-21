@@ -480,3 +480,106 @@ new file mode 100644
 +		t.Fatalf("recover rewritten remote: %#v", state)
 +	}
 +}
+diff --git a/internal/pipeline/steps/pstack_checks_test.go b/internal/pipeline/steps/pstack_checks_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/pipeline/steps/pstack_checks_test.go
+@@ -0,0 +1,98 @@
++package steps
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/branchsync"
++	"github.com/kunchenguid/no-mistakes/internal/db"
++	"github.com/kunchenguid/no-mistakes/internal/pipeline"
++)
++
++// At 5a0af8f71, preflight rejected the previous head after a push and treated failed and pending checks as read errors.
++func TestPstackPublicationDuringCI(t *testing.T) {
++	for _, tc := range []struct{ name, code, checks, want string }{
++		{"catch-up", "0", "[]", ""},
++		{"before-push", "0", "[]", "does not equal"},
++		{"pending", "8", `[{"name":"build","state":"IN_PROGRESS","bucket":"pending"}]`, ""},
++		{"repair", "1", `[{"name":"build","state":"FAILURE","bucket":"fail"}]`, ""},
++		{"foreign", "8", `[{"name":"require-no-mistakes","state":"PENDING","bucket":"pending"}]`, "incompatible check"},
++		{"read-error", "1", "[]", "gh pr checks"},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			f := newCIRepairFixture(t, false, writeCIFix)
++			dir := t.TempDir()
++			body := filepath.Join(dir, "body")
++			const original = "author text"
++			if err := os.WriteFile(body, []byte(original), 0600); err != nil {
++				t.Fatal(err)
++			}
++			const service = `#!/bin/sh
++case "$4" in
++ repos/test/repo/branches/main) echo '{"protected":false}'; exit 0;;
++ repos/test/repo/rules/branches/main) echo '[[]]'; exit 0;;
++ repos/test/repo/pulls/42)
++  sha=$FAKE_CLI_PR_HEAD_SHA
++  if [ -n "$PREVIOUS" ] && [ ! -f "$FAKE_CLI_LOG.old" ]; then
++   sha=$PREVIOUS
++   touch "$FAKE_CLI_LOG.old"
++  fi
++  printf '{"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"%s","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}' "$sha"
++  exit 0;;
++esac
++if [ "$1 $2" = "pr checks" ]; then
++ echo "$REPORTS"
++ exit "$CODE"
++fi
++exec "$RECORDING_GH" "$@"
++`
++			if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(service), 0700); err != nil {
++				t.Fatal(err)
++			}
++			env := f.sctx.Env
++			recording := strings.Split(strings.TrimPrefix(env[0], "PATH="), ":")[0]
++			env[0] = "PATH=" + dir + ":" + os.Getenv("PATH")
++			log := filepath.Join(dir, "calls")
++			f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log, "REPORTS="+tc.checks, "CODE="+tc.code)
++			if tc.name == "catch-up" || tc.name == "before-push" {
++				previous := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
++				f.sctx.Env = append(f.sctx.Env, "PREVIOUS="+previous)
++				f.sctx.Shared = &pipeline.RunShared{}
++				f.sctx.Shared.SetPublishedPush(pipeline.PublishedPush{RunID: f.sctx.Run.ID, RepoID: f.sctx.Repo.ID, PreviousHeadSHA: previous,
++					Binding: db.PushBinding{HeadSHA: f.headSHA, TargetKind: "upstream", TargetFingerprint: branchsync.TargetFingerprint(f.upstream), Ref: "refs/heads/feature"}})
++			}
++			var err error
++			switch tc.name {
++			case "repair":
++				writeCIFix(f.dir)
++				_, err = (&CIStep{}).commitRepair(f.sctx, "repair", nil)
++			case "before-push":
++				writeCIFix(f.dir)
++				_, err = (&PushStep{}).Execute(f.sctx)
++			default:
++				for _, step := range completedPipelineSteps() {
++					insertCompletedStep(t, f.sctx, step.StepName, "", "")
++				}
++				_, err = (&PRStep{}).Execute(f.sctx)
++			}
++			calls, readErr := os.ReadFile(log)
++			if readErr != nil {
++				t.Fatal(readErr)
++			}
++			updated := readFakeGHBodyArg(t, body)
++			moved := f.remoteHead(t) != f.headSHA
++			writes := strings.Count(string(calls), "--method PATCH")
++			if tc.want != "" {
++				if err == nil || !strings.Contains(err.Error(), tc.want) || updated != original || writes != 0 || moved {
++					t.Fatalf("expected %s without writes, got %v, %s", tc.want, err, calls)
++				}
++				return
++			}
++			if err != nil || moved != (tc.name == "repair") || !strings.HasPrefix(updated, original) || tc.name != "repair" && (writes != 1 || updated == original) {
++				t.Fatalf("unexpected publication: %v, moved %v, calls %s", err, moved, calls)
++			}
++		})
++	}
++}
