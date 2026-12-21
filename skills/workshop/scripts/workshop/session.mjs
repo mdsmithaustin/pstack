@@ -416,11 +416,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       responses: t.stale ? [] : tally(t),
     })),
   })
-  function publish({ preview, step = 0, saveState = true } = {}) {
+  function publish({ preview, step = 0, restore = false } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
-    const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
+    if (!restore) state.sequence = Math.max(Date.now(), state.sequence + 1)
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
     const markdownBrief = finalBrief(state)
@@ -473,7 +473,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       log,
       last,
       rounds,
-      sequence,
+      sequence: state.sequence,
       label,
       followUp: state.followUp,
       grill: state.grill,
@@ -492,7 +492,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    if (saveState) persist()
+    if (!restore) persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
       save(
@@ -614,19 +614,23 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       throw Error('Review ended. Use reopen only at the operator’s request.')
     if (existing) await checkPort(dir, state.port)
     const restore = existing && !fs.existsSync(file)
-    function publishSite() {
+    function prepareSite() {
       fs.cpSync(root + '/assets', site, { recursive: true })
       if (state.base.returnsLab) palette(dir)
-      publish({ saveState: !restore })
     }
-    if (!existing || restore) publishSite()
+    if (!existing || restore) {
+      prepareSite()
+      publish({ restore })
+    }
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || session.status === 'ended')
       throw Error('Review ended. Reopen only at the operator’s request.')
     state.url = session.url
     state.ended = false
-    if (existing && !restore) publishSite()
-    else persist()
+    if (existing) {
+      if (!restore) prepareSite()
+      publish()
+    } else persist()
     return status()
   }
   if (cmd === 'export') {

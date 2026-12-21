@@ -37,6 +37,13 @@ async function processId(server = origin) {
   assert.ok(process_id)
   return process_id
 }
+function checkSequence(expected) {
+  const html = fs.readFileSync(dir + '/site/index.html', 'utf8')
+  const payload = html.match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
+  assert.equal(JSON.parse(payload).sequence, expected)
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence, expected)
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence, expected)
+}
 async function reuse() {
   const editor = await processId()
   for (const cmd of ['open', 'reopen']) {
@@ -79,16 +86,21 @@ try {
     }
     syncBuiltinESMExports()
   `)
-  for (const cmd of ['reopen', 'close']) {
+  async function raceOnSavedPort(cmd, before) {
     try {
       refuse(cmd, '--import', race)
-      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+      checkSequence(JSON.parse(before).sequence)
       assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
     } finally {
       lavish('stop', '--port', port)
     }
     fs.unlinkSync(stockHealth)
   }
+  await raceOnSavedPort('reopen', saved)
+  await raceOnSavedPort('close', saved)
+  fs.unlinkSync(dir + '/site/index.html')
+  await raceOnSavedPort('reopen', saved)
   const fresh = temp + '/fresh'
   const startup = spawnSync(process.execPath, [
     '--import', race, launcher, 'open', fresh, scripts + '/workshop/example.json',
@@ -103,6 +115,7 @@ try {
   } finally {
     lavish('stop', '--port', freshPort)
   }
+  fs.unlinkSync(stockHealth)
   const { session } = lavish(file, '--no-open', '--no-gate')
   try {
     assert.equal(new URL(session.url).origin, origin)
@@ -134,10 +147,14 @@ try {
     const page = dir + '/site/index.html'
     const editor = await processId()
     for (const cmd of ['open', 'reopen']) {
+      const previous = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
       fs.unlinkSync(page)
       assert.equal(workshop('status').listener.pid, process.pid)
       assert.equal(fs.existsSync(page), false)
       const recovered = workshop(cmd)
+      const next = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+      assert.ok(next > previous)
+      checkSequence(next)
       assert.equal(recovered.url, first.url)
       assert.equal(recovered.key, draft.key)
       assert.equal(recovered.listener.pid, process.pid)
@@ -150,6 +167,10 @@ try {
     execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
       ...options, env: { ...env, LAVISH_AXI_STATE_DIR: dir + '/runtime' },
     })
+    for (const cmd of ['open', 'reopen']) {
+      fs.unlinkSync(page)
+      await raceOnSavedPort(cmd, active)
+    }
     lavish(file, '--no-open', '--no-gate')
     try {
       const stockId = await processId()
