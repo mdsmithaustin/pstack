@@ -796,6 +796,27 @@ class InventoryTest(unittest.TestCase):
         ), "The test tier must name Ruby, Psych and JSON and link to the inventory prerequisites")
         subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "Psych::VERSION; JSON::VERSION"], check=True)
 
+    def test_contributor_prerequisites_only_change_shared_evidence(self):
+        """At 669abb6d removing a test prerequisite or its link left both evidence maps unchanged."""
+        guide = self.root / "CONTRIBUTING.md"
+        paragraph = "For the test\ntier install Ruby, Psych and JSON.\nSee [setup](tools/integrations/README.md)."
+        guide.write_text(paragraph)
+        self.assertEqual(self.read(), self.baseline["components"])
+        for missing in ("Ruby", "Psych", "JSON", "tools/integrations/README.md", "test\ntier"):
+            with self.subTest(missing=missing):
+                guide.write_text(paragraph.replace(missing, "other"))
+                components = self.read()
+                for name in (GATE, WORKSHOP):
+                    evidence = components[name]["evidence"]
+                    self.assertIs(evidence["test_prerequisites_documented"], False)
+                    evidence["test_prerequisites_documented"] = True
+                self.assertEqual(components, self.baseline["components"])
+                for mode in ("--check", "--write"):
+                    result = cli(self.root, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
     def test_distinct_workflow_job_ids_preserve_both_action_pins(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()

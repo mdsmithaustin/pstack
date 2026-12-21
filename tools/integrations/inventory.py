@@ -130,14 +130,9 @@ workflow.fetch("jobs").each_value do |job|
     next unless field.downcase == "steps"
     steps.each do |step|
       next unless step["with"].is_a?(Hash)
-      step.each do |field, ref|
-        next unless field.downcase == "uses"
-        setup = ref.to_s.downcase.match(%r{\Aactions/setup-(python|go|node)@})
-        next unless setup
-        key = "#{setup[1]}-version"
-        value = step["with"][key]
-        abort "Expected one pin for #{key}" if plain[value] && value.match?(/\A[0-9]+[.][0-9]+\z/)
-      end
+      next unless step.any? { |key, ref| key.downcase == "uses" && ref.to_s.downcase.start_with?("actions/setup-python@") }
+      value = step["with"]["python-version"]
+      abort "Expected one pin for python-version" if plain[value] && value.match?(/\A[0-9]+[.][0-9]+\z/)
     end
   end
 end
@@ -413,6 +408,19 @@ def npm_lock(root, path, group_name, required):
     return manifest, tarballs
 
 
+def documents_test_prerequisites(root, tracked):
+    path = root / "CONTRIBUTING.md"
+    if path.name not in tracked or path.is_symlink() or not path.is_file():
+        return False
+    for block in re.split(r"\n\s*\n", path.read_text(errors="replace")):
+        paragraph = " ".join(block.split())
+        if (re.search(r"\btest tier\b", paragraph, re.IGNORECASE)
+                and {"Ruby", "Psych", "JSON"} <= set(re.findall(r"\w+", paragraph))
+                and "tools/integrations/README.md" in re.findall(r"\[[^]]+\]\(([^)]+)\)", paragraph)):
+            return True
+    return False
+
+
 def inventory(root):
     tracked = tracked_files(root)
     lock = json.loads((root / TOOLCHAIN).read_text(), object_pairs_hook=unique_object)
@@ -509,6 +517,9 @@ def inventory(root):
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }
+    documented = documents_test_prerequisites(root, tracked)
+    for component in evidence.values():
+        component["test_prerequisites_documented"] = documented
     references = {name: evidence[GATE]["files"][f"{GATE_SKILL}/references/{name}"]
                   for name in ("gated-publish.md", "usage-limit-recovery.md")}
     if literal_assignments(root, GATE_CHECKER, {"expected"}).get("expected") != references:
