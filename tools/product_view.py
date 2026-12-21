@@ -55,7 +55,10 @@ def repository(root, repo):
     keys = git("config", "--local", "--no-includes", "--name-only", "--list").lower().splitlines()
     if any(
         key.startswith(
-            ("include.", "includeif.", "filter.", "core.worktree", "extensions.worktreeconfig")
+            (
+                "include.", "includeif.", "filter.", "core.worktree", "extensions.worktreeconfig",
+                "core.excludesfile", "core.attributesfile",
+            )
         )
         for key in keys
     ):
@@ -105,8 +108,8 @@ def files(root):
         "*password*",
         "*{private,api}[-_.]key*",
         "*{private,api}key*",
-        "*{api,access,auth}[-_.]token*",
-        "*{api,access,auth}token*",
+        "*{api,access,auth,refresh}[-_.]token*",
+        "*{api,access,auth,refresh}token*",
         "{token,tokens}.*",
         "*[-_.]{token,tokens}.*",
     ):
@@ -171,7 +174,9 @@ def python_facts(text):
             names[name] = values[0] if len(values) == 1 else None
         return names
 
-    def walk(node, names, symbol="module", owner=0):
+    def walk(node, names, symbol="module", owner=0, enclosing=None):
+        if enclosing is None:
+            enclosing = names
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             for alias in node.names:
                 name = alias.asname or alias.name.split(".")[0]
@@ -207,13 +212,18 @@ def python_facts(text):
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
-            local = scope(node, names)
+            local = scope(node, enclosing)
             for statement in node.body:
                 yield from walk(statement, local, symbol, owner)
             return
-        if isinstance(node, (ast.Lambda, ast.ClassDef)):
-            names = scope(node, names)
-            symbol, owner = getattr(node, "name", "lambda"), None
+        if isinstance(node, ast.ClassDef):
+            local = scope(node, enclosing)
+            for statement in node.body:
+                yield from walk(statement, local, node.name, None, enclosing)
+            return
+        if isinstance(node, ast.Lambda):
+            yield from walk(node.body, scope(node, enclosing), "lambda", None)
+            return
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
                 for arg in node.args or [None]:
@@ -238,7 +248,7 @@ def python_facts(text):
                     dict(bound=producer, owner=owner),
                 )
         for child in ast.iter_child_nodes(node):
-            yield from walk(child, names, symbol, owner)
+            yield from walk(child, names, symbol, owner, enclosing)
 
     yield from walk(tree, scope(tree, {}))
 
@@ -246,8 +256,11 @@ def python_facts(text):
 def fetches(text):
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
-        r"|\bfunction\s+(\w+)\s*\([^)]*\)[^{;]*\{"
-        r"|(?:\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*)?(=>)\s*(\{)?"
+        r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
+        r"|(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
+        r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)\s*=>\s*(?P<block>\{)?"
+        r"|(?P<local>\b(?:const|let|var|class|import)\s+(?:\{[^}]*\bfetch\b[^}]*\}|fetch\b)"
+        r"|\bfetch\s*=(?!=|>))"
         r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
@@ -257,7 +270,9 @@ def fetches(text):
         r"""(?:\s*,\s*\{\s*method\s*:\s*['"]([A-Za-z]+)['"]"""
         r"""(?:\s*,\s*body\s*:\s*\w+)?\s*,?\s*\})?\s*,?\s*\)"""
     )
-    scopes = [("", False)]
+    scopes = [("", False, -1)]
+    shadowed = set()
+    calls = []
     line, offset = 1, 0
     for token in tokens.finditer(text):
         value = token[0]
@@ -266,26 +281,56 @@ def fetches(text):
                 scopes.pop()
             if value in ")]}" and len(scopes) > 1:
                 scopes.pop()
-        elif token[1] or token[3]:
-            scopes.append((token[1] or token[2] or "", not (token[1] or token[4])))
+        elif token["local"]:
+            shadowed.add(scopes[-1][2])
+        elif token["params"] is not None or token["args"]:
+            symbol = token["fn"] or token["arrow"] or ""
+            if symbol == "fetch":
+                shadowed.add(scopes[-1][2])
+            expression = bool(token["args"] and not token["block"])
+            scopes.append((symbol, expression, token.start()))
+            if re.search(r"\bfetch\b", token["args"] or token["params"]):
+                shadowed.add(token.start())
         elif value in ("{", "(", "[") or value.startswith("fetch"):
             symbol = scopes[-1][0]
-            scopes.append((symbol, False))
-            if not value.startswith("fetch"):
-                continue
-            line += text.count("\n", offset, token.start())
-            offset = token.start()
-            match = literal.match(text, token.end())
-            if match:
-                yield (
-                    line,
-                    symbol,
-                    "fetch",
-                    match[3],
-                    dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
-                )
-            else:
-                yield line, symbol, "fetch", None, {}
+            if value.startswith("fetch"):
+                line += text.count("\n", offset, token.start())
+                offset = token.start()
+                calls.append((line, symbol, token.end(), tuple(scope[2] for scope in scopes)))
+            scopes.append((symbol, False, token.start()))
+    for number, symbol, start, owners in calls:
+        match = literal.match(text, start)
+        if match and shadowed.isdisjoint(owners):
+            yield (
+                number,
+                symbol,
+                "fetch",
+                match[3],
+                dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
+            )
+        else:
+            yield number, symbol, "fetch", None, {}
+
+
+def tcp_ports(service):
+    for port in service.get("ports", []) + service.get("expose", []):
+        if isinstance(port, dict):
+            target, protocol = str(port["target"]), port.get("protocol", "tcp")
+        else:
+            target, _, protocol = str(port).rsplit(":", 1)[-1].partition("/")
+            protocol = protocol or "tcp"
+        if protocol in ("udp", "sctp"):
+            continue
+        if protocol != "tcp" or not target.isdecimal() or not 0 < int(target) <= 65535:
+            raise ValueError
+        yield str(int(target))
+
+
+def remote_host(name):
+    host = name.lower().rstrip(".")
+    return host != "localhost" and not host.endswith(".localhost") and not re.fullmatch(
+        r"[0-9.]+", host
+    )
 
 
 def deployment(path, text, root):
@@ -308,19 +353,24 @@ def deployment(path, text, root):
         )
     result = {}
     endpoints = {}
+    images = set()
     for name, service in data["services"].items():
-        ports = {
-            str(port).split(":")[-1] for port in service.get("ports", []) + service.get("expose", [])
-        }
+        ports = set(tcp_ports(service))
         networks = set(service.get("networks", ["default"]))
         if "network_mode" in service or "profiles" in service:
             raise ValueError
-        for port in ports:
-            endpoints[f"{name}:{port}"] = networks
         build = service.get("build")
         if isinstance(build, dict):
             build = build.get("context")
         if not build:
+            image = service.get("image", "")
+            if image:
+                images.add(name)
+            if remote_host(name) and re.fullmatch(
+                r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
+            ):
+                for port in ports:
+                    endpoints[f"{name}:{port}"] = networks
             continue
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
@@ -337,25 +387,24 @@ def deployment(path, text, root):
     for repo, (name, ports, broker, networks) in result.items():
         if broker and not networks.intersection(endpoints.get(broker, ())):
             result[repo] = (name, ports, None, networks)
-    return result
+    return result, images
 
 
 def support(source, target, configs):
-    for evidence, services in configs:
+    for evidence, services, _ in configs:
         if source["repo"] not in services or target["repo"] not in services:
             continue
         _, _, broker, networks = services[source["repo"]]
         host, ports, other, peers = services[target["repo"]]
         if source["type"] == "fetch":
-            if networks & peers and host == source["host"] and source["port"] in ports:
+            if (
+                remote_host(host)
+                and networks & peers
+                and host == source["host"]
+                and source["port"] in ports
+            ):
                 yield evidence["path"]
-        elif (
-            source["bound"]
-            and target["bound"]
-            and broker
-            and broker == other
-            and broker.split(":")[0] not in {"localhost", "127.0.0.1"}
-        ):
+        elif source["bound"] and target["bound"] and broker and broker == other:
             yield evidence["path"]
 
 
@@ -394,7 +443,8 @@ def scan(root):
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
-                configs.append((dict(path=location, digest=fingerprint), deployment(path, text, root)))
+                services, images = deployment(path, text, root)
+                configs.append((dict(path=location, digest=fingerprint), services, images))
                 continue
             facts = python_facts(text) if path.suffix == ".py" else fetches(text)
             for line, symbol, kind, value, extra in facts:
@@ -448,9 +498,8 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if fact["type"] in ("route", "subscribe"):
             targets[fact["type"], fact["value"], fact.get("method")].append(fact)
     options = []
-    http = defaultdict(set)
     events = defaultdict(list)
-    evidence = {item["path"]: item for item, _ in configs}
+    evidence = {item["path"]: item for item, _, _ in configs}
     for source in inventory:
         kind = source["type"]
         if kind not in ("fetch", "send"):
@@ -461,7 +510,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if kind == "fetch":
             declared = {
                 service
-                for _, config in configs
+                for _, config, _ in configs
                 for service, details in config.items()
                 if details[0] == source["host"]
             }
@@ -474,27 +523,18 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         for target in matches:
             paths = set(support(source, target, configs))
             choices.append((target, paths))
-            if entrypoint(source):
-                http[handler(target)].update(paths)
-            elif kind == "send":
-                events[handler(source)].append((target, paths))
+        if kind == "send":
+            events[handler(source)].extend(choices)
         options.append((source, choices))
-
-    def shared(source, target, paths):
-        if entrypoint(source):
-            matches = [paths & group for _, group in events[handler(target)] if paths & group]
-            return set.intersection(*matches) if matches else set()
-        if source["type"] == "send":
-            return paths & http[handler(source)]
-        return set()
 
     priority = defaultdict(tuple)
     for entry, choices in options:
         if not entrypoint(entry):
             continue
         for route, paths in choices:
-            for item, services in configs:
-                if route["repo"] not in services or services[route["repo"]][0] != entry["host"]:
+            for item, services, images in configs:
+                built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
+                if not built and entry["host"] not in images:
                     continue
                 client = entry["repo"] in services
                 subscribers = [
@@ -502,10 +542,11 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                     for target, bindings in events[handler(route)]
                     if target["repo"] in services
                 ]
-                rank = (item["path"] in paths, client, bool(subscribers))
+                rank = (item["path"] in paths, built, client, bool(subscribers))
                 bound = any(item["path"] in bindings for _, bindings in subscribers)
-                for fact in (entry, route) if client else (route,):
-                    priority[fact["repo"]] = max(priority[fact["repo"]], (*rank, bound))
+                for fact, present in ((entry, client), (route, built)):
+                    if present:
+                        priority[fact["repo"]] = max(priority[fact["repo"]], (*rank, bound))
                 for target, bindings in subscribers:
                     priority[target["repo"]] = max(
                         priority[target["repo"]], (*rank, item["path"] in bindings)
@@ -534,12 +575,31 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             seen[identity] = chosen
 
     inventory = [item for item in inventory if item["repo"] not in duplicates]
+    options = [
+        (source, [(t, paths) for t, paths in choices if t["repo"] not in duplicates])
+        for source, choices in options
+        if source["repo"] not in duplicates
+    ]
+    http = defaultdict(set)
+    events.clear()
+    for source, choices in options:
+        if entrypoint(source):
+            for target, paths in choices:
+                http[handler(target)].update(paths)
+        elif source["type"] == "send":
+            events[handler(source)].extend(choices)
+
+    def shared(source, target, paths):
+        if entrypoint(source):
+            matches = [paths & group for _, group in events[handler(target)] if paths & group]
+            return set.intersection(*matches) if matches else set()
+        if source["type"] == "send":
+            return paths & http[handler(source)]
+        return set()
+
     links = []
     for source, choices in options:
-        if source["repo"] in duplicates:
-            continue
         kind = source["type"]
-        choices = [(t, paths) for t, paths in choices if t["repo"] not in duplicates]
         if kind == "fetch":
             configured = [(t, paths) for t, paths in choices if paths]
             complete = [(t, paths) for t, paths in configured if shared(source, t, paths)]

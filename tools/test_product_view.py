@@ -104,6 +104,55 @@ class ProductView(unittest.TestCase):
         self.assertFalse(data["checkout"])
         self.assertTrue(data["gaps"])
 
+    def test_broker_identity(self):
+        self.configure_kafka()
+        for config in [
+            self.binding.split("  broker:")[0].replace("broker:9092", "orders:8000"),
+            self.binding.replace("apache/kafka", "nginx"),
+        ]:
+            self.compose.write_text(config)
+            data = self.scan()
+            self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+            self.assertIsNone(data["checkout"][1]["configuration"])
+            self.assertNotIn("worker", data["members"])
+
+    def test_compose_tcp_targets(self):
+        self.configure_kafka()
+        long_http = self.binding.replace(
+            'expose: ["8000"]', 'ports: [{target: 8000, published: "8080"}]'
+        ).replace('["9092"]', '["9092/tcp"]')
+        long_kafka = self.binding.replace(
+            'expose: ["9092"]', 'ports: [{target: 9092, published: "9093", protocol: tcp}]'
+        ).replace('["8000"]', '["8000/tcp"]')
+        for config, expected in [
+            (long_http, ["supported", "supported"]),
+            (long_kafka, ["supported", "supported"]),
+            (long_http.replace("/tcp", "/udp"), ["supported", "candidate"]),
+            (long_kafka.replace("protocol: tcp", "protocol: udp"), ["supported", "candidate"]),
+            (long_http.replace("8000", "8001").replace("8080", "8000"), ["candidate", "supported"]),
+            (long_kafka.replace("/tcp", "/udp"), ["candidate", "supported"]),
+        ]:
+            with self.subTest(config=config):
+                self.compose.write_text(config)
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], expected)
+                self.assertFalse(data["gaps"])
+
+    def test_loopback_services(self):
+        self.configure_kafka()
+        client = self.client.read_text()
+        for host in ("localhost", "127.0.0.2"):
+            self.client.write_text(client.replace("orders:8000", f"{host}:8000"))
+            self.compose.write_text(self.binding.replace("  orders:", f"  {host}:"))
+            data = self.scan()
+            self.assertEqual(data["checkout"][0]["status"], "candidate")
+            self.assertEqual(data["members"], ["web"])
+            self.client.write_text(client)
+            self.compose.write_text(self.binding.replace("broker:", f"{host}:"))
+            data = self.scan()
+            self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+            self.assertNotIn("worker", data["members"])
+
     def test_broker_bridges_networks(self):
         self.configure_kafka()
         config = self.binding.replace("./worker", "./worker\n    networks: [back]")
@@ -203,6 +252,30 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual(len(data["checkout"]), 1)
         self.assertTrue(data["gaps"])
 
+    def test_image_route_preserves_client_builds(self):
+        self.configure_kafka()
+        for name in ("web", "worker"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        self.compose.write_text(self.binding.replace("build: ./orders", "image: orders"))
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual(data["members"], ["web"])
+        self.assertEqual([link["status"] for link in data["checkout"]], ["candidate"] * 2)
+
+    def test_ambiguous_workers_preserve_http(self):
+        self.configure_kafka()
+        repo = self.root / "worker"
+        git(repo, "remote", "add", "origin", "https://example.org/worker")
+        shutil.copytree(repo, self.root / "aaa-worker")
+        self.compose.write_text(self.binding)
+        (self.root / "docker-compose.yml").write_text(self.binding.replace("./worker", "./aaa-worker"))
+        data = self.scan()
+        self.assertEqual(data["members"], ["orders", "web"])
+        self.assertEqual([link["status"] for link in data["checkout"]], ["supported"])
+        self.assertTrue(any("Ambiguous configured copies" in gap for gap in data["gaps"]))
+
     def test_health_only_copy(self):
         git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
         shutil.copytree(self.root / "web", self.root / "aaa-web")
@@ -248,6 +321,68 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             data = self.scan()
             self.assertNotIn("worker", data["members"])
             self.assertFalse(any(link["status"] == "supported" for link in data["checkout"][1:]))
+
+    def test_class_decorators_and_method_bindings(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        bound = 'KafkaProducer(bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"])'
+        for outer, inner, status in [
+            (bound, "KafkaProducer()", "supported"),
+            ("KafkaProducer()", bound, "candidate"),
+        ]:
+            api.write_text(f"""import os
+from fastapi import FastAPI
+from kafka import KafkaProducer
+producer = {outer}
+class Orders:
+    app = FastAPI()
+    producer = {inner}
+    @app.post("/api/orders")
+    def create_order(self):
+        producer.send("order.created", b"42")
+""")
+            data = self.scan()
+            self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
+            self.assertEqual("worker" in data["members"], status == "supported")
+
+    def test_class_names_do_not_shadow_method_imports(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        (self.root / "worker/process.py").write_text("""import os
+from kafka import KafkaConsumer
+class Worker:
+    os = other
+    KafkaConsumer = stub
+    def dispatch(self):
+        KafkaConsumer("order.created", bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"])
+""")
+        self.assertIn("worker", self.scan()["members"])
+
+    def test_shadowed_fetch(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for source in [
+            f"function checkout(fetch: LocalStub) {{ return {call}; }}",
+            f"const checkout = async (fetch: LocalStub) => {{ return {call}; }}",
+            f"const checkout = fetch => {call};",
+            f"function checkout() {{ const fetch = stub; return {call}; }}",
+            f"function checkout() {{ return {call}; const fetch = stub; }}",
+            f"import {{fetch}} from 'stub'; function checkout() {{ return {call}; }}",
+        ]:
+            with self.subTest(source=source):
+                self.client.write_text(source)
+                data = self.scan()
+                self.assertFalse(data["checkout"])
+                self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+        self.client.write_text(f"""function checkout() {{
+  function helper(fetch: LocalStub) {{ return {call}; }}
+  return {call};
+}}
+""")
+        data = self.scan()
+        self.assertEqual(data["checkout"][0]["source"]["line"], 3)
+        self.assertEqual(data["checkout"][0]["status"], "supported")
 
     def test_only_kafka_sends(self):
         api = self.root / "orders/api.py"
@@ -361,9 +496,10 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         for path in [
             "ignored/x.ts", "secrets.ts", ".env.ts", "api-key.ts", "API_TOKEN.ts",
             "private-key.ts", "private.key.ts", "authTokens.ts", "refresh_tokens.ts",
+            "refreshToken.ts", "refresh-token.ts",
         ]:
             shutil.copy(self.client, self.root / "web" / path)
-        for path in ["api_token.py", "privateKey.py", "tokens.py", "accessToken.py"]:
+        for path in ["api_token.py", "privateKey.py", "tokens.py", "accessToken.py", "refreshTokens.py"]:
             shutil.copy(self.root / "orders/api.py", self.root / "web" / path)
         (self.root / "web/link.ts").symlink_to(self.client)
         data = self.scan()
@@ -371,6 +507,14 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual(len(data["repositories"]), 4)
         self.assertEqual(len(data["links"]), 3)
         self.assertEqual({f["path"] for f in data["inventory"]}, {"api.py", "client.ts", "process.py", "server.py"})
+
+    def test_external_git_files(self):
+        for name, setting in [("orders", "core.attributesFile"), ("web", "core.excludesFile")]:
+            git(self.root / name, "config", setting, str(self.root.parent / "outside"))
+        data = self.scan()
+        self.assertEqual({r["path"] for r in data["repositories"]}, {"worker", "unrelated"})
+        self.assertEqual(sum("unavailable repository" in gap for gap in data["gaps"]), 2)
+        self.assertFalse(data["checkout"])
 
     def test_untrusted_code(self):
         flag = self.root / "executed"
