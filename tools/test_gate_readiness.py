@@ -387,3 +387,16 @@ esac
         result = self.status()
         self.assertIsNone(result["owner"])
         self.assertEqual(result["status"], "off")
+
+    def test_trial_and_nested_status(self):
+        """G2-14 Keep existing status codes and muted offers."""
+        self.install_launcher()
+        self.gate("pstack-nm-trial")
+        self.assertEqual(self.status()["status"], "conflict")
+        self.env["NM_HOME"] = str(self.home / "pstack-nm-trial")
+        self.assertEqual(self.status()["status"], "trial")
+        self.env["NO_MISTAKES_GATE"] = "1"
+        result = self.status()
+        self.assertEqual(result["status"], "outer-run")
+        self.assertIsNone(result["offer"])
+        self.assertFalse(self.marker.exists())

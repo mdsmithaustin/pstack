@@ -35,12 +35,36 @@ def file_hash(path):
     return h.hexdigest()
 
 
-def location(info):
+def state_root():
     base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    if not base.is_absolute() or not info["main"]:
+    if not base.is_absolute():
+        raise ValueError("Expected an absolute state path")
+    return base.resolve() / "pstack/nm"
+
+
+def check_removal():
+    root = state_root()
+    if root.resolve() != root or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
+        raise ValueError("Cannot verify registrations. Keep the package and check on the host.")
+    try:
+        root.stat()
+    except FileNotFoundError:
+        pass
+    else:
+        for state in root.iterdir():
+            private(state)
+            if (state / "registered").exists():
+                raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
+            if any(state.iterdir()):
+                raise ValueError("Retained generations. Verify each checkout before removing the package.")
+    return dict(status="empty", reason="No registrations here. Check all other state directories before removal.")
+
+
+def location(info):
+    if not info["main"]:
         raise ValueError("Expected an absolute state path and a standard main checkout")
     common = Path(info["main"]).resolve() / ".git"
-    return base.resolve() / "pstack/nm" / digest(os.fsencode(common))[:16]
+    return state_root() / digest(os.fsencode(common))[:16]
 
 
 def generation(state, name):

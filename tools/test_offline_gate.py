@@ -1,4 +1,5 @@
 import filecmp
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -186,3 +187,125 @@ class OfflineGate(unittest.TestCase):
         scope = inventory.split("\ninventory_complete:", 1)[0]
         self.assertEqual(gate["field"](scope, "  branch"), "main")
         self.assertEqual(gate["field"](scope, "  repository_id"), Path(info["gate"]).stem)
+
+    def test_local_package(self):
+        """G2-9 Package the Python lifecycle launcher beside its verified private engine.
+        G2-10 Give each packaged command a `--version` response with the product name, distribution version, build ID and upstream revision.
+        G2-11 Version, status and recovery work before activation and after skill removal.
+        G2-12 Refuse removal that would strand an active checkout.
+        G2-13 Reject changed receipts, mismatched targets and unsafe paths.
+        G2-15 Install the launcher in the package's `bin/` directory and resolve the matching engine from its verified receipt.
+        """
+        result = self.recipe(*self.media())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = self.output.rename(self.root / "inputs")
+        package = self.root.resolve() / "package"
+        install = [sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+                   "--inputs", inputs, "--output", package, "--inventory-sha256"]
+        bad = subprocess.run([*install, "0" * 64], capture_output=True, text=True)
+        self.assertEqual(bad.returncode, 2, bad.stderr)
+        self.assertIn("inventory digest", bad.stderr)
+        self.assertFalse(package.exists())
+        digest = hashlib.sha256((inputs / "inventory.json").read_bytes()).hexdigest()
+        subprocess.run([*install, digest], check=True)
+        launcher = package / "bin/pstack-gatekeeper"
+        receipt = package / "receipt.json"
+        original = receipt.read_bytes()
+        record = json.loads(original)
+        key = record["build"]
+        engine = package / "libexec" / key / launcher.name
+        root = self.root.resolve()
+        checkout = root / "project"
+        checkout.mkdir()
+        marker = root / "invoked"
+        decoy = root / launcher.name
+        decoy.write_text('#!/bin/sh\ntouch "$HOME/invoked"\nexit 1\n')
+        decoy.chmod(0o700)
+        env = dict(HOME=str(root), PATH=str(root) + os.pathsep + os.environ["PATH"],
+                   XDG_STATE_HOME=str(root / "s"), XDG_CACHE_HOME=str(root / "cache"),
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="")
+
+        def run(*args, cwd=checkout):
+            return subprocess.check_output(args, cwd=cwd, env=env, text=True)
+
+        def inspect(*args, cwd=checkout, code=0):
+            result = subprocess.run([launcher, *args], cwd=cwd, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+            value = json.loads(result.stdout)
+            if code:
+                self.assertEqual(value["route"], "hold")
+            return value
+
+        version = run(launcher, "--version", cwd=root)
+        for field in ("PStack Gatekeeper", "0.0.0-local", key, runpy.run_path(str(WRAPPER))["REV"]):
+            self.assertIn(field, version)
+        run("git", "init", "-qb", "main")
+        run("git", "-c", "user.name=fixture", "-c", "user.email=fixture",
+            "commit", "-qm", "base", "--allow-empty")
+        run("git", "remote", "add", "origin", str(root / "offline.git"))
+        run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.assertEqual(inspect("check-removal", cwd=root)["status"], "empty")
+        config = checkout / ".git/config"
+        before = config.read_bytes()
+        self.assertEqual(inspect("recover")["status"], "off")
+        self.assertEqual(config.read_bytes(), before)
+        cache = root / "cache/pstack/no-mistakes" / key
+        cache.mkdir(parents=True)
+        shutil.copy2(engine, cache / "no-mistakes")
+        shutil.copyfile(engine.with_name("LICENSE"), cache / "LICENSE")
+        activate = [sys.executable, "-IB", WRAPPER, "activate"]
+        preview = json.loads(run(*activate))
+        self.assertEqual(json.loads(run(*activate, "--accept", preview["digest"]))["status"], "managed")
+        active = config.read_bytes()
+        linked = root / "linked"
+        run("git", "worktree", "add", "-qb", "topic", linked)
+        shortcut = root / "skills/gatekeeper"
+        shutil.copytree(WRAPPER.parents[2] / "gatekeeper", shortcut)
+        status = inspect("status", cwd=linked)
+        self.assertEqual(status["owner"], "pstack-gatekeeper")
+        shutil.rmtree(shortcut)
+        self.assertEqual(inspect("status", cwd=linked), status)
+        self.assertEqual(run(launcher, "--version", cwd=root), version)
+        manifest = next((root / "s").rglob("manifest.json"))
+        current = manifest.read_bytes()
+        older = json.loads(current)
+        older["revision"] = "a409f1eb5702f7a714c64d5e323349fdfbc24fd7"
+        manifest.write_text(json.dumps(older))
+        self.assertEqual(inspect("status", cwd=linked)["status"], "managed")
+        manifest.write_bytes(current)
+        self.assertIn("rollback", inspect("recover", cwd=linked)["next"])
+        for folder in (root, linked):
+            self.assertIn("Active", inspect("check-removal", cwd=folder, code=2)["reason"])
+        self.assertEqual(inspect("rollback")["status"], "preview")
+        plan = inspect("deactivate")
+        self.assertEqual(plan["status"], "preview")
+        inspect("deactivate", "--accept", "stale", code=2)
+        self.assertEqual(config.read_bytes(), active)
+        self.assertEqual(inspect("deactivate", "--accept", plan["digest"])["status"], "off")
+        self.assertEqual(config.read_bytes(), before)
+        self.assertIn("Retained", inspect("check-removal", cwd=root, code=2)["reason"])
+
+        record["target"] = ["Other", "unsupported"]
+        receipt.write_text(json.dumps(record))
+        source = launcher.read_bytes()
+        launcher.write_bytes(source.replace(hashlib.sha256(original).hexdigest().encode(),
+                                            hashlib.sha256(receipt.read_bytes()).hexdigest().encode()))
+        self.assertIn("architecture", inspect("--version", code=2)["reason"])
+        launcher.write_bytes(source)
+        receipt.write_bytes(original)
+        saved = engine.rename(root / "saved")
+        engine.symlink_to(saved)
+        inspect("status", code=2)
+        engine.unlink()
+        shutil.copy2(decoy, engine)
+        inspect("status", code=2)
+        forged = json.loads(original)
+        forged["files"][str(engine.relative_to(package))] = hashlib.sha256(engine.read_bytes()).hexdigest()
+        receipt.write_text(json.dumps(forged))
+        inspect("status", code=2)
+        receipt.write_bytes(original)
+        saved.replace(engine)
+        (package / "libexec/no-mistakes.py").write_text(f"open({str(marker)!r}, 'w').close()")
+        inspect("status", code=2)
+        self.assertFalse(marker.exists())
