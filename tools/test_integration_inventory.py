@@ -700,6 +700,61 @@ class InventoryTest(unittest.TestCase):
         (self.root / WORKSHOP_LOCK).write_text(json.dumps(data))
         self.assert_rejected(b"Unsupported npm range")
 
+    def test_gatekeeper_packaging_changes_only_gatekeeper_identities(self):
+        """R-7: Changing a patch, build recipe, toolchain or lock changes the affected input digest."""
+        for name, old, new in (("package-gatekeeper.py", "0.0.0-local", "0.0.1-local"),
+                               ("bin/pstack-gatekeeper", "Choose one command", "Select one command")):
+            with self.subTest(name=name):
+                path = f"skills/poteto-mode/scripts/{name}"
+                self.mutate(path, old, new)
+                try:
+                    self.assert_recipe_changes(GATE)
+                    self.assertEqual(cli(self.root, "--check").returncode, 1)
+                finally:
+                    shutil.copyfile(self.template / path, self.root / path)
+
+    def test_candidate_patches_change_gatekeeper_identities(self):
+        """R-7: Changing a patch, build recipe, toolchain or lock changes the affected input digest."""
+        paths = ("tools/integrations/candidate-wrapper.patch", "tools/integrations/gatekeeper.patch")
+        with (self.root / "tools/integrations/gate.py").open("a") as recipe:
+            for name in paths:
+                (self.root / name).touch()
+                recipe.write(f'\nPath(__file__).with_name("{Path(name).name}")\n')
+        subprocess.run(["git", "add", *paths], cwd=self.root, check=True)
+        before = self.read()
+        for name in paths:
+            with self.subTest(name=name):
+                path = self.root / name
+                contents = path.read_bytes()
+                path.write_bytes(contents + b"\n")
+                current = self.read()
+                self.assertEqual(current[GATE]["inputs"]["files"][name], hashlib.sha256(path.read_bytes()).hexdigest())
+                self.assertNotEqual(current[GATE]["targets"], before[GATE]["targets"])
+                self.assertEqual(current[WORKSHOP]["targets"], before[WORKSHOP]["targets"])
+                path.unlink()
+                self.assert_rejected(name.encode())
+                path.write_bytes(contents)
+
+    def test_added_workflow_action_requires_full_commit(self):
+        """R-8: Reject floating refs, ambiguous targets and unverified inputs."""
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        records = [self.root / path for path in (GATE_META, WORKSHOP_META)]
+        before = [path.read_bytes() for path in records]
+        for step in ("- uses: vendor/action@main", '- name: Extra\n        uses: "vendor/action@v1"',
+                     "- {uses: vendor/action@latest}", "- 'uses': vendor/action"):
+            with self.subTest(step=step):
+                workflow.write_text(original + f"      {step}\n")
+                for args in ((), ("--write",), ("--check",)):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Expected full commit", result.stderr)
+                    self.assertEqual([path.read_bytes() for path in records], before)
+        workflow.write_text(original + "      - uses: vendor/action@" + "a" * 40 + "\n"
+                            "      - run: 'echo {uses: sample}'\n"
+                            "      - run: |\n          cat <<EOF\n          uses: vendor/action@main\n          EOF\n")
+        self.assertEqual(cli(self.root, "--check").returncode, 0)
+
     def test_check_rejects_floating_action_refs(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()

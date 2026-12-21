@@ -105,16 +105,33 @@ def match_pin(root, file, pattern):
     return matches[0]
 
 
-def action_commit(root, action):
-    ref = match_pin(root, CI, rf"""^[ \t-]*uses:[ \t]*["']?actions/{action}@([^\n]*)$""")
-    match = re.fullmatch(r"([0-9a-f]{40})(?:[ \t]+#.*)?", ref)
-    if not match:
-        raise ValueError(f"Expected full commit for actions/{action} in {CI}")
-    return match[1]
+def workflow_actions(root):
+    required = ("actions/checkout", "actions/upload-artifact", "actions/setup-python",
+                "actions/setup-go", "actions/setup-node")
+    pattern = r"""(?:^[ \t]*(?:-[ \t]+)?|[{,][ \t]*)["']?uses["']?[ \t]*:[ \t]*([^\n,}]*)"""
+    workflow = (root / CI).read_text()
+    scripts = r"""^( *)(?:- +)?["']?run["']? *: *(?:[|>].*\n(?:\1 +.*(?:\n|$)|\n)*|.*)"""
+    workflow = re.sub(scripts, "", workflow, flags=re.MULTILINE | re.IGNORECASE)
+    actions = {}
+    for value in re.findall(pattern, workflow, re.MULTILINE | re.IGNORECASE):
+        ref = re.split(r"[ \t]+#", value, maxsplit=1)[0].strip()
+        if ref.startswith(("'", '"')) and ref.endswith(ref[0]):
+            ref = ref[1:-1]
+        if ref.startswith("./"):
+            continue
+        name, _, commit = ref.partition("@")
+        actions.setdefault(name, []).append(commit)
+    for name in required:
+        if len(actions.get(name, ())) != 1:
+            raise ValueError(f"Expected one pin for {name} in {CI}")
+    for name, commits in actions.items():
+        if not name or not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in commits):
+            raise ValueError(f"Expected full commit for {name} in {CI}")
+    return {name: actions[name][0] for name in required}
 
 
-def setup_version(root, tool):
-    commit = action_commit(root, f"setup-{tool}")
+def setup_version(root, actions, tool):
+    commit = actions[f"actions/setup-{tool}"]
     match_pin(root, CI, rf"""(?:^[ \t]*|[{{,][ \t]*)["']?{tool}-version(?:-file)?["']?[ \t]*:""")
     pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
     return match_pin(root, CI, rf'^      - uses: actions/setup-{tool}@{commit}(?:[ \t]+#.*)?\n        with:\n'
@@ -350,11 +367,10 @@ def inventory(root):
     if runner != "ubuntu-24.04":
         raise ValueError(f"Unreviewed OS baseline in {CI}: {runner}")
     baselines = {"linux-amd64": runner, "darwin-arm64": None}
-    action_commit(root, "checkout")
-    action_commit(root, "upload-artifact")
-    python = setup_version(root, "python")
-    go = setup_version(root, "go")
-    node = setup_version(root, "node")
+    actions = workflow_actions(root)
+    python = setup_version(root, actions, "python")
+    go = setup_version(root, actions, "go")
+    node = setup_version(root, actions, "node")
     probe = literal_pins(root, "tools/probe-subagent-install.py", {"INSTALLER": "skills@" + VERSION})
     selective = match_pin(root, CI, r"^        run: npm exec --yes --package=(\S+) -- python3 -m unittest -v "
                                     r"tests/skills/gatekeeper/test_install\.py$")
@@ -367,7 +383,12 @@ def inventory(root):
         raise ValueError("Expected exact TLC version")
     java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
     recipe_files = ("tools/rebase_integrations.py",)
-    gate_files = file_hashes(root, tracked, recipe_files + (GATE_RECIPE, WRAPPER,
+    gate_source_text = (root / GATE_RECIPE).read_text()
+    patches = tuple(f"tools/integrations/{name}" for name in ("candidate-wrapper.patch", "gatekeeper.patch")
+                    if name in gate_source_text)
+    gate_files = file_hashes(root, tracked, recipe_files + patches + (GATE_RECIPE, WRAPPER,
+                                            GATE_SKILL + "/scripts/package-gatekeeper.py",
+                                            GATE_SKILL + "/scripts/bin/pstack-gatekeeper",
                                             WRAPPER.removesuffix(".py") + "/anyharness.patch",
                                             WRAPPER.removesuffix(".py") + "/managed.py",
                                             WRAPPER.removesuffix(".py") + "/LICENSE"),
