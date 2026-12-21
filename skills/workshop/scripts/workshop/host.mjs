@@ -4,6 +4,7 @@ import path from 'node:path'
 const folders = (process.env.PATH || '').split(path.delimiter).filter(path.isAbsolute)
 
 export const hostPath = folders.join(path.delimiter)
+export const editorDisconnected = 74
 
 export function executable(name) {
   const filename = process.platform === 'win32' ? name + (name === 'npm' ? '.cmd' : '.exe') : name

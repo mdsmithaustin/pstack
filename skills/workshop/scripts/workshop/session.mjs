@@ -1,5 +1,5 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
-import { hostPath } from './host.mjs'
+import { hostPath, editorDisconnected } from './host.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -102,6 +102,13 @@ async function port(requested = 0) {
   return result
 }
 
+function editorStateId(dir) {
+  const runtime = dir + '/runtime'
+  const folder = fs.existsSync(runtime) ? fs.realpathSync(runtime) : path.join(fs.realpathSync(dir), 'runtime')
+  const file = path.join(folder, 'state.json')
+  return createHash('sha256').update(file).digest('hex').slice(0, 16)
+}
+
 export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
   if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
   try {
@@ -114,11 +121,8 @@ export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
     redirect: 'error',
     signal: AbortSignal.timeout(2000),
   }).then(response => response.json()).catch(() => null)
-  if (health?.app === 'lavish-axi' && fs.existsSync(dir + '/runtime')) {
-    const file = path.join(fs.realpathSync(dir + '/runtime'), 'state.json')
-    const id = createHash('sha256').update(file).digest('hex').slice(0, 16)
-    if (health.state_id === id) return true
-  }
+  if (health?.app === 'lavish-axi' && fs.existsSync(dir + '/runtime') && health.state_id === editorStateId(dir))
+    return true
   throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
 }
 
@@ -366,8 +370,10 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_PORT: String(state.port),
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
+    const entry = existing ? '/editor-transport.mjs' : '/editor/dist/cli.mjs'
+    if (existing) env.WORKSHOP_STATE_ID = editorStateId(dir)
     try {
-      const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
+      const output = execFileSync(process.execPath, [root + entry, ...args], {
         stdio: 'pipe',
         env,
         encoding: 'utf8',
@@ -376,6 +382,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       return decode(output)
     } catch (error) {
       if (existing) await checkPort(dir, state.port)
+      if (error.status === editorDisconnected) throw Error(`Editor disconnected on port ${state.port}. Retry this command.`)
       throw error
     }
   }
@@ -661,7 +668,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (cmd === 'close') {
     await checkPort(dir, state.port)
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
-    await editor(['stop', '--port', String(state.port)])
+    const { server } = await editor(['stop', '--port', String(state.port)])
+    if (server.status !== 'stopped' && await checkPort(dir, state.port))
+      throw Error(`Editor still running on port ${state.port}. Retry this command.`)
     state.ended = true
     persist()
     return status()
