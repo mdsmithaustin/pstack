@@ -104,6 +104,45 @@ class ProductView(unittest.TestCase):
         self.assertFalse(data["checkout"])
         self.assertTrue(data["gaps"])
 
+    def test_hostname_overrides(self):
+        self.configure_kafka()
+        for name, extra, expected in [
+            ("worker", '["broker=127.0.0.1"]', ["supported", "candidate"]),
+            ("orders", '{"BROKER": "127.0.0.1"}', ["supported", "candidate"]),
+            ("web", '["orders:127.0.0.1"]', ["candidate", "supported"]),
+            ("web", '{"orders": "192.0.2.1"}', ["candidate", "supported"]),
+            ("worker", '["other=127.0.0.1"]', ["supported", "supported"]),
+        ]:
+            with self.subTest(name=name, extra=extra):
+                build = f"build: ./{name}"
+                self.compose.write_text(self.binding.replace(build, f"{build}\n    extra_hosts: {extra}"))
+                data = self.scan()
+                self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
+                self.assertEqual("worker" in data["members"], "candidate" not in expected)
+
+    def test_bootstrap_environment_mutation(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        key = 'os.environ["KAFKA_BOOTSTRAP_SERVERS"]'
+        for filename, statement in [
+            ("worker/process.py", "consumer ="),
+            ("orders/api.py", "producer ="),
+        ]:
+            file = self.root / filename
+            original = file.read_text()
+            for mutation in [f'{key} = "localhost:9092"', f"del {key}"]:
+                with self.subTest(filename=filename, mutation=mutation):
+                    indent = "    " if filename.startswith("worker") else ""
+                    file.write_text(original.replace(statement, f"{mutation}\n{indent}{statement}"))
+                    data = self.scan()
+                    self.assertEqual(
+                        [edge["status"] for edge in data["checkout"]], ["supported", "candidate"]
+                    )
+                    self.assertNotIn("worker", data["members"])
+            file.write_text(original + f"\ndef unrelated():\n    del {key}\n")
+            self.assertIn("worker", self.scan()["members"])
+            file.write_text(original)
+
     def test_broker_identity(self):
         self.configure_kafka()
         for config in [
@@ -226,6 +265,46 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         data = self.scan()
         self.assertTrue(next(r["dirty"] for r in data["repositories"] if r["path"] == "web"))
         self.assertTrue(next(f["dirty"] for f in data["inventory"] if f["path"] == "extra.ts"))
+
+    def test_separate_client_and_subscriber_builds(self):
+        self.configure_kafka()
+        for name in ("web", "worker"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        self.compose.write_text("services:\n  web:\n    build: ./web\n")
+        (self.root / "docker-compose.yml").write_text("services:\n  worker:\n    build: ./worker\n")
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual(data["members"], ["web"])
+        self.assertEqual([link["status"] for link in data["checkout"]], ["candidate"] * 2)
+        self.assertFalse(data["gaps"])
+
+    def test_http_ownership_precedes_kafka(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        original = api.read_text()
+        api.write_text(original.replace(
+            "def create_order():", 'def first(): pass\n@app.post("/api/orders")\ndef create_order():'
+        ))
+        data = self.scan()
+        self.assertFalse(data["checkout"])
+        self.assertTrue(any("ambiguous target" in gap for gap in data["gaps"]))
+        api.write_text(original)
+        copy = self.root / "other-orders"
+        shutil.copytree(api.parent, copy)
+        other = self.root / "docker-compose.yml"
+        other.write_text(self.binding.split("  worker:")[0].replace("./orders", "./other-orders"))
+        for same_origin in (False, True):
+            with self.subTest(same_origin=same_origin):
+                if same_origin:
+                    for repo in (api.parent, copy):
+                        git(repo, "remote", "add", "origin", "https://example.org/orders")
+                data = self.scan()
+                self.assertFalse(data["checkout"])
+                self.assertFalse(data["members"])
+                self.assertTrue(data["gaps"])
 
     def test_partial_build_copies(self):
         self.configure_kafka()
@@ -358,6 +437,29 @@ class Worker:
         KafkaConsumer("order.created", bootstrap_servers=os.environ["KAFKA_BOOTSTRAP_SERVERS"])
 """)
         self.assertIn("worker", self.scan()["members"])
+
+    def test_fetch_aliases(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for template in [
+            "import {ALIAS} from './stub'; function checkout() { return CALL; }",
+            "function checkout({ALIAS}) { return CALL; }",
+            "const checkout = ({ALIAS}) => CALL;",
+            "function checkout() { const {ALIAS} = stub; return CALL; }",
+        ]:
+            separator = " as " if template.startswith("import") else ": "
+            for local in ("fetch", "mockFetch"):
+                with self.subTest(template=template, local=local):
+                    original = "mockFetch" if local == "fetch" else "fetch"
+                    alias = original + separator + local
+                    self.client.write_text(template.replace("ALIAS", alias).replace("CALL", call))
+                    data = self.scan()
+                    if local == "fetch":
+                        self.assertFalse(data["checkout"])
+                        self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                    else:
+                        self.assertEqual(data["checkout"][0]["status"], "supported")
+                        self.assertTrue(any(f["type"] == "fetch" for f in data["inventory"]))
 
     def test_shadowed_fetch(self):
         self.compose.write_text(self.binding)

@@ -131,11 +131,11 @@ def python_facts(text):
 
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
+    bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
     def binding(call, names):
-        return names.get("os") == "os" and any(
-            kw.arg == "bootstrap_servers"
-            and ast.unparse(kw.value) == "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
+        return names.get("os") == "os" and bootstrap not in names and any(
+            kw.arg == "bootstrap_servers" and ast.unparse(kw.value) == bootstrap
             for kw in call.keywords
         )
 
@@ -152,6 +152,12 @@ def python_facts(text):
                 writes[item.arg].append(None)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
+            if (
+                isinstance(item, ast.Subscript)
+                and isinstance(item.ctx, (ast.Store, ast.Del))
+                and ast.unparse(item) == bootstrap
+            ):
+                writes[bootstrap].append(None)
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
                     name = alias.asname or alias.name.split(".")[0]
@@ -270,6 +276,14 @@ def fetches(text):
         r"""(?:\s*,\s*\{\s*method\s*:\s*['"]([A-Za-z]+)['"]"""
         r"""(?:\s*,\s*body\s*:\s*\w+)?\s*,?\s*\})?\s*,?\s*\)"""
     )
+
+    def binds_fetch(declaration):
+        def local_names(group):
+            return re.sub(r"\b\w+\s*(?:\bas\b|:)\s*(?=\w)", "", group[0])
+
+        bindings = re.sub(r"\{[^{}]*\}", local_names, declaration)
+        return re.search(r"\bfetch\b", bindings)
+
     scopes = [("", False, -1)]
     shadowed = set()
     calls = []
@@ -282,14 +296,15 @@ def fetches(text):
             if value in ")]}" and len(scopes) > 1:
                 scopes.pop()
         elif token["local"]:
-            shadowed.add(scopes[-1][2])
+            if binds_fetch(value):
+                shadowed.add(scopes[-1][2])
         elif token["params"] is not None or token["args"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch":
                 shadowed.add(scopes[-1][2])
             expression = bool(token["args"] and not token["block"])
             scopes.append((symbol, expression, token.start()))
-            if re.search(r"\bfetch\b", token["args"] or token["params"]):
+            if binds_fetch(token["args"] or token["params"]):
                 shadowed.add(token.start())
         elif value in ("{", "(", "[") or value.startswith("fetch"):
             symbol = scopes[-1][0]
@@ -383,10 +398,19 @@ def deployment(path, text, root):
             raise ValueError
         if repo in result:
             raise ValueError
-        result[repo] = (name, ports, broker, networks)
-    for repo, (name, ports, broker, networks) in result.items():
-        if broker and not networks.intersection(endpoints.get(broker, ())):
-            result[repo] = (name, ports, None, networks)
+        extra = service.get("extra_hosts", [])
+        if not isinstance(extra, (list, dict)):
+            raise ValueError
+        overrides = {
+            re.split(r"[:=]", entry, maxsplit=1)[0].strip().lower().rstrip(".") for entry in extra
+        }
+        result[repo] = (name, ports, broker, networks, overrides)
+    for repo, (name, ports, broker, networks, overrides) in result.items():
+        if broker and (
+            broker.split(":")[0].lower().rstrip(".") in overrides
+            or not networks.intersection(endpoints.get(broker, ()))
+        ):
+            result[repo] = (name, ports, None, networks, overrides)
     return result, images
 
 
@@ -394,11 +418,12 @@ def support(source, target, configs):
     for evidence, services, _ in configs:
         if source["repo"] not in services or target["repo"] not in services:
             continue
-        _, _, broker, networks = services[source["repo"]]
-        host, ports, other, peers = services[target["repo"]]
+        _, _, broker, networks, overrides = services[source["repo"]]
+        host, ports, other, peers, _ = services[target["repo"]]
         if source["type"] == "fetch":
             if (
                 remote_host(host)
+                and host.lower().rstrip(".") not in overrides
                 and networks & peers
                 and host == source["host"]
                 and source["port"] in ports
@@ -534,23 +559,18 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         for route, paths in choices:
             for item, services, images in configs:
                 built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
-                if not built and entry["host"] not in images:
-                    continue
                 client = entry["repo"] in services
-                subscribers = [
-                    (target, bindings)
-                    for target, bindings in events[handler(route)]
-                    if target["repo"] in services
-                ]
-                rank = (item["path"] in paths, built, client, bool(subscribers))
-                bound = any(item["path"] in bindings for _, bindings in subscribers)
-                for fact, present in ((entry, client), (route, built)):
-                    if present:
-                        priority[fact["repo"]] = max(priority[fact["repo"]], (*rank, bound))
-                for target, bindings in subscribers:
-                    priority[target["repo"]] = max(
-                        priority[target["repo"]], (*rank, item["path"] in bindings)
-                    )
+                rank = (item["path"] in paths, built, client, entry["host"] in images)
+                if client:
+                    priority[entry["repo"]] = max(priority[entry["repo"]], rank)
+                if built:
+                    route_rank = (*rank, not client and Path(entry["repo"]).name in images)
+                    priority[route["repo"]] = max(priority[route["repo"]], route_rank)
+                for target, bindings in events[handler(route)]:
+                    if target["repo"] in services:
+                        priority[target["repo"]] = max(
+                            priority[target["repo"]], (*rank, item["path"] in bindings)
+                        )
 
     groups = defaultdict(list)
     for repo, info in repos.items():
@@ -575,19 +595,26 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             seen[identity] = chosen
 
     inventory = [item for item in inventory if item["repo"] not in duplicates]
-    options = [
-        (source, [(t, paths) for t, paths in choices if t["repo"] not in duplicates])
-        for source, choices in options
-        if source["repo"] not in duplicates
-    ]
+    resolved = []
     http = defaultdict(set)
     events.clear()
     for source, choices in options:
+        if source["repo"] in duplicates:
+            continue
+        choices = [(t, paths) for t, paths in choices if t["repo"] not in duplicates]
+        if source["type"] == "fetch":
+            choices = [(t, paths) for t, paths in choices if paths] or choices
+        if not choices or source["type"] == "fetch" and len(choices) > 1:
+            gaps.append(
+                f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
+            )
+            continue
         if entrypoint(source):
-            for target, paths in choices:
-                http[handler(target)].update(paths)
+            target, paths = choices[0]
+            http[handler(target)].update(paths)
         elif source["type"] == "send":
             events[handler(source)].extend(choices)
+        resolved.append((source, choices))
 
     def shared(source, target, paths):
         if entrypoint(source):
@@ -598,17 +625,8 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         return set()
 
     links = []
-    for source, choices in options:
+    for source, choices in resolved:
         kind = source["type"]
-        if kind == "fetch":
-            configured = [(t, paths) for t, paths in choices if paths]
-            complete = [(t, paths) for t, paths in configured if shared(source, t, paths)]
-            choices = complete or configured or choices
-        if not choices or kind == "fetch" and len(choices) > 1:
-            gaps.append(
-                f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
-            )
-            continue
         for target, paths in choices:
             common = shared(source, target, paths)
             if (
