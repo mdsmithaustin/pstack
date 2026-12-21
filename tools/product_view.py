@@ -108,8 +108,10 @@ def files(root):
         "*password*",
         "*{private,api}[-_.]key*",
         "*{private,api}key*",
-        "*{api,access,auth,refresh}[-_.]token*",
-        "*{api,access,auth,refresh}token*",
+        "*{api,access,auth,refresh,bearer}[-_.]token*",
+        "*{api,access,auth,refresh,bearer}token*",
+        "{token,tokens}",
+        "*[-_.]{token,tokens}",
         "{token,tokens}.*",
         "*[-_.]{token,tokens}.*",
     ):
@@ -139,9 +141,11 @@ def python_facts(text):
             for kw in call.keywords
         )
 
-    def changes_bootstrap(item):
+    def changes_bootstrap(item, environments):
+        if isinstance(item, ast.AugAssign) and ast.unparse(item.target) in environments:
+            return True
         if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute):
-            if ast.unparse(item.func.value) != "os.environ":
+            if ast.unparse(item.func.value) not in environments:
                 return False
             if item.func.attr == "update":
                 return bool(item.args) or any(
@@ -155,13 +159,14 @@ def python_facts(text):
         ):
             return False
         if isinstance(item, ast.Subscript):
-            return ast.unparse(item.value) == "os.environ" and literal(item.slice) in (
+            return ast.unparse(item.value) in environments and literal(item.slice) in (
                 None, "KAFKA_BOOTSTRAP_SERVERS"
             )
-        return ast.unparse(item) == "os.environ"
+        return ast.unparse(item) in environments
 
     def scope(node, outer):
         writes = defaultdict(list)
+        environments = outer.get("os.environ", {"os.environ"}).copy()
 
         def collect(item, direct=False):
             if isinstance(item, (*functions, ast.ClassDef)):
@@ -173,11 +178,26 @@ def python_facts(text):
                 writes[item.arg].append(None)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
-            if changes_bootstrap(item):
+            if (
+                isinstance(item, (ast.Assign, ast.AnnAssign))
+                and isinstance(item.value, (ast.Name, ast.Attribute))
+                and ast.unparse(item.value) in environments
+            ):
+                targets = item.targets if isinstance(item, ast.Assign) else [item.target]
+                environments.update(t.id for t in targets if isinstance(t, ast.Name))
+            if changes_bootstrap(item, environments):
                 writes[bootstrap].append(None)
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
                     name = alias.asname or alias.name.split(".")[0]
+                    if (
+                        isinstance(item, ast.ImportFrom)
+                        and item.module == "os"
+                        and alias.name == "environ"
+                    ):
+                        environments.add(name)
+                    elif isinstance(item, ast.Import) and alias.name == "os":
+                        environments.add(f"{name}.environ")
                     writes[name].append(item if direct else None)
             if isinstance(item, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and item.name:
                 writes[item.name].append(None)
@@ -193,6 +213,7 @@ def python_facts(text):
         for statement in body:
             collect(statement, direct=True)
         names = outer.copy()
+        names["os.environ"] = environments
         for name, values in writes.items():
             names[name] = values[0] if len(values) == 1 else None
         return names
@@ -302,7 +323,7 @@ def fetches(text):
         bindings = re.sub(r"\{[^{}]*\}", local_names, declaration)
         return re.search(r"\bfetch\b", bindings)
 
-    scopes = [("", False, -1)]
+    scopes = [("", False, -1, -1)]
     shadowed = set()
     calls = []
     line, offset = 1, 0
@@ -313,15 +334,15 @@ def fetches(text):
                 scopes.pop()
             if value in ")]}" and len(scopes) > 1:
                 scopes.pop()
-        elif token["local"]:
-            if binds_fetch(value):
-                shadowed.add(scopes[-1][2])
-        elif token["params"] is not None or token["args"]:
+        elif token["local"] or token["params"] is not None or token["args"]:
             symbol = token["fn"] or token["arrow"] or ""
-            if symbol == "fetch":
-                shadowed.add(scopes[-1][2])
+            if symbol == "fetch" or (token["local"] and binds_fetch(value)):
+                _, _, block, function = scopes[-1]
+                shadowed.add(function if value.startswith("var") else block)
+            if token["local"]:
+                continue
             expression = bool(token["args"] and not token["block"])
-            scopes.append((symbol, expression, token.start()))
+            scopes.append((symbol, expression, token.start(), token.start()))
             if binds_fetch(token["args"] or token["params"]):
                 shadowed.add(token.start())
         elif value in ("{", "(", "[") or value.startswith("fetch"):
@@ -330,7 +351,7 @@ def fetches(text):
                 line += text.count("\n", offset, token.start())
                 offset = token.start()
                 calls.append((line, symbol, token.end(), tuple(scope[2] for scope in scopes)))
-            scopes.append((symbol, False, token.start()))
+            scopes.append((symbol, False, token.start(), scopes[-1][3]))
     for number, symbol, start, owners in calls:
         match = literal.match(text, start)
         if match and shadowed.isdisjoint(owners):
@@ -388,11 +409,17 @@ def deployment(path, text, root):
     endpoints = {}
     aliases = defaultdict(set)
     images = set()
+    declared = data.get("networks", {})
+    if not isinstance(declared, dict) or any(
+        spec is not None and not isinstance(spec, dict) for spec in declared.values()
+    ):
+        raise ValueError
+    available = {"default", *declared}
     for name, service in data["services"].items():
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
         if not isinstance(attached, (list, dict)) or not all(
-            re.fullmatch(r"[\w.-]+", network) for network in attached
+            network in available and re.fullmatch(r"[\w.-]+", network) for network in attached
         ):
             raise ValueError
         networks = set(attached)
@@ -433,10 +460,15 @@ def deployment(path, text, root):
                 for port in ports:
                     address = f"PLAINTEXT://{name}:{port}"
                     listeners = (f"PLAINTEXT://:{port}", f"PLAINTEXT://0.0.0.0:{port}", address)
-                    if "KAFKA_LISTENERS" in env and env["KAFKA_LISTENERS"] not in listeners:
+                    listener = env.get("KAFKA_LISTENERS", "PLAINTEXT://:9092")
+                    if listener not in listeners:
                         continue
-                    if env.get("KAFKA_ADVERTISED_LISTENERS", address) == address:
-                        endpoints[f"{name}:{port}"] = networks
+                    if (
+                        "KAFKA_ADVERTISED_LISTENERS" in env
+                        and env["KAFKA_ADVERTISED_LISTENERS"] != address
+                    ):
+                        continue
+                    endpoints[f"{name}:{port}"] = networks
             continue
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
@@ -583,17 +615,16 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             "route" if kind == "fetch" else "subscribe", source["value"], source.get("method")
         ]
         if kind == "fetch":
-            declared = {
-                service
-                for _, config, _ in configs
-                for service, details in config.items()
-                if details[0] == source["host"]
-            }
-            matches = [
-                t
-                for t in matches
-                if (t["repo"] in declared if declared else Path(t["repo"]).name == source["host"])
+            paired = [
+                target for target in matches
+                if any(
+                    source["repo"] in services
+                    and target["repo"] in services
+                    and services[target["repo"]][0] == source["host"]
+                    for _, services, _ in configs
+                )
             ]
+            matches = paired or [t for t in matches if Path(t["repo"]).name == source["host"]]
         choices = []
         for target in matches:
             paths = set(support(source, target, configs))

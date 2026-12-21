@@ -14,6 +14,7 @@ args = parser.parse_args()
 root = args.workspace.resolve()
 repos = {f"app{i}" for i in range(20)}
 expected = {(name, f"f{i}.py", "route", "GET", f"/{i}") for name in repos for i in range(500)}
+expected_files = {Path(name, path) for name, path, *_ in expected}
 if args.baseline and not any(root.iterdir()):
     for name in sorted(repos):
         repo = root / name
@@ -29,9 +30,12 @@ def route(): return {i}
 
 
 def search():
-    files = subprocess.check_output(["rg", "--files", "."], cwd=root).splitlines()
-    hits = subprocess.check_output(["rg", "-l", r"@app\.get", "."], cwd=root).splitlines()
-    if len(files) != 10000 or set(files) != set(hits):
+    files = subprocess.check_output(["rg", "--files", "."], cwd=root, text=True).splitlines()
+    hits = subprocess.check_output(["rg", "-l", r"@app\.get", "."], cwd=root, text=True).splitlines()
+    if any(
+        len(paths) != len(expected_files) or set(map(Path, paths)) != expected_files
+        for paths in (files, hits)
+    ):
         raise RuntimeError("incomplete enumeration or search")
 
 

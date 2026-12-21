@@ -137,6 +137,10 @@ class ProductView(unittest.TestCase):
                 'os.environ.update({"KAFKA_BOOTSTRAP_SERVERS": "other:9092"})',
                 "os.environ.update(**unknown)",
                 "os.environ.clear()",
+                'from os import environ; environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"',
+                'from os import environ as env; env.update(KAFKA_BOOTSTRAP_SERVERS="other:9092")',
+                'import os as system; del system.environ["KAFKA_BOOTSTRAP_SERVERS"]',
+                'env = os.environ; env.pop("KAFKA_BOOTSTRAP_SERVERS")',
             ]:
                 with self.subTest(filename=filename, mutation=mutation):
                     indent = "    " if filename.startswith("worker") else ""
@@ -164,6 +168,34 @@ class ProductView(unittest.TestCase):
                 data = self.scan()
                 self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
                 self.assertEqual("worker" in data["members"], status == "supported")
+
+    def test_nondefault_broker_port_requires_listener(self):
+        self.configure_kafka()
+        config = self.binding.replace("9092", "9999")
+        for environment, status in [
+            ("", "candidate"),
+            ("KAFKA_ADVERTISED_LISTENERS", "candidate"),
+            ("KAFKA_LISTENERS", "supported"),
+        ]:
+            with self.subTest(environment=environment):
+                explicit = f"    environment:\n      {environment}: PLAINTEXT://broker:9999\n"
+                self.compose.write_text(config + (explicit if environment else ""))
+                data = self.scan()
+                self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported", status])
+                self.assertEqual("worker" in data["members"], status == "supported")
+
+    def test_named_network_declarations(self):
+        self.configure_kafka()
+        for attachment in ["[back]", "{back: {}}"]:
+            config = self.binding.replace("    build:", f"    networks: {attachment}\n    build:")
+            config += f"    networks: {attachment}\n"
+            self.compose.write_text(config)
+            data = self.scan()
+            self.assertTrue(data["gaps"])
+            self.assertEqual([edge["status"] for edge in data["checkout"]], ["candidate"] * 2)
+            self.assertEqual(data["members"], ["web"])
+            self.compose.write_text(config + "networks:\n  back: {}\n")
+            self.assertEqual(self.scan()["members"], ["orders", "web", "worker"])
 
     def test_network_alias_ownership(self):
         self.configure_kafka()
@@ -374,6 +406,17 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual(len(data["checkout"]), 1)
         self.assertTrue(data["gaps"])
 
+    def test_unrelated_service_does_not_hide_hostname(self):
+        (self.root / "orders/compose.yaml").unlink()
+        self.compose.write_text("services:\n  orders: {build: ./unrelated}\n")
+        for client in [False, True]:
+            if client:
+                self.compose.write_text(self.compose.read_text() + "  web: {build: ./web}\n")
+            data = self.scan()
+            self.assertEqual(data["checkout"][0]["target"]["repo"], "orders")
+            self.assertEqual(data["checkout"][0]["status"], "candidate")
+            self.assertEqual(data["members"], ["web"])
+
     def test_hostname_candidate_survives_copy(self):
         self.configure_kafka()
         orders = self.root / "orders"
@@ -520,6 +563,25 @@ class Worker:
                         self.assertEqual(data["checkout"][0]["status"], "supported")
                         self.assertTrue(any(f["type"] == "fetch" for f in data["inventory"]))
 
+    def test_fetch_declaration_scope(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for kind in ("var", "const", "let"):
+            for initializer in ("stub", "() => cached"):
+                with self.subTest(kind=kind, initializer=initializer):
+                    block = f"if (true) {{ {kind} fetch = {initializer}; }}"
+                    self.client.write_text(f"function checkout() {{ {block} return {call}; }}")
+                    data = self.scan()
+                    if kind == "var":
+                        self.assertFalse(data["checkout"])
+                        self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                    else:
+                        self.assertEqual(data["checkout"][0]["status"], "supported")
+        self.client.write_text(f"{{ var fetch = stub; }} const checkout = () => {call};")
+        self.assertFalse(self.scan()["checkout"])
+        self.client.write_text(f"function helper() {{ var fetch = stub; }} const checkout = () => {call};")
+        self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
+
     def test_shadowed_fetch(self):
         self.compose.write_text(self.binding)
         call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
@@ -654,13 +716,19 @@ class Worker:
         (self.root / "web/.gitignore").write_text("ignored/\n")
         (self.root / "web/ignored").mkdir()
         git(self.root / "web/ignored", "init", "-q")
+        (self.root / "web/tokens").mkdir()
+        (self.root / "web/token").mkdir()
         for path in [
+            "tokens/production.ts", "bearerToken.ts", "bearer-tokens.ts",
             "ignored/x.ts", "secrets.ts", ".env.ts", "api-key.ts", "API_TOKEN.ts",
             "private-key.ts", "private.key.ts", "authTokens.ts", "refresh_tokens.ts",
             "refreshToken.ts", "refresh-token.ts",
         ]:
             shutil.copy(self.client, self.root / "web" / path)
-        for path in ["api_token.py", "privateKey.py", "tokens.py", "accessToken.py", "refreshTokens.py"]:
+        for path in [
+            "api_token.py", "privateKey.py", "tokens.py", "accessToken.py", "refreshTokens.py",
+            "token/production.py", "bearer_token.py", "bearerTokens.py",
+        ]:
             shutil.copy(self.root / "orders/api.py", self.root / "web" / path)
         (self.root / "web/link.ts").symlink_to(self.client)
         data = self.scan()
@@ -710,6 +778,14 @@ class Benchmark(unittest.TestCase):
             )
             self.assertEqual(len(output.splitlines()), 11)
             self.assertIn(b"median", output)
+            file = Path(workspace) / "app0/f0.py"
+            file.rename(file.with_name("replacement.py"))
+            result = subprocess.run(
+                ["python3", fixtures / "benchmark.py", workspace, "--baseline"],
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"incomplete enumeration or search", result.stderr)
 
     def test_duplicate_displacing_route(self):
         data = {
