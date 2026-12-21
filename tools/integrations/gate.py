@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 
 WRAPPER = Path(__file__).resolve().parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
 GO = "go1.25.0"
+VERSION = "v0.1.0-rc.1"
 ARCHIVE = "no-mistakes.tar.gz"
 
 
@@ -49,12 +51,105 @@ def collect(args, gate, work, stage):
     (stage / "inventory.json").write_text(record + "\n", encoding="utf-8")
 
 
-def build(inputs, gate, stage):
-    os.environ["GOPROXY"] = (inputs / "proxy").as_uri()
-    binary = gate.prepare(inputs / ARCHIVE)
+def package(binary, stage):
     shutil.copy2(binary, stage / "pstack-gatekeeper")
     shutil.copyfile(binary.with_name("LICENSE"), stage / "LICENSE")
-    (stage / "build-id").write_text(binary.parent.name + "\n", encoding="ascii")
+
+
+def verify_cli(binary, identity):
+    for flag in ("--version", "-v"):
+        if subprocess.check_output([binary, flag], text=True).strip() != identity:
+            raise ValueError(f"Unexpected candidate identity for {flag}")
+    for args in (("axi", "run", "--intent", "--help"), ("pstack-check", "{}")):
+        refusal = subprocess.run([binary, *args], capture_output=True, text=True)
+        if refusal.returncode != 2 or "expected a private trial or managed binary" not in refusal.stderr:
+            raise ValueError(f"Expected standalone refusal for {args[0]}")
+    commands: list[tuple[str, ...]] = [()]
+    trial_only = {"attach", "ci-workflow", "completion", "eject", "eval", "init", "runs", "stats", "status", "sync"}
+    for path in commands:
+        help_text = subprocess.check_output([binary, *path, "--help"], text=True)
+        usage = " ".join(("pstack-gatekeeper", *path))
+        if usage not in help_text or re.search(r'(?<![."])\bno-mistakes\b|--yes', help_text):
+            raise ValueError(f"Unexpected candidate help for {usage}")
+        restricted = bool(path and path[0] in trial_only) or path in {
+            ("daemon", "start"), ("daemon", "restart"), ("daemon", "uninstall")}
+        if ("Execution is trial-only." in help_text) != restricted:
+            raise ValueError(f"Incorrect execution mode for {usage}")
+        if path == ("axi", "run") and not re.search(
+                r"^ +--pstack-profiles +string +.*attended managed and trial runs", help_text, re.M):
+            raise ValueError("Expected profile flag guidance for both attended modes")
+        if path == ("axi", "run") and not all(part in help_text for part in (
+                "accepted plan's arguments exactly once", "--no-publish-intent and endpoint flags",
+                "Starting a new run requires --intent", "Ordinary reattachment needs no input",
+                "Private trials always skip Push, PR and CI")):
+            raise ValueError("Incomplete launch or reattachment guidance")
+        if path == ("axi", "answer"):
+            with tempfile.TemporaryDirectory() as directory:
+                trial = Path(directory) / "pstack-nm-trial"
+                trial.mkdir(mode=0o700)
+                trial_help = subprocess.check_output([binary, *path, "--help"], text=True,
+                                                     env=dict(os.environ, NM_HOME=str(trial)))
+            for output in (help_text, trial_help):
+                example = next((line for line in output.splitlines() if "axi status" in line), "")
+                if not all(value in example for value in ("readiness.environment.NM_HOME", "readiness.binary",
+                                                          "existing trial NM_HOME", "packaged pstack-gatekeeper")):
+                    raise ValueError("Expected managed and private trial status guidance")
+        for args in ((*path, "-h"), ("help", *path)):
+            if subprocess.check_output([binary, *args], text=True) != help_text:
+                raise ValueError(f"Inconsistent help for {usage}")
+        children = help_text.partition("Available Commands:\n")[2].split("\n\n")[0]
+        commands.extend((*path, name) for name in re.findall(r"^  ([\w-]+)\s", children, re.M))
+    required = {("axi", "run"), ("axi", "answer"), ("axi", "sync"), ("daemon", "start"),
+                ("daemon", "status"), ("init",), ("eject",), ("sync",)}
+    if not required.issubset(commands):
+        raise ValueError("Missing candidate subcommands")
+
+
+def verify_trial_help(binary):
+    """#708 and #709. Private launch and service help contradicted trial behavior."""
+    for path in (("daemon",), ("daemon", "uninstall")):
+        help_text = subprocess.check_output([binary, *path, "--help"], text=True)
+        if "Private trials do not inspect or remove services" not in help_text or "--force" in help_text:
+            raise ValueError(f"Unexpected trial service guidance for {' '.join(path)}")
+    launch = subprocess.check_output([binary, "axi", "run", "--help"], text=True)
+    if not all(term in launch for term in ("feature branch", "committed changes", "clean working tree",
+                                           "outside the checkout")):
+        raise ValueError("Incomplete private trial launch prerequisites")
+
+
+def candidate(inputs, gate, work, stage, target):
+    legacy = gate.prepare(inputs / ARCHIVE)
+    print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
+    wrapper = work / WRAPPER.name
+    shutil.copyfile(WRAPPER, wrapper)
+    shutil.copytree(WRAPPER.with_suffix(""), wrapper.with_suffix(""))
+    recipe = Path(__file__).resolve()
+    adapter = recipe.with_name("candidate-wrapper.patch")
+    subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", adapter], cwd=work, check=True)
+    patch = wrapper.with_suffix("") / gate.PATCH.name
+    port = recipe.with_name("gatekeeper.patch").read_bytes()
+    patch.write_bytes(gate.PATCH.read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
+                      .replace(b"@REVISION@", gate.REV.encode()))
+    digest = gate.managed().file_hash
+    record = dict(schema=1, component="pstack-gatekeeper", version=VERSION, mode="local", target=target,
+                  upstream="kunchenguid/no-mistakes", revision=gate.REV, source=gate.SHA256, go=GO,
+                  inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
+                  wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
+    key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
+    patch.with_name("input.sha256").write_text(key, encoding="ascii")
+    api = runpy.run_path(str(wrapper))
+    binary = api["prepare"](inputs / ARCHIVE)
+    print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
+    package(binary, stage)
+    verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}")
+    verify_trial_help(stage / "pstack-gatekeeper")
+    files = {file.name: digest(file) for file in stage.iterdir()}
+    receipt = dict(record, input_sha256=key, build=binary.parent.name, files=files)
+    (stage / "build.json").write_text(json.dumps(receipt, sort_keys=True, indent=2) + "\n")
+    upgrade = runpy.run_path(str(recipe.parents[1] / "check_gate_upgrade.py"))
+    upgrade["round_trip"](WRAPPER, wrapper, (gate.REV, legacy.parent.name),
+                          (gate.REV, binary.parent.name), package=stage)
+    print("passed legacy upgrade and rollback", flush=True)
 
 
 def main():
@@ -63,19 +158,23 @@ def main():
     online = commands.add_parser("collect")
     online.add_argument("--archive", type=Path)
     online.add_argument("--proxy", type=Path)
-    offline = commands.add_parser("build")
-    offline.add_argument("--inputs", type=Path, required=True)
-    for command in (online, offline):
+    offline = commands.add_parser("build", help="Rebuild the legacy managed gate")
+    pilot = commands.add_parser("candidate", help="Package Gatekeeper and rehearse a legacy upgrade")
+    for command in (offline, pilot):
+        command.add_argument("--inputs", type=Path, required=True)
+    for command in (online, offline, pilot):
         command.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "collect" and (args.archive is None) != (args.proxy is None):
         parser.error("Supply --archive and --proxy together")
     output = args.output.absolute()
+    if args.command == "candidate" and output.name == "pstack-nm":
+        parser.error("pstack-nm is reserved for managed gates. Choose another candidate output name.")
     if output.exists() or output.is_symlink():
         parser.error("Choose a new output directory")
 
     gate = SimpleNamespace(**runpy.run_path(str(WRAPPER)))
-    inputs = args.inputs.resolve() if args.command == "build" else None
+    inputs = args.inputs.resolve() if args.command != "collect" else None
     if inputs is not None:
         if output.resolve().is_relative_to(inputs):
             parser.error("Keep output outside the input directory")
@@ -102,7 +201,13 @@ def main():
             if inputs is None:
                 collect(args, gate, work, stage)
             else:
-                build(inputs, gate, stage)
+                os.environ["GOPROXY"] = (inputs / "proxy").as_uri()
+                if args.command == "candidate":
+                    candidate(inputs, gate, work, stage, f"{system}-{arch}")
+                else:
+                    binary = gate.prepare(inputs / ARCHIVE)
+                    package(binary, stage)
+                    (stage / "build-id").write_text(binary.parent.name + "\n", encoding="ascii")
             stage.rename(output)
     print(output)
 

@@ -1,4 +1,6 @@
-"""Exercise the installed candidate against the pull request's actual base suite."""
+"""Exercise managed gate upgrades and rollbacks in a disposable repository."""
+from contextlib import closing
+import filecmp
 import hashlib
 import json
 import os
@@ -6,6 +8,8 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,7 +44,53 @@ def base_wrapper(repo, base, candidate, directory):
     return previous
 
 
-def round_trip(previous, candidate, old, new):
+def pending_upgrade(home, call, candidate):
+    with closing(sqlite3.connect(home / "state.sqlite")) as db:
+        db.execute("""INSERT INTO runs(id, repo_id, branch, head_sha, base_sha, created_at, updated_at)
+                      SELECT 'pending-check', id, 'topic', 'head', 'base', 1, 1 FROM repos""")
+        db.commit()
+    try:
+        call(candidate, "upgrade")
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 2 or "Resolve custody for run 'pending-check'" not in json.loads(error.output)["reason"]:
+            raise
+    else:
+        raise ValueError("Upgrade ignored pending work")
+    with closing(sqlite3.connect(home / "state.sqlite")) as db:
+        db.execute("UPDATE runs SET status='cancelled' WHERE id='pending-check'")
+        db.commit()
+
+
+def verify_profiles(binary, cwd, env, repo):
+    profile = dict(agent="codex", model="review", effort="high", pstack=dict(
+        repo=repo, builder=dict(agent="claude", model="build", effort="medium"),
+        prose=dict(agent="grok", model="write", effort="high")))
+    subprocess.run([binary, "pstack-check", json.dumps(profile)], cwd=cwd, env=env, check=True)
+    profile["pstack"]["builder"]["effort"] = ""
+    result = subprocess.run([binary, "pstack-check", json.dumps(profile)], cwd=cwd, env=env,
+                            capture_output=True, text=True)
+    if result.returncode != 2 or "invalid or conflicting pstack profiles" not in result.stderr:
+        raise ValueError("Expected profile rejection for missing builder effort")
+
+
+def verify_skills(root, *, seeded):
+    for agent in (root / ".agents", root / ".claude"):
+        skills = agent / "skills"
+        if agent.is_symlink():
+            raise ValueError("Linked agent directory")
+        if not seeded or agent.name == ".claude":
+            if os.path.lexists(skills):
+                raise ValueError("Unexpected agent skills")
+            continue
+        original = skills / "no-mistakes"
+        sentinel = original / "SKILL.md"
+        if (not stat.S_ISDIR(skills.lstat().st_mode) or list(skills.iterdir()) != [original]
+                or not stat.S_ISDIR(original.lstat().st_mode) or list(original.iterdir()) != [sentinel]
+                or not stat.S_ISREG(sentinel.lstat().st_mode) or sentinel.read_bytes() != b"operator edit"):
+            raise ValueError("Agent skills changed")
+
+
+def round_trip(previous, candidate, old, new, *, package=None):
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp).resolve()
@@ -50,16 +100,33 @@ def round_trip(previous, candidate, old, new):
                    XDG_CACHE_HOME=os.environ["XDG_CACHE_HOME"], GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
                    GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
 
+        if package:
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o700)
+            gate = runpy.run_path(str(candidate))
+            digest = gate["managed"]().file_hash
+            sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_bytes(b"operator edit")
+            (root / ".agents/anyharness-models.md").write_text(
+                "## codex\ntrail-reviewer: reader@high\nfeature: builder@medium\njudgment-and-prose: writer@low\n")
+
         def run(*args, extra=None):
             return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
 
-        def call(wrapper, *args):
-            return json.loads(run(sys.executable, "-IB", wrapper, *args))
+        def call(wrapper, *args, extra=None):
+            try:
+                return json.loads(run(sys.executable, "-IB", wrapper, *args, extra=extra))
+            finally:
+                if package:
+                    verify_skills(root, seeded=True)
 
         def change(wrapper, action):
             preview = call(wrapper, action)
             if preview["status"] != "preview":
                 raise ValueError(f"Missing {action} preview")
+            if package and action == "upgrade" and "PStack Gatekeeper" not in preview["effect"]:
+                raise ValueError("Upgrade preview omitted the candidate name")
             return call(wrapper, action, "--accept", preview["digest"])
 
         def verify(wrapper, expected):
@@ -69,6 +136,38 @@ def round_trip(previous, candidate, old, new):
             inventory = run(info["binary"], "axi", "status", "--branch", "main", extra=info["environment"])
             if "branch-publication.v1" not in inventory:
                 raise ValueError("Cannot read the managed gate's branch inventory")
+            if package:
+                if ("PStack Gatekeeper" in info["reason"]) != (expected == new):
+                    raise ValueError("Readiness identified the wrong gate")
+                if expected == new:
+                    verify_profiles(info["binary"], checkout, env | info["environment"], Path(info["gate"]).stem)
+                    for endpoint in ("push", "pr"):
+                        args = ("plan", "--harness", "codex", "--builder", "feature", "--endpoint", endpoint)
+                        flags = ["--no-publish-intent"]
+                        if endpoint == "push":
+                            flags.extend(["--skip", "pr"])
+                        expected_profile = dict(agent="codex", model="reader", effort="high", pstack=dict(
+                            repo=Path(info["gate"]).stem, builder=dict(agent="codex", model="builder", effort="medium"),
+                            prose=dict(agent="codex", model="writer", effort="low")))
+                        for ambient in ({}, {"NM_HOME": str(unrelated)}):
+                            preview = call(wrapper, *args, extra=ambient)
+                            plan = call(wrapper, *args, "--accept", preview["digest"], extra=ambient)
+                            arguments = plan["arguments"]
+                            if (plan["binary"] != info["binary"] or plan["environment"] != info["environment"]
+                                    or plan["endpoint"] != endpoint or arguments[0] != "--pstack-profiles"
+                                    or json.loads(arguments[1]) != expected_profile or arguments[2:] != flags):
+                                raise ValueError("Managed plan changed the selection or endpoint flags")
+                    help_text = run(info["binary"], "runs", "--help", extra=info["environment"])
+                    if "Execution is trial-only." not in help_text:
+                        raise ValueError("Managed help omitted the trial restriction on runs")
+                    refusal = subprocess.run([info["binary"], "runs"], cwd=checkout, env=env | info["environment"],
+                                             capture_output=True, text=True)
+                    if refusal.returncode != 2 or "cannot run this command in managed mode" not in refusal.stderr:
+                        raise ValueError("Expected managed refusal of trial-only runs")
+                scope = inventory.split("\ninventory_complete:", 1)[0]
+                if (gate["snapshot"](inventory) or gate["field"](scope, "  branch") != "main"
+                        or gate["field"](scope, "  repository_id") != Path(info["gate"]).stem):
+                    raise ValueError("Unexpected branch inventory")
             return Path(info["environment"]["NM_HOME"])
 
         run("git", "init", "-q", "-b", "main")
@@ -83,15 +182,29 @@ def round_trip(previous, candidate, old, new):
             raise ValueError("New checkout was enrolled without approval")
         change(previous, "activate")
         first = verify(previous, old)
+        if package:
+            run("git", "worktree", "add", "-q", "-b", "topic", root / "linked")
+            checkout = root / "linked"
+            pending_upgrade(first, call, candidate)
+            original = config.read_bytes()
+            executable = digest(first / "no-mistakes")
         history = (first / "state.sqlite").read_bytes()
         change(candidate, "upgrade")
         second = verify(candidate, new)
         if second == first:
             raise ValueError("Upgrade reused the previous gate")
+        if package:
+            if not filecmp.cmp(package / "pstack-gatekeeper", second / "no-mistakes", shallow=False):
+                raise ValueError("Installed binary differs from the package")
+            checkout = root / "project"
+            if verify(candidate, new) != second:
+                raise ValueError("Worktrees disagree about the active generation")
         env["XDG_CACHE_HOME"] = str(root / "empty")
         change(candidate, "rollback")
         if verify(candidate, old) != first or (first / "state.sqlite").read_bytes() != history:
             raise ValueError("Rollback did not restore the previous gate and database")
+        if package and (config.read_bytes() != original or digest(first / "no-mistakes") != executable):
+            raise ValueError("Rollback changed the original executable or Git settings")
         change(candidate, "deactivate")
         if config.read_bytes() != before or call(candidate, "readiness")["status"] != "off":
             raise ValueError("Deactivation did not restore the checkout")
@@ -102,7 +215,8 @@ def round_trip(previous, candidate, old, new):
             (stock / "hooks" / name).touch(mode=0o700)
         run("git", "remote", "add", "no-mistakes", stock)
         registered = config.read_bytes()
-        if call(candidate, "readiness")["status"] != "upstream":
+        registration = call(candidate, "readiness")
+        if registration["status"] != "upstream" or (package and "upstream no-mistakes" not in registration["reason"]):
             raise ValueError("Existing upstream gate was not recognized")
         try:
             call(candidate, "activate")
