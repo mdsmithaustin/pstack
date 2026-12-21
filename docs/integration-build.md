@@ -125,7 +125,7 @@ python3 -IB "$wrapper" activate --accept '<digest>'
 python3 -IB "$wrapper" readiness
 ```
 
-Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
+Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and Git receive hooks. The hooks run in that repository. Activation leaves coding agent hooks untouched. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
 
 ### Upgrade or roll back
 
@@ -153,7 +153,7 @@ python3 -IB -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha
 After restoring the collection offline, set `work` to the physical absolute path of the directory holding `inputs`. From the matching PStack checkout, replace the digest placeholder with the value recorded at trusted collection time. The output directory must be new, outside the inputs, with an existing parent and no symbolic links in its path.
 
 ```sh
-python3 -IB skills/poteto-mode/scripts/package-gatekeeper.py \
+python3 -IB tools/integrations/gatekeeper/package-gatekeeper.py \
   --inputs "$work/inputs" \
   --inventory-sha256 '<recorded digest>' \
   --output "$work/package"

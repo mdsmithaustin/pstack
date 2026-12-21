@@ -11,8 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-SCRIPTS = Path(__file__).resolve().parent
-RECIPE = SCRIPTS.parents[2] / "tools/integrations/gate.py"
+BUILD = Path(__file__).resolve().parent
+RECIPE = BUILD.parent / "gate.py"
+SCRIPTS = BUILD.parents[2] / "skills/poteto-mode/scripts"
 LAUNCHER = Path("bin/pstack-gatekeeper")
 
 
@@ -60,7 +61,7 @@ def main():
         settings = {item["Key"]: item["Value"] for item in json.loads(metadata)["Settings"]}
         host = os.uname()
         target = (host.sysname, host.machine)
-        targets = runpy.run_path(str(SCRIPTS / LAUNCHER))["TARGETS"]
+        targets = runpy.run_path(str(BUILD / LAUNCHER))["TARGETS"]
         if targets.get(target) != (settings.get("GOOS"), settings.get("GOARCH")):
             parser.error("The engine target does not match a supported native system and architecture.")
         package(stage, engine, adapter["REV"], args.inventory_sha256, target)
@@ -136,7 +137,7 @@ def package(stage, engine, revision, inventory_sha256, target):
             shutil.copyfile(SCRIPTS / name, destination)
     launcher = stage / LAUNCHER
     launcher.parent.mkdir()
-    source = (SCRIPTS / LAUNCHER).read_bytes()
+    source = (BUILD / LAUNCHER).read_bytes()
     files = {str(path.relative_to(stage)): hashlib.sha256(path.read_bytes()).hexdigest()
              for path in engine.parent.rglob("*") if path.is_file()}
     receipt = dict(version="0.0.0-local", revision=revision, build=engine.name,

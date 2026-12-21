@@ -15,6 +15,7 @@ from unittest.mock import patch
 import zipfile
 
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
+PACKAGER = RECIPE.parent / "gatekeeper/package-gatekeeper.py"
 WRAPPER = RECIPE.parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
 COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
@@ -204,7 +205,7 @@ class OfflineGate(unittest.TestCase):
                     inventory.hardlink_to(target)
                 else:
                     os.mkfifo(inventory)
-                result = subprocess.run([sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+                result = subprocess.run([sys.executable, "-IB", PACKAGER,
                                          "--inputs", inputs, "--output", self.output.resolve(),
                                          "--inventory-sha256", "0" * 64], timeout=10, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2, result.stderr)
@@ -216,7 +217,7 @@ class OfflineGate(unittest.TestCase):
         inputs = self.root / "inputs"
         inputs.mkdir()
         (inputs / "inventory.json").write_bytes(b"{}")
-        script = WRAPPER.with_name("package-gatekeeper.py")
+        script = PACKAGER
         args = [str(script), "--inputs", str(inputs), "--output", str(self.output.resolve()),
                 "--inventory-sha256", hashlib.sha256(b"{}").hexdigest()]
 
@@ -248,7 +249,7 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         inputs = self.output.rename(self.root / "inputs")
         package = self.root.resolve() / "package"
-        install = [sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+        install = [sys.executable, "-IB", PACKAGER,
                    "--inputs", inputs, "--output", package, "--inventory-sha256"]
         bad = subprocess.run([*install, "0" * 64], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2, bad.stderr)
@@ -631,7 +632,7 @@ class OfflineGate(unittest.TestCase):
             [
                 sys.executable,
                 "-IB",
-                WRAPPER.with_name("package-gatekeeper.py"),
+                PACKAGER,
                 "--isolated",
                 "--inputs",
                 inputs,
@@ -646,7 +647,7 @@ class OfflineGate(unittest.TestCase):
         receipt = json.loads((pkg / "receipt.json").read_text())
         self.assertEqual(receipt["schema"], 2)
         build = json.loads((pkg / "libexec" / receipt["build"] / "build.json").read_bytes())
-        fixtures = RECIPE.parents[2] / "tests/skills/poteto-mode/scripts/gatekeeper/fixtures.patch"
+        fixtures = RECIPE.parents[2] / "tests/tools/integrations/gatekeeper/fixtures.patch"
         self.assertEqual(build["isolation"]["fixtures.patch"], hashlib.sha256(fixtures.read_bytes()).hexdigest())
         self.assertFalse(list(pkg.rglob("*.patch")))
         version = subprocess.check_output([pkg / "bin/pstack-gatekeeper", "--version"], text=True, cwd=self.root)

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 
+BUILD = Path(__file__).resolve().parent / "integrations/gatekeeper"
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills/poteto-mode/scripts"
 
 
@@ -295,7 +296,7 @@ esac
         engine = package / "libexec/fixture"
         engine.mkdir(parents=True)
         shutil.copy2(self.stock, engine / self.launcher.name)
-        packager = runpy.run_path(str(SCRIPTS / "package-gatekeeper.py"))
+        packager = runpy.run_path(str(BUILD / "package-gatekeeper.py"))
         host = os.uname()
         packager["package"](package, engine, "fixture", "0" * 64, (host.sysname, host.machine))
         self.env["XDG_STATE_HOME"] = str(self.home / "state")
@@ -320,7 +321,7 @@ esac
 
     def test_unpacked_launcher_refuses_inspection(self):
         for command in ("status", "recover"):
-            result = subprocess.run([sys.executable, "-IB", SCRIPTS / "bin/pstack-gatekeeper", command],
+            result = subprocess.run([sys.executable, "-IB", BUILD / "bin/pstack-gatekeeper", command],
                                     cwd=self.repo, env=self.env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
             self.assertEqual(json.loads(result.stdout)["route"], "hold")

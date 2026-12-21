@@ -138,8 +138,8 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
                   inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
                   wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
     if isolated:
-        scripts = WRAPPER.parent / "gatekeeper"
-        fixtures = recipe.parents[2] / "tests/skills/poteto-mode/scripts/gatekeeper/fixtures.patch"
+        scripts = recipe.with_name("gatekeeper")
+        fixtures = recipe.parents[2] / "tests/tools/integrations/gatekeeper/fixtures.patch"
         staged = work / "gatekeeper"
         staged.mkdir()
         record["isolation"] = {}
