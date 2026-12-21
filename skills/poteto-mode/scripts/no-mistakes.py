@@ -188,7 +188,7 @@ def policy_at(commit):
     return rows.split()[2] if rows else "absent"
 
 
-def repository(brief=False):
+def repository(brief=False, *, worktrees=None):
     if "NO_MISTAKES_GATE" in os.environ:
         return dict(status="outer-run", reason="Stay within the assigned gate step.")
     try:
@@ -229,6 +229,8 @@ def repository(brief=False):
             or not re.fullmatch(r"[\w-][\w.-]*\.git", gate.name)):
         return dict(info, status="conflict", reason="Expected one matching local gate for fetch and push.")
     if gate.parent.parent.name == "pstack-nm":
+        if worktrees is not None:
+            info["worktrees"] = worktrees
         return managed().identify(info, gate, git)
     home = Path(os.environ.get("NM_HOME") or Path.home() / ".no-mistakes")
     if (not home.is_absolute() or home.is_symlink() or gate.is_symlink() or gate.parent.is_symlink()

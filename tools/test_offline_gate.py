@@ -420,6 +420,12 @@ class OfflineGate(unittest.TestCase):
                                ("url.other.pushInsteadOf", origin)):
             run("git", "config", "--worktree", setting, value, cwd=linked)
             local = local_config.read_bytes()
+            for folder in (checkout, linked):
+                for command in ("status", "recover"):
+                    conflict = inspect(command, cwd=folder)
+                    self.assertEqual(conflict["status"], "conflict")
+                    self.assertIsNone(conflict["owner"])
+                    self.assertNotIn("Preview rollback", conflict.get("next", ""))
             for action, digest in approvals.items():
                 inspect(action, code=2)
                 inspect(action, "--accept", digest, code=2)
@@ -497,6 +503,28 @@ class OfflineGate(unittest.TestCase):
         config.write_bytes(unmodified)
         rollback = inspect("rollback", cwd=linked)
         second_config = config.read_bytes()
+        active_url = run("git", "remote", "get-url", "no-mistakes").strip()
+        for url in (active_url, first_url):
+            bare_config = Path(url) / "config"
+            saved = bare_config.rename(root / "saved-bare-config")
+            try:
+                for kind in ("symlink", "fifo"):
+                    if kind == "symlink":
+                        bare_config.symlink_to(saved)
+                    else:
+                        os.mkfifo(bare_config)
+                    if url == active_url:
+                        for command in ("status", "recover"):
+                            conflict = inspect(command, cwd=linked, timeout=5)
+                            self.assertEqual(conflict["status"], "conflict")
+                            self.assertIsNone(conflict["owner"])
+                        inspect("deactivate", code=2, timeout=5)
+                    inspect("rollback", cwd=linked, code=2, timeout=5)
+                    inspect("rollback", "--accept", rollback["digest"], cwd=linked, code=2, timeout=5)
+                    self.assertEqual(config.read_bytes(), second_config)
+                    bare_config.unlink()
+            finally:
+                saved.replace(bare_config)
         unrelated = root / "operator-file"
         unrelated.write_bytes(b"private data")
         registration.rename(saved_registration)

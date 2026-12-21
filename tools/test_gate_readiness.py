@@ -354,6 +354,15 @@ esac
         self.assertEqual(self.status("recover"), recovery)
         self.assertEqual(self.status(), result)
         self.assertFalse(self.marker.exists())
+        override = self.home / "topic-config"
+        self.git("config", "--file", str(override), "remote.no-mistakes.pushurl", str(self.home / "other"))
+        self.git("config", "includeIf.onbranch:feature.path", str(override))
+        for self.repo in (main, linked):
+            for command in ("status", "recover"):
+                conflict = self.status(command)
+                self.assertEqual(conflict["status"], "conflict")
+                self.assertIsNone(conflict["owner"])
+                self.assertCountEqual(conflict["worktrees"], result["worktrees"])
 
     def test_status_missing_or_replaced_managed_remote(self):
         """G2-3 Keep existing status codes and muted offers."""

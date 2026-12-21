@@ -86,11 +86,17 @@ def main():
     def repository():
         if "NO_MISTAKES_GATE" in os.environ:
             return adapter["repository"]()
-        root, worktrees = managed.verify_checkout(
-            adapter["git"], adapter["optional_git"], shared=args.command in ("rollback", "deactivate"))
+        git, optional_git = adapter["git"], adapter["optional_git"]
+        root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
-        info = adapter["repository"]()
+        shared = args.command in ("rollback", "deactivate") or (
+            len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
+                                               r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
+        if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
+            return dict(status="conflict", worktrees=worktrees,
+                        reason="Gate routing differs across worktrees. Leave the registration unchanged.")
+        info = adapter["repository"](worktrees=worktrees if shared else ())
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
         if info["main"] and info["status"] != "host":

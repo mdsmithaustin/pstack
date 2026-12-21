@@ -44,6 +44,18 @@ def state_root():
     return base.resolve() / "pstack/nm"
 
 
+def verify_configs(paths):
+    for config in paths:
+        try:
+            entry = config.lstat()
+        except FileNotFoundError:
+            if config.name == "config.worktree":
+                continue
+            raise
+        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or not os.access(config, os.R_OK):
+            raise ValueError("Cannot verify Git configuration.")
+
+
 def verify_worktree(git, folder):
     marker = folder / ".git"
     if marker.is_symlink():
@@ -65,15 +77,7 @@ def verify_worktree(git, folder):
             raise ValueError("Cannot verify linked worktree paths.")
     if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
         raise ValueError("Cannot verify Git directory paths.")
-    for config in {common / "config", common / "config.worktree", directory / "config.worktree"}:
-        try:
-            entry = config.lstat()
-        except FileNotFoundError:
-            if config.name == "config.worktree":
-                continue
-            raise
-        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or not os.access(config, os.R_OK):
-            raise ValueError("Cannot verify Git configuration.")
+    verify_configs({common / "config", common / "config.worktree", directory / "config.worktree"})
     if (git("rev-parse", "--show-toplevel") != str(folder)
             or git("rev-parse", "--absolute-git-dir") != str(directory)
             or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)):
@@ -93,7 +97,7 @@ def gate_routing(git, optional_git, folder):
     return settings, gate_urls(git, folder)
 
 
-def verify_checkout(git, optional_git, *, shared=False):
+def verify_checkout(git):
     redirects = {"GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     if redirects.intersection(os.environ):
         raise ValueError("Cannot verify checkout routing. Clear Git configuration and checkout overrides before retrying.")
@@ -109,16 +113,20 @@ def verify_checkout(git, optional_git, *, shared=False):
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
-        if shared:
-            routing = gate_routing(git, optional_git, folder)
-            for sibling in map(Path, worktrees):
-                if sibling == folder:
-                    continue
-                shared_dir = verify_worktree(partial(git, "-C", sibling), sibling)
-                if shared_dir != common or gate_routing(git, optional_git, sibling) != routing:
-                    raise ValueError("Gate routing differs across worktrees. Leave the registration unchanged.")
-        return folder, worktrees
-    return None, []
+        return folder, worktrees, common
+    return None, [], None
+
+
+def routes_agree(git, optional_git, folder, worktrees, common):
+    routing = gate_routing(git, optional_git, folder)
+    for sibling in map(Path, worktrees):
+        if sibling == folder:
+            continue
+        if verify_worktree(partial(git, "-C", sibling), sibling) != common:
+            raise ValueError("Cannot verify a registered worktree.")
+        if gate_routing(git, optional_git, sibling) != routing:
+            return False
+    return True
 
 
 def check_removal(git, optional_git, repository):
@@ -136,9 +144,11 @@ def check_removal(git, optional_git, repository):
                 raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
             if any(state.iterdir()):
                 raise ValueError("Retained generations. Verify each checkout before removing the package.")
-    verify_checkout(git, optional_git, shared=True)
+    folder, worktrees, common = verify_checkout(git)
+    if folder and not routes_agree(git, optional_git, folder, worktrees, common):
+        raise ValueError("Gate routing differs across worktrees. Leave the registration unchanged.")
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
-        if repository()["status"] not in ("upstream", "trial"):
+        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")
     return dict(status="empty", reason="No registrations here. Check all other state directories before removal.")
 
@@ -222,6 +232,10 @@ def verify(info, home, git):
             or manifest.get("build") != (home / "build").read_text()):
         raise ValueError("Managed registration, origin or installed files changed")
     gate = gate_path(home, info["main"])
+    if "worktrees" in info:
+        if os.path.lexists(gate / "commondir"):
+            raise ValueError("Unexpected managed gate directory redirect.")
+        verify_configs((gate / "config", gate / "config.worktree"))
     bare = "--git-dir=" + str(gate)
     if (git(bare, "config", "--get", "core.hooksPath") != str(gate / "hooks")
             or git(bare, "config", "--bool", "--get", "receive.advertisePushOptions") != "true"
