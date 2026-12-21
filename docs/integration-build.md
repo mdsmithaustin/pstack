@@ -163,7 +163,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 Dependabot checks GitHub Actions, the Bun projects, the scanner and the two Workshop npm manifests weekly. For a Lavish or OpenUI update, check the upstream license, update the matching version in `NOTICE.txt` and run the Workshop tests. For Lavish, also review the editor changes and update the version assertion in `bridge.mjs`. A manifest-only PR will need those edits before the required build passes.
 
-[Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks GitNexus, ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
+[Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 
 [Scan changed skills](../.github/workflows/skill-security.yml) compares local Cisco Skill Scanner results for each changed skill in the PR base and the proposed tree. Inspect new warnings in the PR and the complete findings in the job summary. Findings are advisory. A scanner error fails the scan job. The installer uses a local source with telemetry off, so its public repository audit cannot assess this diff.
 
