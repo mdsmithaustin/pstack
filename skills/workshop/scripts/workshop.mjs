@@ -175,7 +175,7 @@ try {
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
     const liveBeforePause = cmd === 'close' && listener(dir) && await checkPort(dir)
-    if (['close', 'pause'].includes(cmd)) await pause(dir)
+    if (['close', 'pause'].includes(cmd)) await pause(dir, cmd)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
     function checkedListener(result) {
       if (result && target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')

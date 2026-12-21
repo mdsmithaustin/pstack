@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { run, sessionLocked } from './session.mjs'
+import { checkPort, run, sessionLocked } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
@@ -293,12 +293,15 @@ export function listenerActive(dir) {
   }
 }
 
-export async function pause(dir) {
+export async function pause(dir, cmd) {
   const resuming = sessionLocked(dir + '/session.lock') && fs.readdirSync(dir, { withFileTypes: true }).some(entry =>
     entry.isDirectory() && /^resume-[a-zA-Z0-9]{6}$/.test(entry.name) &&
     fs.lstatSync(dir + '/' + entry.name + '/publish', { throwIfNoEntry: false })?.isSymbolicLink())
   const live = listener(dir)
-  if (!live && resuming) throw Error('Workshop is resuming. Retry pause after startup finishes.')
+  if (!live && resuming) {
+    if (cmd === 'close') await checkPort(dir)
+    throw Error('Workshop is resuming. Retry pause after startup finishes.')
+  }
   if (!live) return
   fs.writeFileSync(stop(dir), String(live.pid))
   for (let n = 0; n < 180; n++) {

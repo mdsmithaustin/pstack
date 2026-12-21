@@ -354,7 +354,10 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (error.code !== 'EEXIST') throw error
       if (!sessionLocked(lock, true)) continue
       if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
-      if (Date.now() >= deadline) throw Error('Another workshop command is active')
+      if (Date.now() >= deadline) {
+        if (cmd === 'close' || cmd === 'reopen' || (cmd === 'open' && !arg)) await checkPort(dir)
+        throw Error('Another workshop command is active')
+      }
       await delay(25)
     }
   }

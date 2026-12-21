@@ -469,7 +469,23 @@ try {
         const result = await resume()
         assert.equal(result.error?.code, 1, result.stderr)
         assert.match(result.stderr, /review ended.*reopen/i)
-      } else await checkCollision(first.url, resume)
+      } else {
+        const closing = spawnSync(process.execPath, [launcher, 'close', dir], { env, encoding: 'utf8', timeout: 5000 })
+        assert.equal(closing.status, 1, closing.stderr)
+        assert.match(closing.stderr, /workshop is resuming/i)
+        await checkCollision(first.url, () => {
+          const { port } = new URL(first.url)
+          for (const cmd of ['open', 'reopen', 'close']) {
+            const other = spawnSync(process.execPath, [launcher, cmd, dir], { env, encoding: 'utf8', timeout: 5000 })
+            assert.equal(other.status, 1, other.stderr)
+            assert.match(other.stderr, new RegExp(`port ${port} is in use.*retry.*port is free`, 'i'))
+            assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+            assert.equal(workshop('status').listener, null)
+            assert.equal(fs.existsSync(dir + '/pause'), false)
+          }
+          return resume()
+        })
+      }
       assert.deepEqual(workshop('status').listener, retained ? live : null)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
       assertPublishedSequence(JSON.parse(saved).sequence)
