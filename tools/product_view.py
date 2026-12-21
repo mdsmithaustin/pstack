@@ -171,7 +171,7 @@ def python_facts(text):
         writes = defaultdict(list)
         environments = outer.get("os.environ", {"os.environ"}).copy()
 
-        def collect(item, direct=False):
+        def collect(item, direct=False, parent=None):
             if isinstance(item, (*functions, ast.ClassDef)):
                 writes[item.name].append(None)
                 return
@@ -181,13 +181,22 @@ def python_facts(text):
                 writes[item.arg].append(None)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
-            if (
-                isinstance(item, (ast.Assign, ast.AnnAssign))
-                and isinstance(item.value, (ast.Name, ast.Attribute))
-                and ast.unparse(item.value) in environments
-            ):
-                targets = item.targets if isinstance(item, ast.Assign) else [item.target]
-                environments.update(t.id for t in targets if isinstance(t, ast.Name))
+            if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
+                ref = ast.unparse(item)
+                module = f"{ref}.environ" in environments
+                if module or ref in environments:
+                    if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is item:
+                        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                        for target in targets:
+                            if isinstance(target, ast.Name):
+                                environments.add(f"{target.id}.environ" if module else target.id)
+                            else:
+                                writes[bootstrap].append(None)
+                    elif not (
+                        isinstance(parent, ast.Attribute) and parent.value is item
+                        or not module and isinstance(parent, ast.Subscript) and parent.value is item
+                    ):
+                        writes[bootstrap].append(None)
             if changes_bootstrap(item, environments):
                 writes[bootstrap].append(None)
             if isinstance(item, (ast.Import, ast.ImportFrom)):
@@ -208,7 +217,7 @@ def python_facts(text):
                 for name in item.names:
                     writes[name].append(None)
             for child in ast.iter_child_nodes(item):
-                collect(child, direct and isinstance(item, (ast.Assign, ast.AnnAssign)))
+                collect(child, direct and isinstance(item, (ast.Assign, ast.AnnAssign)), item)
 
         body = node.body if isinstance(node.body, list) else [node.body]
         if isinstance(node, (*functions, ast.Lambda)):
@@ -319,6 +328,16 @@ def python_facts(text):
                     dict(bound=producer, owner=owner),
                 )
         for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load) and isinstance(
+                names.get(child.id), frozenset
+            ):
+                if not (
+                    isinstance(node, (ast.For, ast.AsyncFor)) and node.iter is child
+                    or isinstance(node, ast.Attribute) and node.attr in {"close", "poll", "subscription"}
+                    or isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets)
+                    or isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                ):
+                    changed.update(names[child.id])
             yield from walk(child, names, symbol, owner, enclosing, direct=isinstance(node, ast.Module))
 
     yield from walk(tree, scope(tree, {}))
@@ -343,7 +362,7 @@ def fetches(text):
         rf"|(?P<assignment>(?<![\w.$]){target}"
         r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
         rf"|(?P<header>{binding_header.pattern})"
-        r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
+        r"|(?<![\w.$])fetch\s*\(|(?P<reference>\bfetch\b)|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
     )
@@ -378,6 +397,10 @@ def fetches(text):
                     if binds_fetch(text[opening:token.end()]):
                         body = block_start.match(text, token.end())
                         shadowed.add(body.start(1) if body else function)
+        elif token["reference"]:
+            _, _, opening, function = scopes[-1]
+            if not text.startswith("catch", opening):
+                shadowed.add(function)
         elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
@@ -393,7 +416,7 @@ def fetches(text):
                 shadowed.add(token.start())
         elif token["header"] or value in ("{", "(", "[") or value.startswith("fetch"):
             if value == "{" and not control.search(text, 0, token.start()):
-                scopes.append(("", False, token.start(), token.start()))
+                scopes.append(("", False, token.start(), scopes[-1][3]))
                 shadowed.add(token.start())
                 continue
             symbol = scopes[-1][0]
@@ -495,6 +518,9 @@ def deployment(path, text, root):
     ):
         raise ValueError
     available = {"default", *declared}
+    supported = {
+        network for network in available if declared.get(network) in (None, {}, {"driver": "bridge"})
+    }
     endpoint_keys = {"image", "ports", "expose", "networks", "environment"}
     client_keys = endpoint_keys | {"build", "hostname", "extra_hosts"}
     broker_keys = {"KAFKA_PROCESS_ROLES", "KAFKA_LISTENERS", "KAFKA_ADVERTISED_LISTENERS"}
@@ -505,9 +531,14 @@ def deployment(path, text, root):
             network in available and re.fullmatch(r"[\w.-]+", network) for network in attached
         ):
             raise ValueError
-        networks = set(attached)
+        networks = supported.intersection(attached)
         if isinstance(attached, dict):
             for network, options in attached.items():
+                if options is not None:
+                    if not isinstance(options, dict):
+                        raise ValueError
+                    if options.keys() - {"aliases"}:
+                        networks.discard(network)
                 names = (options or {}).get("aliases", [])
                 if not isinstance(names, list):
                     raise ValueError

@@ -193,6 +193,11 @@ class ProductView(unittest.TestCase):
                 'from os import environ as env; env.update(KAFKA_BOOTSTRAP_SERVERS="other:9092")',
                 'import os as system; del system.environ["KAFKA_BOOTSTRAP_SERVERS"]',
                 'env = os.environ; env.pop("KAFKA_BOOTSTRAP_SERVERS")',
+                'system = os; system.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"',
+                'system = os; alias = system; alias.environ.clear()',
+                'system = os; env = system.environ; del env["KAFKA_BOOTSTRAP_SERVERS"]',
+                'configure(os)',
+                'configure(os.environ)',
             ]:
                 with self.subTest(filename=filename, mutation=mutation):
                     indent = "    " if filename.startswith("worker") else ""
@@ -269,6 +274,26 @@ class ProductView(unittest.TestCase):
             self.assertEqual(data["members"], ["web"])
             self.compose.write_text(config + "networks:\n  back: {}\n")
             self.assertEqual(self.scan()["members"], ["orders", "web", "worker"])
+
+    def test_network_options_limit_evidence(self):
+        self.configure_kafka()
+        disabled = '{driver: bridge, driver_opts: {com.docker.network.bridge.enable_icc: "false"}}'
+        for spec, status in [
+            (disabled, "candidate"),
+            ("{driver: custom}", "candidate"),
+            ("{external: true}", "candidate"),
+            ("{driver: bridge}", "supported"),
+        ]:
+            with self.subTest(spec=spec):
+                self.compose.write_text(self.binding + f"networks:\n  default: {spec}\n")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], [status] * 2)
+                self.assertEqual("worker" in data["members"], status == "supported")
+        config = self.binding.replace("./worker", "./worker\n    networks: [back]")
+        self.compose.write_text(config + f"    networks: [default, back]\nnetworks:\n  back: {disabled}\n")
+        self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", "candidate"])
+        self.compose.write_text(self.binding.replace("./web", "./web\n    networks: {default: {priority: 1}}"))
+        self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["candidate", "supported"])
 
     def test_network_alias_ownership(self):
         self.configure_kafka()
@@ -500,6 +525,11 @@ networks:
             "alias = consumer\n    alias.unsubscribe()\n    alias = None",
             "alias = consumer\n    alias.subscribe(topics)\n    alias = None",
             "alias = consumer\n    alias.assign(parts)\n    alias = None",
+            "alias, = (consumer,)\n    alias.unsubscribe()",
+            "for alias in [consumer]: alias.assign(parts)",
+            "self.client = consumer\n    self.client.subscribe(topics)",
+            "clients[0] = consumer\n    clients[0].unsubscribe()",
+            "change_subscription(consumer)",
         ]:
             with self.subTest(action=action):
                 worker.write_text(source.replace("    for message", f"    {action}\n    for message"))
@@ -852,6 +882,10 @@ class Worker:
             f"const checkout = fetch => {call};",
             f"function checkout() {{ const fetch = stub; return {call}; }}",
             f"function checkout() {{ const [fetch] = [stub]; return {call}; }}",
+            f"function checkout() {{ const {{ transport: {{ fetch }} }} = client; return {call}; }}",
+            f"function checkout() {{ ({{ transport: {{ request: fetch }} }} = client); return {call}; }}",
+            f"function checkout() {{ for (fetch of clients) {{}} return {call}; }}",
+            f"function checkout() {{ for ([fetch] of clients) {{}} return {call}; }}",
             f"function checkout() {{ ({{fetch}} = stub); return {call}; }}",
             f"function checkout() {{ if (true) {{ fetch = stub; }} return {call}; }}",
             f"const checkout = () => {{ if (true) {{ [fetch] = [stub]; }} return {call}; }}",
