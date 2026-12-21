@@ -253,7 +253,8 @@ def python_facts(text):
                 value = {
                     method.name: (method, defining) for method in value.body
                     if isinstance(method, functions) and any(
-                        isinstance(dec, ast.Name) and dec.id == "staticmethod" for dec in method.decorator_list
+                        isinstance(dec, ast.Name) and dec.id in {"staticmethod", "classmethod"}
+                        for dec in method.decorator_list
                     )
                 }
             names[name] = value
@@ -364,14 +365,6 @@ def python_facts(text):
             return
         if isinstance(node, ast.Call):
             definition = resolve(node.func, names)
-            if isinstance(definition, tuple):
-                helper, defining = definition
-                if helper not in active and any(isinstance(v, frozenset) for v in defining.values()):
-                    active.add(helper)
-                    local = scope(helper, defining)
-                    for statement in helper.body:
-                        yield from walk(statement, local, helper.name, helper.lineno, direct=direct)
-                    active.remove(helper)
             if not active and definition == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
             if (
@@ -401,14 +394,24 @@ def python_facts(text):
                 for client in consumer_refs(child, names):
                     first_use.setdefault(client, "changed")
             straight = direct and (
-                isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await))
+                isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
+                                  ast.Call, ast.keyword, ast.Starred))
                 or isinstance(node, ast.Try) and child in node.body
             )
             yield from walk(child, names, symbol, owner, enclosing, direct=straight)
             if direct and isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter:
                 record_consumption(child, names)
-        if direct and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "poll":
-            record_consumption(node.func.value, names)
+        if isinstance(node, ast.Call):
+            if isinstance(definition, tuple):
+                helper, defining = definition
+                if helper not in active and any(isinstance(v, frozenset) for v in defining.values()):
+                    active.add(helper)
+                    local = scope(helper, defining)
+                    for statement in helper.body:
+                        yield from walk(statement, local, helper.name, helper.lineno, direct=direct)
+                    active.remove(helper)
+            if direct and isinstance(node.func, ast.Attribute) and node.func.attr == "poll":
+                record_consumption(node.func.value, names)
 
     def record_consumption(receiver, names):
         if isinstance(receiver, ast.Name):
@@ -430,11 +433,13 @@ def fetches(text):
     space = r"(?:\s|/\*.*?\*/|//[^\n]*\n)*"
     write = rf"{space}(?:\?\?|\|\||&&)?=(?!=|>)"
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
+    params = r"\([^()]*\)"
+    result_type = r"(?:(?<=\))\s*:[^=;{}()]*)?"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
-        r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
+        rf"|\bfunction\b\s*(?P<fn>\w*)\s*(?P<params>{params}){result_type}\s*\{{"
         r"|(?:(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
-        r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)(?:(?<=\))\s*:[^=;{}()]*)?\s*)?"
+        rf"(?:\basync\s*)?(?P<args>{params}|\b\w+){result_type}\s*)?"
         r"(?P<boundary>=>)\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
         rf"|\b(?:const|let|var|class)\s+{target}"

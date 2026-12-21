@@ -242,6 +242,9 @@ class Settings:
     @staticmethod
     def configure():
         os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
+    @classmethod
+    def override(cls):
+        os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
 """
         for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
             path = self.root / filename
@@ -253,6 +256,8 @@ class Settings:
                 ("prepare = inspect_settings; prepare(); ", True),
                 ("Settings.configure(); ", False),
                 ("prepare = Settings.configure; prepare(); ", False),
+                ("Settings.override(); ", False),
+                ("prepare = Settings.override; prepare(); ", False),
             ]:
                 with self.subTest(filename=filename, invocation=invocation):
                     source = original.replace("import os\n", "import os\n" + helper)
@@ -644,15 +649,39 @@ networks:
                     self.assertEqual(any(f["type"] == "subscribe" for f in data["inventory"]), retained)
                     self.assertEqual(len(data["checkout"]), 2 if retained else 1)
 
+    def test_class_method_consumer_capture(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for invocation in ("", "Settings.reset()", "prepare = Settings.reset; prepare()"):
+            with self.subTest(invocation=invocation):
+                worker.write_text(source.replace("    for message", f"""    class Settings:
+        @classmethod
+        def reset(cls):
+            consumer.unsubscribe()
+    {invocation}
+    for message"""))
+                data = self.scan()
+                self.assertEqual("worker" in data["members"], not invocation)
+                self.assertEqual(len(data["checkout"]), 1 if invocation else 2)
+
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
         worker = self.root / "worker/process.py"
         source = worker.read_text().split("    for message")[0]
-        for read in ("for message in consumer:\n            print(message)", "records = consumer.poll()"):
+        for read in (
+            "for message in consumer:\n            print(message)",
+            "records = consumer.poll()",
+            "process(consumer.poll())",
+            "process(records=decode(consumer.poll()))",
+            "process(*consumer.poll())",
+            "finish(consumer.poll())",
+        ):
             for cleanup in ("consumer.close()", "consumer.unsubscribe()", "finish()"):
                 with self.subTest(read=read, cleanup=cleanup):
-                    worker.write_text(source + f"""    def finish():
+                    worker.write_text(source + f"""    def finish(records=None):
         consumer.unsubscribe()
     try:
         {read}
@@ -733,6 +762,8 @@ networks:
             "consumer.subscribe(topics)",
             "consumer.unsubscribe()",
             "if ready: consumer.poll()\n    consumer.unsubscribe()",
+            "process(consumer.poll() if ready else None)\n    consumer.unsubscribe()",
+            "consumer.unsubscribe()\n    process(consumer.poll())",
             "consumer.assign(parts)",
             "alias = consumer\n    alias.unsubscribe()",
             "alias = consumer\n    alias.unsubscribe()\n    alias = None",
@@ -1111,6 +1142,10 @@ class Worker:
         call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
         for source in [
             f"function checkout(fetch: LocalStub) {{ return {call}; }}",
+            f"function checkout(done: () => void, fetch: LocalStub) {{ return {call}; }}",
+            f"function checkout(done: (x: string) => void, fetch: LocalStub): Response {{ return {call}; }}",
+            f"const checkout = (done: () => void, fetch: LocalStub) => {call};",
+            f"const checkout = async (done: () => void, fetch: LocalStub) => {{ return {call}; }}",
             f"const checkout = async (fetch: LocalStub) => {{ return {call}; }}",
             f"const checkout = fetch => {call};",
             f"function checkout() {{ const fetch = stub; return {call}; }}",
