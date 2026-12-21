@@ -327,6 +327,14 @@ try {
       syncBuiltinESMExports()
     }
     const outcome = process.env.OUTCOME
+    if (outcome === 'early') {
+      const exec = children.execFileSync
+      children.execFileSync = (...args) => {
+        hold()
+        return exec(...args)
+      }
+      syncBuiltinESMExports()
+    }
     if (outcome === 'status') {
       const read = fs.readFileSync
       fs.readFileSync = (name, ...args) => {
@@ -434,7 +442,15 @@ try {
     for (const name of [dir + '/state.json', file, dir + '/site/snapshot.json']) assert.ok(fs.lstatSync(name).isFile())
     for (const folder of [dir, dir + '/site']) assert.ok(!fs.readdirSync(folder).some(name => name.startsWith('resume-')))
   }
-  for (const outcome of ['ended', 'occupied']) {
+  const lock = dir + '/session.lock'
+  fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+  try {
+    assert.equal(workshop('pause').listener, null)
+    assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid))
+  } finally {
+    fs.unlinkSync(lock)
+  }
+  for (const outcome of ['ended', 'early', 'occupied']) {
     const retained = outcome === 'ended'
     const saved = fs.readFileSync(dir + '/state.json')
     fs.rmSync(dir + '/pause', { force: true })
@@ -470,11 +486,22 @@ try {
         assert.equal(result.error?.code, 1, result.stderr)
         assert.match(result.stderr, /review ended.*reopen/i)
       } else {
+        const paused = spawnSync(process.execPath, [launcher, 'pause', dir], { env, encoding: 'utf8', timeout: 5000 })
+        assert.equal(paused.status, 1, paused.stderr)
+        assert.match(paused.stderr, /resuming.*retry pause/i)
         const closing = spawnSync(process.execPath, [launcher, 'close', dir], { env, encoding: 'utf8', timeout: 5000 })
         assert.equal(closing.status, 1, closing.stderr)
         assert.match(closing.stderr, /workshop is resuming/i)
+        assert.match(closing.stderr, /retry close/i)
         await checkCollision(first.url, () => {
           const { port } = new URL(first.url)
+          for (const cmd of ['open', 'reopen']) {
+            const unavailable = spawnSync(process.execPath, [launcher, cmd, dir, ...route], {
+              env: { ...env, PATH: '' }, encoding: 'utf8', timeout: 5000,
+            })
+            assert.equal(unavailable.status, 1, unavailable.stderr)
+            assert.match(unavailable.stderr, new RegExp(`port ${port} is in use.*retry.*port is free`, 'i'))
+          }
           for (const cmd of ['open', 'reopen', 'close']) {
             const other = spawnSync(process.execPath, [launcher, cmd, dir], { env, encoding: 'utf8', timeout: 5000 })
             assert.equal(other.status, 1, other.stderr)

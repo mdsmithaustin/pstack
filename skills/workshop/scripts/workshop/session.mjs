@@ -260,15 +260,23 @@ function finishInterruptedPublication(dir) {
   }
 }
 
-export function sessionLocked(lock, reclaim = false) {
+const resumeLock = (lock, pid) => lock + '.resume-' + pid
+
+export function sessionOwner(lock, reclaim = false) {
+  let resume
   try {
     const pid = Number(read(lock))
+    const owner = resumeLock(lock, pid)
+    if (fs.lstatSync(owner, { throwIfNoEntry: false })?.ino === fs.lstatSync(lock).ino) resume = owner
     if (pid) process.kill(pid, 0)
-    return true
+    return resume ? 'resume' : 'other'
   } catch (error) {
     if (error.code === 'ENOENT') return false
     if (error.code !== 'ESRCH') throw error
-    if (reclaim) fs.rmSync(lock, { force: true })
+    if (reclaim) {
+      if (resume) fs.rmSync(resume, { force: true })
+      fs.rmSync(lock, { force: true })
+    }
     return false
   }
 }
@@ -340,6 +348,8 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     if (listener) return { ...result, listener }
   }
   const lock = dir + '/session.lock'
+  const resuming = cmd === 'reopen' || (cmd === 'open' && !arg)
+  const owner = resuming && resumeLock(lock, process.pid)
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
@@ -347,15 +357,18 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       ? 8000
       : 0)
   for (;;) {
+    if (owner) fs.writeFileSync(owner, String(process.pid), { flag: 'wx' })
     try {
-      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      if (owner) fs.linkSync(owner, lock)
+      else fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
       break
     } catch (error) {
+      if (owner) fs.unlinkSync(owner)
       if (error.code !== 'EEXIST') throw error
-      if (!sessionLocked(lock, true)) continue
+      if (!sessionOwner(lock, true)) continue
       if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
       if (Date.now() >= deadline) {
-        if (cmd === 'close' || cmd === 'reopen' || (cmd === 'open' && !arg)) await checkPort(dir)
+        if (cmd === 'close' || resuming) await checkPort(dir)
         throw Error('Another workshop command is active')
       }
       await delay(25)
@@ -390,6 +403,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     return { ...request, event: 'awaiting file reply', error: parse(file).error }
   } finally {
     fs.unlinkSync(lock)
+    if (owner) fs.unlinkSync(owner)
   }
 }
 
