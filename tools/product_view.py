@@ -144,19 +144,22 @@ def python_facts(text):
             for kw in call.keywords
         )
 
-    def changes_bootstrap(item, environments):
+    def changes_bootstrap(item, parent, environments):
         if isinstance(item, ast.AugAssign) and ast.unparse(item.target) in environments:
             return True
-        if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute):
-            if ast.unparse(item.func.value) not in environments:
+        if isinstance(item, ast.Attribute) and isinstance(item.ctx, ast.Load):
+            if ast.unparse(item.value) not in environments:
                 return False
-            if item.func.attr == "update":
-                return bool(item.args) or any(
-                    kw.arg in (None, "KAFKA_BOOTSTRAP_SERVERS") for kw in item.keywords
+            direct = isinstance(parent, ast.Call) and parent.func is item
+            if item.attr == "update":
+                return not direct or bool(parent.args) or any(
+                    kw.arg in (None, "KAFKA_BOOTSTRAP_SERVERS") for kw in parent.keywords
                 )
-            if item.func.attr in {"pop", "setdefault", "__setitem__", "__delitem__"}:
-                return not item.args or literal(item.args[0]) in (None, "KAFKA_BOOTSTRAP_SERVERS")
-            return item.func.attr in {"clear", "popitem", "__ior__"}
+            if item.attr in {"pop", "setdefault", "__setitem__", "__delitem__"}:
+                return not direct or not parent.args or literal(parent.args[0]) in (
+                    None, "KAFKA_BOOTSTRAP_SERVERS"
+                )
+            return item.attr in {"clear", "popitem", "__ior__"}
         if not isinstance(item, (ast.Subscript, ast.Attribute)) or not isinstance(
             item.ctx, (ast.Store, ast.Del)
         ):
@@ -197,7 +200,7 @@ def python_facts(text):
                         or not module and isinstance(parent, ast.Subscript) and parent.value is item
                     ):
                         writes[bootstrap].append(None)
-            if changes_bootstrap(item, environments):
+            if changes_bootstrap(item, parent, environments):
                 writes[bootstrap].append(None)
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
@@ -331,11 +334,12 @@ def python_facts(text):
             if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load) and isinstance(
                 names.get(child.id), frozenset
             ):
-                if not (
-                    isinstance(node, (ast.For, ast.AsyncFor)) and node.iter is child
-                    or isinstance(node, ast.Attribute) and node.attr in {"close", "poll", "subscription"}
-                    or isinstance(node, ast.Assign) and all(isinstance(t, ast.Name) for t in node.targets)
-                    or isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                if (
+                    isinstance(node, (ast.Call, ast.keyword, ast.Return, ast.Yield, ast.Starred,
+                                      ast.List, ast.Tuple, ast.Set, ast.Dict, ast.NamedExpr))
+                    or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign"}
+                    or isinstance(node, ast.Assign) and any(not isinstance(t, ast.Name) for t in node.targets)
+                    or isinstance(node, ast.AnnAssign) and not isinstance(node.target, ast.Name)
                 ):
                     changed.update(names[child.id])
             yield from walk(child, names, symbol, owner, enclosing, direct=isinstance(node, ast.Module))
@@ -350,6 +354,7 @@ def python_facts(text):
 def fetches(text):
     binding_header = re.compile(r"\b(?:for(?:\s+await)?|catch)\s*\(")
     block_start = re.compile(r"\s*(\{)")
+    assignment = re.compile(r"\s*=(?!=|>)")
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
@@ -362,7 +367,7 @@ def fetches(text):
         rf"|(?P<assignment>(?<![\w.$]){target}"
         r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
         rf"|(?P<header>{binding_header.pattern})"
-        r"|(?<![\w.$])fetch\s*\(|(?P<reference>\bfetch\b)|[{}()\[\],;]"
+        r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
     )
@@ -393,14 +398,18 @@ def fetches(text):
                 scopes.pop()
             if value in ")]}" and len(scopes) > 1:
                 _, _, opening, function = scopes.pop()
-                if value == ")" and binding_header.match(text, opening):
-                    if binds_fetch(text[opening:token.end()]):
-                        body = block_start.match(text, token.end())
+                if value == ")" and (header := binding_header.match(text, opening)):
+                    binding = text[header.end():token.start()].strip()
+                    local = header[0].startswith("catch")
+                    if not local:
+                        binding = re.split(r"\s+(?:of|in)\s+|[;=]", binding, maxsplit=1)[0]
+                        local = bool(re.match(r"(?:let|const)\b", binding))
+                    if binds_fetch(binding):
+                        body = block_start.match(text, token.end()) if local else None
                         shadowed.add(body.start(1) if body else function)
-        elif token["reference"]:
-            _, _, opening, function = scopes[-1]
-            if not text.startswith("catch", opening):
-                shadowed.add(function)
+                elif value in "]}" and assignment.match(text, token.end()):
+                    if binds_fetch(text[opening:token.end()]):
+                        shadowed.add(function)
         elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
@@ -521,9 +530,6 @@ def deployment(path, text, root):
     supported = {
         network for network in available if declared.get(network) in (None, {}, {"driver": "bridge"})
     }
-    endpoint_keys = {"image", "ports", "expose", "networks", "environment"}
-    client_keys = endpoint_keys | {"build", "hostname", "extra_hosts"}
-    broker_keys = {"KAFKA_PROCESS_ROLES", "KAFKA_LISTENERS", "KAFKA_ADVERTISED_LISTENERS"}
     for name, service in data["services"].items():
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
@@ -559,6 +565,10 @@ def deployment(path, text, root):
                 env[key] = value if sep and key not in env else None
         if not isinstance(env, dict):
             raise ValueError
+        literal_keys = all(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key) for key in env)
+        startup_override = any(
+            service.get(key) is not None for key in ("entrypoint", "command", "extends")
+        )
         build = service.get("build")
         if isinstance(build, dict):
             build = build.get("context")
@@ -569,7 +579,7 @@ def deployment(path, text, root):
             if remote_host(name) and re.fullmatch(
                 r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
             ):
-                if not service.keys() <= endpoint_keys or not env.keys() <= broker_keys:
+                if startup_override or "env_file" in service or not literal_keys:
                     continue
                 if env.get("KAFKA_PROCESS_ROLES", "broker") not in (
                     "broker", "broker,controller", "controller,broker"
@@ -591,7 +601,7 @@ def deployment(path, text, root):
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
         repo = str((path.parent / build).resolve().relative_to(root))
-        broker = env.get("KAFKA_BOOTSTRAP_SERVERS") if env.keys() <= {"KAFKA_BOOTSTRAP_SERVERS"} else None
+        broker = env.get("KAFKA_BOOTSTRAP_SERVERS") if literal_keys else None
         if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
             raise ValueError
         if repo in result:
@@ -608,20 +618,23 @@ def deployment(path, text, root):
             hosts.extend(extra)
         if "hostname" in service:
             hosts.append(service["hostname"])
-        if not service.keys() <= client_keys or not all(
+        if startup_override:
+            networks.clear()
+        if service.keys() & {"links", "external_links", "dns", "dns_search"} or not all(
             isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts
         ):
             hosts = data["services"]
         overrides = {host.lower().rstrip(".") for host in hosts}
-        result[repo] = (name, ports, broker, networks, overrides)
-    for repo, (name, ports, broker, networks, overrides) in result.items():
-        for network in networks:
+        result[repo] = (name, ports, broker, networks, overrides, attached)
+    for repo, (name, ports, broker, networks, overrides, attached) in result.items():
+        for network in attached:
             overrides.update(aliases[network])
         if broker and (
             broker.split(":")[0].lower().rstrip(".") in overrides
             or not networks.intersection(endpoints.get(broker, ()))
         ):
-            result[repo] = (name, ports, None, networks, overrides)
+            broker = None
+        result[repo] = (name, ports, broker, networks, overrides)
     return result, images
 
 

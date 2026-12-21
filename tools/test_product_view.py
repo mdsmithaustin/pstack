@@ -124,6 +124,16 @@ class ProductView(unittest.TestCase):
                 self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
                 self.assertEqual("worker" in data["members"], "candidate" not in expected)
 
+    def test_unrelated_compose_settings_preserve_links(self):
+        self.configure_kafka()
+        config = self.binding.replace("    build:", "    restart: unless-stopped\n    build:")
+        config = config.replace("    environment:", "    environment:\n      LOG_LEVEL: info")
+        config += "    restart: unless-stopped\n    environment: [LOG_LEVEL=info]\n"
+        self.compose.write_text(config)
+        data = self.scan()
+        self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported"] * 2)
+        self.assertEqual(data["members"], ["orders", "web", "worker"])
+
     def test_unsupported_destination_settings(self):
         self.configure_kafka()
         for name, host, expected in [
@@ -198,6 +208,9 @@ class ProductView(unittest.TestCase):
                 'system = os; env = system.environ; del env["KAFKA_BOOTSTRAP_SERVERS"]',
                 'configure(os)',
                 'configure(os.environ)',
+                'set_env = os.environ.update; set_env(KAFKA_BOOTSTRAP_SERVERS="other:9092")',
+                'env = os.environ; remove = env.pop; remove("KAFKA_BOOTSTRAP_SERVERS")',
+                'configure(os.environ.__setitem__)',
             ]:
                 with self.subTest(filename=filename, mutation=mutation):
                     indent = "    " if filename.startswith("worker") else ""
@@ -208,6 +221,8 @@ class ProductView(unittest.TestCase):
                     )
                     self.assertNotIn("worker", data["members"])
             file.write_text(original + f"\ndef unrelated():\n    del {key}\n")
+            self.assertIn("worker", self.scan()["members"])
+            file.write_text(original.replace(statement, 'os.environ.update(LOG_LEVEL="info"); ' + statement))
             self.assertIn("worker", self.scan()["members"])
             file.write_text(original)
 
@@ -294,6 +309,31 @@ class ProductView(unittest.TestCase):
         self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", "candidate"])
         self.compose.write_text(self.binding.replace("./web", "./web\n    networks: {default: {priority: 1}}"))
         self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["candidate", "supported"])
+
+    def test_alias_on_unsupported_network(self):
+        self.configure_kafka()
+        for client, alias, expected in [
+            ("worker", "broker", ["supported", "candidate"]),
+            ("orders", "broker", ["supported", "candidate"]),
+            ("web", "orders", ["candidate", "supported"]),
+        ]:
+            for attachment, declaration in [("{priority: 1}", "{}"), ("{}", "{external: true}")]:
+                with self.subTest(client=client, attachment=attachment):
+                    build = f"build: ./{client}"
+                    config = self.binding.replace(
+                        build, f"{build}\n    networks: {{default: {{}}, back: {attachment}}}"
+                    )
+                    self.compose.write_text(config + f"""  other:
+    image: nginx
+    networks:
+      back:
+        aliases: [{alias}]
+networks:
+  back: {declaration}
+""")
+                    data = self.scan()
+                    self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
+                    self.assertNotIn("worker", data["members"])
 
     def test_network_alias_ownership(self):
         self.configure_kafka()
@@ -435,6 +475,22 @@ networks:
             )
             self.assertIn("worker", data["members"])
             self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+
+    def test_read_only_guards_preserve_checkout(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source, loop = worker.read_text().split("    for message")
+        worker.write_text(source + "    if consumer is not None:\n        for message" +
+                          loop.replace("        print", "            print"))
+        client = self.client.read_text()
+        for guard in ("typeof fetch !== 'function'", "fetch === undefined", "!fetch"):
+            with self.subTest(guard=guard):
+                self.client.write_text(client.replace("return fetch", f"if ({guard}) throw Error(); return fetch"))
+                data = self.scan()
+                self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported"] * 2)
+                self.assertEqual(data["members"], ["orders", "web", "worker"])
+                self.assertFalse(data["gaps"])
 
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()
