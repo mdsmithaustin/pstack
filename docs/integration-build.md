@@ -108,7 +108,7 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-For local developer staging from retained inputs, follow the [offline Gatekeeper build recipe](../tools/integrations/gate.md).
+For an offline engine build, follow the [offline Gatekeeper build recipe](../tools/integrations/gate.md). To package the launcher with its private engine, see [Build and use the local Gatekeeper package](#build-and-use-the-local-gatekeeper-package).
 
 To preview activation, use a POSIX host with a standard main checkout. Check the [activation requirements](#check-no-mistakes-for-one-checkout) and confirm that `readiness` reports `off` or `required`.
 
@@ -139,6 +139,63 @@ Before changing the origin URL, deactivate the gate. If the URL already changed,
 An unknown database schema blocks switching. A new upstream pin requires checking its custody rules and recording the reviewed table digest in `CUSTODY_SCHEMAS`. The wrapper holds even an older unpublished run if it cannot verify that custody was returned. Inspect the reported run and branch before proceeding. A newer successful run alone is insufficient.
 
 Retained versions consume disk and include private run data. Removing a registration leaves them on disk. Keep the state directory intact for recovery. Avoid deleting a gate or its lock files to clear a refusal.
+
+## Build and use the local Gatekeeper package
+
+This opt-in developer workflow uses the [offline build recipe](../tools/integrations/gate.md). Follow its checkout, native toolchain, and input collection requirements. After the `collect` command, record the SHA-256 of `inventory.json` separately from the input directory.
+
+```sh
+python3 -IB -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' "$work/inputs/inventory.json"
+```
+
+After restoring the collection offline, set `work` to the physical absolute path of the directory holding `inputs`. From the matching PStack checkout, replace the digest placeholder with the value recorded at trusted collection time. The output directory must be new, outside the inputs, with an existing parent and no symbolic links in its path.
+
+```sh
+python3 -IB skills/poteto-mode/scripts/package-gatekeeper.py \
+  --inputs "$work/inputs" \
+  --inventory-sha256 '<recorded digest>' \
+  --output "$work/package"
+```
+
+Stop on a nonzero exit from either command. Packaging prints the path to the new launcher. Keep the complete package, including `receipt.json` and `libexec/`, for offline recovery. Packaging leaves the existing setup and registration in place.
+
+Use the absolute launcher path to select this build. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
+
+```sh
+launcher="$work/package/bin/pstack-gatekeeper"
+"$launcher" --version
+```
+
+The version command works outside Git and prints PStack Gatekeeper, the local distribution version, the build ID, and the upstream revision. Stop if it exits nonzero.
+
+### Inspect and recover a checkout offline
+
+Run these commands inside the checkout or a linked worktree. Use the original state directory for that registration.
+
+```sh
+"$launcher" status
+"$launcher" recover
+```
+
+Both commands work without the optional Gatekeeper skill. They inspect local files without changing the checkout, starting a daemon, or downloading dependencies. The JSON uses the [readiness statuses](#check-no-mistakes-for-one-checkout) with `owner` set to `pstack-gatekeeper` for `managed`, `upstream` for `upstream`, or null otherwise. It includes `worktrees` and `reason`, with `offer` always null. `recover` adds `next` with recovery guidance. Check the returned status even on exit zero. A `conflict` or a nonzero exit with `route` set to `hold` calls for investigation before publication or a gate switch.
+
+For a managed registration, follow the [idle and custody checks](#upgrade-or-roll-back) before previewing a rollback or deactivation. For example, to restore the previous generation, run the following.
+
+```sh
+"$launcher" rollback
+```
+
+Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. Use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+
+### Check before removing the package
+
+Keep the package while any managed registrations or retained generations exist. Run the removal check for each relevant checkout and state directory.
+
+```sh
+"$launcher" check-removal
+```
+
+This command checks the current checkout, if any, and the selected `XDG_STATE_HOME` (or the default state directory). It refuses active registrations, retained generations, and unresolved managed routing. A nonzero exit with `route` set to `hold` means you should keep the package and investigate. An `empty` status covers only the checked locations. Verify every other state directory and checkout before removing the package. The check deletes no files.
 
 ## Plan one review
 
