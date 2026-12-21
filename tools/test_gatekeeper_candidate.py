@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -26,19 +27,32 @@ class GatekeeperCandidate(unittest.TestCase):
         E-6 "Rehearse activation, upgrade, empty-cache rollback, database and Git configuration restoration, deactivation and refusal to replace a stock gate."
         E-7 "Never rename a live generation in place."
         """
-        folder = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(folder.cleanup)
-        root = Path(folder.name).resolve()
+        root = Path(tempfile.mkdtemp(dir="/tmp")).resolve()
+        package = root / "package"
+        binary = package / "pstack-gatekeeper"
+        trial = root / "pstack-nm-trial"
+        checkout = root / "project"
+        socket = trial / "socket"
+
+        def run(*args):
+            return subprocess.check_output(args, cwd=checkout, env=env, text=True)
+
+        def cleanup_trial():
+            if os.path.lexists(socket):
+                run(binary, "daemon", "stop")
+                self.assertFalse(os.path.lexists(socket), "Private daemon socket remained after stop")
+            shutil.rmtree(root)
+
+        self.addCleanup(cleanup_trial)
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), NO_MISTAKES_TELEMETRY="0")
         media = Path(MEDIA).resolve()
         with tarfile.open(media / "modules.tar.gz") as modules:
             modules.extractall(root / "proxy", filter="data")
         source = media / "no-mistakes.tar.gz"
         inputs = root / "inputs"
-        package = root / "package"
         recipe = [sys.executable, "-IB", RECIPE]
         subprocess.run([*recipe, "collect", "--archive", source, "--proxy", root / "proxy",
                         "--output", inputs], check=True)
-        env = dict(PATH=os.environ["PATH"], HOME=str(root), NO_MISTAKES_TELEMETRY="0")
 
         def build(output):
             result = subprocess.check_output([*recipe, "candidate", "--inputs", inputs, "--output", output], text=True)
@@ -58,7 +72,6 @@ class GatekeeperCandidate(unittest.TestCase):
         manifest["files"]["LICENSE"] = hashlib.sha256(license_bytes).hexdigest()
         inventory.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         self.assertNotEqual(build(root / "changed")["build"], record["build"])
-        binary = package / "pstack-gatekeeper"
         with tarfile.open(source) as archive:
             license_file = archive.extractfile("no-mistakes-" + record["revision"] + "/LICENSE")
             if license_file is None:
@@ -72,23 +85,10 @@ class GatekeeperCandidate(unittest.TestCase):
         symbols = subprocess.check_output(["go", "tool", "nm", binary], text=True,
                                           env=env | {"GOTOOLCHAIN": "local"})
         self.assertNotIn("no-mistakes/internal/skill.", symbols)
-        trial = root / "pstack-nm-trial"
         trial.mkdir(mode=0o700)
         env.update(NM_HOME=str(trial), NM_TEST_START_DAEMON="1", GIT_CONFIG_NOSYSTEM="1",
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
-        checkout = root / "project"
         checkout.mkdir()
-        socket = trial / "socket"
-
-        def run(*args):
-            return subprocess.check_output(args, cwd=checkout, env=env, text=True)
-
-        def stop_trial():
-            if os.path.lexists(socket):
-                run(binary, "daemon", "stop")
-                self.assertFalse(os.path.lexists(socket), "Private daemon socket remained after stop")
-
-        self.addCleanup(stop_trial)
         verify_profiles(binary, root, env, "trial")
         for args, message in [(("skill", "install"), 'unknown command "skill"'),
                               (("update", "--help"), 'unknown command "update"'),
