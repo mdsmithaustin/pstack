@@ -407,6 +407,34 @@ class InventoryTest(unittest.TestCase):
             for file in (manifest_path, path):
                 shutil.copyfile(self.template / file, self.root / file)
 
+    def test_optional_root_peers_preserve_required_platform_paths(self):
+        """R56 reproduced when an optional Linux esbuild peer was required on Darwin."""
+        binaries = json.loads((self.template / WORKSHOP_LOCK).read_text())["packages"]
+        for path in (WORKSHOP_LOCK, TEST_LOCK):
+            manifest_path = Path(path).with_name("package.json")
+            for name in ("@esbuild/linux-x64", "@esbuild/darwin-arm64"):
+                key = "node_modules/" + name
+                version = binaries[key]["version"]
+                for optional, group in ((True, None), (False, None), (True, "dependencies"), (True, "devDependencies")):
+                    with self.subTest(path=path, peer=name, optional=optional, group=group):
+                        manifest = json.loads((self.template / manifest_path).read_text())
+                        lock = json.loads((self.template / path).read_text())
+                        lock["packages"][key] = binaries[key]
+                        for root in (manifest, lock["packages"][""]):
+                            root["peerDependencies"] = {name: version}
+                            root["peerDependenciesMeta"] = {name: {"optional": optional}}
+                            if group:
+                                root.setdefault(group, {})[name] = version
+                        (self.root / manifest_path).write_text(json.dumps(manifest))
+                        (self.root / path).write_text(json.dumps(lock))
+                        if optional and group is None:
+                            tarballs = self.read()[WORKSHOP]["evidence"]["npm_tarballs"]
+                            self.assertEqual(tarballs[path][key]["version"], version)
+                        else:
+                            self.assert_rejected(f"Incompatible platform for {key}".encode())
+            for file in (manifest_path, path):
+                shutil.copyfile(self.template / file, self.root / file)
+
     def test_workshop_source_rebuild_evidence(self):
         probe = "tools/rebuild_workshop.py"
         reference = "tools/rebuild_workshop_inputs.json"

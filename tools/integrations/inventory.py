@@ -269,7 +269,12 @@ def npm_lock(root, path, group_name, required):
     locked_metadata = packages[""].get("peerDependenciesMeta", {})
     if not isinstance(peer_metadata, dict) or canonical(locked_metadata) != canonical(peer_metadata):
         raise ValueError(f"Manifest and lock disagree: {path} peerDependenciesMeta")
-    required_edges = {"": {"node_modules/" + name for name in direct}}
+    required_root = set(manifest.get("dependencies", {})) | set(manifest.get("devDependencies", {}))
+    for name in manifest.get("peerDependencies", {}):
+        metadata = peer_metadata.get(name)
+        if not isinstance(metadata, dict) or metadata.get("optional") is not True:
+            required_root.add(name)
+    required_edges = {"": {"node_modules/" + name for name in required_root}}
     for name, package in sorted(packages.items()):
         if not name:
             continue
