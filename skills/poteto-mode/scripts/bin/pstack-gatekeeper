@@ -83,6 +83,8 @@ def main():
         print(json.dumps(result, indent=2))
         return
 
+    lifecycle = args.command in ("rollback", "deactivate")
+
     def repository():
         if "NO_MISTAKES_GATE" in os.environ:
             return adapter["repository"]()
@@ -90,12 +92,15 @@ def main():
         root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
-        shared = args.command in ("rollback", "deactivate") or (
+        shared = lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
             return dict(status="conflict", worktrees=worktrees,
                         reason="Gate routing differs across worktrees. Leave the registration unchanged.")
+        if lifecycle and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
+                                          r"^includeif\.hasconfig:") is not None for folder in worktrees):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
         info = adapter["repository"](worktrees=worktrees if shared else ())
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
@@ -121,7 +126,7 @@ def main():
                         worktrees=worktrees)
         return dict(info, worktrees=worktrees)
 
-    if args.command in ("rollback", "deactivate"):
+    if lifecycle:
         os.umask(0o077)
         result = managed.switch(args.command, args.accept, repository, adapter["git"], binary, receipt["revision"])
         print(json.dumps(result, indent=2))

@@ -491,7 +491,24 @@ class OfflineGate(unittest.TestCase):
         unmodified = config.read_bytes()
         run("git", "config", "extensions.worktreeConfig", "true")
         approved = inspect("rollback")["digest"]
+        deactivate = inspect("deactivate")["digest"]
         shared_config = config.read_bytes()
+        override = root / "conditional-origin"
+        run("git", "config", "--file", override, "url.other.pushInsteadOf", origin)
+        run("git", "config", "--worktree", f"includeIf.hasconfig:remote.*.url:{first_url}.path",
+            override, cwd=linked)
+        local = local_config.read_bytes()
+        self.assertEqual(run("git", "remote", "get-url", "--push", "origin", cwd=linked).strip(), origin)
+        self.assertEqual(run("git", "-c", f"remote.no-mistakes.url={first_url}", "remote", "get-url",
+                             "--push", "origin", cwd=linked).strip(), "other")
+        for action, approval in (("rollback", approved), ("deactivate", deactivate)):
+            for args in ((), ("--accept", approval)):
+                refusal = inspect(action, *args, code=2)
+                self.assertIn("conditional", refusal["reason"])
+                self.assertEqual(config.read_bytes(), shared_config)
+                self.assertEqual(local_config.read_bytes(), local)
+                self.assertTrue(registration.is_file())
+        local_config.unlink()
         for rule in ("insteadOf", "pushInsteadOf"):
             run("git", "config", "--worktree", "url.other." + rule, first_url, cwd=linked)
             local = local_config.read_bytes()
