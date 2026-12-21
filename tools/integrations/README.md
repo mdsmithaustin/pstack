@@ -1,6 +1,6 @@
 # Integration input inventory
 
-Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. The inventory requires Git, Python 3 and Ruby on `PATH`. Ruby reads the workflow with its standard Psych YAML parser and JSON library. Both components list the unpinned Ruby and Psych versions and download digests as unresolved verification inputs. It needs no network, cache, or installed integration.
+Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. The inventory requires Git, Python 3.9 or later, and Ruby on `PATH`. Ruby reads the workflow with its standard Psych YAML parser and JSON library. Both components list the unpinned Ruby and Psych versions and download digests as unresolved verification inputs. It needs no network, cache, or installed integration.
 
 Run `python3 tools/integrations/inventory.py --write` to update both skill records.
 
@@ -11,7 +11,9 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 ## Validation
 
-The inventory validates required tracked inputs, reviewed version pins, and platform targets. The `--write` mode validates both components before writing either record. The toolchain lock must declare the integer `schema_version` 1. The integration workflow must pin its verification actions to full commit hashes and declare exactly one version per setup tool. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
+The inventory validates required tracked inputs, reviewed version pins, and platform targets. The `--write` mode validates both components before writing either record. The toolchain lock must declare the integer `schema_version` 1.
+
+Every external `uses` reference in the integration workflow's jobs and steps must specify a full 40-character commit hash. The YAML parser preserves string keys and rejects duplicate keys. The workflow must include exactly one checkout, upload-artifact, setup-python, setup-go, and setup-node action from the `actions` owner. Action owner and repository names are case-insensitive. Each setup step must specify a single version in its `with` inputs, using a Python major.minor or major.minor.patch version and exact three-part Go and Node versions. Version-file inputs are rejected. Comments and shell examples do not supply pins. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
 
 The inventory requires both [Gatekeeper reference compatibility digests](../../CONTRIBUTING.md#contributor-checks) to match the tracked Poteto Mode reference files.
 
@@ -46,4 +48,4 @@ Canonical JSON uses Python's `json.dumps` with `sort_keys=True`, `separators=(',
 
 The checked-in [toolchain lock](toolchain-lock.json) records reviewed target and ABI mappings. Each platform record has the fields `os`, `arch`, and `baseline`. The inventory derives Workshop's ABI from the separate mapping keyed by Node version. Current CI pins Go and Node to exact versions, Python to a minor version, and Java to a major version. Each target's `unresolved` list combines the common and component-specific gaps from the lock and adds `OS baseline` when the baseline is null. Qualifying a build for a release requires completing those pins and verifying the listed archives. Candidate identities alone describe the selected inputs and build mode.
 
-Each generated skill record contains its component object without `evidence`. The `--check` mode validates the inventory and compares these records byte for byte. Valid changes confined to evidence, such as prose edits to the root README, leave the candidate identities and generated records identical. The legacy runtime cache and build identifiers remain in use during the inventory pilot.
+Each generated skill record contains its component object without `evidence`. The `--check` mode validates the inventory and compares these records byte for byte. Valid changes confined to evidence, such as prose edits to the root README, leave the candidate identities and generated records identical. Candidate identities are reserved for the rollout. The existing runtime cache and build identifiers, including the build ID from the [offline Gatekeeper rehearsal](gate.md#rehearse-a-gatekeeper-upgrade-offline), remain in use during the inventory pilot.
