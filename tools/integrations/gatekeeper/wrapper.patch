@@ -9,11 +9,15 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +        import runpy
 +        runpy.run_path(str(PATCH.parents[1] / "gatekeeper/isolate.py"))["isolate"](source)
 +        dist = work / "dist"
-@@ -143 +145,13 @@
+@@ -143 +145,17 @@
 -        build_id = target.name
-+        if not {"TestPstackPublication", "TestPstackRunEvidence"} <= {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
-+                                           if event["Action"] == "pass"}:
-+            raise ValueError("Missing isolated publication or evidence test")
++        required = {"TestPstackPublication", "TestPstackRunEvidence"}
++        required.update("TestPstackPublicationDuringCI/" + case for case in
++                        ("catch-up", "before-push", "pending", "repair", "foreign", "read-error"))
++        passed = {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
++                  if event["Action"] == "pass" and event["Package"] == "github.com/kunchenguid/no-mistakes/internal/pipeline/steps"}
++        if missing := required - passed:
++            raise ValueError(f"Required isolated tests did not pass: {sorted(missing)}")
 +        objects = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
 +                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence", "./internal/paths", "./internal/branchsync"],
 +                                   cwd=source, env=env)

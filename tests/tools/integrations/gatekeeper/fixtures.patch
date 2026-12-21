@@ -69,7 +69,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,218 @@
 +package steps
 +
 +import (
@@ -104,6 +104,21 @@ new file mode 100644
 +		if err != nil || string(proof) != payload {
 +			t.Fatalf("published proof.txt = %q, error %v", proof, err)
 +		}
++	}
++}
++
++func checkPstackAppendix(t *testing.T, updated, prefix, suffix, head string) {
++	t.Helper()
++	beforeText, appendix, opened := strings.Cut(updated, "<!-- pstack-gatekeeper-pr-appendix:v1 sha256=")
++	_, afterText, closed := strings.Cut(appendix, "<!-- /pstack-gatekeeper-pr-appendix:v1 -->")
++	if !opened || !closed || beforeText != prefix || afterText != suffix {
++		t.Fatalf("author text changed: prefix %q, suffix %q", beforeText, afterText)
++	}
++	if !strings.Contains(appendix, "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)") {
++		t.Fatal("missing PStack signature link")
++	}
++	if got, out := runVerifyPy(t, updated, head); got != "success" || !strings.Contains(out, "Found PStack Gatekeeper signature") {
++		t.Fatal(out)
 +	}
 +}
 +
@@ -258,21 +273,11 @@ new file mode 100644
 +					if path == "pr" && (updated == original || strings.Count(string(calls), "--method PATCH") != 1) {
 +						t.Fatalf("expected one direct PR update, got %s", calls)
 +					}
-+					beforeText, appendix, opened := strings.Cut(updated, "<!-- pstack-gatekeeper-pr-appendix:v1 sha256=")
-+					_, afterText, closed := strings.Cut(appendix, "<!-- /pstack-gatekeeper-pr-appendix:v1 -->")
-+					if !opened || !closed || beforeText != prefix || afterText != suffix {
-+						t.Fatalf("author text changed: prefix %q, suffix %q", beforeText, afterText)
-+					}
-+					if !strings.Contains(appendix, "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)") {
-+						t.Fatal("missing PStack signature link")
-+					}
++					checkPstackAppendix(t, updated, prefix, suffix, f.remoteHead(t))
 +					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")
 +					stock.Env = append(os.Environ(), "PR_NUMBER=42", "PR_BODY="+updated, "PR_HEAD_SHA="+f.remoteHead(t), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))
 +					if out, err := stock.CombinedOutput(); err == nil || !strings.Contains(string(out), "not raised through no-mistakes") {
 +						t.Fatalf("upstream reader failed to distinguish isolated record: %v %s", err, out)
-+					}
-+					if got, out := runVerifyPy(t, updated, f.remoteHead(t)); got != "success" || !strings.Contains(out, "Found PStack Gatekeeper signature") {
-+						t.Fatal(out)
 +					}
 +					return
 +				}
@@ -485,7 +490,7 @@ diff --git a/internal/pipeline/steps/pstack_checks_test.go b/internal/pipeline/s
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_checks_test.go
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +package steps
 +
 +import (
@@ -584,9 +589,10 @@ new file mode 100644
 +				}
 +				return
 +			}
-+			if err != nil || moved || writes != 1 || updated == original || !strings.HasPrefix(updated, original) {
++			if err != nil || moved || writes != 1 {
 +				t.Fatalf("unexpected publication: %v, moved %v, calls %s", err, moved, calls)
 +			}
++			checkPstackAppendix(t, updated, original+"\n\n", "", f.remoteHead(t))
 +		})
 +	}
 +}
