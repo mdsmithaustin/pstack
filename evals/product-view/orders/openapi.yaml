@@ -1,0 +1,10 @@
+openapi: 3.0.3
+info: {title: Orders, version: 1.0.0}
+servers:
+  - url: http://orders:8000
+paths:
+  /api/orders:
+    post:
+      operationId: createOrder
+      responses:
+        '200': {description: OK}

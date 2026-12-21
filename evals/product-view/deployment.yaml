@@ -1,0 +1,15 @@
+services:
+  web:
+    build: ./web
+  orders:
+    build: ./orders
+    expose: ["8000"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: broker:9092
+  worker:
+    build: ./worker
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: broker:9092
+  broker:
+    image: apache/kafka
+    expose: ["9092"]

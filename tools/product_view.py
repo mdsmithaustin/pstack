@@ -1,0 +1,501 @@
+"""Trace Checkout in a local workspace with Git, ripgrep and Bun's YAML reader."""
+
+import argparse
+import ast
+from collections import defaultdict
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from html import escape
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def repository(root, repo):
+    marker = repo / ".git"
+    directory = marker
+    if marker.is_symlink():
+        raise ValueError("linked Git metadata")
+    if marker.is_file():
+        directory = repo / marker.read_text().strip().removeprefix("gitdir: ")
+    directory = directory.resolve()
+    if not directory.is_relative_to(root):
+        raise ValueError("external Git directory")
+    common = directory / "commondir"
+    if common.is_symlink():
+        raise ValueError("linked Git metadata")
+    common = (directory / common.read_text().strip()).resolve() if common.exists() else directory
+    if not common.is_relative_to(root) or (common / "config").is_symlink():
+        raise ValueError("external Git metadata")
+
+    def git(*args):
+        result = subprocess.run(
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *args],
+            cwd=repo,
+            env={
+                "PATH": os.environ["PATH"],
+                "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_CONFIG_GLOBAL": os.devnull,
+                "GIT_NO_LAZY_FETCH": "1",
+            },
+            capture_output=True,
+            timeout=10,
+        )
+        if result.returncode == 1 and args[0] in {"config", "rev-parse"}:
+            return ""
+        result.check_returncode()
+        return os.fsdecode(result.stdout).rstrip("\n")
+
+    keys = git("config", "--local", "--no-includes", "--name-only", "--list").lower().splitlines()
+    if any(
+        key.startswith(
+            ("include.", "includeif.", "filter.", "core.worktree", "extensions.worktreeconfig")
+        )
+        for key in keys
+    ):
+        raise ValueError("unsupported Git configuration")
+    origin = git("config", "--local", "--no-includes", "--get", "remote.origin.url")
+    if origin:
+        origin = (
+            re.sub(r"^(?:\w+://)?(?:[^/@]+@)?([^/:]+)[:/]", lambda m: m[1].lower() + "/", origin)
+            .rstrip("/")
+            .removesuffix(".git")
+        )
+    revision = git("rev-parse", "--verify", "--quiet", "HEAD") or "unborn"
+    status = git("status", "--porcelain", "-z", "--ignore-submodules=all")
+    identity = origin or str(common.relative_to(root))
+    return dict(
+        path=str(repo.relative_to(root)),
+        identity=digest(os.fsencode(identity)),
+        revision=revision,
+        dirty=bool(status),
+    )
+
+
+def files(root):
+    args = [
+        "rg",
+        "--files",
+        "-0",
+        "--hidden",
+        "--no-config",
+        "--no-ignore-parent",
+        "--no-ignore-global",
+        "--no-require-git",
+    ]
+    for pattern in (
+        "**/.git/objects",
+        "**/.git/logs",
+        "node_modules",
+        "vendor",
+        ".venv",
+        ".env*",
+        "*secret*",
+        "*credential*",
+        "*.pem",
+        "*.key",
+        "*password*",
+        "*private_key*",
+    ):
+        args += ["--iglob", "!" + pattern]
+    output = subprocess.run(args, cwd=root, capture_output=True)
+    if output.returncode and (output.returncode != 1 or output.stderr):
+        raise OSError("workspace enumeration failed")
+    for name in sorted(output.stdout.split(b"\0")):
+        if name:
+            yield root / os.fsdecode(name)
+
+
+def python_facts(text):
+    tree = ast.parse(text)
+
+    def literal(call):
+        if call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str):
+            return call.args[0].value
+
+    apps = set()
+    producers = {}
+
+    def binding(call):
+        return any(
+            kw.arg == "bootstrap_servers"
+            and ast.unparse(kw.value) == "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
+            for kw in call.keywords
+        )
+
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            constructor = ast.unparse(node.value.func)
+            for target in node.targets:
+                if constructor == "FastAPI":
+                    apps.add(ast.unparse(target))
+                if constructor == "KafkaProducer":
+                    producers[ast.unparse(target)] = binding(node.value)
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for dec in fn.decorator_list:
+            if (
+                isinstance(dec, ast.Call)
+                and isinstance(dec.func, ast.Attribute)
+                and ast.unparse(dec.func.value) in apps
+            ):
+                method = dec.func.attr.upper()
+                if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+                    yield dec.lineno, fn.name, "route", literal(dec), dict(method=method)
+        for call in ast.walk(fn):
+            if not isinstance(call, ast.Call):
+                continue
+            if isinstance(call.func, ast.Name) and call.func.id == "KafkaConsumer":
+                yield call.lineno, fn.name, "subscribe", literal(call), dict(bound=binding(call))
+            if isinstance(call.func, ast.Attribute) and call.func.attr == "send":
+                producer = ast.unparse(call.func.value)
+                yield (
+                    call.lineno,
+                    fn.name,
+                    "send",
+                    literal(call) if producer in producers else None,
+                    dict(bound=producers.get(producer, False)),
+                )
+
+
+def fetches(text):
+    symbol = ""
+    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if fn := re.match(r"(?:export\s+)?(?:async\s+)?function\s+(\w+)[^{]*\{", line):
+            symbol = fn[1]
+            line = line[fn.end() :].strip()
+        current = symbol
+        if line.startswith("}") or line.endswith("}"):
+            symbol = ""
+        if not re.search(r"\bfetch\s*\(", line) or line.startswith("//"):
+            continue
+        match = re.fullmatch(
+            r"""(?:return\s+)?(?:await\s+)?fetch\(\s*['"]https?://([\w.-]+):(\d{1,5})(/[\w./-]*)['"](?:\s*,\s*\{\s*method:\s*['"]([A-Za-z]+)['"](?:,\s*body:\s*\w+)?\s*\})?\s*\);?\s*\}?\s*""",
+            line,
+        )
+        if match:
+            yield (
+                number,
+                current,
+                "fetch",
+                match[3],
+                dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
+            )
+        else:
+            yield number, current, "fetch", None, {}
+
+
+def deployment(path, text, root):
+    with tempfile.TemporaryDirectory() as scratch:
+        data = json.loads(
+            subprocess.check_output(
+                [
+                    "bun",
+                    "--no-install",
+                    "--no-env-file",
+                    "-e",
+                    "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
+                ],
+                cwd=scratch,
+                env={"PATH": os.environ["PATH"], "HOME": scratch},
+                input=text.encode(),
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            )
+        )
+    result = {}
+    for name, service in data["services"].items():
+        build = service.get("build")
+        if isinstance(build, dict):
+            build = build.get("context")
+        if not build:
+            continue
+        if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
+            raise ValueError
+        repo = str((path.parent / build).resolve().relative_to(root))
+        ports = {
+            str(port).split(":")[-1] for port in service.get("ports", []) + service.get("expose", [])
+        }
+        env = service.get("environment", {})
+        if isinstance(env, list):
+            env = dict(entry.split("=", 1) for entry in env)
+        broker = env.get("KAFKA_BOOTSTRAP_SERVERS")
+        if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
+            raise ValueError
+        networks = set(service.get("networks", ["default"]))
+        if "network_mode" in service or "profiles" in service:
+            raise ValueError
+        if repo in result:
+            raise ValueError
+        result[repo] = (name, ports, broker, networks)
+    return result
+
+
+def support(source, target, configs):
+    for evidence, services in configs:
+        if source["repo"] not in services or target["repo"] not in services:
+            continue
+        _, _, broker, networks = services[source["repo"]]
+        host, ports, other, peers = services[target["repo"]]
+        if not networks & peers:
+            continue
+        if source["type"] == "fetch":
+            if host == source["host"] and source["port"] in ports:
+                return evidence
+        elif (
+            source["bound"]
+            and target["bound"]
+            and broker
+            and broker == other
+            and broker.split(":")[0] not in {"localhost", "127.0.0.1"}
+        ):
+            return evidence
+
+
+def scan(root):
+    root = root.resolve(strict=True)
+    gaps = []
+    conflicts = []
+    repos = {}
+    inventory = []
+    configs = []
+    paths = list(files(root))
+    for path in sorted(paths, key=lambda p: p.name == ".git"):
+        if path.name == ".git" or (path.name == "HEAD" and path.parent.name == ".git"):
+            repo = path.parent if path.name == ".git" else path.parent.parent
+            try:
+                repos[repo] = repository(root, repo)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                repos[repo] = None
+                gaps.append(f"{repo.relative_to(root)}: unavailable repository")
+    copies = defaultdict(list)
+    for path in paths:
+        if ".git" in path.relative_to(root).parts:
+            continue
+        compose = re.fullmatch(r"(?:docker-)?compose\.ya?ml", path.name)
+        if not compose and path.suffix not in (".py", ".ts"):
+            continue
+        repo = next((parent for parent in path.parents if parent in repos), None)
+        if (repo is None and not compose) or (repo is not None and not repos[repo]):
+            continue
+        location = str(path.relative_to(root))
+        try:
+            if path.resolve() != path or not path.is_file() or path.stat().st_size > 1_000_000:
+                raise ValueError
+            raw = path.read_bytes()
+            text = raw.decode()
+            fingerprint = digest(raw)
+            if repo:
+                copies[repo].append((str(path.relative_to(repo)), fingerprint))
+            if compose:
+                configs.append((dict(path=location, digest=fingerprint), deployment(path, text, root)))
+                continue
+            facts = python_facts(text) if path.suffix == ".py" else fetches(text)
+            for line, symbol, kind, value, extra in facts:
+                if not value or kind in ("subscribe", "send") and not re.fullmatch(r"[\w.-]+", value):
+                    gaps.append(f"{location}:{line} unresolved {kind}")
+                    continue
+                info = repos[repo]
+                inventory.append(
+                    dict(
+                        repo=info["path"],
+                        revision=info["revision"],
+                        dirty=info["dirty"],
+                        path=str(path.relative_to(repo)),
+                        line=line,
+                        digest=fingerprint,
+                        symbol=symbol,
+                        type=kind,
+                        value=value,
+                        **extra,
+                    )
+                )
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            AttributeError,
+            KeyError,
+            SyntaxError,
+            RecursionError,
+            subprocess.SubprocessError,
+        ):
+            gaps.append(f"{location}: unsupported or unreadable")
+    seen = {}
+    duplicates = set()
+    for repo, info in repos.items():
+        if not info:
+            continue
+        key = info["identity"]
+        state = (info["revision"], info["dirty"], copies[repo])
+        if key in seen:
+            other, previous = seen[key]
+            if state != previous:
+                conflicts.append([other, info["path"]])
+            else:
+                duplicates.add(info["path"])
+        else:
+            seen[key] = (info["path"], state)
+    return assemble(root, repos, inventory, configs, gaps, conflicts, duplicates)
+
+
+def assemble(root, repos, inventory, configs, gaps, conflicts, duplicates):
+    inventory = [item for item in inventory if item["repo"] not in duplicates]
+    targets = defaultdict(list)
+    for fact in inventory:
+        if fact["type"] in ("route", "subscribe"):
+            targets[fact["type"], fact["value"], fact.get("method")].append(fact)
+    links = []
+    for source in inventory:
+        kind = source["type"]
+        if kind not in ("fetch", "send"):
+            continue
+        matches = targets[
+            "route" if kind == "fetch" else "subscribe", source["value"], source.get("method")
+        ]
+        if kind == "fetch":
+            declared = {
+                service
+                for _, config in configs
+                for service, details in config.items()
+                if details[0] == source["host"]
+            }
+            matches = [
+                t
+                for t in matches
+                if (t["repo"] in declared if declared else Path(t["repo"]).name == source["host"])
+            ]
+        if not matches or kind == "fetch" and len(matches) > 1:
+            gaps.append(
+                f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
+            )
+            continue
+        for target in matches:
+            config = support(source, target, configs)
+            if kind == "fetch":
+                reason = (
+                    "Shared Compose network and service port"
+                    if config
+                    else "Client, service and port binding unproven"
+                )
+            else:
+                reason = (
+                    "Shared Compose network and broker"
+                    if config
+                    else "Shared broker and environment unproven"
+                )
+            links.append(
+                dict(
+                    source=source,
+                    target=target,
+                    configuration=config,
+                    status="supported" if config else "candidate",
+                    reason=reason,
+                )
+            )
+    checkout = []
+    members = set()
+    for link in links:
+        entry = link["source"]
+        if (
+            entry["type"] != "fetch"
+            or entry["symbol"].lower() != "checkout"
+            or entry["value"] == "/health"
+        ):
+            continue
+        members.add(entry["repo"])
+        checkout.append(link)
+        route = link["target"]
+        if link["status"] == "supported":
+            members.add(route["repo"])
+        for event in links:
+            send = event["source"]
+            if send["type"] != "send" or any(send[k] != route[k] for k in ("repo", "path", "symbol")):
+                continue
+            if link["configuration"] and event["configuration"]:
+                deployment_configs = [
+                    (evidence, services)
+                    for evidence, services in configs
+                    if evidence == link["configuration"]
+                ]
+                shared = support(send, event["target"], deployment_configs)
+                if shared:
+                    event = dict(event, configuration=shared)
+                    members.add(event["target"]["repo"])
+                else:
+                    event = dict(
+                        event,
+                        configuration=None,
+                        status="candidate",
+                        reason="Broker binding belongs to a different Compose project",
+                    )
+            if event not in checkout:
+                checkout.append(event)
+    return dict(
+        workspace=str(root),
+        repositories=[r for r in repos.values() if r],
+        conflicts=conflicts,
+        inventory=inventory,
+        links=links,
+        checkout=checkout,
+        members=sorted(members),
+        gaps=gaps,
+    )
+
+
+def markdown(data):
+    root = Path(data["workspace"])
+
+    def safe(value):
+        return re.sub(r"([\[\]()*_`])", r"\\\1", escape(value.replace("\n", " ")))
+
+    def cite(fact):
+        path = root / fact["repo"] / fact["path"]
+        return f"[{fact['symbol']} ({safe(str(path.relative_to(root)))}:{fact['line']})]({path.as_uri()}#L{fact['line']})"
+
+    yield "# Checkout"
+    yield "Runtime execution unverified. Members by configuration and entry point: " + (
+        ", ".join(map(safe, data["members"])) or "none"
+    )
+    for link in data["checkout"]:
+        source = link["source"]
+        label = (
+            f"{source['method']} {source['host']}:{source['port']}{source['value']}"
+            if source["type"] == "fetch"
+            else source["value"]
+        )
+        evidence = link["configuration"]
+        suffix = f" [Compose]({(root / evidence['path']).as_uri()})" if evidence else ""
+        verb = "calls" if source["type"] == "fetch" else "publishes to"
+        yield f"- **{link['status']}** {cite(source)} {verb} {cite(link['target'])} via {safe(label)}. {link['reason']}.{suffix}"
+    if not data["checkout"]:
+        yield "No Checkout path resolved."
+    if data["conflicts"] or data["gaps"]:
+        yield "## Unresolved"
+        for pair in data["conflicts"]:
+            yield "- Conflicting copies: " + ", ".join(map(safe, pair))
+        for gap in data["gaps"]:
+            yield "- " + safe(gap)
+    yield "## Service inventory"
+    for repo in data["repositories"]:
+        yield f"- {safe(repo['path'])} at {repo['revision']}" + (" (dirty)" if repo["dirty"] else "")
+    for fact in data["inventory"]:
+        yield f"- {cite(fact)} {fact['type']} {fact.get('method', '')} {safe(fact['value'])}"
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("workspace", type=Path)
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    view = scan(args.workspace)
+    print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
