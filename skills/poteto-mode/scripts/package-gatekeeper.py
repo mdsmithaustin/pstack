@@ -37,7 +37,7 @@ def main():
 
     adapter = runpy.run_path(str(SCRIPTS / "no-mistakes.py"))
     key = adapter["runtime"]().name
-    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp, tempfile.TemporaryDirectory() as home:
         stage = Path(tmp)
         engine = stage / "libexec" / key
         engine.parent.mkdir()
@@ -45,24 +45,32 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         if (engine / "build-id").read_text() != key + "\n":
             parser.error("The offline build does not match this checkout and target.")
-        package(stage, engine, adapter["REV"], args.inventory_sha256)
+        metadata = subprocess.check_output(
+            ["go", "version", "-m", "-json", engine / LAUNCHER.name],
+            env=dict(PATH=os.environ["PATH"], HOME=home, GOENV="off", GOWORK="off", GOTOOLCHAIN="local"))
+        settings = {item["Key"]: item["Value"] for item in json.loads(metadata)["Settings"]}
+        host = os.uname()
+        target = (host.sysname, host.machine)
+        targets = runpy.run_path(str(SCRIPTS / LAUNCHER))["TARGETS"]
+        if targets.get(target) != (settings.get("GOOS"), settings.get("GOARCH")):
+            parser.error("The engine target does not match a supported native system and architecture.")
+        package(stage, engine, adapter["REV"], args.inventory_sha256, target)
         stage.rename(output)
     print(output / LAUNCHER)
 
 
-def package(stage, engine, revision, inventory_sha256):
+def package(stage, engine, revision, inventory_sha256, target):
     for name in ("no-mistakes.py", "no-mistakes/managed.py"):
-        target = engine.parent / name
-        target.parent.mkdir(exist_ok=True)
-        shutil.copyfile(SCRIPTS / name, target)
+        destination = engine.parent / name
+        destination.parent.mkdir(exist_ok=True)
+        shutil.copyfile(SCRIPTS / name, destination)
     launcher = stage / LAUNCHER
     launcher.parent.mkdir()
     source = (SCRIPTS / LAUNCHER).read_bytes()
     files = {str(path.relative_to(stage)): hashlib.sha256(path.read_bytes()).hexdigest()
              for path in engine.parent.rglob("*") if path.is_file()}
-    host = os.uname()
     receipt = dict(version="0.0.0-local", revision=revision, build=engine.name,
-                   target=[host.sysname, host.machine], inventory_sha256=inventory_sha256,
+                   target=target, inventory_sha256=inventory_sha256,
                    launcher_sha256=hashlib.sha256(source).hexdigest(), files=files)
     data = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
     (stage / "receipt.json").write_bytes(data)

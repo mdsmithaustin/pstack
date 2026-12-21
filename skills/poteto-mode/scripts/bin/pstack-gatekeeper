@@ -11,6 +11,7 @@ import sys
 
 RECEIPT = "@receipt-sha256@"
 ROOT = Path(__file__).absolute().parents[1]
+TARGETS = {("Linux", "x86_64"): ("linux", "amd64"), ("Darwin", "arm64"): ("darwin", "arm64")}
 
 
 def checked_bytes(path):
@@ -25,7 +26,7 @@ def verify_package():
         raise ValueError("Package receipt changed. Restore the package from trusted inputs.")
     receipt = json.loads(data)
     host = os.uname()
-    if receipt["target"] != [host.sysname, host.machine]:
+    if (host.sysname, host.machine) not in TARGETS or receipt["target"] != [host.sysname, host.machine]:
         raise ValueError("Rebuild this package for the current system and architecture.")
     source = checked_bytes(Path(__file__).absolute()).replace(RECEIPT.encode(), b"@receipt-sha256@", 1)
     if hashlib.sha256(source).hexdigest() != receipt["launcher_sha256"]:

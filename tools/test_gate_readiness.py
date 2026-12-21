@@ -296,7 +296,8 @@ esac
         engine.mkdir(parents=True)
         shutil.copy2(self.stock, engine / self.launcher.name)
         packager = runpy.run_path(str(SCRIPTS / "package-gatekeeper.py"))
-        packager["package"](package, engine, "fixture", "0" * 64)
+        host = os.uname()
+        packager["package"](package, engine, "fixture", "0" * 64, (host.sysname, host.machine))
         self.env["XDG_STATE_HOME"] = str(self.home / "state")
         (self.home / "python3").symlink_to(sys.executable)
         for tool in ("git", "touch"):

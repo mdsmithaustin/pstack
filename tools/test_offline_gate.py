@@ -1,5 +1,6 @@
 import filecmp
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
@@ -210,6 +212,30 @@ class OfflineGate(unittest.TestCase):
                 self.assertFalse(self.output.exists())
                 inventory.unlink()
 
+    def test_package_rejects_foreign_engine_target(self):
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+        (inputs / "inventory.json").write_bytes(b"{}")
+        script = WRAPPER.with_name("package-gatekeeper.py")
+        args = [str(script), "--inputs", str(inputs), "--output", str(self.output.resolve()),
+                "--inventory-sha256", hashlib.sha256(b"{}").hexdigest()]
+
+        def build(command, **kwargs):
+            engine = command[-1]
+            engine.mkdir()
+            (engine / "build-id").write_text(engine.name + "\n")
+            (engine / "pstack-gatekeeper").touch(mode=0o700)
+
+        system, arch = ("darwin", "amd64") if os.uname().sysname == "Darwin" else ("linux", "arm64")
+        metadata = json.dumps({"Settings": [{"Key": "GOOS", "Value": system}, {"Key": "GOARCH", "Value": arch}]})
+        with (patch.object(sys, "argv", args), patch("subprocess.run", side_effect=build),
+              patch("subprocess.check_output", return_value=metadata), patch("sys.stderr", new_callable=io.StringIO) as stderr):
+            with self.assertRaises(SystemExit) as rejected:
+                runpy.run_path(str(script))["main"]()
+            self.assertEqual(rejected.exception.code, 2)
+            self.assertIn("engine target", stderr.getvalue())
+        self.assertFalse(self.output.exists())
+
     def test_local_package(self):
         """G2-9 Package the Python lifecycle launcher beside its verified private engine.
         G2-10 Give each packaged command a `--version` response with the product name, distribution version, build ID and upstream revision.
@@ -304,6 +330,19 @@ class OfflineGate(unittest.TestCase):
         env["XDG_STATE_HOME"] = str(alternate)
         other = root / "other"
         run("git", "init", "-q", other)
+        saved_config = config.rename(root / "saved-config")
+        try:
+            for kind in ("missing", "dangling", "linked"):
+                if kind == "dangling":
+                    config.symlink_to(root / "missing-config")
+                elif kind == "linked":
+                    config.symlink_to(saved_config)
+                for folder in (checkout, linked):
+                    for command in ("check-removal", "status", "recover", "rollback", "deactivate"):
+                        inspect(command, cwd=folder, code=2)
+                config.unlink(missing_ok=True)
+        finally:
+            saved_config.replace(config)
         for folder in (checkout, linked):
             self.assertIn("routing", inspect("check-removal", cwd=folder, code=2)["reason"])
             inspect("check-removal", cwd=folder, code=2, GIT_CONFIG=os.devnull)

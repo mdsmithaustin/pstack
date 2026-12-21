@@ -59,6 +59,9 @@ def verify_checkout(git):
         common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
         if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
             raise ValueError("Cannot verify Git directory paths.")
+        config = common / "config"
+        if config.is_symlink() or not config.is_file() or not os.access(config, os.R_OK):
+            raise ValueError("Cannot read the shared Git configuration. Check the checkout before retrying.")
         if directory == common:
             if directory != marker:
                 raise ValueError("Git directory does not belong to this checkout.")
