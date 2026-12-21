@@ -251,8 +251,8 @@ adds a skill.
    command can gather: commit count and churn on the touched paths, caller
    count, and whether tests cover them. The lead judges consequence and
    uncertainty. This follows the framework's order of Git history and static
-   checks before model judgment. [Reach evidence](#reach-evidence) gives its
-   GitNexus and grep rules.
+   checks before model judgment. [Reach evidence](#reach-evidence) describes
+   the proposed caller count.
 4. Cut the mode entry to a contract, a playbook table, and the instruction to
    run `plan.py`. Remove the Principles list from the entry, since the plan
    names each step's leaves. Lower the entry budget in
@@ -359,23 +359,17 @@ Overrides follow three rules.
 
 #### Reach evidence
 
-`risk-facts.py` follows the convention the review lens and Refactoring already
-use for GitNexus.
+The audit proposed that `risk-facts.py` refresh an existing code graph and
+use it to count callers. The graph covered only the last indexed commit.
+For symbols new to the working tree, or if the graph lookup failed or was
+unavailable, the script would use grep and report why.
 
-- When `.gitnexus/` exists and `gitnexus` is on `PATH`, refresh the index with
-  `gitnexus analyze --index-only`, then take reach from `gitnexus impact`.
-  Otherwise count callers with grep.
-- Name the source of each number in the output, so a grep count is never read
-  as a graph result.
-- The index reflects the last analyzed commit. Report symbols that exist only
-  in the working tree as absent from the index, and grep those.
-- A missing or failing GitNexus is not an error. Fall back to grep and say so.
-  When both lookups fail, report reach as `unknown`.
-- Churn and coverage come from Git and the test runner.
+The proposal called for the script to name the source of each count and
+report `unknown` if neither lookup worked. Git would supply churn and the
+test runner would supply coverage.
 
-The suite's text shows `gitnexus impact` and `gitnexus context` taking a
-symbol. The script receives paths. Check the installed CLI's help for a
-path query before choosing how to map paths to symbols.
+The proposed script would take paths, but the graph examples used symbols.
+The audit left open whether the graph could accept paths directly.
 
 #### Default endpoints
 

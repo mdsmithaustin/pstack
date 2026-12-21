@@ -6,7 +6,6 @@ __pycache__/
 *.pyc
 
 /skills-lock.json
-/.gitnexus/
 /.audit/
 /decisions.tsv
 /children.tsv
