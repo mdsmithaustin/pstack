@@ -246,7 +246,8 @@ def probe(root):
     (home / ".profile").write_text(f"export PATH={root}:$PATH\n")
     env.update(PATH=f"{root}:" + env["PATH"], GIT_ALLOW_PROTOCOL="file:ssh")
     agent = root / "claude"
-    agent.write_text("#!/bin/sh\necho 'Model invocation disabled in handoff probe' >&2\nexit 88\n")
+    disabled_agent = "#!/bin/sh\necho 'Model invocation disabled in handoff probe' >&2\nexit 88\n"
+    agent.write_text(disabled_agent)
     agent.chmod(0o700)
     (stock_home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
     stock = FIXTURE / "stock"
@@ -444,16 +445,19 @@ def probe(root):
     stale_push(fresh_linked, fresh_gate, fresh_origin)
     require(not (fresh_origin / "transactions").read_text(), "Unexpected write before publication")
     print("TEST ONLY: simulated Review on an inactive stock hook", flush=True)
-    agent.write_text("""#!/bin/sh
-cat >/dev/null
-echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
-""")
     git(fresh, "checkout", "-qb", "publish")
     (fresh / "fixture.txt").write_text("probe\n")
     git(fresh, "add", "fixture.txt")
     git(fresh, "commit", "-qm", "publication fixture")
     before = origin_refs(fresh_origin, env)
-    run_id, head = completed(fresh, "publish", fresh_gate, stale=True, publish=True)
+    agent.write_text("""#!/bin/sh
+cat >/dev/null
+echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
+""")
+    try:
+        run_id, head = completed(fresh, "publish", fresh_gate, stale=True, publish=True)
+    finally:
+        agent.write_text(disabled_agent)
     record_attempt(fresh_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
                    action="stale-push-simulated-review", branch="publish", head=head, admission="accepted",
                    run_id=run_id, writes=publication(fresh_origin, "publish", head))
