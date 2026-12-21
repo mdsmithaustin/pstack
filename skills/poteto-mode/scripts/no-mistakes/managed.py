@@ -1,5 +1,6 @@
 """Private, versioned no-mistakes registrations. Git's local remote selects the active version."""
 from contextlib import ExitStack, closing, contextmanager
+from functools import partial
 import hashlib
 import json
 import os
@@ -42,7 +43,42 @@ def state_root():
     return base.resolve() / "pstack/nm"
 
 
-def verify_checkout(git):
+def verify_worktree(git, folder):
+    marker = folder / ".git"
+    if marker.is_symlink() or git("rev-parse", "--show-toplevel") != str(folder):
+        raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
+    directory = Path(git("rev-parse", "--absolute-git-dir"))
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
+        raise ValueError("Cannot verify Git directory paths.")
+    config = common / "config"
+    if config.is_symlink() or not config.is_file() or not os.access(config, os.R_OK):
+        raise ValueError("Cannot read the shared Git configuration. Check the checkout before retrying.")
+    if directory == common:
+        if directory != marker:
+            raise ValueError("Git directory does not belong to this checkout.")
+    else:
+        backlink = directory / "gitdir"
+        if (directory.parent != common / "worktrees" or not marker.is_file()
+                or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
+                or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
+            raise ValueError("Linked worktree does not point back to this checkout.")
+    return directory, common
+
+
+def gate_routing(git, optional_git, folder, directory):
+    config = directory / "config.worktree"
+    if config.is_symlink() or (config.exists() and (not config.is_file() or not os.access(config, os.R_OK))):
+        raise ValueError("Cannot verify worktree configuration.")
+    settings = optional_git("-C", folder, "config", "--null", "--get-regexp", r"^remote\.no-mistakes\.")
+    if settings is None:
+        return None
+    fetch = git("-C", folder, "remote", "get-url", "--all", "no-mistakes")
+    push = git("-C", folder, "remote", "get-url", "--push", "--all", "no-mistakes")
+    return settings, fetch, push
+
+
+def verify_checkout(git, optional_git, *, shared=False):
     redirects = {"GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     if redirects.intersection(os.environ):
         raise ValueError("Cannot verify checkout routing. Clear Git configuration and checkout overrides before retrying.")
@@ -53,28 +89,19 @@ def verify_checkout(git):
             marker.lstat()
         except FileNotFoundError:
             continue
-        if marker.is_symlink() or git("rev-parse", "--show-toplevel") != str(folder):
-            raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
-        directory = Path(git("rev-parse", "--absolute-git-dir"))
-        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-        if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
-            raise ValueError("Cannot verify Git directory paths.")
-        config = common / "config"
-        if config.is_symlink() or not config.is_file() or not os.access(config, os.R_OK):
-            raise ValueError("Cannot read the shared Git configuration. Check the checkout before retrying.")
-        if directory == common:
-            if directory != marker:
-                raise ValueError("Git directory does not belong to this checkout.")
-        else:
-            backlink = directory / "gitdir"
-            if (directory.parent != common / "worktrees" or not marker.is_file()
-                    or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
-                    or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
-                raise ValueError("Linked worktree does not point back to this checkout.")
+        directory, common = verify_worktree(git, folder)
         rows = git("worktree", "list", "--porcelain", "-z")
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
+        if shared:
+            routing = gate_routing(git, optional_git, folder, directory)
+            for sibling in map(Path, worktrees):
+                if sibling == folder:
+                    continue
+                other, shared_dir = verify_worktree(partial(git, "-C", sibling), sibling)
+                if shared_dir != common or gate_routing(git, optional_git, sibling, other) != routing:
+                    raise ValueError("Gate routing differs across worktrees. Leave the registration unchanged.")
         return folder, worktrees
     return None, []
 
@@ -94,7 +121,7 @@ def check_removal(git, optional_git, repository):
                 raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
             if any(state.iterdir()):
                 raise ValueError("Retained generations. Verify each checkout before removing the package.")
-    verify_checkout(git)
+    verify_checkout(git, optional_git, shared=True)
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
         if repository()["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")

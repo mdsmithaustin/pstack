@@ -86,7 +86,8 @@ def main():
     def repository():
         if "NO_MISTAKES_GATE" in os.environ:
             return adapter["repository"]()
-        root, worktrees = managed.verify_checkout(adapter["git"])
+        root, worktrees = managed.verify_checkout(
+            adapter["git"], adapter["optional_git"], shared=args.command in ("rollback", "deactivate"))
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
         info = adapter["repository"]()

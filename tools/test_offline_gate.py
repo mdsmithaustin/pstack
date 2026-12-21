@@ -382,6 +382,21 @@ class OfflineGate(unittest.TestCase):
         commands = [("status",), ("recover",), ("rollback",), ("deactivate",),
                     ("rollback", "--accept", rollback["digest"]), ("deactivate", "--accept", plan["digest"])]
         registration = manifest.parent.parent / "registered"
+        run("git", "config", "extensions.worktreeConfig", "true")
+        shared_config = config.read_bytes()
+        approvals = {action: inspect(action)["digest"] for action in ("rollback", "deactivate")}
+        local_config = Path(run("git", "rev-parse", "--absolute-git-dir", cwd=linked).strip()) / "config.worktree"
+        for setting in ("remote.no-mistakes.url", "remote.no-mistakes.pushurl", "url.other.pushInsteadOf"):
+            value = first_url if setting.startswith("url.") else str(other)
+            run("git", "config", "--worktree", setting, value, cwd=linked)
+            local = local_config.read_bytes()
+            for action, digest in approvals.items():
+                inspect(action, code=2)
+                inspect(action, "--accept", digest, code=2)
+            self.assertEqual(config.read_bytes(), shared_config)
+            self.assertEqual(local_config.read_bytes(), local)
+            local_config.unlink()
+        config.write_bytes(active)
         saved_registration = registration.rename(root / "saved-registration")
         try:
             for command in ("status", "recover"):
@@ -467,6 +482,13 @@ class OfflineGate(unittest.TestCase):
             result = inspect("check-removal", cwd=linked / subdir, XDG_STATE_HOME=str(alternate))
             self.assertEqual(result["status"], "empty")
             inspect("check-removal", cwd=copied / subdir, code=2, XDG_STATE_HOME=str(alternate))
+        run("git", "config", "extensions.worktreeConfig", "true")
+        for owner, sibling in ((linked, checkout), (checkout, linked)):
+            run("git", "config", "--worktree", "remote.no-mistakes.url", first_url, cwd=owner)
+            inspect("check-removal", cwd=sibling, code=2, XDG_STATE_HOME=str(alternate))
+            self.assertEqual(run("git", "remote", "get-url", "no-mistakes", cwd=owner).strip(), first_url)
+            run("git", "config", "--worktree", "--unset", "remote.no-mistakes.url", cwd=owner)
+            self.assertEqual(inspect("check-removal", cwd=sibling, XDG_STATE_HOME=str(alternate))["status"], "empty")
 
         record["target"] = ["Other", "unsupported"]
         receipt.write_text(json.dumps(record))
