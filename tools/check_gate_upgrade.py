@@ -101,6 +101,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
                    GIT_CONFIG_GLOBAL=os.devnull, NO_MISTAKES_TELEMETRY="0")
 
         if package:
+            unrelated = root / "unrelated"
+            unrelated.mkdir(mode=0o700)
             gate = runpy.run_path(str(candidate))
             digest = gate["managed"]().file_hash
             sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
@@ -112,9 +114,9 @@ def round_trip(previous, candidate, old, new, *, package=None):
         def run(*args, extra=None):
             return subprocess.check_output(args, cwd=checkout, text=True, env=dict(env, **(extra or {})))
 
-        def call(wrapper, *args):
+        def call(wrapper, *args, extra=None):
             try:
-                return json.loads(run(sys.executable, "-IB", wrapper, *args))
+                return json.loads(run(sys.executable, "-IB", wrapper, *args, extra=extra))
             finally:
                 if package:
                     verify_skills(root, seeded=True)
@@ -141,19 +143,20 @@ def round_trip(previous, candidate, old, new, *, package=None):
                     verify_profiles(info["binary"], checkout, env | info["environment"], Path(info["gate"]).stem)
                     for endpoint in ("push", "pr"):
                         args = ("plan", "--harness", "codex", "--builder", "feature", "--endpoint", endpoint)
-                        preview = call(wrapper, *args)
-                        plan = call(wrapper, *args, "--accept", preview["digest"])
                         flags = ["--no-publish-intent"]
                         if endpoint == "push":
                             flags.extend(["--skip", "pr"])
-                        arguments = plan["arguments"]
                         expected_profile = dict(agent="codex", model="reader", effort="high", pstack=dict(
                             repo=Path(info["gate"]).stem, builder=dict(agent="codex", model="builder", effort="medium"),
                             prose=dict(agent="codex", model="writer", effort="low")))
-                        if (plan["binary"] != info["binary"] or plan["environment"] != info["environment"]
-                                or plan["endpoint"] != endpoint or arguments[0] != "--pstack-profiles"
-                                or json.loads(arguments[1]) != expected_profile or arguments[2:] != flags):
-                            raise ValueError("Managed plan changed the selection or endpoint flags")
+                        for ambient in ({}, {"NM_HOME": str(unrelated)}):
+                            preview = call(wrapper, *args, extra=ambient)
+                            plan = call(wrapper, *args, "--accept", preview["digest"], extra=ambient)
+                            arguments = plan["arguments"]
+                            if (plan["binary"] != info["binary"] or plan["environment"] != info["environment"]
+                                    or plan["endpoint"] != endpoint or arguments[0] != "--pstack-profiles"
+                                    or json.loads(arguments[1]) != expected_profile or arguments[2:] != flags):
+                                raise ValueError("Managed plan changed the selection or endpoint flags")
                     help_text = run(info["binary"], "runs", "--help", extra=info["environment"])
                     if "Execution is trial-only." not in help_text:
                         raise ValueError("Managed help omitted the trial restriction on runs")
