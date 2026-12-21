@@ -9,6 +9,7 @@ import re
 import runpy
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,23 @@ def verify_profiles(binary, cwd, env, repo):
         raise ValueError("Expected profile rejection for missing builder effort")
 
 
+def verify_skills(root, *, seeded):
+    for agent in (root / ".agents", root / ".claude"):
+        skills = agent / "skills"
+        if agent.is_symlink():
+            raise ValueError("Linked agent directory")
+        if not seeded or agent.name == ".claude":
+            if os.path.lexists(skills):
+                raise ValueError("Unexpected agent skills")
+            continue
+        original = skills / "no-mistakes"
+        sentinel = original / "SKILL.md"
+        if (not stat.S_ISDIR(skills.lstat().st_mode) or list(skills.iterdir()) != [original]
+                or not stat.S_ISDIR(original.lstat().st_mode) or list(original.iterdir()) != [sentinel]
+                or not stat.S_ISREG(sentinel.lstat().st_mode) or sentinel.read_bytes() != b"operator edit"):
+            raise ValueError("Agent skills changed")
+
+
 def round_trip(previous, candidate, old, new, *, package=None):
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
@@ -98,8 +116,8 @@ def round_trip(previous, candidate, old, new, *, package=None):
             try:
                 return json.loads(run(sys.executable, "-IB", wrapper, *args))
             finally:
-                if package and (sentinel.read_bytes() != b"operator edit" or os.path.lexists(root / ".claude/skills")):
-                    raise ValueError("Agent skills changed")
+                if package:
+                    verify_skills(root, seeded=True)
 
         def change(wrapper, action):
             preview = call(wrapper, action)

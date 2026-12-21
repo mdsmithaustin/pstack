@@ -50,6 +50,9 @@ and private versus managed delivery. Keep the
 checkout with the [Gatekeeper patch](gatekeeper.patch) and
 [temporary wrapper patch](candidate-wrapper.patch).
 
+Choose a candidate output directory whose final name is not `pstack-nm`.
+The executable reserves that parent directory name for managed gates.
+
 ```sh
 python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --output "$work/candidate"
 "$work/candidate/pstack-gatekeeper" --version
@@ -177,9 +180,9 @@ The preview and readiness check identify the candidate as PStack Gatekeeper.
 The recipe checks the branch inventory and active build in both worktrees, rolls back
 with an empty cache, and compares the original database, executable, and Git
 settings. After deactivation, it checks that an upstream registration blocks
-activation. Each wrapper call checks that the fixture's operator-edited
-`.agents/skills/no-mistakes/SKILL.md` stays intact and `.claude/skills` stays
-absent.
+activation. After each wrapper call and private initialization, the checks
+require the operator-edited `.agents/skills/no-mistakes/SKILL.md` to remain
+the only file in the unchanged skill tree and `.claude/skills` to stay absent.
 
 The candidate omits automatic skill installation and refresh, the `skill`
 command, and the `update` command.

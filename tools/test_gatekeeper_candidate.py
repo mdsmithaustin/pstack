@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 
-from check_gate_upgrade import WRAPPER, verify_profiles
+from check_gate_upgrade import WRAPPER, verify_profiles, verify_skills
 
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
@@ -51,6 +51,12 @@ class GatekeeperCandidate(unittest.TestCase):
         source = media / "no-mistakes.tar.gz"
         inputs = root / "inputs"
         recipe = [sys.executable, "-IB", RECIPE]
+        reserved = root / "pstack-nm"
+        refusal = subprocess.run([*recipe, "candidate", "--inputs", inputs, "--output", reserved],
+                                 capture_output=True, text=True)
+        self.assertEqual(refusal.returncode, 2)
+        self.assertIn("pstack-nm is reserved for managed gates", refusal.stderr)
+        self.assertFalse(os.path.lexists(reserved))
         subprocess.run([*recipe, "collect", "--archive", source, "--proxy", root / "proxy",
                         "--output", inputs], check=True)
 
@@ -90,14 +96,14 @@ class GatekeeperCandidate(unittest.TestCase):
                    GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
         checkout.mkdir()
         verify_profiles(binary, root, env, "trial")
+        verify_skills(root, seeded=False)
         for args, message in [(("skill", "install"), 'unknown command "skill"'),
                               (("update", "--help"), 'unknown command "update"'),
                               (("init",), "pstack trial requires --skip-user-skill")]:
             result = subprocess.run([binary, *args], cwd=root, env=env, capture_output=True, text=True)
+            verify_skills(root, seeded=False)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(message, result.stderr)
-        for agent in (".agents", ".claude"):
-            self.assertFalse(os.path.lexists(root / agent / "skills"))
 
         run("git", "init", "-q", "-b", "main")
         run("git", "-c", "user.name=fixture", "-c", "user.email=fixture", "commit", "-qm", "base", "--allow-empty")
@@ -108,10 +114,11 @@ class GatekeeperCandidate(unittest.TestCase):
         sentinel.parent.mkdir(parents=True)
         sentinel.write_bytes(b"operator edit")
         self.assertIn("Execution is trial-only.", run(binary, "init", "--help"))
-        initialized = run(binary, "init", "--skip-user-skill")
+        try:
+            initialized = run(binary, "init", "--skip-user-skill")
+        finally:
+            verify_skills(root, seeded=True)
         self.assertTrue(socket.is_socket(), "Private initialization did not start the daemon")
-        self.assertEqual(sentinel.read_bytes(), b"operator edit")
-        self.assertFalse(os.path.lexists(root / ".claude/skills"))
         gate = Path(run("git", "remote", "get-url", "no-mistakes").strip())
         self.assertEqual(gate.parent, trial / "repos")
         for hook in ("pre-receive", "post-receive"):

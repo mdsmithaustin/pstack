@@ -155,6 +155,8 @@ def main():
     if args.command == "collect" and (args.archive is None) != (args.proxy is None):
         parser.error("Supply --archive and --proxy together")
     output = args.output.absolute()
+    if args.command == "candidate" and output.name == "pstack-nm":
+        parser.error("pstack-nm is reserved for managed gates. Choose another candidate output name.")
     if output.exists() or output.is_symlink():
         parser.error("Choose a new output directory")
 
