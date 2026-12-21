@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -248,8 +248,70 @@ try {
   assert.deepEqual(workshop('status').listener, listener)
   assert.equal(workshop('pause').listener, null)
   assert.equal(fs.existsSync(calls), false)
-  const resumed = JSON.parse(execFileSync(process.execPath, [launcher, 'open', dir, ...illustrated], { env }))
-  assert.equal(resumed.listener.illustrate, true)
+  const barrier = temp + '/barrier.mjs'
+  const waiting = temp + '/waiting'
+  const release = temp + '/release'
+  fs.writeFileSync(barrier, `
+    import fs from 'node:fs'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (to === ${JSON.stringify(dir + '/state.json')}) {
+        fs.writeFileSync(${JSON.stringify(waiting)}, '')
+        const deadline = Date.now() + 15000
+        while (!fs.existsSync(${JSON.stringify(release)})) {
+          if (Date.now() >= deadline) throw Error('Publication timed out')
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+        }
+        if (process.env.INTERRUPT) throw Error('Review write interrupted')
+      }
+      rename(from, to)
+    }
+  `)
+  for (const outcome of ['interrupt', 'conflict', 'success']) {
+    const saved = fs.readFileSync(dir + '/state.json')
+    const args = ['--import', barrier, launcher, 'open', dir, ...illustrated]
+    const pending = new Promise(resolve => {
+      execFile(process.execPath, args, {
+        env: { ...env, INTERRUPT: outcome === 'interrupt' ? 'yes' : '' }, timeout: 20000,
+      }, (error, stdout, stderr) => resolve({ error, stdout, stderr }))
+    })
+    let result
+    try {
+      for (let n = 0; n < 200 && !fs.existsSync(waiting); n++) await delay(25)
+      assert.ok(fs.existsSync(waiting))
+      assert.equal(workshop('status').listener, null)
+      assert.equal((await (await lifecycle()).json()).active, false)
+      for (const cmd of ['open', 'reopen']) {
+        const other = spawnSync(process.execPath, [launcher, cmd, dir, ...illustrated], { env, encoding: 'utf8', timeout: 5000 })
+        assert.equal(other.status, 1, other.stderr)
+        assert.match(other.stderr, /another workshop command is active/i)
+      }
+      assert.equal(fs.existsSync(calls), false)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      if (outcome === 'conflict') fs.writeFileSync(listenerFile, JSON.stringify(live), { flag: 'wx' })
+    } finally {
+      fs.writeFileSync(release, '')
+      result = await pending
+      fs.rmSync(waiting, { force: true })
+      fs.unlinkSync(release)
+    }
+    if (outcome === 'success') {
+      assert.ifError(result.error)
+      const resumed = JSON.parse(result.stdout)
+      assert.equal(resumed.listener.illustrate, true)
+      assert.deepEqual(workshop('status').listener, resumed.listener)
+      assert.equal((await (await lifecycle()).json()).active, true)
+    } else {
+      assert.equal(result.error?.code, 1, result.stderr)
+      assert.match(result.stderr, outcome === 'interrupt' ? /Review write interrupted/ : /listener is already active/)
+      assert.deepEqual(workshop('status').listener, outcome === 'conflict' ? live : null)
+      if (outcome === 'conflict') fs.unlinkSync(listenerFile)
+      assert.equal(fs.existsSync(listenerFile), false)
+      assert.equal(fs.existsSync(calls), false)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assertPublishedSequence(JSON.parse(saved).sequence)
+    }
+  }
   const sequenceAfterOpen = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
   for (let n = 0; n < 100 && !fs.existsSync(calls); n++) await delay(50)
   assert.equal(workshop('pause').listener, null)

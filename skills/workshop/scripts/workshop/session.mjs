@@ -670,17 +670,18 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       function stage(dest, text) {
         const next = staging + '/' + path.basename(dest)
         fs.writeFileSync(next, text)
-        const previous = dest !== stateFile && fs.existsSync(dest) ? next + '.old' : null
+        const previous = fs.existsSync(dest) ? next + '.old' : null
         if (previous) fs.copyFileSync(dest, previous)
         changes.push({ dest, next, previous })
       }
-      function commit() {
+      function commit(claimListener) {
         const applied = []
         try {
           for (const change of changes) {
             fs.renameSync(change.next, change.dest)
             applied.push(change)
           }
+          claimListener?.(staging)
         } catch (error) {
           for (const { dest, previous } of applied.reverse()) {
             if (previous) fs.renameSync(previous, dest)

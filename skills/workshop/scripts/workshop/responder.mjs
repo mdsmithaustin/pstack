@@ -316,7 +316,16 @@ export async function launch(dir, target, investigator, commit) {
     child.once('message', (record) => {
       if (commit) {
         try {
-          commit()
+          commit(staging => {
+            const ready = file(staging)
+            fs.writeFileSync(ready, JSON.stringify(record), { flag: 'wx' })
+            try {
+              fs.linkSync(ready, file(dir))
+            } catch (error) {
+              if (error.code === 'EEXIST') throw Error('A listener is already active')
+              throw error
+            }
+          })
         } catch (error) {
           failure = error
           child.disconnect()
@@ -336,7 +345,20 @@ async function listen(dir, target) {
   let nextCheck = Date.now() + target.watchFigma * 1000
   const controller = new AbortController()
   const { signal } = controller
-  fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
+  if (process.argv[4] === 'resume') {
+    const activation = new Promise(resolve => {
+      process.once('message', resolve)
+      process.once('disconnect', () => resolve(null))
+    })
+    process.send(record)
+    if (await activation !== 'activate') {
+      if (listener(dir)?.pid === process.pid) fs.rmSync(file(dir), { force: true })
+      return
+    }
+  } else {
+    fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
+    process.send(record)
+  }
   let renewed = Date.now()
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
@@ -367,14 +389,6 @@ async function listen(dir, target) {
     fs.rmSync(dir + '/illustration-error.txt', { force: true })
   }
   try {
-    if (process.argv[4] === 'resume') {
-      const activation = new Promise(resolve => {
-        process.once('message', resolve)
-        process.once('disconnect', () => resolve(null))
-      })
-      process.send(record)
-      if (await activation !== 'activate') return
-    } else process.send(record)
     for (;;) {
       if (fs.existsSync(stop(dir))) break
       if (target.illustrate) {
