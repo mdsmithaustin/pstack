@@ -229,22 +229,28 @@ class ProductView(unittest.TestCase):
     def test_called_bootstrap_helper(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
-        helper = """def configure():
+        helper = """def set_broker():
     os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
+def configure():
+    if retry:
+        configure()
+    set_broker()
+def inspect_settings():
+    if retry:
+        inspect_settings()
 """
         for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
             path = self.root / filename
             original = path.read_text()
-            for called in (False, True):
-                with self.subTest(filename=filename, called=called):
+            for invocation, bound in [("", True), ("inspect_settings(); ", True),
+                                      ("set_broker(); ", False), ("configure(); ", False)]:
+                with self.subTest(filename=filename, invocation=invocation):
                     source = original.replace("import os\n", "import os\n" + helper)
-                    if called:
-                        source = source.replace(statement, "configure(); " + statement)
-                    path.write_text(source)
+                    path.write_text(source.replace(statement, invocation + statement))
                     data = self.scan()
                     self.assertEqual([e["status"] for e in data["checkout"]],
-                                     ["supported", "candidate" if called else "supported"])
-                    self.assertEqual("worker" in data["members"], not called)
+                                     ["supported", "supported" if bound else "candidate"])
+                    self.assertEqual("worker" in data["members"], bound)
             path.write_text(original)
 
     def test_explicit_broker_listeners(self):
@@ -547,6 +553,23 @@ networks:
                 self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported"] * 2)
                 self.assertEqual(data["members"], ["orders", "web", "worker"])
                 self.assertFalse(data["gaps"])
+
+    def test_consumer_read_results_preserve_subscription(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for read in (
+            "print(consumer.subscription())",
+            "records = consumer.poll()\n    process(records)",
+            "self.state = [consumer.assignment()]",
+            "if ready: return consumer.poll() if enabled else None",
+        ):
+            with self.subTest(read=read):
+                worker.write_text(source.replace("    for message", f"    {read}\n    for message"))
+                data = self.scan()
+                self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
+                self.assertIn("worker", data["members"])
 
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()
@@ -1081,9 +1104,24 @@ class Worker:
                     data = self.scan()
                     self.assertFalse(data["checkout"])
                     self.assertFalse(data["members"])
-                    self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                    self.assertEqual([f["symbol"] for f in data["inventory"] if f["type"] == "fetch"], ["helper"])
                     self.client.write_text(f"function checkout() {{ {helper}\nreturn {call}; }}")
                     self.assertEqual(self.scan()["checkout"][0]["source"]["line"], 2)
+
+    def test_typed_checkout_arrow(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST", body: order})'
+        for body in (call, f"{{ return {call}; }}"):
+            for parameter in ("order: string", "fetch: Client"):
+                with self.subTest(body=body, parameter=parameter):
+                    self.client.write_text(f"export const checkout = async ({parameter}): Promise<Response> => {body};")
+                    data = self.scan()
+                    if parameter == "order: string":
+                        self.assertEqual(data["checkout"][0]["status"], "supported")
+                        self.assertEqual(data["checkout"][0]["source"]["symbol"], "checkout")
+                    else:
+                        self.assertFalse(data["checkout"])
+                        self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
 
     def test_arrow_ownership(self):
         call = 'fetch("http://orders:8000/api/orders", {method: "POST", body: order})'

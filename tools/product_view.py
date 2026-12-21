@@ -170,7 +170,10 @@ def python_facts(text):
             )
         return ast.unparse(item) in environments
 
-    def scope(node, outer, check_calls=True):
+    def scope(node, outer, seen=None):
+        if seen is None:
+            seen = set()
+        seen.add(node)
         writes = defaultdict(list)
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
@@ -183,7 +186,7 @@ def python_facts(text):
                 return
             if isinstance(item, ast.arg):
                 writes[item.arg].append(None)
-            if check_calls and isinstance(item, ast.Call) and isinstance(item.func, ast.Name):
+            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name):
                 called.add(item.func.id)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
@@ -236,24 +239,26 @@ def python_facts(text):
             names[name] = values[0] if len(values) == 1 else None
         for name in called:
             helper = names.get(name)
-            if isinstance(helper, functions) and bootstrap in scope(helper, names, check_calls=False):
+            if isinstance(helper, functions) and helper not in seen and bootstrap in scope(helper, names, seen):
                 names[bootstrap] = None
                 break
         return names
 
     def consumer_refs(expression, names):
-        if isinstance(expression, (ast.Compare, ast.UnaryOp)):
+        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Attribute)):
             return
-        if isinstance(expression, ast.IfExp):
+        if isinstance(expression, ast.Call):
+            if isinstance(expression.func, ast.Name) and names.get(expression.func.id) == "kafka.KafkaConsumer":
+                yield expression
+        elif isinstance(expression, ast.Name):
+            if isinstance(names.get(expression.id), frozenset):
+                yield from names[expression.id]
+        elif isinstance(expression, ast.IfExp):
             yield from consumer_refs(expression.body, names)
             yield from consumer_refs(expression.orelse, names)
-            return
-        for ref in ast.walk(expression):
-            if isinstance(ref, ast.Name) and isinstance(names.get(ref.id), frozenset):
-                yield from names[ref.id]
-            elif isinstance(ref, ast.Call) and isinstance(ref.func, ast.Name):
-                if names.get(ref.func.id) == "kafka.KafkaConsumer":
-                    yield ref
+        else:
+            for child in ast.iter_child_nodes(expression):
+                yield from consumer_refs(child, names)
 
     def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
         if enclosing is None:
@@ -273,8 +278,8 @@ def python_facts(text):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             clients = names.get(call.id) if isinstance(call, ast.Name) else None
             definite = direct and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
-            if call is not None and not isinstance(call, (ast.Name, ast.Constant)):
-                clients = frozenset(client for client in consumer_refs(call, names) if client is not call)
+            if call is not None and not isinstance(call, (ast.Name, ast.Constant, ast.Call)):
+                clients = frozenset(consumer_refs(call, names))
             for target in targets:
                 if not isinstance(target, ast.Name) or call is None:
                     continue
@@ -371,7 +376,7 @@ def fetches(text):
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
         r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
         r"|(?:(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
-        r"(?:\basync\s*)?(?P<args>\([^()]*\)(?P<typed>\s*:[^=;{}()]*)?|\b\w+)\s*)?"
+        r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)(?:(?<=\))\s*:[^=;{}()]*)?\s*)?"
         r"(?P<boundary>=>)\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
         rf"|\b(?:const|let|var|class)\s+{target}"
@@ -436,7 +441,7 @@ def fetches(text):
             expression = bool(token["boundary"] and not token["block"])
             scopes.append((symbol, expression, token.start(), token.start()))
             parameters = token["args"] if token["boundary"] else token["params"]
-            if parameters is None or token["typed"] or binds_fetch(parameters):
+            if parameters is None or binds_fetch(parameters):
                 shadowed.add(token.start())
         elif token["header"] or value in ("{", "(", "[") or token["call"]:
             if value == "{" and not control.search(text, 0, token.start()):
