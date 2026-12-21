@@ -162,6 +162,11 @@ class ProductView(unittest.TestCase):
             ('["KAFKA_LISTENERS=${UNKNOWN}"]', "candidate"),
             ('{KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://other:9092"}', "candidate"),
             ('["KAFKA_LISTENERS=PLAINTEXT://:9092"]', "supported"),
+            ("{KAFKA_PROCESS_ROLES: controller}", "candidate"),
+            ('["KAFKA_PROCESS_ROLES=controller"]', "candidate"),
+            ('["KAFKA_PROCESS_ROLES=${UNKNOWN}"]', "candidate"),
+            ("{KAFKA_PROCESS_ROLES: broker}", "supported"),
+            ('["KAFKA_PROCESS_ROLES=controller,broker"]', "supported"),
         ]:
             with self.subTest(environment=environment):
                 self.compose.write_text(self.binding + f"    environment: {environment}\n")
@@ -338,6 +343,21 @@ networks:
             self.assertIn("worker", data["members"])
             self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
 
+    def test_consumer_cleanup_preserves_subscription(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text().split("    for message")[0]
+        worker.write_text(source + """    try:
+        for message in consumer:
+            print(message)
+    finally:
+        consumer.close()
+""")
+        data = self.scan()
+        self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
+        self.assertIn("worker", data["members"])
+
     def test_replaced_subscriptions(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -349,6 +369,9 @@ networks:
             "consumer.unsubscribe()",
             "consumer.assign(parts)",
             "alias = consumer\n    alias.unsubscribe()",
+            "alias = consumer\n    alias.unsubscribe()\n    alias = None",
+            "alias = consumer\n    alias.subscribe(topics)\n    alias = None",
+            "alias = consumer\n    alias.assign(parts)\n    alias = None",
         ]:
             with self.subTest(action=action):
                 worker.write_text(source.replace("    for message", f"    {action}\n    for message"))
@@ -621,6 +644,7 @@ class Worker:
             "function checkout({ALIAS}) { return CALL; }",
             "const checkout = ({ALIAS}) => CALL;",
             "function checkout() { const {ALIAS} = stub; return CALL; }",
+            "function checkout() { ({ALIAS} = stub); return CALL; }",
         ]:
             separator = " as " if template.startswith("import") else ": "
             for local in ("fetch", "mockFetch"):
@@ -664,6 +688,7 @@ class Worker:
             f"const checkout = fetch => {call};",
             f"function checkout() {{ const fetch = stub; return {call}; }}",
             f"function checkout() {{ const [fetch] = [stub]; return {call}; }}",
+            f"function checkout() {{ ({{fetch}} = stub); return {call}; }}",
             f"function checkout() {{ if (true) {{ fetch = stub; }} return {call}; }}",
             f"const checkout = () => {{ if (true) {{ [fetch] = [stub]; }} return {call}; }}",
             f"function checkout() {{ if (true) {{ var [fetch] = [stub]; }} return {call}; }}",
@@ -730,6 +755,24 @@ class Worker:
                 self.assertEqual(data["members"], control["members"])
                 self.assertEqual(data["checkout"], control["checkout"])
                 self.assertEqual(data["links"], control["links"])
+
+        command = ["python3", cli, self.root]
+        before = [subprocess.check_output(command + args) for args in ([], ["--json"])]
+        for name in ("worker/process.py", "orders/api.py", "web/client.ts"):
+            with self.subTest(deleted=name):
+                path = self.root / name
+                original = path.read_bytes()
+                path.unlink()
+                data = self.scan()
+                self.assertTrue(data["conflicts"])
+                self.assertFalse(any(f["repo"].startswith("another-copy-") for f in data["inventory"]))
+                expected = ["supported"] if name == "worker/process.py" else []
+                self.assertEqual([link["status"] for link in data["checkout"]], expected)
+                self.assertNotIn("worker", data["members"])
+                path.write_bytes(original)
+                self.assertEqual(
+                    [subprocess.check_output(command + args) for args in ([], ["--json"])], before
+                )
 
     def test_deployment(self):
         self.compose.write_text(self.binding)

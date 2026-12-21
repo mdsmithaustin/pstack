@@ -237,10 +237,12 @@ def python_facts(text):
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             call = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if isinstance(call, ast.Name) and isinstance(names.get(call.id), ast.Call):
+            if isinstance(call, ast.Name) and isinstance(names.get(call.id), frozenset):
                 for target in targets:
-                    if isinstance(target, ast.Name) and names.get(target.id) is target:
-                        names[target.id] = names[call.id]
+                    if isinstance(target, ast.Name):
+                        prior = names.get(target.id)
+                        clients = prior if isinstance(prior, frozenset) else frozenset()
+                        names[target.id] = clients | names[call.id]
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
                 for target in targets:
@@ -253,7 +255,7 @@ def python_facts(text):
                     elif constructor == "kafka.KafkaProducer":
                         names[target.id] = binding(call, names)
                     elif constructor == "kafka.KafkaConsumer":
-                        names[target.id] = call
+                        names[target.id] = frozenset([call])
         if isinstance(node, functions):
             symbol, owner = node.name, node.lineno
             for dec in node.decorator_list:
@@ -283,12 +285,13 @@ def python_facts(text):
             if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
             if isinstance(node.func, ast.Attribute) and node.func.attr in {
-                "subscribe", "unsubscribe", "assign", "close"
+                "subscribe", "unsubscribe", "assign"
             }:
                 receiver = node.func.value
-                client = names.get(receiver.id) if isinstance(receiver, ast.Name) else receiver
-                if isinstance(client, ast.Call):
-                    changed.add(client)
+                if isinstance(receiver, ast.Call):
+                    changed.add(receiver)
+                elif isinstance(receiver, ast.Name) and isinstance(names.get(receiver.id), frozenset):
+                    changed.update(names[receiver.id])
             if (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
@@ -313,14 +316,15 @@ def python_facts(text):
 
 
 def fetches(text):
+    target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
         r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
         r"|(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
         r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)\s*=>\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
-        r"|\b(?:const|let|var|class)\s+(?:\{[^}]*\bfetch\b[^}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
-        r"|(?P<assignment>(?<![\w.$])(?:fetch|\[[^\]]*\bfetch\b[^\]]*\])"
+        rf"|\b(?:const|let|var|class)\s+{target}"
+        rf"|(?P<assignment>(?<![\w.$]){target}"
         r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
         r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
@@ -502,7 +506,9 @@ def deployment(path, text, root):
             if remote_host(name) and re.fullmatch(
                 r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
             ):
-                if "env_file" in service:
+                if "env_file" in service or env.get("KAFKA_PROCESS_ROLES", "broker") not in (
+                    "broker", "broker,controller", "controller,broker"
+                ):
                     continue
                 for port in ports:
                     address = f"PLAINTEXT://{name}:{port}"
@@ -647,6 +653,28 @@ def handler(fact):
 
 
 def assemble(root, repos, inventory, configs, gaps, copies):
+    groups = defaultdict(lambda: defaultdict(list))
+    for repo, info in repos.items():
+        if info:
+            state = info["revision"], info["dirty"], tuple(copies[repo])
+            groups[info["identity"]][state].append(info["path"])
+    built_paths = {repo for _, services, _ in configs for repo in services}
+    external_builds = {
+        repo for item, services, _ in configs for repo in services
+        if not Path(item["path"]).is_relative_to(repo)
+    }
+    conflicts = []
+    duplicates = set()
+    for states in groups.values():
+        if len(states) < 2:
+            continue
+        first, *others = states.values()
+        conflicts.extend([first[0], other[0]] for other in others)
+        paths = {name for names in states.values() for name in names}
+        configured = paths & external_builds or paths & built_paths
+        if configured:
+            duplicates.update(paths - configured)
+    inventory = [item for item in inventory if item["repo"] not in duplicates]
     targets = defaultdict(list)
     for fact in inventory:
         if fact["type"] in ("route", "subscribe"):
@@ -705,15 +733,12 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                             priority[target["repo"]], (*rank, item["path"] in bindings)
                         )
 
-    groups = defaultdict(list)
-    for repo, info in repos.items():
-        if info:
-            state = info["revision"], info["dirty"], tuple(copies[repo])
-            groups[info["identity"], state].append(info["path"])
-    conflicts = []
-    seen = {}
-    duplicates = set()
-    for (identity, _), names in groups.items():
+    for repo in external_builds:
+        priority.setdefault(repo, (False, False))
+    for paths in (group for states in groups.values() for group in states.values()):
+        names = [name for name in paths if name not in duplicates]
+        if not names:
+            continue
         best = max(priority[name] for name in names)
         selected = [name for name in names if priority[name] == best]
         if best and len(selected) > 1:
@@ -722,10 +747,6 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             continue
         chosen = selected[0]
         duplicates.update(set(names) - {chosen})
-        if identity in seen:
-            conflicts.append([seen[identity], chosen])
-        else:
-            seen[identity] = chosen
 
     inventory = [item for item in inventory if item["repo"] not in duplicates]
     resolved = []
