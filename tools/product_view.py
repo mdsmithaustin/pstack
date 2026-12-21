@@ -4,6 +4,7 @@ import argparse
 import ast
 from collections import defaultdict
 from hashlib import sha256
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,8 @@ def python_facts(text):
 
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
+    subscriptions = {}
+    changed = set()
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
     def binding(call, names):
@@ -233,16 +236,24 @@ def python_facts(text):
             return
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             call = node.value
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if isinstance(call, ast.Name) and isinstance(names.get(call.id), ast.Call):
+                for target in targets:
+                    if isinstance(target, ast.Name) and names.get(target.id) is target:
+                        names[target.id] = names[call.id]
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                 for target in targets:
                     if not isinstance(target, ast.Name) or names.get(target.id) is not target:
+                        if constructor == "kafka.KafkaConsumer":
+                            changed.add(call)
                         continue
                     if constructor == "fastapi.FastAPI":
                         names[target.id] = app
                     elif constructor == "kafka.KafkaProducer":
                         names[target.id] = binding(call, names)
+                    elif constructor == "kafka.KafkaConsumer":
+                        names[target.id] = call
         if isinstance(node, functions):
             symbol, owner = node.name, node.lineno
             for dec in node.decorator_list:
@@ -270,14 +281,14 @@ def python_facts(text):
             return
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
-                for arg in node.args or [None]:
-                    yield (
-                        node.lineno,
-                        symbol,
-                        "subscribe",
-                        literal(arg),
-                        dict(bound=binding(node, names)),
-                    )
+                subscriptions[node] = (symbol, binding(node, names))
+            if isinstance(node.func, ast.Attribute) and node.func.attr in {
+                "subscribe", "unsubscribe", "assign", "close"
+            }:
+                receiver = node.func.value
+                client = names.get(receiver.id) if isinstance(receiver, ast.Name) else receiver
+                if isinstance(client, ast.Call):
+                    changed.add(client)
             if (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
@@ -295,6 +306,10 @@ def python_facts(text):
             yield from walk(child, names, symbol, owner, enclosing)
 
     yield from walk(tree, scope(tree, {}))
+    for call, (symbol, bound) in subscriptions.items():
+        topics = [] if call in changed else call.args
+        for arg in topics or [None]:
+            yield call.lineno, symbol, "subscribe", literal(arg), dict(bound=bound)
 
 
 def fetches(text):
@@ -304,8 +319,9 @@ def fetches(text):
         r"|(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
         r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)\s*=>\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
-        r"|\b(?:const|let|var|class)\s+(?:\{[^}]*\bfetch\b[^}]*\}|fetch\b)"
-        r"|\bfetch\s*=(?!=|>))"
+        r"|\b(?:const|let|var|class)\s+(?:\{[^}]*\bfetch\b[^}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
+        r"|(?P<assignment>(?<![\w.$])(?:fetch|\[[^\]]*\bfetch\b[^\]]*\])"
+        r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
         r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
@@ -338,7 +354,8 @@ def fetches(text):
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
                 _, _, block, function = scopes[-1]
-                shadowed.add(function if value.startswith("var") else block)
+                if not token["assignment"] or shadowed.isdisjoint(s[2] for s in scopes):
+                    shadowed.add(function if token["assignment"] or value.startswith("var") else block)
             if token["local"]:
                 continue
             expression = bool(token["args"] and not token["block"])
@@ -367,17 +384,47 @@ def fetches(text):
 
 
 def tcp_ports(service):
-    for port in service.get("ports", []) + service.get("expose", []):
-        if isinstance(port, dict):
-            target, protocol = str(port["target"]), port.get("protocol", "tcp")
-        else:
-            target, _, protocol = str(port).rsplit(":", 1)[-1].partition("/")
-            protocol = protocol or "tcp"
-        if protocol in ("udp", "sctp"):
-            continue
-        if protocol != "tcp" or not target.isdecimal() or not 0 < int(target) <= 65535:
+    def number(value):
+        if not re.fullmatch(r"[1-9][0-9]{0,4}", str(value)) or int(value) > 65535:
             raise ValueError
-        yield str(int(target))
+        return str(value)
+
+    for field in ("ports", "expose"):
+        entries = service.get(field, [])
+        if not isinstance(entries, list):
+            raise ValueError
+        for entry in entries:
+            if field == "ports" and isinstance(entry, dict):
+                if entry.keys() - {"target", "published", "host_ip", "protocol"}:
+                    raise ValueError
+                target = number(entry["target"])
+                protocol = entry.get("protocol", "tcp")
+                if "published" in entry:
+                    number(entry["published"])
+                if "host_ip" in entry:
+                    ip_address(str(entry["host_ip"]))
+            else:
+                if not isinstance(entry, (str, int)):
+                    raise ValueError
+                value, slash, protocol = str(entry).partition("/")
+                if not slash:
+                    protocol = "tcp"
+                if field == "ports" and ":" in value:
+                    prefix, target = value.rsplit(":", 1)
+                    if ":" in prefix:
+                        host, prefix = prefix.rsplit(":", 1)
+                        bracketed = host.startswith("[") and host.endswith("]")
+                        address = ip_address(host[1:-1] if bracketed else host)
+                        if bracketed != (address.version == 6):
+                            raise ValueError
+                    number(prefix)
+                else:
+                    target = value
+                target = number(target)
+            if protocol == "tcp":
+                yield target
+            elif protocol not in ("udp", "sctp"):
+                raise ValueError
 
 
 def remote_host(name):
@@ -615,16 +662,19 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             "route" if kind == "fetch" else "subscribe", source["value"], source.get("method")
         ]
         if kind == "fetch":
-            paired = [
-                target for target in matches
-                if any(
-                    source["repo"] in services
-                    and target["repo"] in services
-                    and services[target["repo"]][0] == source["host"]
-                    for _, services, _ in configs
-                )
-            ]
-            matches = paired or [t for t in matches if Path(t["repo"]).name == source["host"]]
+            paired = set()
+            declared = set()
+            for _, services, _ in configs:
+                for repo, details in services.items():
+                    if details[0] == source["host"]:
+                        declared.add(repo)
+                        if source["repo"] in services:
+                            paired.add(repo)
+            matches = (
+                [t for t in matches if t["repo"] in paired]
+                or [t for t in matches if t["repo"] in declared]
+                or [t for t in matches if Path(t["repo"]).name == source["host"]]
+            )
         choices = []
         for target in matches:
             paths = set(support(source, target, configs))

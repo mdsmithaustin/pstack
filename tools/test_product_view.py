@@ -252,6 +252,33 @@ networks:
                 self.assertEqual([e["status"] for e in data["checkout"]], expected)
                 self.assertFalse(data["gaps"])
 
+    def test_invalid_compose_port_forms(self):
+        self.configure_kafka()
+        for port in ("8000", "9092"):
+            for template in [
+                'expose: ["19092:PORT"]',
+                'expose: [{target: PORT}]',
+                'ports: ["bad:PORT"]',
+                'ports: ["999.0.0.1:8080:PORT"]',
+                'ports: [{target: PORT, published: "65536"}]',
+                'ports: [{target: PORT, host_ip: invalid}]',
+                'ports: ["8080:PORT/"]',
+                'ports: [{target: PORT, protocol: bogus}]',
+                'ports: ["8080:0"]',
+            ]:
+                with self.subTest(port=port, template=template):
+                    config = self.binding.replace(f'expose: ["{port}"]', template.replace("PORT", port))
+                    self.compose.write_text(config)
+                    data = self.scan()
+                    self.assertTrue(data["gaps"])
+                    self.assertEqual(data["members"], ["web"])
+                    self.assertFalse(any(edge["configuration"] for edge in data["checkout"]))
+        self.compose.write_text(
+            self.binding.replace('expose: ["8000"]', 'ports: ["127.0.0.1:8080:8000/tcp"]')
+            .replace('expose: ["9092"]', 'ports: ["[::1]:19092:9092"]')
+        )
+        self.assertEqual(self.scan()["members"], ["orders", "web", "worker"])
+
     def test_loopback_services(self):
         self.configure_kafka()
         client = self.client.read_text()
@@ -310,6 +337,37 @@ networks:
             )
             self.assertIn("worker", data["members"])
             self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+
+    def test_replaced_subscriptions(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for action in [
+            'consumer.subscribe(["other"])',
+            "consumer.subscribe(topics)",
+            "consumer.unsubscribe()",
+            "consumer.assign(parts)",
+            "alias = consumer\n    alias.unsubscribe()",
+        ]:
+            with self.subTest(action=action):
+                worker.write_text(source.replace("    for message", f"    {action}\n    for message"))
+                data = self.scan()
+                self.assertFalse(any(f["type"] == "subscribe" for f in data["inventory"]))
+                self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+                self.assertEqual([link["status"] for link in data["checkout"]], ["supported"])
+                self.assertNotIn("worker", data["members"])
+        worker.write_text(
+            source.replace(
+                "    for message",
+                '    other = KafkaConsumer("another")\n    other.unsubscribe()\n    for message',
+            )
+        )
+        data = self.scan()
+        self.assertEqual(
+            [f["value"] for f in data["inventory"] if f["type"] == "subscribe"], ["order.created"]
+        )
+        self.assertIn("worker", data["members"])
 
     def test_blocks_and_health(self):
         self.compose.write_text(self.binding)
@@ -405,6 +463,21 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         data = self.scan()
         self.assertEqual(len(data["checkout"]), 1)
         self.assertTrue(data["gaps"])
+
+    def test_service_name_without_client_build(self):
+        (self.root / "orders").rename(self.root / "orders-api")
+        for image in (False, True):
+            if image:
+                self.compose.write_text(
+                    self.binding.replace("./orders", "./orders-api").replace("build: ./web", "image: nginx")
+                )
+            data = self.scan()
+            http = [edge for edge in data["links"] if edge["source"]["type"] == "fetch"]
+            self.assertEqual({e["target"]["value"] for e in http}, {"/api/orders", "/health"})
+            self.assertEqual({e["target"]["repo"] for e in http}, {"orders-api"})
+            self.assertEqual({e["status"] for e in http}, {"candidate"})
+            self.assertEqual(data["checkout"][0]["target"]["repo"], "orders-api")
+            self.assertEqual(data["members"], ["web"])
 
     def test_unrelated_service_does_not_hide_hostname(self):
         (self.root / "orders/compose.yaml").unlink()
@@ -590,6 +663,10 @@ class Worker:
             f"const checkout = async (fetch: LocalStub) => {{ return {call}; }}",
             f"const checkout = fetch => {call};",
             f"function checkout() {{ const fetch = stub; return {call}; }}",
+            f"function checkout() {{ const [fetch] = [stub]; return {call}; }}",
+            f"function checkout() {{ if (true) {{ fetch = stub; }} return {call}; }}",
+            f"const checkout = () => {{ if (true) {{ [fetch] = [stub]; }} return {call}; }}",
+            f"function checkout() {{ if (true) {{ var [fetch] = [stub]; }} return {call}; }}",
             f"function checkout() {{ return {call}; const fetch = stub; }}",
             f"import {{fetch}} from 'stub'; function checkout() {{ return {call}; }}",
         ]:
