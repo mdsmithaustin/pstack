@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
+import { publicationVersion, switchPublication } from './publication.mjs'
 import { checkPort, run, sessionOwner } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -267,7 +268,7 @@ export function listener(dir) {
   let record
   try {
     record = JSON.parse(fs.readFileSync(file(dir)))
-    if (record.publishing && fs.existsSync(dir + '/' + record.publishing + '/current/listener.json')) return null
+    if (record.publishing && publicationVersion(path.join(dir, record.publishing)) === 'old') return null
     delete record.publishing
   } catch (error) {
     if (error.code === 'ENOENT') return null
@@ -356,20 +357,20 @@ export async function launch(dir, target, investigator, commit) {
         if (error) stopped.abort()
       })
       if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
-      return async () => {
+      return async moves => {
         if (!ownsReservation()) throw Error('A listener is already active')
         if (child.connected) {
           const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
-          child.send(staging, error => {
+          child.send({ staging, moves }, error => {
             if (error) stopped.abort()
           })
           await done.catch(error => {
             if (error.name !== 'AbortError') throw error
           })
         }
-        if (fs.readlinkSync(staging + '/current') === 'new') return
+        if (publicationVersion(staging) === 'new') return
         fs.rmSync(staging + '/publish', { force: true })
-        if (fs.readlinkSync(staging + '/current') !== 'new')
+        if (publicationVersion(staging) !== 'new')
           throw Error('Workshop listener failed to start. Retry this command.')
       }
     })
@@ -396,9 +397,9 @@ async function listen(dir, target) {
     if (message !== 'activate') return
     const publication = once(process, 'message')
     process.send('active')
-    const [staging] = await Promise.race([publication, released])
+    const [{ staging, moves } = {}] = await Promise.race([publication, released])
     if (!staging || fs.statSync(file(dir)).ino !== fs.statSync(file(staging + '/old')).ino) return
-    fs.renameSync(staging + '/publish', staging + '/current')
+    switchPublication(staging, moves)
     process.disconnect()
     if (listener(dir)?.pid !== process.pid) return
   } else {

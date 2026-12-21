@@ -1,5 +1,6 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
+import { switchPublication } from './publication.mjs'
 import { editorRequest } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
@@ -254,6 +255,13 @@ function finishInterruptedPublication(dir) {
     const staging = path.join(dir, entry.name)
     const current = path.join(staging, 'current')
     const site = path.join(staging, 'new', 'site')
+    if (fs.lstatSync(current, { throwIfNoEntry: false })?.isFile() &&
+        ['old', 'new'].includes(read(current)) &&
+        fs.lstatSync(path.join(staging, 'transaction'), { throwIfNoEntry: false })?.isFile() &&
+        read(path.join(staging, 'transaction')) === staging) {
+      fs.rmSync(staging, { recursive: true })
+      continue
+    }
     if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
         !['old', 'new'].includes(fs.readlinkSync(current)) ||
         !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
@@ -797,7 +805,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       if (!restore) prepareSite()
       const reviewDir = fs.realpathSync(dir)
       const staging = fs.mkdtempSync(path.join(reviewDir, 'resume-'))
-      let assets
+      let assets, moves
       const current = path.join(staging, 'current')
       const changes = []
       function stage(dest, text) {
@@ -810,41 +818,61 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
           fs.linkSync(dest, previous)
         } else if (text === undefined) return
         if (text !== undefined) fs.writeFileSync(next, text)
-        changes.push({ dest, name, previous })
+        const link = path.join(staging, 'link-' + changes.length)
+        changes.push({ dest, name, previous, next: text === undefined ? null : next, link })
       }
       async function commit(claimListener, verifyListener) {
         const activate = await claimListener?.(staging)
-        for (const { dest, name, previous } of changes) {
-          if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
-            throw Error('Review changed. Retry this command.')
-          fs.symlinkSync(path.join(current, name), path.join(staging, 'link'))
-          fs.renameSync(path.join(staging, 'link'), dest)
+        function checkChanges() {
+          for (const { dest, link, previous } of changes) {
+            if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
+              throw Error('Review changed. Retry this command.')
+            if (!moves) fs.renameSync(link, dest)
+          }
         }
+        if (!moves) checkChanges()
         if (!await confirmReview(review))
           throw Error('Review ended. Reopen only at the operator’s request.')
-        if (activate) await activate()
+        if (moves) checkChanges()
+        if (activate) await activate(moves)
         else {
           verifyListener?.()
-          fs.renameSync(path.join(staging, 'publish'), current)
+          switchPublication(staging, moves)
         }
       }
       try {
-        assets = fs.mkdtempSync(path.join(reviewDir, 'site', 'resume-'))
-        for (const version of ['old', 'new']) {
-          fs.mkdirSync(path.join(staging, version))
-          fs.mkdirSync(path.join(assets, version))
-          fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'site'), 'dir')
-        }
-        fs.symlinkSync('old', current, 'dir')
-        fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
+        for (const version of ['old', 'new']) fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
         publish({ stage })
+        try {
+          fs.symlinkSync('old', current, 'dir')
+          fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
+          for (const { name, link } of changes) fs.symlinkSync(path.join(current, name), link)
+          assets = fs.mkdtempSync(path.join(reviewDir, 'site', 'resume-'))
+          for (const version of ['old', 'new'])
+            fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
+        } catch (error) {
+          if (process.platform !== 'win32' || error.syscall !== 'symlink' || !['EPERM', 'EACCES'].includes(error.code)) throw error
+          if (assets) fs.rmdirSync(assets)
+          assets = undefined
+          for (const name of ['current', 'publish']) fs.rmSync(path.join(staging, name), { force: true })
+          fs.writeFileSync(path.join(staging, 'transaction'), staging)
+          fs.writeFileSync(current, 'old')
+          fs.writeFileSync(path.join(staging, 'publish'), 'new')
+          moves = changes.map(({ next, dest }) => ({ from: next, to: path.normalize(dest) }))
+        }
+        if (assets) for (const version of ['old', 'new']) {
+          const site = path.join(staging, version, 'site')
+          fs.renameSync(site, path.join(assets, version))
+          fs.renameSync(path.join(staging, version, 'assets'), site)
+        }
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
         else await commit()
         return result
       } finally {
         try {
-          finishPublication(dir, staging, assets)
+          if (moves) fs.rmSync(staging, { recursive: true })
+          else finishPublication(dir, staging, assets)
         } catch (error) {
           console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
         }

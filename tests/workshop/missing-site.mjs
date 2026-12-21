@@ -428,6 +428,76 @@ try {
     const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
     assert.equal(JSON.parse(payload).sequence, sequence)
   }
+  const denied = temp + '/denied.mjs'
+  fs.writeFileSync(denied, `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    import children from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const platform = process.platform
+    const symlink = fs.symlinkSync
+    fs.symlinkSync = (target, dest, type) => {
+      if (process.env.FILE_ONLY && type === 'dir') return symlink(target, dest, type)
+      if (platform !== 'win32') {
+        Object.defineProperty(process, 'platform', { value: 'win32' })
+        queueMicrotask(() => Object.defineProperty(process, 'platform', { value: platform }))
+      }
+      throw Object.assign(Error('Link creation denied'), { code: 'EPERM', syscall: 'symlink' })
+    }
+    if (platform !== 'win32') {
+      process.env.SystemRoot = ${JSON.stringify(temp)}
+      const fork = children.fork
+      children.fork = (module, args, options) => fork(module, args, {
+        ...options, execArgv: ['--import', ${JSON.stringify(denied)}],
+      })
+      const exec = children.execFileSync
+      children.execFileSync = (program, args, options) => {
+        if (path.basename(program) !== 'powershell.exe') return exec(program, args, options)
+        if (process.env.REFUSE_COMMIT) throw Error('Commit refused')
+        for (const { from, to } of JSON.parse(Buffer.from(options.input, 'base64'))) {
+          if (from) fs.renameSync(from, to)
+          else fs.unlinkSync(to)
+        }
+      }
+      syncBuiltinESMExports()
+    }
+  `)
+  for (const cmd of ['open', 'reopen']) {
+    if (cmd === 'reopen') {
+      workshop('close')
+      fs.unlinkSync(file)
+    }
+    const before = fs.readFileSync(dir + '/state.json')
+    const args = ['--import', denied, launcher, cmd, dir]
+    if (process.platform !== 'win32') {
+      const failure = spawnSync(process.execPath, args, {
+        env: { ...process.env, REFUSE_COMMIT: '1' }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(failure.status, 1, failure.stderr)
+      assert.match(failure.stderr, /could not publish.*retry/i)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+      assertPublishedSequence(JSON.parse(before).sequence)
+      if (cmd === 'reopen') fs.unlinkSync(file)
+    }
+    const resumed = JSON.parse(execFileSync(process.execPath, args, {
+      env: { ...process.env, FILE_ONLY: cmd === 'open' && process.platform !== 'win32' ? '1' : '' }, timeout: 20000,
+    }))
+    assert.equal(resumed.url, first.url)
+    assert.equal(resumed.key, first.key)
+    assert.equal(resumed.ended, false)
+    const committed = JSON.parse(fs.readFileSync(dir + '/state.json'))
+    assert.ok(committed.sequence > JSON.parse(before).sequence)
+    assertPublishedSequence(committed.sequence)
+    await checkServed(committed.sequence)
+    assert.ok(!fs.readdirSync(dir).some(name => name.startsWith('resume-')))
+  }
+  fs.linkSync(temp + '/grok', temp + '/grok.exe')
+  const replacement = JSON.parse(execFileSync(process.execPath, ['--import', denied, launcher, 'open', dir, ...route], {
+    env, timeout: 20000,
+  }))
+  assert.equal(replacement.listener.harness, 'grok')
+  assert.deepEqual(workshop('status').listener, replacement.listener)
+  assert.equal(workshop('pause').listener, null)
   const cleanup = temp + '/cleanup.mjs'
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
