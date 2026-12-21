@@ -329,9 +329,26 @@ class OfflineGate(unittest.TestCase):
         self.assertFalse(alternate.exists())
         self.assertEqual(config.read_bytes(), active)
         env["XDG_STATE_HOME"] = str(root / "s")
-        self.assertEqual(inspect("rollback")["status"], "preview")
+        rollback = inspect("rollback")
+        self.assertEqual(rollback["status"], "preview")
         plan = inspect("deactivate")
         self.assertEqual(plan["status"], "preview")
+        child = checkout / "nested"
+        run("git", "init", "-q", child)
+        child_config = child / ".git/config"
+        original_child = child_config.read_bytes()
+        self.assertEqual(inspect("status", cwd=child)["status"], "off")
+        commands = [("status",), ("recover",), ("rollback",), ("deactivate",),
+                    ("rollback", "--accept", rollback["digest"]), ("deactivate", "--accept", plan["digest"])]
+        for command in commands:
+            inspect(*command, cwd=child, code=2, GIT_DIR=str(checkout / ".git"), GIT_WORK_TREE=str(checkout))
+            inspect(*command, cwd=linked, code=2, GIT_CONFIG=os.devnull)
+        (child / ".git/HEAD").unlink()
+        for command in commands:
+            inspect(*command, cwd=child, code=2)
+        self.assertEqual(inspect("recover", cwd=child, NO_MISTAKES_GATE="1")["status"], "outer-run")
+        self.assertEqual(child_config.read_bytes(), original_child)
+        self.assertEqual(config.read_bytes(), active)
         inspect("deactivate", "--accept", "stale", code=2)
         self.assertEqual(config.read_bytes(), active)
         self.assertEqual(inspect("deactivate", "--accept", plan["digest"])["status"], "off")

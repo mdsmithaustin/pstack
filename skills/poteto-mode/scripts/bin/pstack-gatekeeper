@@ -42,13 +42,12 @@ def verify_package():
     return receipt, binary
 
 
-def status(adapter):
-    info = adapter["repository"]()
+def status(info, git):
     state = info["status"]
     owner = {"upstream": "upstream", "managed": "pstack-gatekeeper"}.get(state)
     worktrees = []
     if "root" in info:
-        rows = adapter["git"]("worktree", "list", "--porcelain", "-z")
+        rows = git("worktree", "list", "--porcelain", "-z")
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
     reason = info["reason"]
     if state == "required":
@@ -82,17 +81,29 @@ def main():
         print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
         return
     adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
+    managed = adapter["managed"]()
     if args.command == "check-removal":
-        result = adapter["managed"]().check_removal(adapter["optional_git"], adapter["repository"])
+        result = managed.check_removal(adapter["optional_git"], adapter["repository"])
         print(json.dumps(result, indent=2))
         return
+
+    def repository():
+        if "NO_MISTAKES_GATE" in os.environ:
+            return adapter["repository"]()
+        root = managed.verify_checkout(adapter["optional_git"])
+        if root is None:
+            raise ValueError("Run this check inside a Git working tree.")
+        info = adapter["repository"]()
+        if info["root"] != str(root):
+            raise ValueError("Checkout changed during inspection. Check Git metadata.")
+        return info
+
     if args.command in ("rollback", "deactivate"):
         os.umask(0o077)
-        result = adapter["managed"]().switch(args.command, args.accept, adapter["repository"],
-                                             adapter["git"], binary, receipt["revision"])
+        result = managed.switch(args.command, args.accept, repository, adapter["git"], binary, receipt["revision"])
         print(json.dumps(result, indent=2))
         return
-    result = status(adapter)
+    result = status(repository(), adapter["git"])
     if args.command == "recover":
         result["next"] = {
             "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",
