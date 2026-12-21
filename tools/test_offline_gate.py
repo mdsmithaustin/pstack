@@ -399,10 +399,20 @@ class OfflineGate(unittest.TestCase):
                     local_target.touch()
                 for action in ("status", "recover", "rollback", "deactivate"):
                     inspect(action, cwd=folder, code=2)
+                if folder == checkout:
+                    for action in ("status", "recover"):
+                        inspect(action, cwd=linked, code=2)
+                    refusal = inspect("check-removal", cwd=linked, code=2, XDG_STATE_HOME=str(alternate))
+                    self.assertIn("Git configuration", refusal["reason"])
                 inspect("deactivate", "--accept", approvals["deactivate"], code=2)
                 self.assertEqual(config.read_bytes(), shared_config)
             path.unlink()
             local_target.unlink()
+        main_config = config.with_name("config.worktree")
+        os.mkfifo(main_config)
+        for action in ("status", "recover"):
+            inspect(action, cwd=linked, code=2, timeout=5)
+        main_config.unlink()
         origin = run("git", "remote", "get-url", "origin").strip()
         for setting, value in (("remote.no-mistakes.url", str(other)), ("remote.no-mistakes.pushurl", str(other)),
                                ("url.other.pushInsteadOf", first_url), ("remote.origin.url", str(other)),

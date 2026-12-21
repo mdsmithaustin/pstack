@@ -65,7 +65,7 @@ def verify_worktree(git, folder):
             raise ValueError("Cannot verify linked worktree paths.")
     if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
         raise ValueError("Cannot verify Git directory paths.")
-    for config in (common / "config", directory / "config.worktree"):
+    for config in {common / "config", common / "config.worktree", directory / "config.worktree"}:
         try:
             entry = config.lstat()
         except FileNotFoundError:
