@@ -43,18 +43,46 @@ diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/gate/vacant.go
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,65 @@
 +package gate
 +
 +import (
 +	"context"
++	"crypto/sha256"
 +	"fmt"
++	"os"
++	"path/filepath"
 +	"strings"
 +
 +	"github.com/kunchenguid/no-mistakes/internal/git"
 +)
 +
 +func CheckVacant(ctx context.Context) error {
++	common, err := git.RunRaw(ctx, ".", "rev-parse", "--path-format=absolute", "--git-common-dir")
++	if err != nil {
++		return err
++	}
++	state := os.Getenv("XDG_STATE_HOME")
++	if state == "" {
++		home, err := os.UserHomeDir()
++		if err != nil {
++			return err
++		}
++		state = filepath.Join(home, ".local", "state")
++	}
++	if !filepath.IsAbs(state) {
++		return fmt.Errorf("expected an absolute state path")
++	}
++	key := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(string(common), "\n"))))[:16]
++	for _, owner := range []string{"nm", "gatekeeper"} {
++		_, err := os.Lstat(filepath.Join(state, "pstack", owner, key, "registered"))
++		if err == nil {
++			return fmt.Errorf("gate registration already occupied")
++		}
++		if !os.IsNotExist(err) {
++			return err
++		}
++	}
 +	rows, err := git.RunRaw(ctx, ".", "worktree", "list", "--porcelain", "-z")
 +	if err != nil {
 +		return err

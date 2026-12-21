@@ -99,9 +99,18 @@ def main():
         root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
-        if isolated and any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-            return dict(status="conflict", reason="An existing no-mistakes remote requires separate recovery.",
-                        worktrees=worktrees)
+        if isolated:
+            state = managed.location(dict(main=common.parent))
+            pilot = state.parent.with_name("nm") / state.name
+            try:
+                (pilot / "registered").lstat()
+            except FileNotFoundError:
+                if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+                    return dict(status="conflict", reason="An existing no-mistakes remote requires separate recovery.",
+                                worktrees=worktrees)
+            else:
+                return dict(status="conflict", reason="An existing pilot registration requires separate recovery.",
+                            worktrees=worktrees)
         shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)

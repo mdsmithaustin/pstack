@@ -720,6 +720,38 @@ class OfflineGate(unittest.TestCase):
                 (home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
                 if name == "isolated":
                     settings["NM_HOME"] = str(root / "pstack-nm-trial")
+                    launcher = pkg / "bin/pstack-gatekeeper"
+                    for pilot_offer, isolated_offer, expected in (("false", "true", "prepare"), ("true", "false", None)):
+                        run("git", "config", "pstack.noMistakesOffer", pilot_offer, cwd=checkout)
+                        run("git", "config", "pstack.gatekeeperOffer", isolated_offer, cwd=checkout)
+                        result = run(
+                            sys.executable, "-IB", "-c",
+                            "import json, runpy, sys; offer = runpy.run_path(sys.argv[1])['wrapper_offer']; "
+                            "print(json.dumps(offer(dict(tools=dict(git=True), cached=False), dict(status='off'))))",
+                            pkg / "libexec/no-mistakes.py", cwd=checkout, settings=settings,
+                        )
+                        self.assertEqual(json.loads(result), expected)
+                        self.assertIsNone(json.loads(run(launcher, "status", cwd=checkout, settings=settings))["offer"])
+                    key = hashlib.sha256(os.fsencode(checkout / ".git")).hexdigest()[:16]
+                    linked = root / "linked"
+                    run("git", "worktree", "add", "--detach", linked, cwd=checkout)
+                    for owner in ("nm", "gatekeeper"):
+                        marker = root / ".local/state/pstack" / owner / key / "registered"
+                        marker.parent.mkdir(parents=True)
+                        marker.write_bytes(b"retained")
+                        before = (checkout / ".git/config").read_bytes()
+                        for folder in (checkout, linked):
+                            for command in ("status", "recover"):
+                                info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                                self.assertEqual(info["status"], "conflict")
+                            run(binary, "init", "--skip-user-skill", cwd=folder, settings=settings,
+                                expect="registration already occupied")
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                        self.assertEqual(marker.read_bytes(), b"retained")
+                        self.assertFalse((home / "state.sqlite").exists())
+                        self.assertFalse((home / "repos").exists())
+                        marker.unlink()
+                    run("git", "worktree", "remove", linked, cwd=checkout)
                     run(binary, "init", cwd=checkout, settings=settings, expect="requires --skip-user-skill")
                     for conflict in ("no-mistakes", "pstack-gatekeeper"):
                         run("git", "remote", "add", conflict, str(origin), cwd=checkout)
@@ -747,10 +779,9 @@ class OfflineGate(unittest.TestCase):
                 self.assertEqual(gate.parent, home / "repos")
                 self.assertEqual(sentinel.read_bytes(), b"operator edit")
                 for hook in ["pre-receive", "post-receive"]:
-                    self.assertIn(str(binary), (gate / "hooks" / hook).read_text())
+                    self.assertTrue(os.access(gate / "hooks" / hook, os.X_OK))
                 self.assertIn("running", run(binary, "daemon", "status", cwd=checkout, settings=settings))
                 if name == "isolated":
-                    launcher = pkg / "bin/pstack-gatekeeper"
                     self.assertEqual(
                         json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
                     )
@@ -778,17 +809,25 @@ class OfflineGate(unittest.TestCase):
                     run(binary, "daemon", "start", cwd=checkout, settings=settings)
                     self.assertTrue((home / "socket").is_socket())
 
-                hooks.append((name, remote, checkout, settings, home))
+                hooks.append((name, remote, checkout, settings, home, binary))
             (seed / "fixture.txt").write_text("test fixture\n")
             run("git", "add", "fixture.txt", cwd=seed)
             run("git", "commit", "-qm", "fixture", cwd=seed)
             head = run("git", "rev-parse", "HEAD", cwd=seed)
-            for _, _, checkout, _, _ in hooks:
+            for _, _, checkout, _, _, _ in hooks:
                 run("git", "fetch", seed, head, cwd=checkout)
             samples = {name: [] for name, *_ in hooks}
             for index in range(6):
-                for name, remote, checkout, settings, home in hooks:
+                for name, remote, checkout, settings, home, binary in hooks:
                     branch = f"fixture-{index}"
+                    if not index:
+                        real = binary.rename(binary.with_suffix(".real"))
+                        trace = root / (name + ".hooks")
+                        binary.write_text(
+                            '#!/bin/sh\nprintf "%s %s %s\\n" "$0" "$1" "$2" >> "$HOME/' + trace.name
+                            + '"\nexec "$0.real" "$@"\n'
+                        )
+                        binary.chmod(0o700)
                     start = time.monotonic_ns()
                     p = subprocess.run(
                         [
@@ -809,6 +848,10 @@ class OfflineGate(unittest.TestCase):
                     )
                     elapsed = (time.monotonic_ns() - start) / 1e6
 
+                    if not index:
+                        real.replace(binary)
+                        self.assertEqual(trace.read_text().splitlines(),
+                                         [f"{binary} daemon admit-push", f"{binary} daemon notify-push"])
                     self.assertEqual(p.returncode, 0, p.stderr)
                     self.assertIn("Pipeline started", p.stderr)
                     with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
