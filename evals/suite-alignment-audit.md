@@ -368,8 +368,8 @@ The proposal called for the script to name the source of each count and
 report `unknown` if neither lookup worked. Git would supply churn and the
 test runner would supply coverage.
 
-The script takes paths, but the graph examples used symbols. The audit left
-open whether the graph could accept paths directly.
+The proposed script would take paths, but the graph examples used symbols.
+The audit left open whether the graph could accept paths directly.
 
 #### Default endpoints
 

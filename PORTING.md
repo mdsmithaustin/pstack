@@ -288,7 +288,7 @@ The same sync applied #1249's test to port-owned text. An audit read every port 
 - X7 kept Babysit's documentation-readiness hook, on `x7-docs-pending-before-merge-ready` (Claude Code).
 - X15 kept the narrowed show-me-your-work trigger, on `X15-trail` in `overnight-run` (Claude Code).
 - X17 kept Eval's pass and fail behaviors, calibration, rubric hold-back, and dimension accounting, with arena's link to them, on `x17-subjective-criterion-calibrated` (Codex).
-- X18 kept the code graph prompts in **how**. Removing them lowered Claude Code's score on `how-explains-current-code` in `how-wide-run` enough to meet the retention threshold.
+- X18 kept the code graph prompts in **how** at that sync. Removing them lowered Claude Code's score on `how-explains-current-code` in `how-wide-run` enough to meet the retention threshold. The prompts have since been removed.
 - X23 kept delegation's pointer to **Remove a writer's worktree**, on `x23-writer-worktree-removed` (Claude Code).
 - X24 kept setup-pstack's list of each role's effort before a Claude Code install, on `x24-setup-lists-efforts-before-claude-install` (Codex).
 - X26 kept the entry's explicit playbook paths, principle names, and list of the moved playbooks, on `X26-route` pooled over seven routing cases (Claude Code).
