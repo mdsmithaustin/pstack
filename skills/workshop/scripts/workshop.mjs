@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { executable, hostEnv } from './workshop/host.mjs'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 process.umask(0o077)
 
@@ -187,20 +188,30 @@ try {
       if (target && !live) checkHost(target)
       return live
     }
+    const live = checkedListener()
+    function resumeListener(result) {
+      const pauseFile = dir + '/pause'
+      if (live && fs.statSync(pauseFile, { throwIfNoEntry: false })?.isFile() &&
+          fs.readFileSync(pauseFile, 'utf8') === String(live.pid))
+        throw Error('Workshop listener paused. Check status before retrying.')
+      return checkedListener(result)
+    }
     async function ensureListener(result, commit) {
-      const current = checkedListener(result)
+      const current = resumeListener(result)
       if (target && !current) return launch(dir, target, result.investigator, commit)
-      await commit?.()
+      await commit?.(undefined, () => {
+        if (!isDeepStrictEqual(listener(dir), current) || (current && fs.existsSync(dir + '/pause')))
+          throw Error('Workshop listener changed. Check status before retrying.')
+      })
       return current
     }
-    const live = checkedListener()
     const result = await run(
       cmd === 'pause' ? 'status' : cmd,
       dir,
       arg,
       figma,
       plan,
-      { reuseListener: live && opening && checkedListener, liveBeforePause, ensureListener },
+      { reuseListener: live && opening && resumeListener, liveBeforePause, ensureListener },
     )
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)

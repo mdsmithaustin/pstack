@@ -221,6 +221,41 @@ async function canResume(dir) {
   throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
 }
 
+function finishPublication(dir, staging, assets) {
+  for (const folder of [dir, dir + '/site']) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isSymbolicLink()) continue
+      const dest = folder + '/' + entry.name
+      const source = staging + '/current/' + path.relative(dir, dest)
+      if (fs.readlinkSync(dest) !== source) continue
+      if (fs.statSync(source, { throwIfNoEntry: false })) fs.renameSync(source, dest)
+      else fs.unlinkSync(dest)
+    }
+  }
+  if (assets) fs.rmSync(assets, { recursive: true, force: true })
+  fs.rmSync(staging, { recursive: true, force: true })
+}
+
+function finishInterruptedPublication(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
+    const staging = dir + '/' + entry.name
+    const current = staging + '/current'
+    const site = staging + '/new/site'
+    if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        !['old', 'new'].includes(fs.readlinkSync(current)) ||
+        !fs.lstatSync(staging + '/new', { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(staging + '/old', { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(site, { throwIfNoEntry: false })?.isSymbolicLink()) continue
+    const assets = path.dirname(fs.readlinkSync(site))
+    if (path.dirname(assets) !== dir + '/site' || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
+    const oldSite = staging + '/old/site'
+    if (fs.readlinkSync(site) !== assets + '/new' || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        fs.readlinkSync(oldSite) !== assets + '/old') continue
+    finishPublication(dir, staging, assets)
+  }
+}
+
 export async function run(cmd, dir, arg, links, plan, options = {}) {
   const { reuseListener } = options
   const stateFile = dir + '/state.json'
@@ -315,6 +350,9 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     }
   }
   try {
+    if (fs.existsSync(stateFile) && (cmd === 'open' || cmd === 'reopen' ||
+        fs.lstatSync(dir + '/site/index.html', { throwIfNoEntry: false })?.isSymbolicLink()))
+      finishInterruptedPublication(dir)
     if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, options)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
@@ -693,7 +731,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         if (text !== undefined) fs.writeFileSync(next, text)
         changes.push({ dest, name, previous })
       }
-      async function commit(claimListener) {
+      async function commit(claimListener, verifyListener) {
         const activate = await claimListener?.(staging)
         for (const { dest, name, previous } of changes) {
           if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
@@ -702,7 +740,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
           fs.renameSync(staging + '/link', dest)
         }
         if (activate) await activate()
-        else fs.renameSync(staging + '/publish', current)
+        else {
+          verifyListener?.()
+          fs.renameSync(staging + '/publish', current)
+        }
       }
       try {
         assets = fs.mkdtempSync(site + '/resume-')
@@ -719,14 +760,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         else await commit()
         return result
       } finally {
-        for (const { dest, name } of changes) {
-          if (!fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink() ||
-              fs.readlinkSync(dest) !== current + '/' + name) continue
-          if (fs.existsSync(dest)) fs.renameSync(current + '/' + name, dest)
-          else fs.unlinkSync(dest)
+        try {
+          finishPublication(dir, staging, assets)
+        } catch (error) {
+          console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
         }
-        if (assets) fs.rmSync(assets, { recursive: true, force: true })
-        fs.rmSync(staging, { recursive: true, force: true })
       }
     }
     persist()

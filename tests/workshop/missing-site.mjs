@@ -331,7 +331,7 @@ try {
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
     }
-    const late = ['late-exit', 'write-failure'].includes(outcome)
+    const late = ['late-exit', 'write-failure', 'pause'].includes(outcome)
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
@@ -352,32 +352,95 @@ try {
   } finally {
     if (fs.existsSync(fresh + '/state.json')) execFileSync(process.execPath, [launcher, 'close', fresh])
   }
+  async function checkServed(sequence) {
+    const key = pathname.split('/').at(-1)
+    const artifact = origin + '/artifact/' + key
+    const response = await request(artifact + '/snapshot.json')
+    assert.equal(response.status, 200)
+    assert.equal((await response.json()).sequence, sequence)
+    const begin = async (type, body) => {
+      const result = await fetch(origin + '/api/' + key + '/' + type + '-loads/begin', {
+        method: 'POST', headers: { origin, connection: 'close', 'content-type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
+      })
+      assert.equal(result.status, 200)
+      return result.json()
+    }
+    const { chrome_load_token } = await begin('chrome', {})
+    const load = await begin('artifact', { chrome_load_token })
+    const page = await request(artifact + '/index.html?' + new URLSearchParams(load))
+    assert.equal(page.status, 200)
+    const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
+    assert.equal(JSON.parse(payload).sequence, sequence)
+  }
+  const cleanup = temp + '/cleanup.mjs'
+  fs.writeFileSync(cleanup, `
+    import fs from 'node:fs'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (from.includes('/current/') && to === process.env.DESTINATION) throw Error('Cleanup interrupted')
+      rename(from, to)
+    }
+  `)
+  for (const [cmd, dest] of [['open', dir + '/state.json'], ['reopen', file]]) {
+    if (cmd === 'reopen') workshop('close')
+    const previous = JSON.parse(fs.readFileSync(dir + '/state.json'))
+    const result = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, dir], {
+      env: { ...env, DESTINATION: dest }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stderr, /Cleanup interrupted/)
+    assert.equal(JSON.parse(result.stdout).url, first.url)
+    const committed = JSON.parse(fs.readFileSync(dir + '/state.json'))
+    assert.ok(committed.sequence > previous.sequence)
+    assert.equal(workshop('status').ended, false)
+    assertPublishedSequence(committed.sequence)
+    await checkServed(committed.sequence)
+    assert.equal(workshop('open').url, first.url)
+    for (const name of [dir + '/state.json', file, dir + '/site/snapshot.json']) assert.ok(fs.lstatSync(name).isFile())
+    for (const folder of [dir, dir + '/site']) assert.ok(!fs.readdirSync(folder).some(name => name.startsWith('resume-')))
+  }
+  for (const cmd of ['open', 'reopen']) {
+    const saved = fs.readFileSync(dir + '/state.json')
+    fs.unlinkSync(file)
+    fs.rmSync(dir + '/pause', { force: true })
+    fs.writeFileSync(listenerFile, JSON.stringify(live))
+    const pending = new Promise(resolve => {
+      execFile(process.execPath, ['--import', barrier, launcher, cmd, dir, ...route], {
+        env: { ...env, OUTCOME: 'pause' }, timeout: 20000,
+      }, (error, stdout, stderr) => resolve({ error, stderr }))
+    })
+    try {
+      for (let n = 0; n < 200 && !fs.existsSync(waiting); n++) await delay(25)
+      assert.ok(fs.existsSync(waiting))
+      assert.deepEqual(workshop('status').listener, live)
+      await checkServed(JSON.parse(saved).sequence)
+      const paused = new Promise((resolve, reject) => {
+        execFile(process.execPath, [launcher, 'pause', dir], (error, stdout) => error ? reject(error) : resolve(JSON.parse(stdout)))
+      })
+      for (let n = 0; n < 100 && !fs.existsSync(dir + '/pause'); n++) await delay(20)
+      assert.equal(fs.readFileSync(dir + '/pause', 'utf8'), String(process.pid))
+      fs.unlinkSync(listenerFile)
+      assert.equal((await paused).listener, null)
+    } finally {
+      fs.writeFileSync(release, '')
+    }
+    const result = await pending
+    fs.unlinkSync(waiting)
+    fs.unlinkSync(release)
+    assert.equal(result.error?.code, 1, result.stderr)
+    assert.match(result.stderr, /listener changed.*retry/i)
+    assert.equal(workshop('status').listener, null)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    assertPublishedSequence(JSON.parse(saved).sequence)
+    await checkServed(JSON.parse(saved).sequence)
+    assert.equal(fs.existsSync(calls), false)
+  }
   for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'late-exit', 'write-failure', 'success']) {
     if (outcome !== 'interrupt' && !workshop('status').ended) workshop('close')
     fs.rmSync(exited, { force: true })
     const saved = fs.readFileSync(dir + '/state.json')
     const prior = workshop('status')
-    async function checkServed(sequence) {
-      const key = pathname.split('/').at(-1)
-      const artifact = origin + '/artifact/' + key
-      const response = await request(artifact + '/snapshot.json')
-      assert.equal(response.status, 200)
-      assert.equal((await response.json()).sequence, sequence)
-      const begin = async (type, body) => {
-        const result = await fetch(origin + '/api/' + key + '/' + type + '-loads/begin', {
-          method: 'POST', headers: { origin, connection: 'close', 'content-type': 'application/json' },
-          body: JSON.stringify(body), signal: AbortSignal.timeout(3000),
-        })
-        assert.equal(result.status, 200)
-        return result.json()
-      }
-      const { chrome_load_token } = await begin('chrome', {})
-      const load = await begin('artifact', { chrome_load_token })
-      const page = await request(artifact + '/index.html?' + new URLSearchParams(load))
-      assert.equal(page.status, 200)
-      const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
-      assert.equal(JSON.parse(payload).sequence, sequence)
-    }
     async function checkRevision() {
       await checkServed(JSON.parse(saved).sequence)
       assertPublishedSequence(JSON.parse(saved).sequence)

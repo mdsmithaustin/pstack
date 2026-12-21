@@ -362,6 +362,7 @@ export async function launch(dir, target, investigator, commit) {
             if (error.name !== 'AbortError') throw error
           })
         }
+        if (fs.readlinkSync(staging + '/current') === 'new') return
         fs.rmSync(staging + '/publish', { force: true })
         if (fs.readlinkSync(staging + '/current') !== 'new')
           throw Error('Workshop listener failed to start. Retry this command.')
