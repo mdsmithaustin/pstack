@@ -17,6 +17,7 @@ GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 GATE_RECIPE = "tools/integrations/gate.py"
+GATE_CHECKER = "skills/gatekeeper/scripts/check-references.py"
 REBUILD = "tools/rebuild_workshop.py"
 WORKSHOP_PATCH = "tools/workshop.patch"
 REFERENCE = "tools/rebuild_workshop_inputs.json"
@@ -117,16 +118,21 @@ def setup_version(root, tool):
                                rf'          {tool}-version: "({pattern})"$')
 
 
-def literal_pins(root, path, patterns):
+def literal_assignments(root, path, names):
     tree = ast.parse((root / path).read_text())
     pins = {}
     for node in tree.body:
         if isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Name) and target.id in patterns:
+                if isinstance(target, ast.Name) and target.id in names:
                     if target.id in pins:
                         raise ValueError(f"Duplicate pin in {path}: {target.id}")
                     pins[target.id] = ast.literal_eval(node.value)
+    return pins
+
+
+def literal_pins(root, path, patterns):
+    pins = literal_assignments(root, path, patterns)
     for name, pattern in patterns.items():
         if not isinstance(pins.get(name), str) or not re.fullmatch(pattern, pins[name]):
             raise ValueError(f"Invalid pin in {path}: {name}")
@@ -370,7 +376,7 @@ def inventory(root):
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
-                   "README.md", "tests/skills/gatekeeper/test_install.py", "skills/gatekeeper/scripts/check-references.py",
+                   "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
                    "tools/test_gate_readiness.py", "tools/test_gate_review.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
@@ -385,6 +391,10 @@ def inventory(root):
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }
+    references = {name: evidence[GATE]["files"][f"{GATE_SKILL}/references/{name}"]
+                  for name in ("gated-publish.md", "usage-limit-recovery.md")}
+    if literal_assignments(root, GATE_CHECKER, {"expected"}).get("expected") != references:
+        raise ValueError(f"Expected matching Gatekeeper reference SHA-256 pins in {GATE_CHECKER}")
     descriptions = {
         GATE: (gate_source(root), gate_files, {"go": go, "retained_go": retained_go, "python": python},
                {"python": ">=3.12"}),

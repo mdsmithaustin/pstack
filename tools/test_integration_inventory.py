@@ -834,6 +834,36 @@ class InventoryTest(unittest.TestCase):
         files[path] = original[GATE]["evidence"]["files"][path]
         self.assertEqual(components, original)
 
+    def test_gatekeeper_reference_pins_must_match_tracked_bytes(self):
+        checker = "skills/gatekeeper/scripts/check-references.py"
+        source = (self.root / checker).read_text()
+        original = self.baseline["components"]
+        for name in ("gated-publish.md", "usage-limit-recovery.md"):
+            path = f"skills/poteto-mode/references/{name}"
+            contents = (self.root / path).read_bytes()
+            digest = hashlib.sha256(contents).hexdigest()
+            entry = f'"{name}": "{digest}",'
+            for replacement in ("", entry.replace(digest, "latest"), entry.replace(digest, "0" * 64)):
+                (self.root / checker).write_text(source.replace(entry, replacement))
+                for args in ((), ("--check",), ("--write",)):
+                    with self.subTest(name=name, replacement=replacement, args=args):
+                        result = cli(self.root, *args)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn(b"Gatekeeper reference SHA-256", result.stderr)
+
+            (self.root / checker).write_text(source)
+            (self.root / path).write_bytes(contents + b"\n")
+            self.assert_rejected(b"Gatekeeper reference SHA-256")
+            self.mutate(checker, digest, hashlib.sha256(contents + b"\n").hexdigest())
+            components = self.read()
+            for changed in (checker, path):
+                files = components[GATE]["evidence"]["files"]
+                self.assertEqual(files[changed], hashlib.sha256((self.root / changed).read_bytes()).hexdigest())
+                files[changed] = original[GATE]["evidence"]["files"][changed]
+            self.assertEqual(components, original)
+            (self.root / path).write_bytes(contents)
+            (self.root / checker).write_text(source)
+
     def test_verification_sources_only_change_expected_evidence(self):
         original = self.baseline["components"]
         for path, owners in (
