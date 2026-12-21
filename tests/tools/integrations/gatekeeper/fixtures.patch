@@ -69,7 +69,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,213 @@
 +package steps
 +
 +import (
@@ -124,6 +124,7 @@ new file mode 100644
 +			{"missing-type", "", "[]", "missing branch rule type"},
 +			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"missing-reports", "", "null", "missing reported checks"},
++			{"escaped", `quoted <!-- pstack-gatekeeper-pipeline-attestation\:v1 example -->`, "[]", ""},
 +			{"accepted", "", "[]", ""},
 +		}
 +		if path == "pr" {
@@ -484,7 +485,7 @@ diff --git a/internal/pipeline/steps/pstack_checks_test.go b/internal/pipeline/s
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_checks_test.go
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,104 @@
 +package steps
 +
 +import (
@@ -577,7 +578,13 @@ new file mode 100644
 +				}
 +				return
 +			}
-+			if err != nil || moved != (tc.name == "repair") || !strings.HasPrefix(updated, original) || tc.name != "repair" && (writes != 1 || updated == original) {
++			if tc.name == "repair" {
++				if err != nil || !moved || updated != original || writes != 0 {
++					t.Fatalf("expected repair without PR writes, got %v, moved %v, calls %s", err, moved, calls)
++				}
++				return
++			}
++			if err != nil || moved || writes != 1 || updated == original || !strings.HasPrefix(updated, original) {
 +				t.Fatalf("unexpected publication: %v, moved %v, calls %s", err, moved, calls)
 +			}
 +		})

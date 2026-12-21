@@ -1052,6 +1052,22 @@ class OfflineGate(unittest.TestCase):
                             self.assertTrue(os.path.samestat(hook.stat(), identity))
                     finally:
                         saved.rename(database)
+
+                    def registration():
+                        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                            return db.execute("SELECT * FROM repos WHERE id = ?", (gate.stem,)).fetchall()
+
+                    registered = registration()
+                    self.assertEqual(len(registered), 1)
+                    saved_gate = gate.rename(home / "saved.git")
+                    try:
+                        run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings,
+                            expect="registration already occupied")
+                        self.assertFalse(os.path.lexists(gate))
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before[0])
+                        self.assertTrue(registration() == registered, "Trial registration changed")
+                    finally:
+                        saved_gate.rename(gate)
             self.assertEqual(sentinel.read_bytes(), b"operator edit")
             print(samples)
             old, new = map(statistics.median, samples.values())
