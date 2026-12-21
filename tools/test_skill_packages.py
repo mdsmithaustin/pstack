@@ -57,7 +57,7 @@ class SkillPackages(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             bindir = Path(tmp).resolve()
-            for name, body in {"bash": "exit 0", "git": "pwd", "bun": 'echo "$PWD $*" >> "$LOG"'}.items():
+            for name, body in {"bash": "exit 0", "git": "pwd -P", "bun": 'echo "$PWD $*" >> "$LOG"'}.items():
                 stub = bindir / name
                 stub.write_text("#!/bin/sh\n" + body + "\n")
                 stub.chmod(0o755)
