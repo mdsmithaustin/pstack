@@ -137,6 +137,7 @@ def python_facts(text):
     subscriptions = {}
     first_use = {}
     active = set()
+    receivers = {}
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
     def binding(call, names):
@@ -194,7 +195,7 @@ def python_facts(text):
             if isinstance(item, ast.Lambda):
                 return
             if isinstance(item, ast.arg):
-                writes[item.arg].append(None)
+                writes[item.arg].append(receivers.get(item))
             if isinstance(item, ast.Call):
                 called.add(item.func)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
@@ -250,13 +251,16 @@ def python_facts(text):
             if isinstance(value, functions):
                 value = (value, defining)
             elif isinstance(value, ast.ClassDef):
-                value = {
-                    method.name: (method, defining) for method in value.body
-                    if isinstance(method, functions) and any(
-                        isinstance(dec, ast.Name) and dec.id in {"staticmethod", "classmethod"}
-                        for dec in method.decorator_list
-                    )
-                }
+                methods = {}
+                for method in value.body:
+                    if isinstance(method, functions):
+                        decorators = {d.id for d in method.decorator_list if isinstance(d, ast.Name)}
+                        if decorators & {"staticmethod", "classmethod"}:
+                            methods[method.name] = (method, defining)
+                            positional = method.args.posonlyargs + method.args.args
+                            if "classmethod" in decorators and positional:
+                                receivers[positional[0]] = methods
+                value = methods
             names[name] = value
         for statement in body:
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
@@ -397,6 +401,8 @@ def python_facts(text):
                 isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
                                   ast.Call, ast.keyword, ast.Starred))
                 or isinstance(node, ast.Try) and child in node.body
+                or isinstance(node, ast.While) and isinstance(node.test, ast.Constant)
+                and node.test.value is True and child in node.body
             )
             yield from walk(child, names, symbol, owner, enclosing, direct=straight)
             if direct and isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter:
@@ -404,7 +410,7 @@ def python_facts(text):
         if isinstance(node, ast.Call):
             if isinstance(definition, tuple):
                 helper, defining = definition
-                if helper not in active and any(isinstance(v, frozenset) for v in defining.values()):
+                if helper not in active and (active or any(isinstance(v, frozenset) for v in names.values())):
                     active.add(helper)
                     local = scope(helper, defining)
                     for statement in helper.body:
@@ -433,7 +439,8 @@ def fetches(text):
     space = r"(?:\s|/\*.*?\*/|//[^\n]*\n)*"
     write = rf"{space}(?:\?\?|\|\||&&)?=(?!=|>)"
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
-    params = r"\([^()]*\)"
+    callback = r"\([^()]*\)\s*=>"
+    params = rf"\((?:[^()]|{callback})*\)"
     result_type = r"(?:(?<=\))\s*:[^=;{}()]*)?"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
@@ -504,7 +511,7 @@ def fetches(text):
             expression = bool(token["boundary"] and not token["block"])
             scopes.append((symbol, expression, token.start(), token.start()))
             parameters = token["args"] if token["boundary"] else token["params"]
-            if parameters is None or binds_fetch(parameters):
+            if parameters is None or binds_fetch(re.sub(callback, "", parameters)):
                 shadowed.add(token.start())
         elif token["header"] or value in ("{", "(", "[") or token["call"]:
             if value == "{" and not control.search(text, 0, token.start()):

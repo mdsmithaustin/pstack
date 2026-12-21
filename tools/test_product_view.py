@@ -245,6 +245,13 @@ class Settings:
     @classmethod
     def override(cls):
         os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
+    @classmethod
+    def prepare(settings, /):
+        settings.override()
+    @classmethod
+    def initialize(cls):
+        apply = cls.configure
+        apply()
 """
         for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
             path = self.root / filename
@@ -258,6 +265,8 @@ class Settings:
                 ("prepare = Settings.configure; prepare(); ", False),
                 ("Settings.override(); ", False),
                 ("prepare = Settings.override; prepare(); ", False),
+                ("Settings.prepare(); ", False),
+                ("setup = Settings.initialize; setup(); ", False),
             ]:
                 with self.subTest(filename=filename, invocation=invocation):
                     source = original.replace("import os\n", "import os\n" + helper)
@@ -654,12 +663,16 @@ networks:
         self.compose.write_text(self.binding)
         worker = self.root / "worker/process.py"
         source = worker.read_text()
-        for invocation in ("", "Settings.reset()", "prepare = Settings.reset; prepare()"):
+        for invocation in ("", "Settings.reset()", "prepare = Settings.reset; prepare()",
+                           "Settings.configure()", "prepare = Settings.configure; prepare()"):
             with self.subTest(invocation=invocation):
                 worker.write_text(source.replace("    for message", f"""    class Settings:
         @classmethod
         def reset(cls):
             consumer.unsubscribe()
+        @classmethod
+        def configure(cls):
+            cls.reset()
     {invocation}
     for message"""))
                 data = self.scan()
@@ -678,11 +691,16 @@ networks:
             "process(records=decode(consumer.poll()))",
             "process(*consumer.poll())",
             "finish(consumer.poll())",
+            "while True:\n            records = consumer.poll()",
+            "while True:\n            for message in consumer:\n                print(message)",
+            "while True:\n            read_batch()",
         ):
             for cleanup in ("consumer.close()", "consumer.unsubscribe()", "finish()"):
                 with self.subTest(read=read, cleanup=cleanup):
                     worker.write_text(source + f"""    def finish(records=None):
         consumer.unsubscribe()
+    def read_batch():
+        return consumer.poll()
     try:
         {read}
     finally:
@@ -762,6 +780,8 @@ networks:
             "consumer.subscribe(topics)",
             "consumer.unsubscribe()",
             "if ready: consumer.poll()\n    consumer.unsubscribe()",
+            "while ready: consumer.poll()\n    consumer.unsubscribe()",
+            "while True:\n        consumer.unsubscribe()\n        consumer.poll()",
             "process(consumer.poll() if ready else None)\n    consumer.unsubscribe()",
             "consumer.unsubscribe()\n    process(consumer.poll())",
             "consumer.assign(parts)",
@@ -1136,6 +1156,21 @@ class Worker:
                 self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
         self.client.write_text(f"function checkout() {{ if (typeof globalThis.fetch === 'function') return {call}; }}")
         self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
+
+    def test_checkout_callback_parameters(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for source in (
+            f"function checkout(done: () => void) {{ return {call}; }}",
+            f"function checkout(done: (fetch: Response) => void): Response {{ return {call}; }}",
+            f"const checkout = (done: () => void) => {call};",
+            f"const checkout = async (done: (x: string) => void): Promise<Response> => {{ return {call}; }}",
+        ):
+            with self.subTest(source=source):
+                self.client.write_text(source)
+                data = self.scan()
+                self.assertEqual(data["checkout"][0]["source"]["symbol"], "checkout")
+                self.assertEqual(data["checkout"][0]["status"], "supported")
 
     def test_shadowed_fetch(self):
         self.compose.write_text(self.binding)
