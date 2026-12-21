@@ -314,6 +314,7 @@ try {
   const barrier = temp + '/barrier.mjs'
   const waiting = temp + '/waiting'
   const release = temp + '/release'
+  const observed = temp + '/stale-owner'
   fs.writeFileSync(barrier, `
     import fs from 'node:fs'
     import children from 'node:child_process'
@@ -327,6 +328,24 @@ try {
       syncBuiltinESMExports()
     }
     const outcome = process.env.OUTCOME
+    if (outcome === 'contender') {
+      const probe = process.kill
+      process.kill = (pid, signal) => {
+        try {
+          return probe(pid, signal)
+        } catch (error) {
+          if (error.code === 'ESRCH' && pid === Number(process.env.PRIOR_PID)) {
+            fs.writeFileSync(${JSON.stringify(observed)}, '')
+            const deadline = Date.now() + 10000
+            while (!fs.existsSync(${JSON.stringify(waiting)})) {
+              if (Date.now() >= deadline) throw Error('Recovery did not start')
+              Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+            }
+          }
+          throw error
+        }
+      }
+    }
     if (outcome === 'early') {
       const exec = children.execFileSync
       children.execFileSync = (...args) => {
@@ -363,7 +382,7 @@ try {
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
     }
-    const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied', 'interrupted-resume'].includes(outcome)
+    const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied', 'interrupted-resume', 'recover'].includes(outcome)
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
@@ -584,6 +603,37 @@ try {
     assert.equal(workshop('close').ended, true)
     assert.equal(fs.existsSync(calls), false)
   }
+  const abandoned = spawnSync(process.execPath, ['--import', barrier, launcher, 'reopen', dir], {
+    env: { ...env, OUTCOME: 'interrupted-resume' }, timeout: 20000,
+  })
+  assert.equal(abandoned.status, 17)
+  const original = fs.readFileSync(dir + '/state.json')
+  const contender = new Promise(resolve => {
+    execFile(process.execPath, ['--import', barrier, launcher, 'reopen', dir], {
+      env: { ...env, OUTCOME: 'contender', PRIOR_PID: String(abandoned.pid) }, timeout: 15000,
+    }, (error, stdout, stderr) => resolve({ error, stderr }))
+  })
+  for (let n = 0; n < 200 && !fs.existsSync(observed); n++) await delay(25)
+  assert.ok(fs.existsSync(observed))
+  const recovery = execFile(process.execPath, ['--import', barrier, launcher, 'reopen', dir], {
+    env: { ...env, OUTCOME: 'recover' }, timeout: 20000,
+  })
+  const completed = new Promise(resolve => recovery.on('exit', resolve))
+  try {
+    const refused = await contender
+    assert.equal(refused.error?.code, 1, refused.stderr)
+    assert.match(refused.stderr, /another workshop command is active/i)
+    assert.equal(fs.readFileSync(lock, 'utf8'), String(recovery.pid))
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), original)
+    await checkServed(JSON.parse(original).sequence)
+  } finally {
+    fs.writeFileSync(release, '')
+    assert.equal(await completed, 0)
+    fs.unlinkSync(waiting)
+    fs.unlinkSync(release)
+  }
+  assert.equal(fs.existsSync(lock), false)
+  assert.equal(workshop('status').ended, false)
   assert.equal(workshop('reopen').url, first.url)
   for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'late-exit', 'write-failure', 'success']) {
     if (outcome !== 'interrupt' && !workshop('status').ended) workshop('close')
@@ -630,6 +680,10 @@ try {
         await checkRevision()
       }
       if (outcome === 'conflict') fs.writeFileSync(listenerFile, JSON.stringify(live), { flag: 'wx' })
+      if (outcome === 'interrupt') {
+        fs.unlinkSync(lock)
+        fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      }
       if (outcome === 'success') {
         transition = JSON.parse(execFileSync(process.execPath, ['--import', barrier, launcher, 'status', dir], {
           env: { ...env, OUTCOME: 'status' }, timeout: 7000,
@@ -645,6 +699,10 @@ try {
         assert.equal(fs.existsSync(calls), false)
       }
       result = await pending
+      if (outcome === 'interrupt') {
+        assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid))
+        fs.unlinkSync(lock)
+      }
       fs.rmSync(waiting, { force: true })
       fs.unlinkSync(release)
     }

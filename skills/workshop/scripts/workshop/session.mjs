@@ -262,22 +262,52 @@ function finishInterruptedPublication(dir) {
 
 const resumeLock = (lock, pid) => lock + '.resume-' + pid
 
-export function sessionOwner(lock, reclaim = false) {
-  let resume
+function owns(file, ino) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.ino === ino
+}
+
+function reclaimSession(lock, ino, pid) {
+  const dir = path.dirname(lock)
+  const claim = lock + '.reclaim-' + process.pid + '-' + randomUUID()
+  fs.linkSync(lock, claim)
   try {
-    const pid = Number(read(lock))
+    if (!owns(claim, ino) || Number(read(claim)) !== pid) return
+    for (const name of fs.readdirSync(dir)) {
+      const match = /^session\.lock\.reclaim-(\d+)-[a-f0-9-]{36}$/.exec(name)
+      const other = path.join(dir, name)
+      if (!match || other === claim || !owns(other, ino)) continue
+      try {
+        process.kill(Number(match[1]), 0)
+        return
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error
+        fs.rmSync(other, { force: true })
+      }
+    }
+    if (!owns(lock, ino)) return
     const owner = resumeLock(lock, pid)
-    if (fs.lstatSync(owner, { throwIfNoEntry: false })?.ino === fs.lstatSync(lock).ino) resume = owner
-    if (pid) process.kill(pid, 0)
-    return resume ? 'resume' : 'other'
+    if (owns(owner, ino)) fs.unlinkSync(owner)
+    fs.unlinkSync(lock)
+  } finally {
+    fs.unlinkSync(claim)
+  }
+}
+
+export function sessionOwner(lock, reclaim = false) {
+  try {
+    const { ino } = fs.lstatSync(lock)
+    const pid = Number(read(lock))
+    try {
+      if (pid) process.kill(pid, 0)
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+      if (reclaim) reclaimSession(lock, ino, pid)
+      return false
+    }
+    return owns(resumeLock(lock, pid), ino) ? 'resume' : 'other'
   } catch (error) {
     if (error.code === 'ENOENT') return false
-    if (error.code !== 'ESRCH') throw error
-    if (reclaim) {
-      if (resume) fs.rmSync(resume, { force: true })
-      fs.rmSync(lock, { force: true })
-    }
-    return false
+    throw error
   }
 }
 
@@ -356,16 +386,27 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     (reuseListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
-  for (;;) {
-    if (owner) fs.writeFileSync(owner, String(process.pid), { flag: 'wx' })
+  let fd, ino
+  function release(acquired) {
     try {
+      if (acquired && owns(lock, ino)) fs.unlinkSync(lock)
+      if (owner && owns(owner, ino)) fs.unlinkSync(owner)
+    } finally {
+      fs.closeSync(fd)
+      fd = undefined
+    }
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fd = fs.openSync(owner || lock, 'wx')
+      ino = fs.fstatSync(fd).ino
+      fs.writeFileSync(fd, String(process.pid))
       if (owner) fs.linkSync(owner, lock)
-      else fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
       break
     } catch (error) {
-      if (owner) fs.unlinkSync(owner)
+      if (fd !== undefined) release(!owner)
       if (error.code !== 'EEXIST') throw error
-      if (!sessionOwner(lock, true)) continue
+      if (!sessionOwner(lock, true) && attempt < 2) continue
       if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
       if (Date.now() >= deadline) {
         if (cmd === 'close' || resuming) await checkPort(dir)
@@ -402,8 +443,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     }
     return { ...request, event: 'awaiting file reply', error: parse(file).error }
   } finally {
-    fs.unlinkSync(lock)
-    if (owner) fs.unlinkSync(owner)
+    release(true)
   }
 }
 
