@@ -357,11 +357,11 @@ export async function launch(dir, target, investigator, commit) {
         if (error) stopped.abort()
       })
       if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
-      return async moves => {
+      return async () => {
         if (!ownsReservation()) throw Error('A listener is already active')
         if (child.connected) {
           const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
-          child.send({ staging, moves }, error => {
+          child.send({ staging }, error => {
             if (error) stopped.abort()
           })
           await done.catch(error => {
@@ -397,9 +397,9 @@ async function listen(dir, target) {
     if (message !== 'activate') return
     const publication = once(process, 'message')
     process.send('active')
-    const [{ staging, moves } = {}] = await Promise.race([publication, released])
+    const [{ staging } = {}] = await Promise.race([publication, released])
     if (!staging || fs.statSync(file(dir)).ino !== fs.statSync(file(staging + '/old')).ino) return
-    switchPublication(staging, moves)
+    switchPublication(staging)
     process.disconnect()
     if (listener(dir)?.pid !== process.pid) return
   } else {

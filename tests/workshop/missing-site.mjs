@@ -468,39 +468,47 @@ try {
       assert.equal(fs.readFileSync(folder + '/resume-unused/preparing', 'utf8'), 'unrelated')
     }
   }
+  fs.rmSync(dir + '/pause', { force: true })
+  fs.writeFileSync(listenerFile, JSON.stringify(live))
+  try {
+    for (const cmd of ['open', 'reopen']) {
+      fs.utimesSync(listenerFile, new Date(), new Date())
+      const before = fs.readFileSync(dir + '/state.json')
+      fs.unlinkSync(file)
+      const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, cmd, dir, ...route], {
+        env: { ...env, STEP: cmd === 'open' ? 'state' : 'new' }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(interrupted.status, 17, interrupted.stderr)
+      assert.ok(fs.lstatSync(file).isFile())
+      assert.deepEqual(workshop('status').listener, live)
+      assert.ok(fs.readdirSync(dir).some(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      assert.deepEqual(workshop(cmd, ...route).listener, live)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+      assertPublishedSequence(JSON.parse(before).sequence)
+      for (const folder of folders)
+        assert.deepEqual(fs.readdirSync(folder).filter(name => name.startsWith('resume-')), ['resume-unused'])
+    }
+  } finally {
+    fs.unlinkSync(listenerFile)
+  }
   for (const folder of folders) fs.rmSync(folder + '/resume-unused', { recursive: true })
   const denied = temp + '/denied.mjs'
   fs.writeFileSync(denied, `
     import fs from 'node:fs'
     import path from 'node:path'
-    import children from 'node:child_process'
-    import { syncBuiltinESMExports } from 'node:module'
-    const platform = process.platform
     const symlink = fs.symlinkSync
     fs.symlinkSync = (target, dest, type) => {
       if (process.env.FILE_ONLY && type === 'dir') return symlink(target, dest, type)
-      if (platform !== 'win32') {
-        Object.defineProperty(process, 'platform', { value: 'win32' })
-        queueMicrotask(() => Object.defineProperty(process, 'platform', { value: platform }))
-      }
       throw Object.assign(Error('Link creation denied'), { code: 'EPERM', syscall: 'symlink' })
     }
-    if (platform !== 'win32') {
-      process.env.SystemRoot = ${JSON.stringify(temp)}
-      const fork = children.fork
-      children.fork = (module, args, options) => fork(module, args, {
-        ...options, execArgv: ['--import', ${JSON.stringify(denied)}],
-      })
-      const exec = children.execFileSync
-      children.execFileSync = (program, args, options) => {
-        if (path.basename(program) !== 'powershell.exe') return exec(program, args, options)
-        if (process.env.REFUSE_COMMIT) throw Error('Commit refused')
-        for (const { from, to } of JSON.parse(Buffer.from(options.input, 'base64'))) {
-          if (from) fs.renameSync(from, to)
-          else fs.unlinkSync(to)
-        }
+    if (process.env.REFUSE_COMMIT || process.env.INTERRUPT_AFTER) {
+      const rename = fs.renameSync
+      fs.renameSync = (from, to) => {
+        if (process.env.REFUSE_COMMIT && path.basename(from) === 'publish') throw Error('Commit refused')
+        rename(from, to)
+        if (path.basename(to) === process.env.INTERRUPT_AFTER &&
+            (path.basename(from) === 'publish' || path.basename(from) === 'snapshot.json')) process.exit(17)
       }
-      syncBuiltinESMExports()
     }
   `)
   for (const cmd of ['open', 'reopen']) {
@@ -531,6 +539,39 @@ try {
     assertPublishedSequence(committed.sequence)
     await checkServed(committed.sequence)
     assert.ok(!fs.readdirSync(dir).some(name => name.startsWith('resume-')))
+  }
+  const activeSequence = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+  const opened = JSON.parse(execFileSync(process.execPath, ['--import', denied, launcher, 'open', dir], { timeout: 20000 }))
+  assert.equal(opened.url, first.url)
+  assert.equal(opened.key, first.key)
+  const openedSequence = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
+  assert.ok(openedSequence > activeSequence)
+  assertPublishedSequence(openedSequence)
+  await checkServed(openedSequence)
+  for (const name of ['state.json', 'snapshot.json']) {
+    const before = JSON.parse(fs.readFileSync(dir + '/state.json'))
+    fs.writeFileSync(listenerFile, JSON.stringify(live))
+    try {
+      fs.unlinkSync(file)
+      const interrupted = spawnSync(process.execPath, ['--import', denied, launcher, 'open', dir, ...route], {
+        env: { ...env, INTERRUPT_AFTER: name }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(interrupted.status, 17, interrupted.stderr)
+      const saved = fs.readFileSync(dir + '/state.json')
+      const committed = JSON.parse(saved)
+      assert.ok(committed.sequence > before.sequence)
+      assert.deepEqual(workshop('status').listener, live)
+      const resumed = workshop('reopen', ...route)
+      assert.equal(resumed.url, first.url)
+      assert.equal(resumed.key, first.key)
+      assert.deepEqual(resumed.listener, live)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assertPublishedSequence(committed.sequence)
+      await checkServed(committed.sequence)
+      assert.ok(!fs.readdirSync(dir).some(entry => entry.startsWith('resume-')))
+    } finally {
+      fs.unlinkSync(listenerFile)
+    }
   }
   fs.linkSync(temp + '/grok', temp + '/grok.exe')
   const replacement = JSON.parse(execFileSync(process.execPath, ['--import', denied, launcher, 'open', dir, ...route], {
