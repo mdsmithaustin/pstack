@@ -221,7 +221,7 @@ def python_facts(text):
             names[name] = values[0] if len(values) == 1 else None
         return names
 
-    def walk(node, names, symbol="module", owner=0, enclosing=None):
+    def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
         if enclosing is None:
             enclosing = names
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -237,12 +237,18 @@ def python_facts(text):
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             call = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if isinstance(call, ast.Name) and isinstance(names.get(call.id), frozenset):
-                for target in targets:
-                    if isinstance(target, ast.Name):
-                        prior = names.get(target.id)
-                        clients = prior if isinstance(prior, frozenset) else frozenset()
-                        names[target.id] = clients | names[call.id]
+            clients = names.get(call.id) if isinstance(call, ast.Name) else None
+            for target in targets:
+                if not isinstance(target, ast.Name) or call is None:
+                    continue
+                prior = names.get(target.id)
+                if isinstance(clients, frozenset):
+                    if not direct and isinstance(prior, frozenset):
+                        names[target.id] = prior | clients
+                    else:
+                        names[target.id] = clients
+                elif direct and isinstance(prior, frozenset):
+                    names[target.id] = None
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
                 for target in targets:
@@ -306,7 +312,7 @@ def python_facts(text):
                     dict(bound=producer, owner=owner),
                 )
         for child in ast.iter_child_nodes(node):
-            yield from walk(child, names, symbol, owner, enclosing)
+            yield from walk(child, names, symbol, owner, enclosing, direct=isinstance(node, ast.Module))
 
     yield from walk(tree, scope(tree, {}))
     for call, (symbol, bound) in subscriptions.items():
@@ -320,8 +326,9 @@ def fetches(text):
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
         r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
-        r"|(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
-        r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)\s*=>\s*(?P<block>\{)?"
+        r"|(?:(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
+        r"(?:\basync\s*)?(?P<args>\([^()]*\)(?P<typed>\s*:[^=;{}()]*)?|\b\w+)\s*)?"
+        r"(?P<boundary>=>)\s*(?P<block>\{)?"
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
         rf"|\b(?:const|let|var|class)\s+{target}"
         rf"|(?P<assignment>(?<![\w.$]){target}"
@@ -354,7 +361,7 @@ def fetches(text):
                 scopes.pop()
             if value in ")]}" and len(scopes) > 1:
                 scopes.pop()
-        elif token["local"] or token["params"] is not None or token["args"]:
+        elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
                 _, _, block, function = scopes[-1]
@@ -362,9 +369,10 @@ def fetches(text):
                     shadowed.add(function if token["assignment"] or value.startswith("var") else block)
             if token["local"]:
                 continue
-            expression = bool(token["args"] and not token["block"])
+            expression = bool(token["boundary"] and not token["block"])
             scopes.append((symbol, expression, token.start(), token.start()))
-            if binds_fetch(token["args"] or token["params"]):
+            parameters = token["args"] if token["boundary"] else token["params"]
+            if parameters is None or token["typed"] or binds_fetch(parameters):
                 shadowed.add(token.start())
         elif value in ("{", "(", "[") or value.startswith("fetch"):
             symbol = scopes[-1][0]
@@ -506,7 +514,11 @@ def deployment(path, text, root):
             if remote_host(name) and re.fullmatch(
                 r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
             ):
-                if "env_file" in service or env.get("KAFKA_PROCESS_ROLES", "broker") not in (
+                if "env_file" in service or any(
+                    service.get(key) is not None for key in ("entrypoint", "command")
+                ):
+                    continue
+                if env.get("KAFKA_PROCESS_ROLES", "broker") not in (
                     "broker", "broker,controller", "controller,broker"
                 ):
                     continue
@@ -537,6 +549,12 @@ def deployment(path, text, root):
         overrides = {
             re.split(r"[:=]", entry, maxsplit=1)[0].strip().lower().rstrip(".") for entry in extra
         }
+        if "hostname" in service:
+            hostname = service["hostname"]
+            if isinstance(hostname, str) and re.fullmatch(r"[\w.-]+", hostname):
+                overrides.add(hostname.lower().rstrip("."))
+            else:
+                overrides.update(host.lower().rstrip(".") for host in data["services"])
         result[repo] = (name, ports, broker, networks, overrides)
     for repo, (name, ports, broker, networks, overrides) in result.items():
         for network in networks:

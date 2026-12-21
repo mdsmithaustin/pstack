@@ -120,6 +120,35 @@ class ProductView(unittest.TestCase):
                 self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
                 self.assertEqual("worker" in data["members"], "candidate" not in expected)
 
+    def test_client_hostname_collisions(self):
+        self.configure_kafka()
+        for name, hostname, expected in [
+            ("worker", "broker", ["supported", "candidate"]),
+            ("orders", "BROKER.", ["supported", "candidate"]),
+            ("web", "orders", ["candidate", "supported"]),
+            ("worker", "${HOST}", ["supported", "candidate"]),
+            ("web", "frontend", ["supported", "supported"]),
+        ]:
+            with self.subTest(name=name, hostname=hostname):
+                build = f"build: ./{name}"
+                self.compose.write_text(self.binding.replace(build, f"{build}\n    hostname: {hostname}"))
+                data = self.scan()
+                self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
+                self.assertEqual("worker" in data["members"], "candidate" not in expected)
+                for link in data["links"]:
+                    if link["source"]["type"] == "fetch":
+                        self.assertEqual(link["status"], expected[0])
+
+    def test_broker_startup_overrides(self):
+        self.configure_kafka()
+        for override in ['entrypoint: ["sleep", "infinity"]', "command: sleep infinity",
+                         "entrypoint: ''", "command: []"]:
+            with self.subTest(override=override):
+                self.compose.write_text(self.binding + f"    {override}\n")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+                self.assertNotIn("worker", data["members"])
+
     def test_bootstrap_environment_mutation(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -357,6 +386,24 @@ networks:
         data = self.scan()
         self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
         self.assertIn("worker", data["members"])
+
+    def test_consumer_alias_reassignment(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for action in ("unsubscribe()", "assign(parts)", "subscribe(topics)"):
+            for condition in ("", "if switch: "):
+                with self.subTest(action=action, condition=condition):
+                    worker.write_text(source.replace("    for message", f"""    other = KafkaConsumer("other")
+    alias = consumer
+    {condition}alias = other
+    alias.{action}
+    for message"""))
+                    data = self.scan()
+                    topics = [f["value"] for f in data["inventory"] if f["type"] == "subscribe"]
+                    self.assertEqual(topics, [] if condition else ["order.created"])
+                    self.assertEqual("worker" in data["members"], not condition)
 
     def test_replaced_subscriptions(self):
         self.configure_kafka()
@@ -719,6 +766,21 @@ class Worker:
         data = self.scan()
         self.assertEqual(len(data["gaps"]), 1)
         self.assertIn("unresolved send", data["gaps"][0])
+
+    def test_typed_arrow_boundary(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for signature in ("async (): Promise<Response>", "(): Response"):
+            for body in (call, f"{{ return {call}; }}"):
+                with self.subTest(signature=signature, body=body):
+                    helper = f"const helper = {signature} => {body};"
+                    self.client.write_text(f"function checkout() {{ {helper} }}")
+                    data = self.scan()
+                    self.assertFalse(data["checkout"])
+                    self.assertFalse(data["members"])
+                    self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                    self.client.write_text(f"function checkout() {{ {helper}\nreturn {call}; }}")
+                    self.assertEqual(self.scan()["checkout"][0]["source"]["line"], 2)
 
     def test_arrow_ownership(self):
         call = 'fetch("http://orders:8000/api/orders", {method: "POST", body: order})'
