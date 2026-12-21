@@ -37,6 +37,17 @@ stock daemon PID must match before and after each run.
 It also checks that the retained managed binary and hook refuse requests after
 stock takes over.
 
+Look for four `ATTEMPT` JSON records. The upstream gate (`stock`) accepts a
+rerun and two pushes to stale gate paths. The retained PStack Gatekeeper
+hook (`managed`) refuses a push. Each record includes the pinned revision,
+the upstream daemon's PID and start time, the admission result, and the run
+ID or `null` on refusal.
+
+Compare `refs_before` and `refs_after` for the disposable origin.
+`changed_refs` lists differences between snapshots. The snapshots can miss
+temporary changes and cannot identify the writer or prove publication or
+exclusion. The probe marks PR writes as `untested`.
+
 On the pinned revision `91d52d7b96068808cfc2f49c872b81957028a3fc`, the stock CLI
 refuses to initialize over another home's remote. However, its `rerun` and old
 bare repository can still start runs after the managed gate takes over.

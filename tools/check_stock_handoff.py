@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disprove an unsafe stock-to-managed handoff using the actual pinned engines."""
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -116,6 +117,36 @@ def inventory(text, repository_id, branch, head, prior=None):
     return newest, state
 
 
+def origin_refs(origin, env):
+    text = command(origin, env, "git", "--git-dir=.", "for-each-ref", "--format=%(refname) %(objectname)")
+    return dict(line.split() for line in text.splitlines())
+
+
+def record_attempt(origin, env, before, *, revision, stock_daemon, engine, action, branch, head,
+                   admission, run_id):
+    after = origin_refs(origin, env)
+    require((Path(env["NM_HOME"]) / "daemon.pid").read_text() == stock_daemon, "Stock daemon changed")
+    identity = json.loads(stock_daemon)
+    require(isinstance(identity, dict) and type(identity.get("pid")) is int and identity["pid"] > 0 and
+            isinstance(identity.get("started_at"), str),
+            "Expected a positive stock daemon PID and a start time")
+    started = identity["started_at"]
+    stamp = re.fullmatch(r"\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.(\d{1,9}))?"
+                         r"(?:Z|[+-]\d{2}:[0-5]\d)", started, re.ASCII)
+    if not stamp:
+        raise RuntimeError("Expected an RFC3339 stock daemon start time")
+    instant = datetime.fromisoformat(started)
+    require(instant != datetime.min.replace(tzinfo=timezone.utc) or int(stamp[1] or 0),
+            "Stock daemon start time is zero")
+    require(admission != "accepted" or run_id, "Missing accepted run ID")
+    changed = sorted(ref for ref in before.keys() | after.keys() if before.get(ref) != after.get(ref))
+    evidence = dict(revision=revision, stock_daemon=identity, engine=engine, action=action,
+                    branch=branch, head=head, admission=admission, run_id=run_id, origin=origin.name,
+                    refs_before=before, refs_after=after, changed_refs=changed, pr="untested")
+    print("ATTEMPT " + json.dumps(evidence), flush=True)
+    require(admission != "refused" or not changed, "Origin refs changed during a refused attempt")
+
+
 def inside():
     require(Path("/.dockerenv").is_file(), "Run the probe in Docker with networking disabled")
     require(len(Path("/proc/net/route").read_text().splitlines()) == 1 and
@@ -175,7 +206,7 @@ def probe(root):
         git(checkout, "remote", "set-head", "origin", "main")
         git(checkout, "checkout", "-qb", "task")
         git(checkout, "commit", "-qm", "task", "--allow-empty")
-        return checkout
+        return checkout, origin
 
     def init(cwd):
         run(cwd, stock, "init", "--skip-user-skill")
@@ -228,10 +259,13 @@ def probe(root):
         git(repo, "worktree", "add", "-qb", "linked", path)
         return path
 
-    def stale_push(cwd, gate):
+    def stale_push(cwd, gate, origin):
+        before = origin_refs(origin, env)
         run_id, head = completed(cwd, "linked", gate, stale=True)
         require(git(cwd, "--git-dir=" + gate, "rev-parse", "refs/heads/linked") ==
                 head, "Stock hook did not accept the stale path")
+        record_attempt(origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
+                       action="stale-push", branch="linked", head=head, admission="accepted", run_id=run_id)
         print(f"BLOCKER: inactive stock accepted a ref and completed run {run_id}", flush=True)
         return run_id, head
 
@@ -240,8 +274,8 @@ def probe(root):
     run(root, stock, "--version")
     run(root, stock, "--help")
     run(root, stock, "eject", "--help")
-    first = repository("first")
-    second = repository("second")
+    first, first_origin = repository("first")
+    second, _ = repository("second")
     first_gate = init(first)
     second_gate = init(second)
     prior, head = completed(first, "task", first_gate)
@@ -272,9 +306,12 @@ def probe(root):
     git(first, "remote", "remove", "no-mistakes")
     first_managed = managed(first, linked)
     reject_stock(linked, first_managed["gate"])
+    before = origin_refs(first_origin, env)
     run(first, stock, "rerun", "--intent", "Disposable fixture")
     replacement, _ = status(first, "task", first_gate, head, prior)
-    linked_run, linked_head = stale_push(linked, first_gate)
+    record_attempt(first_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="stock",
+                   action="rerun", branch="task", head=head, admission="accepted", run_id=replacement)
+    linked_run, linked_head = stale_push(linked, first_gate, first_origin)
     second_midpoint = second_checkpoint("after", (second_initial,))
 
     require(switch(linked, "deactivate")["status"] == "off", "Managed deactivation failed")
@@ -284,7 +321,7 @@ def probe(root):
     require(status(linked, "linked", first_gate, linked_head) == (linked_run, "completed"),
             "Stock reclaim did not preserve the completed linked run")
 
-    fresh = repository("fresh")
+    fresh, fresh_origin = repository("fresh")
     fresh_linked = linked_checkout(fresh, "fresh-linked")
     fresh_managed = managed(fresh, fresh_linked)
     reject_stock(fresh_linked, fresh_managed["gate"])
@@ -294,15 +331,19 @@ def probe(root):
     text = run(fresh, fresh_managed["binary"], "axi", "status", "--branch", "task",
                extra=fresh_managed["environment"], expected=2)
     require("inactive managed generation" in text, "Retained managed binary refused for another reason")
+    linked_head = git(fresh_linked, "rev-parse", "refs/heads/linked")
+    before = origin_refs(fresh_origin, env)
     text = run(fresh_linked, "git", "push", fresh_managed["gate"], "linked", expected=1,
                extra={"NM_HOME": ""})
     require("inactive managed generation" in text, "Retained managed hook refused for another reason")
     git(fresh_linked, "--git-dir=" + fresh_managed["gate"], "show-ref", "--verify", "--quiet",
         "refs/heads/linked", expected=1)
+    record_attempt(fresh_origin, env, before, revision=build["REV"], stock_daemon=daemon_pid, engine="managed",
+                   action="retained-hook", branch="linked", head=linked_head, admission="refused", run_id=None)
     reject_managed(fresh_linked, fresh_gate)
     git(fresh, "remote", "remove", "no-mistakes")
     managed(fresh, fresh_linked)
-    stale_push(fresh_linked, fresh_gate)
+    stale_push(fresh_linked, fresh_gate, fresh_origin)
     second_checkpoint("after-managed-first", (second_initial, second_midpoint))
 
     require(all(not (home / name / "skills").exists() for name in (".agents", ".claude")),
