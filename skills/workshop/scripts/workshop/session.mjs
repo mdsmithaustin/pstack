@@ -1,5 +1,6 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
+import { editorRequest } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -695,13 +696,33 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     const key = client.sessionKey(absolute)
     if (state.url !== origin + '/session/' + key)
       throw Error('Workshop session changed. Reopen the directory.')
-    return { client, origin, absolute, key }
+    async function request(route, options, timeout) {
+      let response, payload
+      try {
+        response = await editorRequest(origin, editorStateId(dir), origin + route, options, timeout)
+        payload = await response.json()
+      } catch {
+        await checkPort(dir, state.port)
+        const advice = options.method === 'POST' ? 'Check the conversation before retrying.' : 'Retry this command.'
+        throw Error(`Editor disconnected on port ${state.port}. ${advice}`)
+      }
+      if (response.status === 409 && payload?.status === 'ended')
+        throw Error('Review ended. Reopen only at the operator’s request.')
+      if (!response.ok || !payload) throw Error(`Editor request failed on port ${state.port}. Retry this command.`)
+      return payload
+    }
+    return { client, request, absolute, key }
   }
   async function receipt() {
     if (!state.receipt || state.ended) return
-    const { client, origin, absolute, key } = await connection()
+    const { client, request, key } = await connection()
     const text = await client.readAgentReplyStream(Readable.from([state.receipt]))
-    await client.postAgentReply(origin + '/api/' + key + '/agent-reply', text, absolute)
+    const result = await request('/api/' + key + '/agent-reply', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    }, 10000)
+    if (result?.status !== 'sent') throw Error(`Reply unconfirmed on port ${state.port}. Check the conversation before retrying.`)
     delete state.receipt
     persist()
   }
@@ -1138,9 +1159,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
       .min(1)
       .max(3600)
       .parse(arg || 90)
-    const { client, absolute, origin } = await connection()
+    const { client, absolute, request } = await connection()
     const query = new URLSearchParams({ file: absolute, timeoutMs: String(seconds * 1000) })
-    const response = await client.fetchJson(origin + '/api/poll?' + query, { retries: 0 })
+    const response = await request('/api/poll?' + query, {}, seconds * 1000 + 2000)
     if (response.code === 'LISTENER_REPLACED') throw Error('Workshop listener replaced')
     const { session, prompts, artifact_failures } = client.createPollOutput({ file: absolute, response })
     if (session.session_ended || session.status === 'ended') {

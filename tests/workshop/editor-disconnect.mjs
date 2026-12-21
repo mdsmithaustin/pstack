@@ -25,38 +25,63 @@ try {
   const requests = []
   const listener = dir + '/listener.json'
   async function refused(command, expected = []) {
-    await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir], { timeout: 15000 }),
+    const before = fs.readFileSync(dir + '/state.json')
+    const args = command === 'next' ? ['1'] : []
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir, ...args], { timeout: 15000 }),
       error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr))
     assert.deepEqual(requests.splice(0), expected)
-    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
   }
+  const pending = Buffer.from(JSON.stringify({ ...JSON.parse(saved), receipt: 'Review updated.' }))
   const verified = new WeakSet()
   let partial = false
+  let stall = false
+  let identity = health
   let status = 200
   let disappear = false
   const server = createServer((req, res) => {
-    if (req.method !== 'GET') {
-      requests.push([req.method, req.url, verified.has(req.socket)])
+    const route = req.url.split('?')[0]
+    if (route !== '/health' || req.method !== 'GET') {
+      requests.push([req.method, route, verified.has(req.socket)])
       if (!partial) return req.socket.destroy()
       res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.write('{"status":', () => setTimeout(() => req.socket.resetAndDestroy(), 50))
+      res.write('{"status":')
+      if (!stall) setTimeout(() => req.socket.resetAndDestroy(), 50)
       return
     }
     if (disappear) server.close()
     verified.add(req.socket)
     res.writeHead(status, { 'Content-Type': 'application/json', Connection: partial ? 'keep-alive' : 'close' })
-    res.end(health)
+    if (stall && !partial) return res.write('{"app":')
+    res.end(identity)
   })
   const listen = () => new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
   await listen()
   try {
     for (const command of ['close', 'reopen']) await refused(command)
+    stall = true
+    await refused('next')
+    stall = false
     partial = true
     for (const command of ['open', 'reopen', 'close']) {
       const endpoint = command === 'close' ? '/shutdown' : '/api/sessions'
       await refused(command, [['POST', endpoint, true]])
     }
+    const poll = [['GET', '/api/poll', true]]
+    await refused('next', poll)
+    stall = true
+    await refused('next', poll)
+    stall = false
+    identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+    await refused('next')
+    fs.writeFileSync(dir + '/state.json', pending)
+    await refused('next')
+    identity = health
+    const reply = '/api/' + new URL(first.url).pathname.split('/').at(-1) + '/agent-reply'
+    await refused('next', [['POST', reply, true]])
     partial = false
+    await refused('next')
+    fs.writeFileSync(dir + '/state.json', saved)
     status = 503
     fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
     for (const command of ['open', 'reopen']) await refused(command)
@@ -84,7 +109,11 @@ try {
       if (server.listening) server.close()
     }
   }
+  fs.writeFileSync(dir + '/state.json', pending)
   assert.equal(workshop('open').url, first.url)
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, 'Review updated.')
+  assert.equal(workshop('next', '1').event, 'waiting')
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, undefined)
   assert.equal(workshop('close').ended, true)
   assert.equal(workshop('close').ended, true)
   console.log('Workshop kept the review after disconnect and closed it after recovery.')
