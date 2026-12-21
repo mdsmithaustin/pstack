@@ -383,7 +383,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
-  const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
+  const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
   async function editor(args) {
     const env = {
       PATH: hostPath,
@@ -451,7 +451,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       responses: t.stale ? [] : tally(t),
     })),
   })
-  function publish({ preview, step = 0, restore = false } = {}) {
+  function publish({ preview, step = 0, restore = false, stage } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
@@ -527,7 +527,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       save(dir + '/brief.md', data.finalBrief)
       if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    if (!restore) persist()
+    if (!restore && !stage) persist()
     if (!preview) {
       save(dir + '/current.json', JSON.stringify(m, null, 2))
       save(
@@ -549,8 +549,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         )
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
-    save(site + '/snapshot.json', inline(data))
-    save(
+    const write = stage ?? save
+    write(site + '/snapshot.json', inline(data))
+    write(
       file,
       '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
         read(root + '/style.css') +
@@ -664,9 +665,40 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     state.ended = false
     if (existing) {
       if (!restore) prepareSite()
-      const listener = await ensureListener?.(status())
-      publish()
-      return { ...status(), listener }
+      const staging = fs.mkdtempSync(dir + '/resume-')
+      const changes = []
+      function stage(dest, text) {
+        const next = staging + '/' + path.basename(dest)
+        fs.writeFileSync(next, text)
+        const previous = dest !== stateFile && fs.existsSync(dest) ? next + '.old' : null
+        if (previous) fs.copyFileSync(dest, previous)
+        changes.push({ dest, next, previous })
+      }
+      function commit() {
+        const applied = []
+        try {
+          for (const change of changes) {
+            fs.renameSync(change.next, change.dest)
+            applied.push(change)
+          }
+        } catch (error) {
+          for (const { dest, previous } of applied.reverse()) {
+            if (previous) fs.renameSync(previous, dest)
+            else fs.unlinkSync(dest)
+          }
+          throw error
+        }
+      }
+      try {
+        publish({ stage })
+        persist(stage)
+        const result = status()
+        if (ensureListener) result.listener = await ensureListener(result, commit)
+        else commit()
+        return result
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true })
+      }
     }
     persist()
     return status()

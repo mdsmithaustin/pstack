@@ -105,7 +105,12 @@ function resumeAfterPoll(cmd, args, replacement) {
 }
 
 // de91fa59 could not resume after publication saved state.json but missed site/index.html.
-const first = workshop('open', scripts + '/workshop/example.json')
+const seed = JSON.parse(fs.readFileSync(scripts + '/workshop/example.json'))
+seed.walkthrough = [{ title: 'Invitation', caption: 'Check delivery.', png: 'invitation.png' }]
+fs.writeFileSync(temp + '/invitation.png', Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
+fs.writeFileSync(temp + '/design.json', JSON.stringify(seed))
+const first = workshop('open', temp + '/design.json')
 try {
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') workshop('close')
@@ -179,9 +184,50 @@ try {
   } finally {
     fs.rmdirSync(dir + '/pause')
   }
+  const before = fs.readFileSync(dir + '/state.json')
+  const reviewState = JSON.parse(before)
+  function publicationFailure(cmd, expected, options = []) {
+    const result = spawnSync(process.execPath, [...options, launcher, cmd, dir, ...route], {
+      env: { ...process.env, PATH: temp }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, expected)
+    assert.equal(workshop('status').listener, null)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    assertPublishedSequence(reviewState.sequence)
+  }
+  const image = dir + '/references/' + reviewState.walkthrough[0].sha256 + '.png'
+  fs.renameSync(image, image + '.saved')
+  try {
+    publicationFailure('open', /ENOENT.*\.png/)
+  } finally {
+    fs.renameSync(image + '.saved', image)
+  }
+  const current = dir + '/current.json'
+  fs.renameSync(current, current + '.saved')
+  fs.mkdirSync(current)
+  try {
+    publicationFailure('reopen', /current\.json/)
+  } finally {
+    fs.rmdirSync(current)
+    fs.renameSync(current + '.saved', current)
+  }
+  const interrupted = temp + '/interrupted.mjs'
+  fs.writeFileSync(interrupted, `
+    import fs from 'node:fs'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (to === ${JSON.stringify(dir + '/state.json')}) throw Error('Review write interrupted')
+      rename(from, to)
+    }
+  `)
+  publicationFailure('open', /Review write interrupted/, ['--import', interrupted])
   const routed = resumeAfterPoll('reopen', route)
   assert.equal(routed.status, 0, routed.stderr)
   const { listener } = JSON.parse(routed.stdout)
+  const recovered = JSON.parse(fs.readFileSync(dir + '/state.json'))
+  assert.ok(recovered.sequence > reviewState.sequence)
+  assertPublishedSequence(recovered.sequence)
   assert.equal(listener.harness, 'grok')
   assert.notEqual(listener.pid, process.pid)
   assert.deepEqual(workshop('status').listener, listener)
