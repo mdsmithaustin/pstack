@@ -171,6 +171,7 @@ A nonzero exit means the check failed. Confirm the output describes the
 selected repository. After a private trial, run
 `NM_HOME="$home" "$binary" daemon stop`.
 A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
+Keep the executable and trial home intact until shutdown succeeds.
 
 ### Check the upgrade
 
@@ -180,9 +181,11 @@ The preview and readiness check identify the candidate as PStack Gatekeeper.
 The recipe checks the branch inventory and active build in both worktrees, rolls back
 with an empty cache, and compares the original database, executable, and Git
 settings. After deactivation, it checks that an upstream registration blocks
-activation. After each wrapper call and private initialization, the checks
-require the operator-edited `.agents/skills/no-mistakes/SKILL.md` to remain
-the only file in the unchanged skill tree and `.claude/skills` to stay absent.
+activation. After each wrapper call and the trial's `init --skip-user-skill`
+attempt, the checks require the existing skill directory tree and contents of
+`.agents/skills/no-mistakes/SKILL.md` to stay intact, with `.claude/skills`
+absent. The retained-archive test also checks that profile validation and
+rejected trial commands leave both skill directories absent before initialization.
 
 The candidate omits automatic skill installation and refresh, the `skill`
 command, and the `update` command.
@@ -216,6 +219,6 @@ license and file hashes, and the removed commands. It checks acceptance and
 rejection of profiles in both modes, and verifies private trial initialization
 with `--skip-user-skill`, branch inventory, and preservation of agent skills.
 The trial test checks that `daemon stop` removes the private daemon socket
-before deleting the fixture.
+before deleting the fixture. If shutdown fails, the test retains the fixture.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
