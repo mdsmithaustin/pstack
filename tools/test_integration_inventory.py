@@ -3,7 +3,6 @@ import base64
 import hashlib
 import json
 from pathlib import Path
-import re
 import runpy
 import shutil
 import subprocess
@@ -750,11 +749,17 @@ class InventoryTest(unittest.TestCase):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
         workflow.write_text(original + "      - run: 3.10\n        env: {VERSION: 3.10}\n")
-        decoded = runpy.run_path(str(self.root / SCRIPT))["decode_workflow"](self.root)
+        decode_workflow = runpy.run_path(str(self.root / SCRIPT))["decode_workflow"]
+        decoded = decode_workflow(self.root)
         self.assertEqual(decoded["jobs"]["verify"]["steps"][-1], {"run": "3.10", "env": {"VERSION": "3.10"}})
-        for step in ("true", "'true'", "1.25", "echo test\n        env:\n          START_DATE: 2026-01-01",
-                     "echo test\n        env:\n          START_DATE: '2026-01-01'"):
+        dated = {"run": "echo test", "env": {"START_DATE": "2026-01-01"}}
+        for step, expected in (
+                ("true", {"run": "true"}), ("'true'", {"run": "true"}), ("1.25", {"run": "1.25"}),
+                ("echo test\n        env:\n          START_DATE: 2026-01-01", dated),
+                ("echo test\n        env:\n          START_DATE: '2026-01-01'", dated)):
             workflow.write_text(original + f"      - run: {step}\n")
+            with self.subTest(step=step):
+                self.assertEqual(decode_workflow(self.root)["jobs"]["verify"]["steps"][-1], expected)
             for args in ((), ("--check",), ("--write",)):
                 with self.subTest(step=step, args=args):
                     result = cli(self.root, *args)
@@ -786,14 +791,21 @@ class InventoryTest(unittest.TestCase):
 
     def test_inventory_test_prerequisites(self):
         '''I8-3 "Include Ruby with Psych and JSON in the test prerequisites in CONTRIBUTING.md so contributors can run the full test tier."'''
-        instructions = (ROOT / "CONTRIBUTING.md").read_text()
-        paragraphs = [" ".join(block.split()) for block in re.split(r"\n\s*\n", instructions)]
-        self.assertTrue(any(
-            re.search(r"\btest tier\b", paragraph, re.IGNORECASE)
-            and {"Ruby", "Psych", "JSON"} <= set(re.findall(r"\w+", paragraph))
-            and "tools/integrations/README.md" in re.findall(r"\[[^]]+\]\(([^)]+)\)", paragraph)
-            for paragraph in paragraphs
-        ), "The test tier must name Ruby, Psych and JSON and link to the inventory prerequisites")
+        for name in (GATE, WORKSHOP):
+            self.assertIs(self.baseline["components"][name]["evidence"]["test_prerequisites_documented"], True,
+                          "The test tier must name Ruby, Psych and JSON and link to the inventory prerequisites")
+        link = "[inventory prerequisites](tools/integrations/README.md)"
+        for text, expected in (
+                (f"The test tier needs Ruby with Psych and JSON. See {link}.", True),
+                (f"<!-- The test tier --> needs Ruby with Psych and JSON. See {link}.", False),
+                (f"The test tier needs <!-- Ruby with Psych and JSON. --> See {link}.", False),
+                (f"The test tier needs Ruby with Psych and JSON. <!-- See {link}. -->", False),
+                (f"The test tier needs Git. <!-- Install Ruby with Psych and JSON.\nSee {link}. -->", False)):
+            with self.subTest(text=text):
+                (self.root / "CONTRIBUTING.md").write_text(text)
+                components = self.read()
+                for name in (GATE, WORKSHOP):
+                    self.assertIs(components[name]["evidence"]["test_prerequisites_documented"], expected)
         subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "Psych::VERSION; JSON::VERSION"], check=True)
 
     def test_contributor_prerequisites_only_change_shared_evidence(self):

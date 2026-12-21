@@ -412,7 +412,8 @@ def documents_test_prerequisites(root, tracked):
     path = root / "CONTRIBUTING.md"
     if path.name not in tracked or path.is_symlink() or not path.is_file():
         return False
-    for block in re.split(r"\n\s*\n", path.read_text(errors="replace")):
+    visible = re.sub(r"<!--.*?(?:-->|\Z)", "", path.read_text(errors="replace"), flags=re.DOTALL)
+    for block in re.split(r"\n\s*\n", visible):
         paragraph = " ".join(block.split())
         if (re.search(r"\btest tier\b", paragraph, re.IGNORECASE)
                 and {"Ruby", "Psych", "JSON"} <= set(re.findall(r"\w+", paragraph))
