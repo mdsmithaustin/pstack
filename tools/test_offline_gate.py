@@ -421,6 +421,23 @@ class OfflineGate(unittest.TestCase):
         record2["previous"] = first["generation"]
         second_manifest.write_text(json.dumps(record2))
         rollback = inspect("rollback", cwd=linked)
+        second_config = config.read_bytes()
+        unrelated = root / "operator-file"
+        unrelated.write_bytes(b"private data")
+        registration.rename(saved_registration)
+        registration.hardlink_to(unrelated)
+        os.utime(unrelated, (1000000000, 1000000000))
+        original_stat = unrelated.stat()
+        try:
+            for command in ("status", "recover", "rollback", "deactivate"):
+                inspect(command, cwd=linked, code=2)
+            inspect("rollback", "--accept", rollback["digest"], cwd=linked, code=2)
+            self.assertEqual(config.read_bytes(), second_config)
+            self.assertEqual(unrelated.stat().st_mtime_ns, original_stat.st_mtime_ns)
+            self.assertEqual(unrelated.stat().st_atime_ns, original_stat.st_atime_ns)
+            self.assertEqual(unrelated.read_bytes(), b"private data")
+        finally:
+            saved_registration.replace(registration)
         restored = inspect("rollback", "--accept", rollback["digest"], cwd=linked)
         self.assertEqual(restored["status"], "managed")
         self.assertEqual(restored["generation"], first["generation"])

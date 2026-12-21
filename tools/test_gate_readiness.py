@@ -362,6 +362,9 @@ esac
         state = self.home / "state/pstack/nm" / key
         state.mkdir(parents=True)
         (state / "registered").touch()
+        readiness = self.call("readiness")
+        self.assertEqual(readiness["status"], "conflict")
+        self.assertNotIn("recovery", readiness)
         for home in (None, ".no-mistakes", "pstack-nm-trial"):
             if home:
                 self.gate(home)

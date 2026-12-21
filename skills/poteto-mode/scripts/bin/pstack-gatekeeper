@@ -94,17 +94,19 @@ def main():
         info = adapter["repository"]()
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
-        if info["main"] and info["status"] in ("managed", "upstream", "trial", "off", "required"):
+        if info["main"] and info["status"] != "host":
             marker = managed.location(info) / "registered"
             try:
-                registered = stat.S_ISREG(marker.lstat().st_mode)
+                entry = marker.lstat()
             except FileNotFoundError:
                 registered = False
             else:
-                if not registered:
+                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
                     raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
+                registered = True
             if registered != (info["status"] == "managed"):
-                reason = "The managed registration and remote disagree. Stop publication and restore the original routing."
+                reason = ("The managed registration and remote disagree. Stop publication. Verify the saved registration "
+                          "and restore the original routing before retrying. Do not switch gates.")
                 return dict(status="conflict", reason=reason, recovery=reason, worktrees=worktrees)
         return dict(info, worktrees=worktrees)
 
