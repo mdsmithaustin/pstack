@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from check_stock_handoff import docker_probe, inventory, main, origin_refs, record_attempt
+from check_stock_handoff import install_services, instrument, publication
 
 
 class StockHandoff(unittest.TestCase):
@@ -229,3 +230,86 @@ class AttemptEvidence(unittest.TestCase):
         with patch("check_stock_handoff.subprocess.run") as run:
             run.return_value.returncode = result
             self.assertEqual(docker_probe(self.origin.parent), 1)
+
+
+class PublicationEvidence(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.origin = self.root / "fresh.git"
+        self.checkout = self.root / "checkout"
+        self.env = dict(HOME=str(self.root), PATH=os.environ["PATH"], GIT_CONFIG_NOSYSTEM="1",
+                        GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="file")
+        self.git(self.root, "init", "-q", "--bare", "-b", "main", self.origin)
+        self.git(self.root, "clone", "-q", self.origin, self.checkout)
+        self.git(self.checkout, "-c", "user.name=test", "-c", "user.email=test",
+                 "commit", "--allow-empty", "-qm", "fixture")
+        self.head = self.git(self.checkout, "rev-parse", "HEAD")
+        self.git(self.checkout, "push", "-q", "origin", "main")
+        instrument(self.origin)
+        install_services(self.root)
+
+    def git(self, cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, env=self.env,
+                                       text=True, stderr=subprocess.STDOUT).strip()
+
+    def create(self, branch):
+        return subprocess.check_output([self.root / "gh", "pr", "create", "--head", branch,
+                                        "--repo", "probe/write", "--title", "test"],
+                                       env=self.env, input="fixture", text=True).strip()
+
+    def test_write(self):
+        """G1-9 "Extend the existing probe to record which engine can accept work and which can write to an instrumented test origin and PR service." """
+        self.git(self.checkout, "push", "origin", "HEAD:publish")
+        url = self.create("publish")
+        writes = publication(self.origin, "publish", self.head)
+        self.assertEqual(writes["pr_url"], url)
+        self.assertEqual(writes["pr"], "observed")
+        self.assertEqual(writes["ref_events"], ["0" * 40 + f" {self.head} refs/heads/publish"])
+        self.git(self.checkout, "push", "origin", ":publish")
+        with self.assertRaises(RuntimeError):
+            publication(self.origin, "publish", self.head)
+
+    def test_control_is_not_publication(self):
+        """G1-10 "Report observed writes, accepted runs, refused attempts and untested paths separately for each version." """
+        self.git(self.checkout, "push", "origin", "HEAD:control")
+        self.create("control")
+        with self.assertRaises(FileNotFoundError):
+            publication(self.origin, "publish", self.head)
+
+    def test_missing_service(self):
+        """G1-11 "A missing job, skipped scenario or unreachable service cannot count as exclusion." """
+        self.git(self.checkout, "push", "origin", "HEAD:publish")
+        (self.root / "gh").unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.create("publish")
+        with self.assertRaises(FileNotFoundError):
+            publication(self.origin, "publish", self.head)
+
+    def test_skipped_write_is_incomplete(self):
+        """G1-11 "A missing job, skipped scenario or unreachable service cannot count as exclusion." """
+        fixture = Path(__file__).parent / "testdata/gate-exception/status-branch-form.txt"
+        text = fixture.read_text().replace(",cancelled,null", ",completed,null")
+        text = text.replace("status: running", "status: completed").replace(",running,ci", ",completed,null")
+        text = text.replace("current_step: ci", "current_step: null").replace("outcome: null", "outcome: passed")
+        text = text.replace("9,ci,true,running", "9,ci,true,skipped")
+        for step in ("intent", "rebase", "test", "document", "lint"):
+            text = text.replace(f",{step},true,completed", f",{step},true,skipped")
+        args = ("fbee15f974d9", "cand/completion-authorization", "b67dcd5ec887353798113afdbb729a9b151f4c72")
+        self.assertEqual(inventory(text, *args, publish=True)[1], "completed")
+        for step in ("push", "pr"):
+            with self.subTest(step=step), self.assertRaises(RuntimeError):
+                inventory(text.replace(f",{step},true,completed", f",{step},true,skipped"), *args, publish=True)
+
+    def test_clone_routing(self):
+        """G1-12 "Use unmodified upstream binaries, two repos sharing a daemon, a separate clone and a linked worktree."
+        G1-13 "Separate clones of the same origin choose independently."
+        """
+        linked = self.root / "linked"
+        self.git(self.checkout, "worktree", "add", "-qb", "linked", linked)
+        self.git(self.checkout, "remote", "add", "no-mistakes", self.root / "gate")
+        clone = self.root / "clone"
+        self.git(self.root, "clone", "-q", self.origin, clone)
+        self.assertEqual(self.git(linked, "remote", "get-url", "no-mistakes"), str(self.root / "gate"))
+        self.assertEqual(self.git(clone, "remote"), "origin")
