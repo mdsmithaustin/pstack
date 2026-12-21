@@ -68,7 +68,7 @@ def main():
     print(output / LAUNCHER)
 
 
-def stage_adapter(source, destination):
+def stage_adapter(source, destination, build):
     text = source.read_text()
     if source.name == "no-mistakes.py":
         handlers = {"managed", "git", "optional_git", "policy_at", "repository", "trial_home", "wrapper_offer"}
@@ -83,8 +83,15 @@ def stage_adapter(source, destination):
         trial = "        trial_home(gate)\n"
         if text.count(fallback) != 1 or text.count(trial) != 1:
             raise ValueError("Gate ownership rules changed. Review the isolated package.")
-        text = text.replace(trial, '''        if not managed().registered_trial(trial_home(gate), main, gate):
+        text = text.replace(trial, f'''        if not managed().registered_trial(trial_home(gate), main, gate):
             return dict(info, status="conflict", reason="Trial registration and checkout disagree.")
+        binary = PATCH.parents[1] / {build!r} / "pstack-gatekeeper"
+        scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\\0")
+        for name, expected in zip(("pre-receive", "post-receive"), scripts, strict=True):
+            hook = gate / "hooks" / name
+            effective = git("-C", gate, "rev-parse", "--path-format=absolute", "--git-path", "hooks/" + name)
+            if effective != str(hook) or hook.read_bytes() != expected:
+                return dict(info, status="conflict", reason="Trial hooks disagree with the package.")
 ''')
         text = text.replace(fallback, 'return dict(info, status="conflict", reason="Unregistered gate location.")')
         text = text.replace('os.environ.get("NM_HOME") or Path.home() / ".no-mistakes"', 'os.environ.get("NM_HOME", "")')
@@ -124,7 +131,7 @@ def package(stage, engine, revision, inventory_sha256, target):
         destination = engine.parent / name
         destination.parent.mkdir(exist_ok=True)
         if isolated:
-            stage_adapter(SCRIPTS / name, destination)
+            stage_adapter(SCRIPTS / name, destination, engine.name)
         else:
             shutil.copyfile(SCRIPTS / name, destination)
     launcher = stage / LAUNCHER

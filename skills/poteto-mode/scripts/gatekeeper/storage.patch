@@ -1,7 +1,9 @@
 diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
-@@ -29,0 +30,14 @@
+@@ -16,0 +17 @@
++	"github.com/kunchenguid/no-mistakes/internal/git"
+@@ -29,0 +31,18 @@
 +	if _, nested := os.LookupEnv("NO_MISTAKES_GATE"); nested {
 +		if err := os.Setenv("PSTACK_GATEKEEPER_GATE", "1"); err != nil {
 +			panic(err)
@@ -16,6 +18,10 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 +		}
 +	}
 +
++	if len(os.Args) == 2 && os.Args[1] == "pstack-hook-scripts" {
++		fmt.Print(git.PreReceiveHookScript(), "\x00", git.PostReceiveHookScript())
++		return
++	}
 diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 --- a/internal/paths/paths.go
 +++ b/internal/paths/paths.go

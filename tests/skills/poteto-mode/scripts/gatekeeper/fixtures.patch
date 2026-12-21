@@ -88,11 +88,11 @@ new file mode 100644
 +	f.sctx.Config = config.Merge(config.DefaultGlobalConfig(), &config.RepoConfig{})
 +	f.sctx.Config.Test.Evidence.StoreInRepo = true
 +	f.sctx.EvidenceDir = t.TempDir()
-+	if err := os.WriteFile(filepath.Join(f.sctx.EvidenceDir, "proof.txt"), []byte("first"), 0600); err != nil {
-+		t.Fatal(err)
-+	}
 +	const ref = "refs/heads/pstack-gatekeeper/evidence"
-+	for range 2 {
++	for _, payload := range []string{"first", "first", "second\n"} {
++		if err := os.WriteFile(filepath.Join(f.sctx.EvidenceDir, "proof.txt"), []byte(payload), 0600); err != nil {
++			t.Fatal(err)
++		}
 +		if publishRunEvidence(f.sctx) == nil {
 +			t.Fatalf("evidence publication failed: %v", *f.logs)
 +		}
@@ -101,7 +101,7 @@ new file mode 100644
 +			t.Fatalf("unexpected evidence subject %q", subject)
 +		}
 +		proof, err := exec.Command("git", "-C", f.upstream, "cat-file", "blob", ref+":.pstack-gatekeeper/evidence/feature/proof.txt").Output()
-+		if err != nil || string(proof) != "first" {
++		if err != nil || string(proof) != payload {
 +			t.Fatalf("published proof.txt = %q, error %v", proof, err)
 +		}
 +	}
@@ -365,7 +365,7 @@ new file mode 100644
 index 0000000..e113b22
 --- /dev/null
 +++ b/internal/evidence/pstack_test.go
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,59 @@
 +package evidence
 +
 +import (
@@ -380,13 +380,14 @@ index 0000000..e113b22
 +// G3-5 "| Git objects | Use `refs/pstack-gatekeeper/`, archive tags under `refs/tags/pstack-gatekeeper/` and the optional `pstack-gatekeeper/evidence` branch. Leave user branches and PStack snapshot conventions alone. |"
 +func TestPstackEvidence(t *testing.T) {
 +	remote, work := newRepoWithRemote(t)
-+	source := writeEvidence(t, t.TempDir(), map[string]string{"proof.txt": "first"})
++	source := t.TempDir()
 +	old := runGit(t, remote, "rev-parse", "main")
 +	runGit(t, remote, "update-ref", "refs/heads/no-mistakes/evidence", old)
 +	req := baseRequest(remote, work, source)
 +	req.Dir = ".pstack-gatekeeper/evidence"
 +	req.Message = "pstack-gatekeeper: evidence"
-+	for range 2 {
++	for _, payload := range []string{"first", "first", "second\n"} {
++		writeEvidence(t, source, map[string]string{"proof.txt": payload})
 +		result, err := Publish(context.Background(), req)
 +		if err != nil {
 +			t.Fatal(err)
@@ -395,7 +396,7 @@ index 0000000..e113b22
 +			t.Fatal("missing independent evidence branch")
 +		}
 +		proof, err := exec.Command("git", "-C", remote, "cat-file", "blob", result.CommitSHA+":.pstack-gatekeeper/evidence/fm/add-login/proof.txt").Output()
-+		if err != nil || string(proof) != "first" {
++		if err != nil || string(proof) != payload {
 +			t.Fatalf("published proof.txt = %q, error %v", proof, err)
 +		}
 +		marker := runGit(t, remote, "show", result.CommitSHA+":.pstack-gatekeeper-evidence")

@@ -852,6 +852,21 @@ class OfflineGate(unittest.TestCase):
                             self.assertEqual(config.read_bytes(), before)
                             self.assertEqual(run("git", "rev-parse", "HEAD", cwd=folder), head)
 
+                    pilot_gate = Path(run("git", "remote", "get-url", "no-mistakes", cwd=root / "pilot"))
+                    for hook_name in ("pre-receive", "post-receive"):
+                        hook = gate / "hooks" / hook_name
+                        original = hook.read_bytes()
+                        replacement = (pilot_gate / "hooks" / hook_name).read_bytes()
+                        hook.write_bytes(replacement)
+                        trial_conflict(checkout)
+                        self.assertEqual(hook.read_bytes(), replacement)
+                        hook.write_bytes(b'#!/bin/sh\ntouch "$HOME/hook-ran"\nexit 0\n' + original)
+                        trial_conflict(checkout)
+                        self.assertFalse((root / "hook-ran").exists())
+                        hook.write_bytes(original)
+                    run("git", "config", "--worktree", "core.hooksPath", pilot_gate / "hooks", cwd=gate)
+                    trial_conflict(checkout)
+                    run("git", "config", "--worktree", "core.hooksPath", gate / "hooks", cwd=gate)
                     foreign = root / "foreign"
                     run("git", "clone", origin, foreign)
                     run("git", "remote", "add", remote, gate, cwd=foreign)
