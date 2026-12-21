@@ -194,6 +194,32 @@ function control(m, p) {
   return check(m)
 }
 
+async function editorSession(file, state) {
+  if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
+  const client = await import('./editor/dist/client.mjs')
+  const absolute = await client.canonicalFile(file)
+  const origin = 'http://127.0.0.1:' + state.port
+  const key = client.sessionKey(absolute)
+  if (state.url !== origin + '/session/' + key)
+    throw Error('Workshop session changed. Reopen the directory.')
+  return { client, origin, absolute, key }
+}
+
+async function canResume(dir) {
+  const state = parse(dir + '/state.json')
+  const file = dir + '/site/index.html'
+  if (!await checkPort(dir, state.port) || state.ended || !state.url || !fs.existsSync(file)) return false
+  const { origin, key } = await editorSession(file, state)
+  const options = { method: 'POST', headers: { origin } }
+  const response = await editorRequest(origin, editorStateId(dir), origin + '/api/' + key + '/listener', options, 3000)
+    .catch(() => null)
+  if (response?.status === 409) return false
+  const listener = response?.ok && await response.json().catch(() => null)
+  if (typeof listener?.active === 'boolean') return true
+  await checkPort(dir, state.port)
+  throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
+}
+
 export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBeforePause } = {}) {
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
@@ -253,16 +279,7 @@ export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBe
       await delay(250)
     }
   }
-  if (cmd === 'status') return session('status', dir, arg, stateFile)
-  if (resumingListener && await checkPort(dir) && fs.existsSync(dir + '/site/index.html')) {
-    const { url, ended } = parse(stateFile)
-    const runtime = dir + '/runtime/state.json'
-    if (!ended && url && fs.existsSync(runtime)) {
-      const { sessions } = parse(runtime)
-      if (Object.values(sessions).some(review => review.url === url && ['open', 'feedback'].includes(review.status)))
-        return session('status', dir, arg, stateFile)
-    }
-  }
+  if (cmd === 'status' || (resumingListener && await canResume(dir))) return session('status', dir, arg, stateFile)
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
@@ -688,13 +705,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     return status()
   }
   async function connection() {
-    if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
-    const client = await import('./editor/dist/client.mjs')
-    const absolute = await client.canonicalFile(file)
-    const origin = 'http://127.0.0.1:' + state.port
-    const key = client.sessionKey(absolute)
-    if (state.url !== origin + '/session/' + key)
-      throw Error('Workshop session changed. Reopen the directory.')
+    const { client, origin, absolute, key } = await editorSession(file, state)
     async function request(route, options, timeout) {
       const replying = options.method === 'POST'
       let response, payload
@@ -704,10 +715,19 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
       } catch {
         payload = null
       }
+      if (response?.status === 404 || payload?.status === 'missing')
+        throw Error('No active Workshop session for this file. Run open DIR to resume.')
+      if (response?.status === 409 && payload?.code === 'LISTENER_ACTIVE') {
+        const label = payload.holder?.label
+        const holder = typeof label === 'string' ? ' ' + JSON.stringify(label) : ''
+        throw Error(`This review already has an active poll listener${holder}. Wait for it to finish.`)
+      }
       if (response?.status === 409 && payload?.status === 'ended')
         throw Error('Review ended. Reopen only at the operator’s request.')
       if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
-      const advice = replying ? 'Check the conversation before retrying with next DIR.' : 'Retry this command.'
+      const advice = replying
+        ? 'Check the conversation before retrying. If the reply is already visible, run pause DIR and avoid retrying to prevent a duplicate.'
+        : 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
       const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
       const resume = live ? '' : ' Run open DIR to resume.'
       throw Error(`Editor request unconfirmed on port ${state.port}.${resume} ${advice}`)

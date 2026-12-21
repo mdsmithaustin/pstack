@@ -64,7 +64,11 @@ If another process occupies the saved port, `open DIR`, `reopen DIR` and `close 
 
 If `close DIR` cannot confirm shutdown, it preserves the saved review. Retry the command after the connection recovers or the port becomes free.
 
-Workshop verifies the editor on the same connection before polling or delivering a reply. If the editor has stopped, resume with `open DIR` before retrying. If another process occupies the port, wait until it is free before resuming. Workshop keeps a saved reply until delivery is confirmed. If reply delivery is unconfirmed, check Conversation before retrying with `next DIR`.
+Workshop verifies the editor on the same connection before polling or delivering a reply. If the editor has stopped, resume with `open DIR` before retrying. If another process occupies the port, wait until it is free before resuming. If another poll is active, wait for that listener to finish. If the editor reports no active session, run `open DIR` to restore the review.
+
+Check Conversation after an interrupted poll. The editor may have removed feedback from the queue before Workshop received it. A retry cannot recover that feedback. Ask the reviewer to resend any missing feedback.
+
+Workshop keeps a saved reply until the editor confirms delivery. Check Conversation before retrying. If the reply is missing, run `next DIR` to send the saved reply. If it is already visible, another poll can send a duplicate. Run `pause DIR` and continue in this conversation to avoid resending it. Resuming the listener can also resend the saved reply.
 
 ## Supervise the interview
 
