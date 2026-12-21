@@ -19,7 +19,7 @@ Each locked npm dependency must use the registry tarball URL for its package nam
 
 Workshop requires `engines` to declare Node `>=22` in both the manifest and lock root. The verification project may omit `engines` from both files or declare the same reviewed requirement in both.
 
-For Workshop, the inventory also validates the pins in the [source rebuild probe](../rebuild_workshop.md) and the required entries and SHA-256 fields in its reference manifest. The probe's Lavish version must match the Workshop npm manifest. The rebuild procedure checks the actual reference files against those digests.
+For Workshop, the inventory also validates the pins in the [source rebuild probe](../rebuild_workshop.md) and the required entries and SHA-256 fields in its reference manifest. The probe's Lavish version must match the Workshop npm manifest, and its `PATCH_SHA256` must match the tracked `tools/workshop.patch` bytes. The rebuild procedure checks the actual reference files against those digests.
 
 ## Format
 
@@ -30,8 +30,8 @@ The stdout record has a `schema_version` of 1 and a `components` map keyed by `p
 - `recipe_sha256` hashes the canonical `inputs` object. File hashes cover the reviewed wrapper, patch, recipe scripts, and Workshop's copied source and grilling reference.
 - `targets` maps the normalized OS and architecture to the platform record, unresolved input requirements, and candidate identities for local and prebuilt modes. Workshop includes the Node ABI. The full identity digest hashes the object `{schema_version, recipe_sha256, target, build_mode}`. The first 24 hex characters form the candidate build ID.
 - `evidence` records verification inputs. Evidence entries affect the recipe digest only when their underlying files or pins are also in `inputs`.
-  - `files` contains hashes of skill, installer, template, test, and CI inputs. Both components include the shared patch replay, integration CI, and inventory test suites. Gatekeeper includes its retained-input, wrapper, readiness, review, and managed gate tests. Workshop includes its source rebuild probe, reference manifest, and rebuild tests.
-  - `tools` records the skills installer and Gatekeeper's verification Node version. For Workshop it records the skills installer, Playwright, Java, TLC, and the source rebuild's Lavish source and archive pins, pnpm version and integrity, and Node version.
+  - `files` contains hashes of skill, installer, template, test, and CI inputs. Both components include the shared patch replay, integration CI, and inventory test suites. Gatekeeper includes its retained-input, wrapper, readiness, review, and managed gate tests. Workshop includes its source rebuild probe, reference manifest, rebuild tests, pilot patch, JavaScript test extensions, and packed-server trial.
+  - `tools` records the skills installer and Gatekeeper's verification Node version. For Workshop it records the skills installer, Playwright, Java, TLC, and the source rebuild's Lavish source, patch, and archive pins, pnpm version and integrity, and Node version.
   - Workshop also has `npm_tarballs`, with the recorded versions, URLs, and integrity values from both Workshop locks.
 
 Canonical JSON uses Python's `json.dumps` with `sort_keys=True`, `separators=(',', ':')`, and `ensure_ascii=True`, encoded as UTF-8. JSON output and generated records end with one newline. Hash canonical objects without this newline. Hash file bytes as read and use repository-relative POSIX paths as keys. Generated `build-inputs.json` and `releases.json` files are excluded from all hashes.

@@ -408,12 +408,33 @@ class InventoryTest(unittest.TestCase):
             "version": pins["PNPM_VERSION"], "integrity": pins["PNPM_INTEGRITY"]})
         self.assertEqual(evidence["tools"]["rebuild"], {
             "node": pins["NODE_VERSION"], "release_sha256": pins["RELEASE_SHA256"],
-            "rebuilt_sha256": pins["REBUILT_SHA256"]})
+            "rebuilt_sha256": pins["REBUILT_SHA256"], "patch_sha256": pins["PATCH_SHA256"]})
+
+    def test_workshop_patch_must_match_rebuild_pin(self):
+        patch = "tools/workshop.patch"
+        probe = "tools/rebuild_workshop.py"
+        contents = (self.root / patch).read_bytes()
+        (self.root / patch).write_bytes(contents + b"\n")
+        for args in ((), ("--check",), ("--write",)):
+            with self.subTest(args=args):
+                result = cli(self.root, *args)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(b"PATCH_SHA256 disagrees", result.stderr)
+
+        updated = hashlib.sha256(contents + b"\n").hexdigest()
+        self.mutate(probe, hashlib.sha256(contents).hexdigest(), updated)
+        components = self.read()
+        evidence = components[WORKSHOP]["evidence"]
+        self.assertEqual(evidence["files"][patch], updated)
+        self.assertEqual(evidence["tools"]["rebuild"]["patch_sha256"], updated)
+        self.assertEqual(components[GATE], self.baseline["components"][GATE])
+        self.assertEqual(components[WORKSHOP]["inputs"], self.baseline["components"][WORKSHOP]["inputs"])
+        self.assertEqual(cli(self.root, "--check").returncode, 0)
 
     def test_rebuild_requires_node_and_archive_pins(self):
         probe = "tools/rebuild_workshop.py"
         pins = runpy.run_path(str(self.root / probe))
-        for name in ("NODE_VERSION", "RELEASE_SHA256", "REBUILT_SHA256"):
+        for name in ("NODE_VERSION", "RELEASE_SHA256", "REBUILT_SHA256", "PATCH_SHA256"):
             for replacement in ("", f'{name} = "latest"'):
                 with self.subTest(name=name, replacement=replacement):
                     shutil.copyfile(self.template / probe, self.root / probe)
@@ -781,6 +802,11 @@ class InventoryTest(unittest.TestCase):
                 ("tools/test_integration_ci.py", (GATE, WORKSHOP)),
                 ("tools/test_gate_readiness.py", (GATE,)),
                 ("tools/test_gate_review.py", (GATE,)),
+                ("tools/test_managed_gate.py", (GATE,)),
+                ("tools/test_no_mistakes_wrapper.py", (GATE,)),
+                ("tools/workshop-pins.js", (WORKSHOP,)),
+                ("tools/workshop-chrome.js", (WORKSHOP,)),
+                ("tools/trial_workshop.py", (WORKSHOP,)),
                 ("tools/test_rebuild_workshop.py", (WORKSHOP,))):
             with self.subTest(path=path):
                 source = self.root / path

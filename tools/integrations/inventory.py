@@ -18,6 +18,7 @@ WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 GATE_RECIPE = "tools/integrations/gate.py"
 REBUILD = "tools/rebuild_workshop.py"
+WORKSHOP_PATCH = "tools/workshop.patch"
 REFERENCE = "tools/rebuild_workshop_inputs.json"
 SHA256_PATTERN = r"[0-9a-f]{64}"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
@@ -330,7 +331,8 @@ def inventory(root):
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
     common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
-        REBUILD, REFERENCE, "tools/test_rebuild_workshop.py",
+        REBUILD, REFERENCE, WORKSHOP_PATCH, "tools/test_rebuild_workshop.py",
+        "tools/workshop-pins.js", "tools/workshop-chrome.js", "tools/trial_workshop.py",
         "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
         common_dirs + ("tests/workshop",))
     manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
@@ -352,11 +354,13 @@ def inventory(root):
         if not isinstance(digest, str) or not re.fullmatch(SHA256_PATTERN, digest):
             raise ValueError(f"Invalid reference SHA-256 for {path}")
     rebuild = literal_pins(root, REBUILD, {
-        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": SHA256_PATTERN,
+        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": SHA256_PATTERN, "PATCH_SHA256": SHA256_PATTERN,
         "NODE_VERSION": "v" + VERSION, "RELEASE_SHA256": SHA256_PATTERN, "REBUILT_SHA256": SHA256_PATTERN,
         "LAVISH_VERSION": VERSION, "PNPM_VERSION": VERSION, "PNPM_INTEGRITY": r"sha512-.+",
     })
     check_integrity(rebuild["PNPM_INTEGRITY"], REBUILD)
+    if rebuild["PATCH_SHA256"] != workshop_evidence[WORKSHOP_PATCH]:
+        raise ValueError(f"Workshop rebuild PATCH_SHA256 disagrees with {WORKSHOP_PATCH}")
     if rebuild["LAVISH_VERSION"] != manifest["dependencies"]["lavish-axi"]:
         raise ValueError("Workshop rebuild and npm Lavish versions disagree")
     evidence = {
@@ -371,7 +375,7 @@ def inventory(root):
                                                "version": rebuild["LAVISH_VERSION"]},
                              "pnpm": {"version": rebuild["PNPM_VERSION"], "integrity": rebuild["PNPM_INTEGRITY"]},
                              "rebuild": {"node": rebuild["NODE_VERSION"], "release_sha256": rebuild["RELEASE_SHA256"],
-                                         "rebuilt_sha256": rebuild["REBUILT_SHA256"]},
+                                         "rebuilt_sha256": rebuild["REBUILT_SHA256"], "patch_sha256": rebuild["PATCH_SHA256"]},
                              "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
                    "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
     }
