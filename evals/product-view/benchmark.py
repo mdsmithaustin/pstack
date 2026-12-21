@@ -29,8 +29,8 @@ def route(): return {i}
 
 
 def search():
-    files = subprocess.check_output(["rg", "--files"], cwd=root).splitlines()
-    hits = subprocess.check_output(["rg", "-l", r"@app\.get"], cwd=root).splitlines()
+    files = subprocess.check_output(["rg", "--files", "."], cwd=root).splitlines()
+    hits = subprocess.check_output(["rg", "-l", r"@app\.get", "."], cwd=root).splitlines()
     if len(files) != 10000 or set(files) != set(hits):
         raise RuntimeError("incomplete enumeration or search")
 
@@ -50,7 +50,8 @@ for _ in range(10):
             for item in data["inventory"]
         }
         if (
-            {repo["path"] for repo in data["repositories"]} != repos
+            len(data["repositories"]) != len(repos)
+            or {repo["path"] for repo in data["repositories"]} != repos
             or len(data["inventory"]) != len(expected)
             or routes != expected
             or data["gaps"]

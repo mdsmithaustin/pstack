@@ -139,6 +139,27 @@ def python_facts(text):
             for kw in call.keywords
         )
 
+    def changes_bootstrap(item):
+        if isinstance(item, ast.Call) and isinstance(item.func, ast.Attribute):
+            if ast.unparse(item.func.value) != "os.environ":
+                return False
+            if item.func.attr == "update":
+                return bool(item.args) or any(
+                    kw.arg in (None, "KAFKA_BOOTSTRAP_SERVERS") for kw in item.keywords
+                )
+            if item.func.attr in {"pop", "setdefault", "__setitem__", "__delitem__"}:
+                return not item.args or literal(item.args[0]) in (None, "KAFKA_BOOTSTRAP_SERVERS")
+            return item.func.attr in {"clear", "popitem", "__ior__"}
+        if not isinstance(item, (ast.Subscript, ast.Attribute)) or not isinstance(
+            item.ctx, (ast.Store, ast.Del)
+        ):
+            return False
+        if isinstance(item, ast.Subscript):
+            return ast.unparse(item.value) == "os.environ" and literal(item.slice) in (
+                None, "KAFKA_BOOTSTRAP_SERVERS"
+            )
+        return ast.unparse(item) == "os.environ"
+
     def scope(node, outer):
         writes = defaultdict(list)
 
@@ -152,11 +173,7 @@ def python_facts(text):
                 writes[item.arg].append(None)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
-            if (
-                isinstance(item, ast.Subscript)
-                and isinstance(item.ctx, (ast.Store, ast.Del))
-                and ast.unparse(item) == bootstrap
-            ):
+            if changes_bootstrap(item):
                 writes[bootstrap].append(None)
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
@@ -265,7 +282,8 @@ def fetches(text):
         r"|\bfunction\b\s*(?P<fn>\w*)\s*\((?P<params>[^)]*)\)[^{;]*\{"
         r"|(?:\b(?:const|let|var)\s+(?P<arrow>\w+)\s*=\s*)?"
         r"(?:\basync\s*)?(?P<args>\([^()]*\)|\b\w+)\s*=>\s*(?P<block>\{)?"
-        r"|(?P<local>\b(?:const|let|var|class|import)\s+(?:\{[^}]*\bfetch\b[^}]*\}|fetch\b)"
+        r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
+        r"|\b(?:const|let|var|class)\s+(?:\{[^}]*\bfetch\b[^}]*\}|fetch\b)"
         r"|\bfetch\s*=(?!=|>))"
         r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
@@ -368,11 +386,37 @@ def deployment(path, text, root):
         )
     result = {}
     endpoints = {}
+    aliases = defaultdict(set)
     images = set()
     for name, service in data["services"].items():
         ports = set(tcp_ports(service))
-        networks = set(service.get("networks", ["default"]))
+        attached = service.get("networks", ["default"])
+        if not isinstance(attached, (list, dict)) or not all(
+            re.fullmatch(r"[\w.-]+", network) for network in attached
+        ):
+            raise ValueError
+        networks = set(attached)
+        if isinstance(attached, dict):
+            for network, options in attached.items():
+                names = (options or {}).get("aliases", [])
+                if not isinstance(names, list):
+                    raise ValueError
+                for alias in names:
+                    if not re.fullmatch(r"[\w.-]+", alias):
+                        raise ValueError
+                    host = alias.lower().rstrip(".")
+                    if host != name.lower().rstrip("."):
+                        aliases[network].add(host)
         if "network_mode" in service or "profiles" in service:
+            raise ValueError
+        env = service.get("environment", {})
+        if isinstance(env, list):
+            entries = env
+            env = {}
+            for entry in entries:
+                key, sep, value = entry.partition("=")
+                env[key] = value if sep and key not in env else None
+        if not isinstance(env, dict):
             raise ValueError
         build = service.get("build")
         if isinstance(build, dict):
@@ -384,15 +428,19 @@ def deployment(path, text, root):
             if remote_host(name) and re.fullmatch(
                 r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
             ):
+                if "env_file" in service:
+                    continue
                 for port in ports:
-                    endpoints[f"{name}:{port}"] = networks
+                    address = f"PLAINTEXT://{name}:{port}"
+                    listeners = (f"PLAINTEXT://:{port}", f"PLAINTEXT://0.0.0.0:{port}", address)
+                    if "KAFKA_LISTENERS" in env and env["KAFKA_LISTENERS"] not in listeners:
+                        continue
+                    if env.get("KAFKA_ADVERTISED_LISTENERS", address) == address:
+                        endpoints[f"{name}:{port}"] = networks
             continue
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
         repo = str((path.parent / build).resolve().relative_to(root))
-        env = service.get("environment", {})
-        if isinstance(env, list):
-            env = dict(entry.split("=", 1) for entry in env)
         broker = env.get("KAFKA_BOOTSTRAP_SERVERS")
         if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
             raise ValueError
@@ -406,6 +454,8 @@ def deployment(path, text, root):
         }
         result[repo] = (name, ports, broker, networks, overrides)
     for repo, (name, ports, broker, networks, overrides) in result.items():
+        for network in networks:
+            overrides.update(aliases[network])
         if broker and (
             broker.split(":")[0].lower().rstrip(".") in overrides
             or not networks.intersection(endpoints.get(broker, ()))
@@ -557,6 +607,8 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if not entrypoint(entry):
             continue
         for route, paths in choices:
+            if Path(route["repo"]).name == entry["host"]:
+                priority.setdefault(route["repo"], (False,))
             for item, services, images in configs:
                 built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
                 client = entry["repo"] in services

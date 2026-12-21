@@ -130,7 +130,14 @@ class ProductView(unittest.TestCase):
         ]:
             file = self.root / filename
             original = file.read_text()
-            for mutation in [f'{key} = "localhost:9092"', f"del {key}"]:
+            for mutation in [
+                f'{key} = "localhost:9092"',
+                f"del {key}",
+                'os.environ.update(KAFKA_BOOTSTRAP_SERVERS="localhost:9092")',
+                'os.environ.update({"KAFKA_BOOTSTRAP_SERVERS": "other:9092"})',
+                "os.environ.update(**unknown)",
+                "os.environ.clear()",
+            ]:
                 with self.subTest(filename=filename, mutation=mutation):
                     indent = "    " if filename.startswith("worker") else ""
                     file.write_text(original.replace(statement, f"{mutation}\n{indent}{statement}"))
@@ -142,6 +149,42 @@ class ProductView(unittest.TestCase):
             file.write_text(original + f"\ndef unrelated():\n    del {key}\n")
             self.assertIn("worker", self.scan()["members"])
             file.write_text(original)
+
+    def test_explicit_broker_listeners(self):
+        self.configure_kafka()
+        for environment, status in [
+            ('{KAFKA_LISTENERS: "PLAINTEXT://:9094"}', "candidate"),
+            ('["KAFKA_LISTENERS=PLAINTEXT://localhost:9092"]', "candidate"),
+            ('["KAFKA_LISTENERS=${UNKNOWN}"]', "candidate"),
+            ('{KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://other:9092"}', "candidate"),
+            ('["KAFKA_LISTENERS=PLAINTEXT://:9092"]', "supported"),
+        ]:
+            with self.subTest(environment=environment):
+                self.compose.write_text(self.binding + f"    environment: {environment}\n")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
+                self.assertEqual("worker" in data["members"], status == "supported")
+
+    def test_network_alias_ownership(self):
+        self.configure_kafka()
+        for network, alias, expected in [
+            ("default", "broker", ["supported", "candidate"]),
+            ("default", "orders", ["candidate", "supported"]),
+            ("isolated", "broker", ["supported", "supported"]),
+            ("isolated", "orders", ["supported", "supported"]),
+        ]:
+            with self.subTest(network=network, alias=alias):
+                self.compose.write_text(self.binding + f"""  other:
+    image: nginx
+    networks:
+      {network}:
+        aliases: [{alias}]
+networks:
+  isolated: {{}}
+""")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], expected)
+                self.assertEqual("worker" in data["members"], "candidate" not in expected)
 
     def test_broker_identity(self):
         self.configure_kafka()
@@ -331,6 +374,21 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual(len(data["checkout"]), 1)
         self.assertTrue(data["gaps"])
 
+    def test_hostname_candidate_survives_copy(self):
+        self.configure_kafka()
+        orders = self.root / "orders"
+        (orders / "compose.yaml").unlink()
+        git(orders, "commit", "-qam", "Use the image deployment")
+        git(orders, "remote", "add", "origin", "https://example.org/orders")
+        shutil.copytree(orders, self.root / "aaa-orders")
+        for image in (False, True):
+            if image:
+                self.compose.write_text(self.binding.replace("build: ./orders", "image: orders"))
+            data = self.scan()
+            self.assert_endpoints(data)
+            self.assertEqual(data["members"], ["web"])
+            self.assertEqual([edge["status"] for edge in data["checkout"]], ["candidate"] * 2)
+
     def test_image_route_preserves_client_builds(self):
         self.configure_kafka()
         for name in ("web", "worker"):
@@ -443,6 +501,7 @@ class Worker:
         call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
         for template in [
             "import {ALIAS} from './stub'; function checkout() { return CALL; }",
+            "import client, {ALIAS} from './stub'; function checkout() { return CALL; }",
             "function checkout({ALIAS}) { return CALL; }",
             "const checkout = ({ALIAS}) => CALL;",
             "function checkout() { const {ALIAS} = stub; return CALL; }",
@@ -643,6 +702,15 @@ class Worker:
 
 
 class Benchmark(unittest.TestCase):
+    def test_baseline_with_piped_stdin(self):
+        with tempfile.TemporaryDirectory() as workspace:
+            output = subprocess.check_output(
+                ["python3", fixtures / "benchmark.py", workspace, "--baseline"],
+                input=b"unrelated input\n",
+            )
+            self.assertEqual(len(output.splitlines()), 11)
+            self.assertIn(b"median", output)
+
     def test_duplicate_displacing_route(self):
         data = {
             "repositories": [{"path": f"app{i}"} for i in range(20)],
@@ -655,8 +723,15 @@ class Benchmark(unittest.TestCase):
         script = fixtures / "benchmark.py"
         with patch("sys.argv", [str(script), str(fixtures)]), patch("subprocess.check_output") as scan:
             valid = json.dumps(data)
-            data["inventory"][-1] = data["inventory"][0]
-            scan.side_effect = [valid, json.dumps(data)]
-            with self.assertRaisesRegex(RuntimeError, "incomplete scan"):
-                runpy.run_path(str(script))
-            self.assertEqual(scan.call_count, 2)
+            for field in ("inventory", "repositories"):
+                with self.subTest(field=field):
+                    invalid = json.loads(valid)
+                    if field == "inventory":
+                        invalid[field][-1] = invalid[field][0]
+                    else:
+                        invalid[field].append(invalid[field][0])
+                    scan.reset_mock()
+                    scan.side_effect = [valid, json.dumps(invalid)]
+                    with self.assertRaisesRegex(RuntimeError, "incomplete scan"):
+                        runpy.run_path(str(script))
+                    self.assertEqual(scan.call_count, 2)
