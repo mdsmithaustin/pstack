@@ -74,7 +74,21 @@ class GatekeeperCandidate(unittest.TestCase):
         self.assertNotIn("no-mistakes/internal/skill.", symbols)
         trial = root / "pstack-nm-trial"
         trial.mkdir(mode=0o700)
-        env["NM_HOME"] = str(trial)
+        env.update(NM_HOME=str(trial), NM_TEST_START_DAEMON="1", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
+        checkout = root / "project"
+        checkout.mkdir()
+        socket = trial / "socket"
+
+        def run(*args):
+            return subprocess.check_output(args, cwd=checkout, env=env, text=True)
+
+        def stop_trial():
+            if os.path.lexists(socket):
+                run(binary, "daemon", "stop")
+                self.assertFalse(os.path.lexists(socket), "Private daemon socket remained after stop")
+
+        self.addCleanup(stop_trial)
         verify_profiles(binary, root, env, "trial")
         for args, message in [(("skill", "install"), 'unknown command "skill"'),
                               (("update", "--help"), 'unknown command "update"'),
@@ -84,14 +98,6 @@ class GatekeeperCandidate(unittest.TestCase):
             self.assertIn(message, result.stderr)
         for agent in (".agents", ".claude"):
             self.assertFalse(os.path.lexists(root / agent / "skills"))
-
-        checkout = root / "project"
-        checkout.mkdir()
-        env.update(NM_TEST_START_DAEMON="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-                   GIT_ALLOW_PROTOCOL="")
-
-        def run(*args):
-            return subprocess.check_output(args, cwd=checkout, env=env, text=True)
 
         run("git", "init", "-q", "-b", "main")
         run("git", "-c", "user.name=fixture", "-c", "user.email=fixture", "commit", "-qm", "base", "--allow-empty")
@@ -103,7 +109,7 @@ class GatekeeperCandidate(unittest.TestCase):
         sentinel.write_bytes(b"operator edit")
         self.assertIn("Execution is trial-only.", run(binary, "init", "--help"))
         initialized = run(binary, "init", "--skip-user-skill")
-        self.addCleanup(run, binary, "daemon", "stop")
+        self.assertTrue(socket.is_socket(), "Private initialization did not start the daemon")
         self.assertEqual(sentinel.read_bytes(), b"operator edit")
         self.assertFalse(os.path.lexists(root / ".claude/skills"))
         gate = Path(run("git", "remote", "get-url", "no-mistakes").strip())
