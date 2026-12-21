@@ -27,15 +27,20 @@ class SkillPackages(unittest.TestCase):
         """D-2: Tools and other scrips should be in tools or other places that are not installed with npx skills"""
         install = ("bun", "install", "--frozen-lockfile")
         test = ("bun", "run", "test")
-        expected = [
-            ("skills/poteto-mode/scripts", install),
-            (POTETO, install),
-            (POTETO, test),
-            (POTETO, ("bun", "run", "typecheck")),
-            ("skills/pr-recap/scripts/sketch", install),
-            (RECAP, test),
-        ]
+        prerequisites = {
+            POTETO: ("skills/poteto-mode/scripts", POTETO),
+            RECAP: ("skills/pr-recap/scripts/sketch",),
+        }
+        checks = [(POTETO, test), (POTETO, ("bun", "run", "typecheck")), (RECAP, test)]
+        expected = checks + [(path, install) for paths in prerequisites.values() for path in paths]
         directories = {directory for directory, _ in expected}
+
+        def assert_commands(commands):
+            self.assertCountEqual(commands, expected)
+            for check in checks:
+                for path in prerequisites[check[0]]:
+                    self.assertLess(commands.index((path, install)), commands.index(check), (path, check))
+
         workflow = json.loads(subprocess.check_output(
             ["bun", "-e", "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))"],
             input=(ROOT / ".github/workflows/lint.yml").read_bytes(),
@@ -47,8 +52,8 @@ class SkillPackages(unittest.TestCase):
         for item in [job, *steps]:
             self.assertNotIn("if", item)
             self.assertFalse(item.get("continue-on-error"))
-        self.assertEqual([(step["working-directory"], tuple(shlex.split(step["run"], comments=True)))
-                          for step in steps], expected)
+        assert_commands([(step["working-directory"], tuple(shlex.split(step["run"], comments=True)))
+                         for step in steps])
 
         with tempfile.TemporaryDirectory() as tmp:
             bindir = Path(tmp).resolve()
@@ -61,8 +66,8 @@ class SkillPackages(unittest.TestCase):
                            env=dict(os.environ, PATH=str(bindir), PSTACK_GATE_PYTHON="true", LOG=str(log)),
                            check=True, stdout=subprocess.PIPE)
             calls = [line.removeprefix(f"{ROOT}/").split() for line in log.read_text().splitlines()]
-            self.assertEqual([(directory, ("bun", *args)) for directory, *args in calls
-                              if directory in directories], expected)
+            assert_commands([(directory, ("bun", *args)) for directory, *args in calls
+                             if directory in directories])
 
     def test_bun_suite_selection(self):
         for directory, pattern in ((POTETO, "*.test.ts"), (RECAP, "*.test.mjs")):
