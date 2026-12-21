@@ -200,7 +200,7 @@ Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://gi
 
 - [ ] **Depends on** G2. **Operator review** before merge.
 - [ ] **Files** `skills/poteto-mode/scripts/`, `tools/integrations/gate.py`, `tools/test_managed_gate.py`, `tools/test_offline_gate.py`.
-- [ ] **Change** Move new engine readers and writers to the names below. Cover hooks, the daemon, nested calls, recovery, evidence, generated commits and PR ownership. Remove embedded upstream skill installation and refresh paths.
+- [ ] **Change** Move new engine readers and writers to the [new names](#what-changes-for-an-operator). Cover hooks, the daemon, nested calls, recovery, evidence, generated commits and PR ownership. Remove embedded upstream skill installation and refresh paths.
 - [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite.
 - [ ] **Unit** Round-trip every generated name. Check hook targets, environment isolation, socket length, marker ownership, attestation consumers and the existing trial installation guard.
 - [ ] **Live** Build the patched engine. Run against a local origin with both products installed. Exercise evidence publication against a local double, recovery and a PR update. Compare refs, tags, comments, logs and upstream files. Preserve author text and foreign evidence.
@@ -275,7 +275,7 @@ Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://gi
 - [ ] **Change** Expose one migration operation through the launcher and both skills. Bind acceptance to both owners and all worktrees. Journal the change before retiring the source. Verify the destination or restore the previous owner.
 - [ ] **Result** Every worktree agrees on one publisher after recovery. No migration publishes, moves user branches, edits tracked policy or transfers review credit. Unsupported versions keep the current registration.
 - [ ] **Unit** Reject stale approval, busy branches, changing destinations, competing switches, missing executables and incompatible policies. A verified existing target returns unchanged.
-- [ ] **Live** Run both round trips and the race tests below. Interrupt every journal transition, including destination startup. Resume or restore from another worktree. Compare history, hooks, refs and PR writes. Verify that the other repository still publishes.
+- [ ] **Live** Run both round trips and the [handoff race tests](#handoff-proof-required-before-g9). Interrupt every journal transition, including destination startup. Resume or restore from another worktree. Compare history, hooks, refs and PR writes. Verify that the other repository still publishes.
 - [ ] **Performance** Time the read-only switch preview against a trunk inventory of both gates and every branch on the same fixture. Apply the shared budget.
 - [ ] Run `$deslop` once on the whole diff before independent review. Credit the builder's recorded pass.
 - [ ] Open through [Opening a PR](../skills/poteto-mode/playbooks/opening-a-pr.md). Use [Gated publish](../skills/poteto-mode/references/gated-publish.md) for a gated checkout.
