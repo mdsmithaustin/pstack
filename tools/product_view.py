@@ -221,6 +221,14 @@ def python_facts(text):
             names[name] = values[0] if len(values) == 1 else None
         return names
 
+    def consumer_refs(expression, names):
+        for ref in ast.walk(expression):
+            if isinstance(ref, ast.Name) and isinstance(names.get(ref.id), frozenset):
+                yield from names[ref.id]
+            elif isinstance(ref, ast.Call) and isinstance(ref.func, ast.Name):
+                if names.get(ref.func.id) == "kafka.KafkaConsumer":
+                    yield ref
+
     def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
         if enclosing is None:
             enclosing = names
@@ -240,12 +248,7 @@ def python_facts(text):
             clients = names.get(call.id) if isinstance(call, ast.Name) else None
             definite = direct and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
             if call is not None and not isinstance(call, (ast.Name, ast.Constant)):
-                clients = frozenset(
-                    client
-                    for ref in ast.walk(call)
-                    if isinstance(ref, ast.Name) and isinstance(names.get(ref.id), frozenset)
-                    for client in names[ref.id]
-                )
+                clients = frozenset(client for client in consumer_refs(call, names) if client is not call)
             for target in targets:
                 if not isinstance(target, ast.Name) or call is None:
                     continue
@@ -301,11 +304,7 @@ def python_facts(text):
             if isinstance(node.func, ast.Attribute) and node.func.attr in {
                 "subscribe", "unsubscribe", "assign"
             }:
-                receiver = node.func.value
-                if isinstance(receiver, ast.Call):
-                    changed.add(receiver)
-                elif isinstance(receiver, ast.Name) and isinstance(names.get(receiver.id), frozenset):
-                    changed.update(names[receiver.id])
+                changed.update(consumer_refs(node.func.value, names))
             if (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
@@ -330,6 +329,8 @@ def python_facts(text):
 
 
 def fetches(text):
+    binding_header = re.compile(r"\b(?:for(?:\s+await)?|catch)\s*\(")
+    block_start = re.compile(r"\s*(\{)")
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
@@ -341,6 +342,7 @@ def fetches(text):
         rf"|\b(?:const|let|var|class)\s+{target}"
         rf"|(?P<assignment>(?<![\w.$]){target}"
         r"\s*(?:\?\?|\|\||&&)?=(?!=|>)))"
+        rf"|(?P<header>{binding_header.pattern})"
         r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
         r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
@@ -359,7 +361,7 @@ def fetches(text):
         return re.search(r"\bfetch\b", bindings)
 
     control = re.compile(
-        r"(?:^|[;{}]|\b(?:else|try|finally|do|catch)|\b(?:if|for|while|switch|catch)\s*\([^{}]*\))\s*$"
+        r"(?:^|[;{}]|\b(?:else|try|finally|do|catch)|\b(?:if|for(?:\s+await)?|while|switch|catch)\s*\([^{}]*\))\s*$"
     )
     scopes = [("", False, -1, -1)]
     shadowed = set()
@@ -371,7 +373,11 @@ def fetches(text):
             while scopes[-1][1]:
                 scopes.pop()
             if value in ")]}" and len(scopes) > 1:
-                scopes.pop()
+                _, _, opening, function = scopes.pop()
+                if value == ")" and binding_header.match(text, opening):
+                    if binds_fetch(text[opening:token.end()]):
+                        body = block_start.match(text, token.end())
+                        shadowed.add(body.start(1) if body else function)
         elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
@@ -385,7 +391,7 @@ def fetches(text):
             parameters = token["args"] if token["boundary"] else token["params"]
             if parameters is None or token["typed"] or binds_fetch(parameters):
                 shadowed.add(token.start())
-        elif value in ("{", "(", "[") or value.startswith("fetch"):
+        elif token["header"] or value in ("{", "(", "[") or value.startswith("fetch"):
             if value == "{" and not control.search(text, 0, token.start()):
                 scopes.append(("", False, token.start(), token.start()))
                 shadowed.add(token.start())
@@ -489,6 +495,9 @@ def deployment(path, text, root):
     ):
         raise ValueError
     available = {"default", *declared}
+    endpoint_keys = {"image", "ports", "expose", "networks", "environment"}
+    client_keys = endpoint_keys | {"build", "hostname", "extra_hosts"}
+    broker_keys = {"KAFKA_PROCESS_ROLES", "KAFKA_LISTENERS", "KAFKA_ADVERTISED_LISTENERS"}
     for name, service in data["services"].items():
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
@@ -529,9 +538,7 @@ def deployment(path, text, root):
             if remote_host(name) and re.fullmatch(
                 r"(?:docker\.io/)?apache/kafka(?::[\w.-]+)?", image
             ):
-                if "env_file" in service or any(
-                    service.get(key) is not None for key in ("entrypoint", "command")
-                ):
+                if not service.keys() <= endpoint_keys or not env.keys() <= broker_keys:
                     continue
                 if env.get("KAFKA_PROCESS_ROLES", "broker") not in (
                     "broker", "broker,controller", "controller,broker"
@@ -553,7 +560,7 @@ def deployment(path, text, root):
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
         repo = str((path.parent / build).resolve().relative_to(root))
-        broker = env.get("KAFKA_BOOTSTRAP_SERVERS")
+        broker = env.get("KAFKA_BOOTSTRAP_SERVERS") if env.keys() <= {"KAFKA_BOOTSTRAP_SERVERS"} else None
         if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
             raise ValueError
         if repo in result:
@@ -570,7 +577,9 @@ def deployment(path, text, root):
             hosts.extend(extra)
         if "hostname" in service:
             hosts.append(service["hostname"])
-        if not all(isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts):
+        if not service.keys() <= client_keys or not all(
+            isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts
+        ):
             hosts = data["services"]
         overrides = {host.lower().rstrip(".") for host in hosts}
         result[repo] = (name, ports, broker, networks, overrides)
@@ -777,6 +786,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             continue
         best = max(priority[name] for name in names)
         selected = [name for name in names if priority[name] == best]
+        selected = [name for name in selected if name in external_builds] or selected
         if best and len(selected) > 1:
             gaps.append("Ambiguous configured copies: " + ", ".join(selected))
             duplicates.update(names)

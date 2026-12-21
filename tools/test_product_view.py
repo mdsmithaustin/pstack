@@ -124,6 +124,25 @@ class ProductView(unittest.TestCase):
                 self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
                 self.assertEqual("worker" in data["members"], "candidate" not in expected)
 
+    def test_unsupported_destination_settings(self):
+        self.configure_kafka()
+        for name, host, expected in [
+            ("worker", "broker", ["supported", "candidate"]),
+            ("orders", "broker", ["supported", "candidate"]),
+            ("web", "orders", ["candidate", "supported"]),
+        ]:
+            for key in ("links", "external_links"):
+                with self.subTest(name=name, key=key):
+                    build = f"build: ./{name}"
+                    config = self.binding.replace(build, f'{build}\n    {key}: ["other:{host}"]')
+                    self.compose.write_text(config + "  other:\n    image: nginx\n")
+                    data = self.scan()
+                    self.assertEqual([edge["status"] for edge in data["checkout"]], expected)
+                    self.assertNotIn("worker", data["members"])
+                    for edge in data["links"]:
+                        if edge["source"]["type"] == "fetch":
+                            self.assertEqual(edge["status"], expected[0])
+
     def test_client_hostname_collisions(self):
         self.configure_kafka()
         for name, hostname, expected in [
@@ -200,12 +219,28 @@ class ProductView(unittest.TestCase):
             ('["KAFKA_PROCESS_ROLES=${UNKNOWN}"]', "candidate"),
             ("{KAFKA_PROCESS_ROLES: broker}", "supported"),
             ('["KAFKA_PROCESS_ROLES=controller,broker"]', "supported"),
+            ('["${SETTING:-KAFKA_LISTENERS}=PLAINTEXT://localhost:9092"]', "candidate"),
+            ('["${SETTING:-KAFKA_PROCESS_ROLES}=controller"]', "candidate"),
+            ('{"${SETTING}": "PLAINTEXT://other:9092"}', "candidate"),
         ]:
             with self.subTest(environment=environment):
                 self.compose.write_text(self.binding + f"    environment: {environment}\n")
                 data = self.scan()
                 self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
                 self.assertEqual("worker" in data["members"], status == "supported")
+
+    def test_uncertain_client_environment_keys(self):
+        self.configure_kafka()
+        original = "environment:\n      KAFKA_BOOTSTRAP_SERVERS: broker:9092"
+        replacement = ('environment: ["KAFKA_BOOTSTRAP_SERVERS=broker:9092", '
+                       '"${SETTING:-KAFKA_BOOTSTRAP_SERVERS}=other:9092"]')
+        for name in ("worker", "orders"):
+            with self.subTest(name=name):
+                prefix, service = self.binding.split(f"  {name}:\n")
+                self.compose.write_text(prefix + f"  {name}:\n" + service.replace(original, replacement, 1))
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+                self.assertNotIn("worker", data["members"])
 
     def test_nondefault_broker_port_requires_listener(self):
         self.configure_kafka()
@@ -409,6 +444,26 @@ networks:
                     self.assertEqual(topics, [] if condition else ["order.created"])
                     self.assertEqual("worker" in data["members"], not condition)
 
+    def test_consumer_mutation_receivers(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for action in ("unsubscribe()", "assign(parts)", "subscribe(topics)"):
+            for receiver, remaining in [
+                ("(consumer if enabled else other)", []),
+                ("select_client(consumer)", ["other"]),
+                ("select_client(other)", ["order.created"]),
+            ]:
+                with self.subTest(action=action, receiver=receiver):
+                    worker.write_text(source.replace("    for message", f"""    other = KafkaConsumer("other")
+    {receiver}.{action}
+    for message"""))
+                    data = self.scan()
+                    topics = [f["value"] for f in data["inventory"] if f["type"] == "subscribe"]
+                    self.assertEqual(topics, remaining)
+                    self.assertEqual("worker" in data["members"], "order.created" in remaining)
+
     def test_uncertain_consumer_alias(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -494,6 +549,27 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         data = self.scan()
         self.assertTrue(next(r["dirty"] for r in data["repositories"] if r["path"] == "web"))
         self.assertTrue(next(f["dirty"] for f in data["inventory"] if f["path"] == "extra.ts"))
+
+    def test_external_build_breaks_local_copy_ties(self):
+        self.configure_kafka()
+        for name in ("web", "orders", "worker"):
+            repo = self.root / name
+            if name != "orders":
+                (repo / "compose.yaml").write_text(f"services:\n  {name}: {{build: .}}\n")
+                git(repo, "add", "compose.yaml")
+                git(repo, "commit", "-qm", "Local service")
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        self.compose.write_text("services:\n  orders: {build: ./orders}\n")
+        data = self.scan()
+        self.assertTrue(any(f["repo"] == "orders" for f in data["inventory"]))
+        self.assertFalse(any(f["repo"] == "aaa-orders" for f in data["inventory"]))
+        (self.root / "docker-compose.yml").write_text("services:\n  web: {build: ./web}\n")
+        (self.root / "compose.yml").write_text("services:\n  worker: {build: ./worker}\n")
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual([e["status"] for e in data["checkout"]], ["candidate"] * 2)
+        self.assertFalse(data["gaps"])
 
     def test_separate_client_and_subscriber_builds(self):
         self.configure_kafka()
@@ -732,6 +808,21 @@ class Worker:
                     else:
                         self.assertEqual(data["checkout"][0]["status"], "supported")
                         self.assertTrue(any(f["type"] == "fetch" for f in data["inventory"]))
+
+    def test_loop_and_catch_bindings(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for header in ("for (const fetch of clients)", "for (let fetch in clients)",
+                       "for (const [fetch] of clients)", "try {} catch (fetch)"):
+            with self.subTest(header=header):
+                self.client.write_text(f"""function checkout() {{
+  {header} {{ {call}; }}
+  return {call};
+}}""")
+                data = self.scan()
+                self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                self.assertEqual([f["line"] for f in data["inventory"] if f["type"] == "fetch"], [3])
+                self.assertEqual(data["checkout"][0]["status"], "supported")
 
     def test_fetch_declaration_scope(self):
         self.compose.write_text(self.binding)
