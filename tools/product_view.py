@@ -136,6 +136,7 @@ def python_facts(text):
     app = object()
     subscriptions = {}
     changed = set()
+    active = set()
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
     def binding(call, names):
@@ -236,10 +237,16 @@ def python_facts(text):
         names = outer.copy()
         names["os.environ"] = environments
         for name, values in writes.items():
-            names[name] = values[0] if len(values) == 1 else None
+            value = values[0] if len(values) == 1 else None
+            if isinstance(value, functions):
+                value = (value, outer if isinstance(node, ast.ClassDef) else names)
+            names[name] = value
         for name in called:
-            helper = names.get(name)
-            if isinstance(helper, functions) and helper not in seen and bootstrap in scope(helper, names, seen):
+            definition = names.get(name)
+            if not isinstance(definition, tuple):
+                continue
+            helper, defining = definition
+            if helper not in seen and bootstrap in scope(helper, defining, seen):
                 names[bootstrap] = None
                 break
         return names
@@ -261,6 +268,8 @@ def python_facts(text):
                 yield from consumer_refs(child, names)
 
     def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
+        if active and isinstance(node, (*functions, ast.ClassDef, ast.Lambda)):
+            return
         if enclosing is None:
             enclosing = names
         if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -317,7 +326,7 @@ def python_facts(text):
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
-            local = scope(node, enclosing)
+            local = scope(node, {k: v for k, v in enclosing.items() if not isinstance(v, frozenset)})
             for statement in node.body:
                 yield from walk(statement, local, symbol, owner)
             return
@@ -330,10 +339,20 @@ def python_facts(text):
             yield from walk(node.body, scope(node, enclosing), "lambda", None)
             return
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
+            definition = names.get(node.func.id) if isinstance(node.func, ast.Name) else None
+            if isinstance(definition, tuple):
+                helper, defining = definition
+                if helper not in active and any(isinstance(v, frozenset) for v in defining.values()):
+                    active.add(helper)
+                    local = scope(helper, defining)
+                    for statement in helper.body:
+                        yield from walk(statement, local, helper.name, helper.lineno)
+                    active.remove(helper)
+            if not active and definition == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
             if (
-                isinstance(node.func, ast.Attribute)
+                not active
+                and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
                 and isinstance(node.func.value, ast.Name)
                 and isinstance(producer := names.get(node.func.value.id), bool)
@@ -626,8 +645,8 @@ def deployment(path, text, root):
             raise ValueError
         repo = str((path.parent / build).resolve().relative_to(root))
         broker = env.get("KAFKA_BOOTSTRAP_SERVERS") if literal_keys else None
-        if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
-            raise ValueError
+        if not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker):
+            broker = None
         if repo in result:
             raise ValueError
         extra = service.get("extra_hosts", [])

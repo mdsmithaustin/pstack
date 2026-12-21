@@ -253,6 +253,33 @@ def inspect_settings():
                     self.assertEqual("worker" in data["members"], bound)
             path.write_text(original)
 
+    def test_bootstrap_helper_uses_defining_scope(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        for filename, function in [("orders/api.py", "create_order"), ("worker/process.py", "dispatch")]:
+            path = self.root / filename
+            original = path.read_text()
+            source = original
+            if function == "create_order":
+                line = next(line for line in source.splitlines() if line.startswith("producer ="))
+                source = source.replace(line + "\n", "").replace("    producer.send", f"    {line}\n    producer.send")
+            for key in ("KAFKA_BOOTSTRAP_SERVERS", "LOG_LEVEL"):
+                with self.subTest(function=function, key=key):
+                    helper = f"""def configure():
+    set_broker()
+def set_broker():
+    os.environ["{key}"] = "other:9092"
+"""
+                    path.write_text(helper + source.replace(
+                        f"def {function}():", f"def {function}(set_broker=None):\n    configure()"
+                    ))
+                    data = self.scan()
+                    bound = key == "LOG_LEVEL"
+                    self.assertEqual([e["status"] for e in data["checkout"]],
+                                     ["supported", "supported" if bound else "candidate"])
+                    self.assertEqual("worker" in data["members"], bound)
+            path.write_text(original)
+
     def test_explicit_broker_listeners(self):
         self.configure_kafka()
         for environment, status in [
@@ -288,6 +315,24 @@ def inspect_settings():
                 data = self.scan()
                 self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
                 self.assertNotIn("worker", data["members"])
+
+    def test_unresolved_client_bootstrap_preserves_http_and_builds(self):
+        self.configure_kafka()
+        for name in ("orders", "worker"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        for name in ("orders", "worker"):
+            for env in (' ["KAFKA_BOOTSTRAP_SERVERS=${BROKER}"]', "\n      KAFKA_BOOTSTRAP_SERVERS: ${BROKER}"):
+                with self.subTest(name=name, env=env):
+                    prefix, service = self.binding.split(f"  {name}:\n")
+                    service = service.replace("environment:\n      KAFKA_BOOTSTRAP_SERVERS: broker:9092",
+                                              "environment:" + env, 1)
+                    self.compose.write_text(prefix + f"  {name}:\n" + service)
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+                    self.assertEqual([e["target"]["repo"] for e in data["checkout"]], ["orders", "worker"])
+                    self.assertEqual(data["members"], ["orders", "web"])
 
     def test_nondefault_broker_port_requires_listener(self):
         self.configure_kafka()
@@ -570,6 +615,24 @@ networks:
                 data = self.scan()
                 self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
                 self.assertIn("worker", data["members"])
+
+    def test_late_consumer_capture(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        original = worker.read_text()
+        for action in ("subscribe(topics)", "unsubscribe()", "assign(parts)", "subscription()"):
+            for called in (False, True):
+                with self.subTest(action=action, called=called):
+                    source = original.replace("    consumer =", f"    def reset():\n        consumer.{action}\n    consumer =")
+                    if called:
+                        source = source.replace("    for message", "    reset()\n    for message")
+                    worker.write_text(source)
+                    data = self.scan()
+                    retained = not called or action == "subscription()"
+                    self.assertEqual("worker" in data["members"], retained)
+                    self.assertEqual(any(f["type"] == "subscribe" for f in data["inventory"]), retained)
+                    self.assertEqual(len(data["checkout"]), 2 if retained else 1)
 
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()
