@@ -110,7 +110,7 @@ function editorStateId(dir) {
   return createHash('sha256').update(file).digest('hex').slice(0, 16)
 }
 
-export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
+export async function checkPort(dir, saved = parse(dir + '/state.json').port, advice = 'Retry this command when the port is free.') {
   if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
   try {
     await port(saved)
@@ -125,7 +125,7 @@ export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
     .then(response => fs.existsSync(dir + '/runtime') && matchesEditor(response, editorStateId(dir)))
     .catch(() => false)
   if (owned) return true
-  throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
+  throw Error(`Port ${saved} is in use. ${advice}`)
 }
 
 function answerBasis(m) {
@@ -679,11 +679,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     const live = await checkPort(dir, state.port)
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
     const { server } = await editor(['stop', '--port', String(state.port)])
-    if (server.status !== 'stopped') {
-      const occupied = await checkPort(dir, state.port)
-      if (occupied || live || liveBeforePause || server.status !== 'not-running')
-        throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
-    }
+    const occupied = await checkPort(dir, state.port)
+    const alreadyFree = !liveBeforePause && !live && server.status === 'not-running'
+    if (occupied || (server.status !== 'stopped' && !alreadyFree))
+      throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
     state.ended = true
     persist()
     return status()
@@ -697,19 +696,21 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     if (state.url !== origin + '/session/' + key)
       throw Error('Workshop session changed. Reopen the directory.')
     async function request(route, options, timeout) {
+      const replying = options.method === 'POST'
       let response, payload
       try {
         response = await editorRequest(origin, editorStateId(dir), origin + route, options, timeout)
         payload = await response.json()
       } catch {
-        await checkPort(dir, state.port)
-        const advice = options.method === 'POST' ? 'Check the conversation before retrying.' : 'Retry this command.'
-        throw Error(`Editor disconnected on port ${state.port}. ${advice}`)
+        payload = null
       }
-      if (response.status === 409 && payload?.status === 'ended')
+      if (response?.status === 409 && payload?.status === 'ended')
         throw Error('Review ended. Reopen only at the operator’s request.')
-      if (!response.ok || !payload) throw Error(`Editor request failed on port ${state.port}. Retry this command.`)
-      return payload
+      if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
+      const advice = replying ? 'Check the conversation before retrying with next DIR.' : 'Retry this command.'
+      const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
+      const resume = live ? '' : ' Run open DIR to resume.'
+      throw Error(`Editor request unconfirmed on port ${state.port}.${resume} ${advice}`)
     }
     return { client, request, absolute, key }
   }
@@ -717,12 +718,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     if (!state.receipt || state.ended) return
     const { client, request, key } = await connection()
     const text = await client.readAgentReplyStream(Readable.from([state.receipt]))
-    const result = await request('/api/' + key + '/agent-reply', {
+    await request('/api/' + key + '/agent-reply', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ text }),
     }, 10000)
-    if (result?.status !== 'sent') throw Error(`Reply unconfirmed on port ${state.port}. Check the conversation before retrying.`)
     delete state.receipt
     persist()
   }

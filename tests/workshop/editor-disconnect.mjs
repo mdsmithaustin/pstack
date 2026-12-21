@@ -24,11 +24,11 @@ try {
   const saved = fs.readFileSync(dir + '/state.json')
   const requests = []
   const listener = dir + '/listener.json'
-  async function refused(command, expected = []) {
+  async function refused(command, expected = [], guidance = /retry/i) {
     const before = fs.readFileSync(dir + '/state.json')
-    const args = command === 'next' ? ['1'] : []
+    const args = ['next', 'exchange'].includes(command) ? ['1'] : []
     await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir, ...args], { timeout: 15000 }),
-      error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr))
+      error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr) && guidance.test(error.stderr))
     assert.deepEqual(requests.splice(0), expected)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
   }
@@ -39,15 +39,25 @@ try {
   let identity = health
   let status = 200
   let disappear = false
+  let acknowledge = false
+  let dropProbe = false
   const server = createServer((req, res) => {
     const route = req.url.split('?')[0]
     if (route !== '/health' || req.method !== 'GET') {
       requests.push([req.method, route, verified.has(req.socket)])
+      if (acknowledge && route === '/shutdown') {
+        dropProbe = true
+        return res.end(JSON.stringify({ status: 'shutting-down' }))
+      }
       if (!partial) return req.socket.destroy()
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.write('{"status":')
       if (!stall) setTimeout(() => req.socket.resetAndDestroy(), 50)
       return
+    }
+    if (dropProbe) {
+      dropProbe = false
+      return req.socket.destroy()
     }
     if (disappear) server.close()
     verified.add(req.socket)
@@ -67,18 +77,23 @@ try {
       const endpoint = command === 'close' ? '/shutdown' : '/api/sessions'
       await refused(command, [['POST', endpoint, true]])
     }
+    acknowledge = true
+    await refused('close', [['POST', '/shutdown', true]], /shutdown/i)
+    assert.equal(dropProbe, false)
+    assert.equal(server.listening, true)
+    acknowledge = false
     const poll = [['GET', '/api/poll', true]]
     await refused('next', poll)
     stall = true
     await refused('next', poll)
     stall = false
     identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
-    await refused('next')
+    await refused('next', [], /port is free.*open DIR/i)
     fs.writeFileSync(dir + '/state.json', pending)
-    await refused('next')
+    await refused('next', [], /port is free.*open DIR.*check the conversation/i)
     identity = health
     const reply = '/api/' + new URL(first.url).pathname.split('/').at(-1) + '/agent-reply'
-    await refused('next', [['POST', reply, true]])
+    await refused('next', [['POST', reply, true]], /check the conversation/i)
     partial = false
     await refused('next')
     fs.writeFileSync(dir + '/state.json', saved)
@@ -109,7 +124,9 @@ try {
       if (server.listening) server.close()
     }
   }
+  for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*retry/i)
   fs.writeFileSync(dir + '/state.json', pending)
+  for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*check the conversation.*retry/i)
   assert.equal(workshop('open').url, first.url)
   assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, 'Review updated.')
   assert.equal(workshop('next', '1').event, 'waiting')
