@@ -834,6 +834,29 @@ class InventoryTest(unittest.TestCase):
             for file in (manifest_path, path):
                 shutil.copyfile(self.template / file, self.root / file)
 
+    def test_setup_versions_only_come_from_the_matching_step(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for tool, version in (("python", "3.12"), ("go", "1.25.0"), ("node", "26.13.1")):
+            key = f"{tool}-version"
+            pin = f'          {key}: "{version}"'
+            escaped = f'          "{tool}-v\\u0065rsion": "{version}"'
+            examples = (f"      # {{{key}: latest}}\n"
+                        f"      - run: |\n          echo '{{{key}: latest}}'\n"
+                        f"      - uses: vendor/action@{'a' * 40}\n        with: {{{key}: latest}}\n")
+            for replacement, expected in (
+                    (pin, 0), (escaped, 0), ("", 1), (f"          {key}: latest", 1),
+                    (escaped + "\n" + pin, 1), (pin + f"\n          {key}-file: versions", 1)):
+                workflow.write_text(original.replace(pin, replacement) + examples)
+                for args in ((), ("--check",), ("--write",)):
+                    with self.subTest(tool=tool, replacement=replacement, args=args):
+                        result = cli(self.root, *args)
+                        self.assertEqual(result.returncode, expected, result.stderr.decode())
+                        if expected:
+                            self.assertIn(b"Expected one pin", result.stderr)
+                        for record in (GATE_META, WORKSHOP_META):
+                            self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
     def test_duplicate_setup_versions(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
@@ -1160,6 +1183,14 @@ class InventoryTest(unittest.TestCase):
         subprocess.run(["git", "add", str(release)], cwd=self.root, check=True)
         (self.root / "skills/workshop/scripts/workshop/untracked.mjs").write_text("unexpected cache file")
         self.assertEqual(self.read(), self.baseline["components"])
+
+    def test_workflow_parser_gap_is_shared_by_all_targets(self):
+        components = self.read()
+        gap = "Ruby and Psych YAML parser versions and download digests"
+        for key, path in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
+            for record in (components[key], json.loads((self.root / path).read_bytes())):
+                for target in ("linux-amd64", "darwin-arm64"):
+                    self.assertEqual(record["targets"][target]["unresolved"].count(gap), 1)
 
     def test_shared_toolchain_gaps(self):
         for component in self.read().values():

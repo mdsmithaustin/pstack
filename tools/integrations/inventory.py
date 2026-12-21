@@ -105,14 +105,21 @@ def match_pin(root, file, pattern):
     return matches[0]
 
 
-def workflow_actions(root):
-    required = ("actions/checkout", "actions/upload-artifact", "actions/setup-python",
-                "actions/setup-go", "actions/setup-node")
-    decoded = subprocess.check_output([
-        "ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read, aliases: true))"
-    ], input=(root / CI).read_bytes())
-    workflow = json.loads(decoded)
-    jobs = workflow["jobs"].values()
+def workflow_pins(root):
+    decoder = """
+source = STDIN.read
+YAML.parse(source).each do |node|
+  next unless node.mapping?
+  keys = node.children.each_slice(2).map { |key, _| key.value }
+  abort "Expected one pin per workflow key" unless keys.uniq == keys
+end
+puts JSON.generate(YAML.safe_load(source, aliases: true))
+"""
+    decoded = subprocess.check_output(["ruby", "-ryaml", "-rjson", "-e", decoder], input=(root / CI).read_bytes())
+    jobs = json.loads(decoded)["jobs"].values()
+    runners = [job["runs-on"] for job in jobs if "runs-on" in job]
+    if runners != ["ubuntu-24.04"]:
+        raise ValueError(f"Unreviewed OS baseline in {CI}: {runners}")
     steps = [step for job in jobs for key, value in job.items() if key.lower() == "steps" for step in value]
     actions = {}
     for item in (*jobs, *steps):
@@ -124,22 +131,31 @@ def workflow_actions(root):
             if ref.startswith("./"):
                 continue
             name, _, commit = ref.partition("@")
-            actions.setdefault(name, []).append(commit)
-    for name in required:
+            actions.setdefault(name, []).append((commit, item))
+    for name in ("actions/checkout", "actions/upload-artifact", "actions/setup-python",
+                 "actions/setup-go", "actions/setup-node"):
         if len(actions.get(name, ())) != 1:
             raise ValueError(f"Expected one pin for {name} in {CI}")
-    for name, commits in actions.items():
-        if not name or not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit in commits):
+    for name, entries in actions.items():
+        if not name or not all(re.fullmatch(r"[0-9a-f]{40}", commit) for commit, _ in entries):
             raise ValueError(f"Expected full commit for {name} in {CI}")
-    return {name: actions[name][0] for name in required}
-
-
-def setup_version(root, actions, tool):
-    commit = actions[f"actions/setup-{tool}"]
-    match_pin(root, CI, rf"""(?:^[ \t]*|[{{,][ \t]*)["']?{tool}-version(?:-file)?["']?[ \t]*:""")
-    pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
-    return match_pin(root, CI, rf'^      - uses: actions/setup-{tool}@{commit}(?:[ \t]+#.*)?\n        with:\n'
-                               rf'          {tool}-version: "({pattern})"$')
+    versions = {}
+    for tool in ("python", "go", "node"):
+        _, step = actions[f"actions/setup-{tool}"][0]
+        inputs = step.get("with")
+        key = f"{tool}-version"
+        if not isinstance(inputs, dict) or step not in steps:
+            raise ValueError(f"Expected one pin for {key} in {CI}")
+        pins = [field for field in inputs if field.lower() in (key, key + "-file")]
+        pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
+        if pins != [key] or not isinstance(inputs[key], str) or not re.fullmatch(pattern, inputs[key]):
+            raise ValueError(f"Expected one pin for {key} in {CI}")
+        versions[tool] = inputs[key]
+    command = r"npm exec --yes --package=(\S+) -- python3 -m unittest -v tests/skills/gatekeeper/test_install\.py"
+    installers = [match[1] for step in steps if (match := re.fullmatch(command, step.get("run", "")))]
+    if len(installers) != 1:
+        raise ValueError(f"Expected one pin for the selective installer in {CI}")
+    return runners[0], versions, installers[0]
 
 
 def literal_assignments(root, path, names):
@@ -367,17 +383,10 @@ def inventory(root):
     schema = lock.get("schema_version")
     if type(schema) is not int or schema != SCHEMA_VERSION:
         raise ValueError("Unsupported toolchain lock schema")
-    runner = match_pin(root, CI, r'^    runs-on: (.+)$')
-    if runner != "ubuntu-24.04":
-        raise ValueError(f"Unreviewed OS baseline in {CI}: {runner}")
+    runner, versions, selective = workflow_pins(root)
     baselines = {"linux-amd64": runner, "darwin-arm64": None}
-    actions = workflow_actions(root)
-    python = setup_version(root, actions, "python")
-    go = setup_version(root, actions, "go")
-    node = setup_version(root, actions, "node")
+    python, go, node = versions["python"], versions["go"], versions["node"]
     probe = literal_pins(root, "tools/probe-subagent-install.py", {"INSTALLER": "skills@" + VERSION})
-    selective = match_pin(root, CI, r"^        run: npm exec --yes --package=(\S+) -- python3 -m unittest -v "
-                                    r"tests/skills/gatekeeper/test_install\.py$")
     if selective != probe["INSTALLER"]:
         raise ValueError("Selective Gatekeeper installer must match the pinned skills installer")
     installer = selective.removeprefix("skills@")

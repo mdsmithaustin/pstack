@@ -1,6 +1,6 @@
 # Integration input inventory
 
-Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. Reading workflow actions requires Ruby with its standard YAML and JSON libraries. It needs no network, cache, or installed integration.
+Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. The inventory requires Git, Python 3 and Ruby on `PATH`. Ruby reads the workflow with its standard Psych YAML parser and JSON library. Both components list the unpinned Ruby and Psych versions and download digests as unresolved verification inputs. It needs no network, cache, or installed integration.
 
 Run `python3 tools/integrations/inventory.py --write` to update both skill records.
 
