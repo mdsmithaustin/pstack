@@ -58,6 +58,8 @@ Share the returned URL and listener route immediately. Lead the interview yourse
 
 Check `status DIR` and the latest rounds when you return. Resume with `open DIR` and the same flags. Use `reopen DIR` for an ended review only at the operator's request. Run `pause DIR` before taking over, switching routes or proposing an edit from this conversation. Check pending feedback before switching providers.
 
+Both resume commands reuse the live editor for the same review. If another process occupies the saved port, Workshop reports the busy port and leaves the saved review and the other process intact. Retry the same command when the port is free. `status DIR` reports the saved URL, which may be unavailable.
+
 ## Supervise the interview
 
 For routine factual questions the lead can add `--investigation FILE` to the initial live launch. Supply a private file outside the site. Include only short, approved excerpts that the selected model may read, one fact per source. Keep labels safe to display. For example, use `{"sources":[{"id":"delivery","label":"Queue contract §3","text":"Delivery retries twice."}]}`. The listener sees the catalog. A separate call receives only the claim and requested excerpts. The browser cannot choose files, commands or providers.
