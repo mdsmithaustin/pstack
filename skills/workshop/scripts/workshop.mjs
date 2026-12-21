@@ -154,7 +154,7 @@ try {
     ].includes(cmd)
   ) {
     const root = preparedCache()
-    const { run } = await import(pathToFileURL(path.join(root, 'session.mjs')))
+    const { run, checkPort } = await import(pathToFileURL(path.join(root, 'session.mjs')))
     const { route, listener, launch, pause, checkHost } = await import(
       pathToFileURL(path.join(root, 'responder.mjs'))
     )
@@ -173,6 +173,7 @@ try {
     const dir = path.resolve(folder)
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
+    if (cmd === 'close' && listener(dir)) await checkPort(dir)
     if (['close', 'pause'].includes(cmd)) await pause(dir)
     const live = listener(dir)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)

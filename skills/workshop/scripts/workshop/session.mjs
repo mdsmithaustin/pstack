@@ -102,7 +102,7 @@ async function port(requested = 0) {
   return result
 }
 
-async function checkPort(dir, saved) {
+export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
   if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
   try {
     await port(saved)
@@ -247,13 +247,13 @@ export async function run(cmd, dir, arg, links, plan, resumingListener) {
       await delay(250)
     }
   }
-  if (cmd === 'status' || (resumingListener && await checkPort(dir, parse(stateFile).port)))
+  if (cmd === 'status' || (resumingListener && await checkPort(dir) && fs.existsSync(dir + '/site/index.html')))
     return session('status', dir, arg, stateFile)
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (resumingListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
   for (;;) {
@@ -308,8 +308,9 @@ export async function run(cmd, dir, arg, links, plan, resumingListener) {
 async function session(cmd, dir, arg, stateFile, links, plan) {
   const site = dir + '/site',
     file = site + '/index.html'
+  const existing = fs.existsSync(stateFile)
   let state
-  if (fs.existsSync(stateFile)) {
+  if (existing) {
     state = JSON.parse(read(stateFile), moduleStore(dir).unpack)
     check(state.base)
     if (state.draft) check(state.draft)
@@ -347,13 +348,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
     if (!links) copySnapshots(path.dirname(arg), dir, state.base)
     if (captures !== undefined) state.base = attach(state.base, captures, path.dirname(arg), dir).design
-  }
-  if (!fs.existsSync(stateFile)) {
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
   const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
-  function editor(args) {
+  async function editor(args) {
     const env = {
       PATH: hostPath,
       CODEX_HOME: process.env.CODEX_HOME,
@@ -367,13 +366,18 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_PORT: String(state.port),
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
-    const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
-      stdio: 'pipe',
-      env,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    })
-    return decode(output)
+    try {
+      const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
+        stdio: 'pipe',
+        env,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      })
+      return decode(output)
+    } catch (error) {
+      if (existing) await checkPort(dir, state.port)
+      throw error
+    }
   }
   const current = () => state.draft || state.base
   function exampleAt(model, focus) {
@@ -608,7 +612,6 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (cmd === 'open' || cmd === 'reopen') {
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
-    const existing = fs.existsSync(stateFile)
     if (existing) await checkPort(dir, state.port)
     const restore = existing && !fs.existsSync(file)
     function publishSite() {
@@ -617,13 +620,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       publish({ saveState: !restore })
     }
     if (!existing || restore) publishSite()
-    let session
-    try {
-      session = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])]).session
-    } catch (error) {
-      if (existing) await checkPort(dir, state.port)
-      throw error
-    }
+    const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || session.status === 'ended')
       throw Error('Review ended. Reopen only at the operator’s request.')
     state.url = session.url
@@ -658,9 +655,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
   }
   if (cmd === 'close') {
-    if (state.pending) throw Error('Pending feedback. Reply before closing.')
     await checkPort(dir, state.port)
-    editor(['stop', '--port', String(state.port)])
+    if (state.pending) throw Error('Pending feedback. Reply before closing.')
+    await editor(['stop', '--port', String(state.port)])
     state.ended = true
     persist()
     return status()

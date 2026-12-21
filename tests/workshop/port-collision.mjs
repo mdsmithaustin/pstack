@@ -79,14 +79,16 @@ try {
     }
     syncBuiltinESMExports()
   `)
-  try {
-    refuse('reopen', '--import', race)
-    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
-    assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
-  } finally {
-    lavish('stop', '--port', port)
+  for (const cmd of ['reopen', 'close']) {
+    try {
+      refuse(cmd, '--import', race)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
+    } finally {
+      lavish('stop', '--port', port)
+    }
+    fs.unlinkSync(stockHealth)
   }
-  fs.unlinkSync(stockHealth)
   const fresh = temp + '/fresh'
   const startup = spawnSync(process.execPath, [
     '--import', race, launcher, 'open', fresh, scripts + '/workshop/example.json',
@@ -129,6 +131,20 @@ try {
   const listener = dir + '/listener.json'
   fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
   try {
+    const page = dir + '/site/index.html'
+    const editor = await processId()
+    for (const cmd of ['open', 'reopen']) {
+      fs.unlinkSync(page)
+      assert.equal(workshop('status').listener.pid, process.pid)
+      assert.equal(fs.existsSync(page), false)
+      const recovered = workshop(cmd)
+      assert.equal(recovered.url, first.url)
+      assert.equal(recovered.key, draft.key)
+      assert.equal(recovered.listener.pid, process.pid)
+      assert.match(fs.readFileSync(page, 'utf8'), /<title>PStack Workshop<\/title>/)
+      assert.equal((await fetch(first.url)).status, 200)
+      assert.equal(await processId(), editor)
+    }
     const active = fs.readFileSync(dir + '/state.json')
     await reuse()
     execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
@@ -144,6 +160,21 @@ try {
         assert.equal(await processId(), stockId)
       }
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), active)
+      const state = JSON.parse(active)
+      state.pending = { key: draft.key, model: state.draft, feedback: [{ prompt: 'Review this' }], outcomes: [] }
+      const pending = Buffer.from(JSON.stringify(state))
+      fs.writeFileSync(dir + '/state.json', pending)
+      try {
+        refuse('close')
+        assert.equal(fs.existsSync(dir + '/pause'), false)
+        fs.unlinkSync(listener)
+        refuse('close')
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), pending)
+        assert.equal(await processId(), stockId)
+      } finally {
+        fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+        fs.writeFileSync(dir + '/state.json', active)
+      }
     } finally {
       lavish('stop', '--port', port)
     }
