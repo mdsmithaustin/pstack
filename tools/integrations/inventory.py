@@ -39,7 +39,10 @@ REQUIRED_WORKSHOP_FILES = {
     "package-lock.json", "NOTICE.txt",
 }
 TEST_LOCK = "tests/workshop/package-lock.json"
-ESBUILD_BINARIES = ("@esbuild/linux-x64", "@esbuild/darwin-arm64")
+NPM_TARGETS = {
+    "@esbuild/linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc"},
+    "@esbuild/darwin-arm64": {"os": "darwin", "cpu": "arm64", "libc": None},
+}
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
 WORKSHOP_DEPENDENCIES = {
@@ -197,6 +200,23 @@ def check_integrity(integrity, source):
         raise ValueError(f"Expected SHA-512 integrity: {source}")
 
 
+def supports_platform(package, target):
+    for field, value in target.items():
+        if field not in package:
+            continue
+        choices = package[field]
+        if isinstance(choices, str):
+            choices = [choices]
+        if value is None or not isinstance(choices, list) or not all(isinstance(c, str) for c in choices):
+            return False
+        if "!" + value in choices:
+            return False
+        allowed = [c for c in choices if not c.startswith("!")]
+        if allowed and choices != ["any"] and value not in allowed:
+            return False
+    return True
+
+
 def npm_lock(root, path, group_name, required):
     shrinkwrap = Path(path).with_name("npm-shrinkwrap.json")
     if (root / shrinkwrap).exists():
@@ -249,34 +269,52 @@ def npm_lock(root, path, group_name, required):
     locked_metadata = packages[""].get("peerDependenciesMeta", {})
     if not isinstance(peer_metadata, dict) or canonical(locked_metadata) != canonical(peer_metadata):
         raise ValueError(f"Manifest and lock disagree: {path} peerDependenciesMeta")
+    required_edges = {"": {"node_modules/" + name for name in direct}}
     for name, package in sorted(packages.items()):
         if not name:
             continue
         parent = name.rpartition("node_modules/")[0]
         overrides = project_overrides.get(name.removeprefix("node_modules/"), {})
-        dependencies = dict(package.get("dependencies", {}))
+        optional = package.get("optionalDependencies", {})
+        dependencies = package.get("dependencies", {}) | optional
+        required_edges[name] = set()
         if name == "node_modules/esbuild":
-            for binary in ESBUILD_BINARIES:
-                pin = package.get("optionalDependencies", {}).get(binary)
+            for binary in NPM_TARGETS:
+                pin = optional.get(binary)
                 if pin != package["version"] or overrides.get(binary, pin) != pin:
                     raise ValueError(f"Expected exact esbuild pin for {binary} in {path}")
-                dependencies[binary] = pin
         for peers, declarations in ((False, dependencies), (True, package.get("peerDependencies", {}))):
             for dependency, spec in declarations.items():
                 prefix = parent if peers else name + "/"
                 while prefix and prefix + "node_modules/" + dependency not in packages:
                     prefix = prefix.rpartition("node_modules/")[0]
-                pinned = packages.get(prefix + "node_modules/" + dependency)
-                if (pinned is None and peers
-                        and package.get("peerDependenciesMeta", {}).get(dependency, {}).get("optional") is True):
+                resolved = prefix + "node_modules/" + dependency
+                pinned = packages.get(resolved)
+                optional_peer = peers and package.get("peerDependenciesMeta", {}).get(dependency, {}).get("optional") is True
+                if pinned is None and optional_peer:
                     continue
                 spec = overrides.get(dependency, spec)
                 if pinned is None or not satisfies(pinned.get("version", ""), spec):
                     raise ValueError(f"Unresolved {dependency} for {name} in {path}")
-                if dependency in ESBUILD_BINARIES:
-                    system, cpu = dependency.removeprefix("@esbuild/").split("-")
-                    if pinned.get("os") != [system] or pinned.get("cpu") != [cpu]:
+                if dependency not in optional and not optional_peer:
+                    required_edges[name].add(resolved)
+                if dependency in NPM_TARGETS:
+                    target = NPM_TARGETS[dependency]
+                    if (pinned.get("os") != [target["os"]] or pinned.get("cpu") != [target["cpu"]]
+                            or not supports_platform(pinned, target)):
                         raise ValueError(f"Invalid esbuild platform for {dependency} in {path}")
+    pending = [""]
+    checked = set()
+    while pending:
+        name = pending.pop()
+        if name in checked:
+            continue
+        checked.add(name)
+        package = packages[name] if name else manifest
+        for target in NPM_TARGETS.values():
+            if not supports_platform(package, target):
+                raise ValueError(f"Incompatible platform for {name or 'root'} on {target['os']}-{target['cpu']} in {path}")
+        pending.extend(sorted(required_edges[name]))
     tarballs = {}
     for name, package in sorted(packages.items()):
         if not name:
@@ -338,6 +376,7 @@ def inventory(root):
         WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/test_rebase_integrations.py", "tools/test_integration_ci.py", "tools/test_integration_inventory.py",
+              "tools/check_external_pins.py", "tools/skill-scan/scan.py",
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
@@ -380,6 +419,7 @@ def inventory(root):
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
                    "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
+                   "skills/gatekeeper/agents/openai.yaml",
                    "tools/test_gate_readiness.py", "tools/test_gate_review.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
                    ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),

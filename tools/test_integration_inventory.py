@@ -503,6 +503,81 @@ class InventoryTest(unittest.TestCase):
         subprocess.run(["git", "add", path], cwd=self.root, check=True)
         self.assert_recipe_changes(WORKSHOP)
 
+    def test_optional_dependencies_and_required_platforms(self):
+        """R-1 "Reject floating refs, ambiguous targets and unverified inputs." """
+        for path, name in ((WORKSHOP_LOCK, "react"), (TEST_LOCK, "playwright-core")):
+            lock = self.root / path
+            original = lock.read_bytes()
+            for change in ({"optionalDependencies": {"left-pad": "latest"}},
+                           {"optionalDependencies": {name: "99.0.0"}},
+                           {"os": ["linux"]}, {"os": ["!linux"]},
+                           {"cpu": ["x64"]}, {"cpu": "arm64"}, {"libc": ["musl"]}):
+                data = json.loads(original)
+                data["packages"]["node_modules/" + name].update(change)
+                lock.write_text(json.dumps(data))
+                for args in ((), ("--write",), ("--check",)):
+                    with self.subTest(path=path, change=change, args=args):
+                        result = cli(self.root, *args)
+                        self.assertEqual(result.returncode, 1)
+                        self.assertIn(name.encode(), result.stderr)
+                        for record in (GATE_META, WORKSHOP_META):
+                            self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+            data = json.loads(original)
+            data["packages"]["node_modules/" + name].update(os=["linux", "darwin"], cpu=["!ia32"])
+            lock.write_text(json.dumps(data))
+            self.read()
+            lock.write_bytes(original)
+
+    def test_platform_requirements_follow_dependency_paths(self):
+        """R-1 "Reject floating refs, ambiguous targets and unverified inputs." """
+        lock = self.root / TEST_LOCK
+        manifest = lock.with_name("package.json")
+        data = json.loads(lock.read_text())
+        packages = data["packages"]
+        packages["node_modules/playwright-core"].update(optional=True, os=["linux"])
+        lock.write_text(json.dumps(data))
+        self.assert_rejected(b"playwright-core")
+        playwright = packages["node_modules/playwright"]
+        playwright["optionalDependencies"] = playwright.pop("dependencies")
+        lock.write_text(json.dumps(data))
+        self.read()
+        manifest.write_text(json.dumps(json.loads(manifest.read_text()) | {"os": ["linux"]}))
+        self.assert_rejected(b"root")
+
+    def test_optional_esbuild_archives_and_libc(self):
+        """R-1 "Reject floating refs, ambiguous targets and unverified inputs." """
+        path = self.root / WORKSHOP_LOCK
+        data = json.loads(path.read_text())
+        packages = data["packages"]
+        binary = packages["node_modules/@esbuild/linux-x64"]
+        binary["libc"] = ["musl"]
+        path.write_text(json.dumps(data))
+        self.assert_rejected(b"@esbuild/linux-x64")
+        binary["libc"] = ["glibc"]
+        path.write_text(json.dumps(data))
+        self.read()
+        del packages["node_modules/@esbuild/linux-arm64"]
+        path.write_text(json.dumps(data))
+        self.assert_rejected(b"@esbuild/linux-arm64")
+
+    def test_integration_imports_and_invocation_policy_are_evidence_only(self):
+        """At 2c6b7afa these files could change without affecting the inventory."""
+        original = self.baseline["components"]
+        for path, owners in (("tools/check_external_pins.py", (GATE, WORKSHOP)),
+                             ("tools/skill-scan/scan.py", (GATE, WORKSHOP)),
+                             ("skills/gatekeeper/agents/openai.yaml", (GATE,))):
+            with self.subTest(path=path):
+                source = self.root / path
+                contents = source.read_bytes()
+                source.write_bytes(contents + b"\n")
+                components = self.read()
+                for owner in owners:
+                    files = components[owner]["evidence"]["files"]
+                    self.assertEqual(files[path], hashlib.sha256(source.read_bytes()).hexdigest())
+                    files[path] = original[owner]["evidence"]["files"][path]
+                self.assertEqual(components, original)
+                source.write_bytes(contents)
+
     def test_missing_transitive_packages(self):
         for path, name in ((WORKSHOP_LOCK, "axi-sdk-js"), (TEST_LOCK, "playwright-core"),
                            (WORKSHOP_LOCK, "@esbuild/linux-x64"), (WORKSHOP_LOCK, "@esbuild/darwin-arm64"),
