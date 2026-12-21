@@ -29,7 +29,7 @@ import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
 import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
@@ -94,12 +94,32 @@ function changed(a, b) {
     if (json(e) !== json(a.experiments.find((v) => v.id === e.id))) ids.push(e.id.toLowerCase())
   return ids
 }
-async function port() {
+async function port(requested = 0) {
   const socket = createServer()
-  await new Promise((ok, fail) => socket.once('error', fail).listen(0, '127.0.0.1', ok))
+  await new Promise((ok, fail) => socket.once('error', fail).listen(requested, '127.0.0.1', ok))
   const result = socket.address().port
   await new Promise((ok) => socket.close(ok))
   return result
+}
+
+async function checkPort(dir, saved) {
+  if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
+  try {
+    await port(saved)
+    return
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error
+  }
+  const health = await fetch(`http://127.0.0.1:${saved}/health`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(2000),
+  }).then(response => response.json()).catch(() => null)
+  if (health?.app === 'lavish-axi' && fs.existsSync(dir + '/runtime')) {
+    const file = path.join(fs.realpathSync(dir + '/runtime'), 'state.json')
+    const id = createHash('sha256').update(file).digest('hex').slice(0, 16)
+    if (health.state_id === id) return
+  }
+  throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
 }
 
 function answerBasis(m) {
@@ -587,6 +607,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (cmd === 'open' || cmd === 'reopen') {
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
+    if (fs.existsSync(stateFile)) await checkPort(dir, state.port)
     fs.cpSync(root + '/assets', site, { recursive: true })
     if (state.base.returnsLab) palette(dir)
     publish()
