@@ -37,6 +37,8 @@ jobs:
         with:
           node-version: "26.13.1"
           package-manager-cache: false
+      - name: Check integration build input metadata
+        run: python3 tools/integrations/inventory.py --check
       - name: Verify the pinned TLC jar and select Java for Workshop
         run: bash tools/ci-tlc.sh
       - name: Verify npx copies, symlinks, personas and repository opt-in
