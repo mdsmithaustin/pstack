@@ -183,11 +183,12 @@ try {
     }
     if (opening && target && !live) checkHost(target)
     const result = await run(
-      cmd === 'pause' || (live && !supervision) ? 'status' : cmd,
+      cmd === 'pause' ? 'status' : cmd,
       dir,
       arg,
       figma,
       plan,
+      live && opening,
     )
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)

@@ -106,7 +106,7 @@ async function checkPort(dir, saved) {
   if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
   try {
     await port(saved)
-    return
+    return false
   } catch (error) {
     if (error.code !== 'EADDRINUSE') throw error
   }
@@ -117,7 +117,7 @@ async function checkPort(dir, saved) {
   if (health?.app === 'lavish-axi' && fs.existsSync(dir + '/runtime')) {
     const file = path.join(fs.realpathSync(dir + '/runtime'), 'state.json')
     const id = createHash('sha256').update(file).digest('hex').slice(0, 16)
-    if (health.state_id === id) return
+    if (health.state_id === id) return true
   }
   throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
 }
@@ -188,7 +188,7 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg, links, plan) {
+export async function run(cmd, dir, arg, links, plan, resumingListener) {
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -247,7 +247,8 @@ export async function run(cmd, dir, arg, links, plan) {
       await delay(250)
     }
   }
-  if (cmd === 'status') return session(cmd, dir, arg, stateFile)
+  if (cmd === 'status' || (resumingListener && await checkPort(dir, parse(stateFile).port)))
+    return session('status', dir, arg, stateFile)
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
@@ -352,7 +353,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   }
   const { pack } = moduleStore(dir)
   const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
-  function editor(args, input = '') {
+  function editor(args) {
     const env = {
       PATH: hostPath,
       CODEX_HOME: process.env.CODEX_HOME,
@@ -367,7 +368,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
     const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
-      input,
+      stdio: 'pipe',
       env,
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -607,16 +608,27 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (cmd === 'open' || cmd === 'reopen') {
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
-    if (fs.existsSync(stateFile)) await checkPort(dir, state.port)
-    fs.cpSync(root + '/assets', site, { recursive: true })
-    if (state.base.returnsLab) palette(dir)
-    publish()
-    const { session } = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
+    const existing = fs.existsSync(stateFile)
+    if (existing) await checkPort(dir, state.port)
+    function publishSite() {
+      fs.cpSync(root + '/assets', site, { recursive: true })
+      if (state.base.returnsLab) palette(dir)
+      publish()
+    }
+    if (!existing) publishSite()
+    let session
+    try {
+      session = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])]).session
+    } catch (error) {
+      await checkPort(dir, state.port)
+      throw error
+    }
     if (!session?.url || session.status === 'ended')
       throw Error('Review ended. Reopen only at the operator’s request.')
     state.url = session.url
     state.ended = false
-    persist()
+    if (existing) publishSite()
+    else persist()
     return status()
   }
   if (cmd === 'export') {

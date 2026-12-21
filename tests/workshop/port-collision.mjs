@@ -39,10 +39,40 @@ try {
   env.LAVISH_AXI_PORT = port
   const file = temp + '/stock.html'
   fs.writeFileSync(file, '<!doctype html><title>Stock</title><h1>Stock</h1>')
+  const refuse = (cmd, ...flags) => {
+    const result = spawnSync(process.execPath, [...flags, launcher, cmd, dir], options)
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, new RegExp(`port ${port} is in use`, 'i'))
+    assert.match(result.stderr, /retry|try again/i)
+  }
+  const health = async () => {
+    const response = await fetch(origin + '/health', {
+      headers: { connection: 'close' },
+      signal: AbortSignal.timeout(3000),
+    })
+    return response.json()
+  }
+  const race = temp + '/race.mjs'
+  fs.writeFileSync(race, `
+    import child from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const exec = child.execFileSync
+    child.execFileSync = (...args) => {
+      exec(process.execPath, ${JSON.stringify([stock, file, '--no-open', '--no-gate'])})
+      return exec(...args)
+    }
+    syncBuiltinESMExports()
+  `)
+  try {
+    refuse('reopen', '--import', race)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    assert.ok((await health()).process_id)
+  } finally {
+    lavish('stop', '--port', port)
+  }
   const { session } = lavish(file, '--no-open', '--no-gate')
   try {
     assert.equal(new URL(session.url).origin, origin)
-    const health = async () => (await fetch(origin + '/health', { signal: AbortSignal.timeout(3000) })).json()
     const { process_id } = await health()
     assert.ok(process_id)
     const browser = await chromium.launch({ executablePath: process.env.CHROME })
@@ -51,10 +81,7 @@ try {
       await page.goto(session.url)
       const input = page.locator('#chatInput')
       await input.fill('Unsent stock draft')
-      const result = spawnSync(process.execPath, [launcher, 'reopen', dir], options)
-      assert.equal(result.status, 1, result.stderr)
-      assert.match(result.stderr, new RegExp(`port ${port} is in use`, 'i'))
-      assert.match(result.stderr, /retry|try again/i)
+      refuse('reopen')
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
       assert.equal((await health()).process_id, process_id)
       assert.equal(await input.inputValue(), 'Unsent stock draft')
@@ -69,6 +96,30 @@ try {
   assert.equal(resumed.key, draft.key)
   assert.equal(resumed.proposal, true)
   assert.equal(JSON.parse(fs.readFileSync(resumed.design)).title, title)
+  const listener = dir + '/listener.json'
+  fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+  try {
+    const active = fs.readFileSync(dir + '/state.json')
+    assert.equal(workshop('open').url, first.url)
+    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+      ...options, env: { ...env, LAVISH_AXI_STATE_DIR: dir + '/runtime' },
+    })
+    lavish(file, '--no-open', '--no-gate')
+    try {
+      const { process_id } = await health()
+      assert.equal(workshop('status').listener.pid, process.pid)
+      refuse('open')
+      refuse('reopen')
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), active)
+      assert.equal((await health()).process_id, process_id)
+    } finally {
+      lavish('stop', '--port', port)
+    }
+    assert.equal(workshop('open').url, first.url)
+    assert.equal((await fetch(first.url)).status, 200)
+  } finally {
+    fs.unlinkSync(listener)
+  }
   console.log('Workshop refused the occupied port, preserved both drafts and reopened the same review.')
 } finally {
   if (!workshop('status').ended) workshop('close')
