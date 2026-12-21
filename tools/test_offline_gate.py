@@ -188,6 +188,28 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(gate["field"](scope, "  branch"), "main")
         self.assertEqual(gate["field"](scope, "  repository_id"), Path(info["gate"]).stem)
 
+    def test_package_rejects_unsafe_inventory_before_hashing(self):
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+        inventory = inputs / "inventory.json"
+        target = self.root / "target"
+        target.touch()
+        for kind in ("symlink", "hardlink", "fifo"):
+            with self.subTest(kind=kind):
+                if kind == "symlink":
+                    inventory.symlink_to(target)
+                elif kind == "hardlink":
+                    inventory.hardlink_to(target)
+                else:
+                    os.mkfifo(inventory)
+                result = subprocess.run([sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+                                         "--inputs", inputs, "--output", self.output.resolve(),
+                                         "--inventory-sha256", "0" * 64], timeout=10, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("regular inventory.json", result.stderr)
+                self.assertFalse(self.output.exists())
+                inventory.unlink()
+
     def test_local_package(self):
         """G2-9 Package the Python lifecycle launcher beside its verified private engine.
         G2-10 Give each packaged command a `--version` response with the product name, distribution version, build ID and upstream revision.
@@ -277,6 +299,13 @@ class OfflineGate(unittest.TestCase):
         self.assertIn("rollback", inspect("recover", cwd=linked)["next"])
         for folder in (root, linked):
             self.assertIn("Active", inspect("check-removal", cwd=folder, code=2)["reason"])
+        alternate = root / "empty-state"
+        env["XDG_STATE_HOME"] = str(alternate)
+        for folder in (checkout, linked):
+            self.assertIn("routing", inspect("check-removal", cwd=folder, code=2)["reason"])
+        self.assertFalse(alternate.exists())
+        self.assertEqual(config.read_bytes(), active)
+        env["XDG_STATE_HOME"] = str(root / "s")
         self.assertEqual(inspect("rollback")["status"], "preview")
         plan = inspect("deactivate")
         self.assertEqual(plan["status"], "preview")

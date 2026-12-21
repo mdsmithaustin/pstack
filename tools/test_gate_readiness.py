@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -291,12 +292,11 @@ esac
     def install_launcher(self):
         package = self.home / "portable package"
         self.launcher = package / "bin/pstack-gatekeeper"
-        self.launcher.parent.mkdir(parents=True)
-        shutil.copy2(SCRIPTS / "bin/pstack-gatekeeper", self.launcher)
-        adapter = package / self.stock.name
-        adapter.mkdir()
-        shutil.copy2(SCRIPTS / adapter.name / "managed.py", adapter)
-        shutil.copy2(SCRIPTS / adapter.with_suffix(".py").name, package)
+        engine = package / "libexec/fixture"
+        engine.mkdir(parents=True)
+        shutil.copy2(self.stock, engine / self.launcher.name)
+        packager = runpy.run_path(str(SCRIPTS / "package-gatekeeper.py"))
+        packager["package"](package, engine, "fixture", "0" * 64)
         self.env["XDG_STATE_HOME"] = str(self.home / "state")
         (self.home / "python3").symlink_to(sys.executable)
         for tool in ("git", "touch"):
@@ -305,19 +305,26 @@ esac
             (self.home / tool).symlink_to(executable)
         self.env["PATH"] = os.pathsep.join([str(self.home), str(self.launcher.parent)])
 
-    def status(self):
+    def status(self, command="status"):
         def snapshot():
             return {f: f.stat().st_mtime_ns for f in self.home.rglob("*")}
 
         before = snapshot()
-        result = subprocess.run([self.launcher, "status"], cwd=self.repo, env=self.env,
+        result = subprocess.run([self.launcher, command], cwd=self.repo, env=self.env,
                                 text=True, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("secret", result.stdout + result.stderr)
         self.assertEqual(before, snapshot())
         return json.loads(result.stdout)
 
-    def test_status_without_engine_or_skills(self):
+    def test_unpacked_launcher_refuses_inspection(self):
+        for command in ("status", "recover"):
+            result = subprocess.run([sys.executable, "-IB", SCRIPTS / "bin/pstack-gatekeeper", command],
+                                    cwd=self.repo, env=self.env, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)["route"], "hold")
+
+    def test_status_without_active_engine_or_skills(self):
         """G2-1 Keep the launcher available for status and recovery without an active engine or skill directory."""
         self.install_launcher()
         self.stock.unlink()
@@ -340,7 +347,10 @@ esac
         self.assertEqual(result["owner"], "upstream")
         self.assertEqual(result["status"], "upstream")
         self.assertCountEqual(result["worktrees"], [str(main), str(linked)])
+        recovery = self.status("recover")
+        self.assertEqual(recovery["owner"], "upstream")
         self.env["PATH"] = os.pathsep.join([str(self.launcher.parent), str(self.home)])
+        self.assertEqual(self.status("recover"), recovery)
         self.assertEqual(self.status(), result)
         self.assertFalse(self.marker.exists())
 

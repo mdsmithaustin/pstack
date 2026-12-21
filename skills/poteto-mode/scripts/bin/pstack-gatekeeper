@@ -63,12 +63,13 @@ def status(adapter):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
         epilog="Keep the package for recovery even if you remove the optional skill. "
-               "Removal checks cover only the current state directory. No files are deleted.")
+               "Removal checks cover the current checkout and selected state directory only. No files are deleted.")
     parser.add_argument("--version", action="store_true", help="Show the verified local build.")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
-    commands.add_parser("check-removal", help="Check for managed registrations in this state directory.")
+    commands.add_parser("check-removal", help="Check the current checkout and selected state directory.",
+                        description="Check the current checkout (if any) and selected state directory without deleting files.")
     for action, help_text in (("rollback", "Restore the previous generation or deactivate if none exists."),
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
@@ -76,25 +77,21 @@ def main():
     args = parser.parse_args()
     if args.version == bool(args.command):
         parser.error("Choose one command or --version.")
-    if RECEIPT.startswith("@"):
-        if args.command not in ("status", "recover"):
-            parser.error("Run the installed PStack Gatekeeper package for this operation.")
-        adapter = runpy.run_path(str(ROOT / "no-mistakes.py"))
-    else:
-        receipt, binary = verify_package()
-        if args.version:
-            print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
-            return
-        adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
-        if args.command == "check-removal":
-            print(json.dumps(adapter["managed"]().check_removal(), indent=2))
-            return
-        if args.command in ("rollback", "deactivate"):
-            os.umask(0o077)
-            result = adapter["managed"]().switch(args.command, args.accept, adapter["repository"],
-                                                 adapter["git"], binary, receipt["revision"])
-            print(json.dumps(result, indent=2))
-            return
+    receipt, binary = verify_package()
+    if args.version:
+        print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
+        return
+    adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
+    if args.command == "check-removal":
+        result = adapter["managed"]().check_removal(adapter["optional_git"], adapter["repository"])
+        print(json.dumps(result, indent=2))
+        return
+    if args.command in ("rollback", "deactivate"):
+        os.umask(0o077)
+        result = adapter["managed"]().switch(args.command, args.accept, adapter["repository"],
+                                             adapter["git"], binary, receipt["revision"])
+        print(json.dumps(result, indent=2))
+        return
     result = status(adapter)
     if args.command == "recover":
         result["next"] = {

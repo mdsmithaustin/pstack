@@ -42,7 +42,7 @@ def state_root():
     return base.resolve() / "pstack/nm"
 
 
-def check_removal():
+def check_removal(optional_git, repository):
     root = state_root()
     if root.resolve() != root or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
         raise ValueError("Cannot verify registrations. Keep the package and check on the host.")
@@ -57,6 +57,9 @@ def check_removal():
                 raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
             if any(state.iterdir()):
                 raise ValueError("Retained generations. Verify each checkout before removing the package.")
+    if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
+        if repository()["status"] not in ("upstream", "trial"):
+            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")
     return dict(status="empty", reason="No registrations here. Check all other state directories before removal.")
 
 

@@ -29,7 +29,10 @@ def main():
     if (output.resolve() != output or output.exists() or output.is_symlink()
             or output.is_relative_to(inputs)):
         parser.error("Choose a new directory outside the inputs without symbolic links.")
-    if hashlib.sha256((inputs / "inventory.json").read_bytes()).hexdigest() != args.inventory_sha256:
+    inventory = inputs / "inventory.json"
+    if inventory.is_symlink() or not inventory.is_file() or inventory.stat().st_nlink != 1:
+        parser.error("Expected an unlinked regular inventory.json file.")
+    if hashlib.sha256(inventory.read_bytes()).hexdigest() != args.inventory_sha256:
         parser.error("Unexpected inventory digest. Check your trusted recovery media.")
 
     adapter = runpy.run_path(str(SCRIPTS / "no-mistakes.py"))
@@ -42,26 +45,30 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         if (engine / "build-id").read_text() != key + "\n":
             parser.error("The offline build does not match this checkout and target.")
-        for name in ("no-mistakes.py", "no-mistakes/managed.py"):
-            target = engine.parent / name
-            target.parent.mkdir(exist_ok=True)
-            shutil.copyfile(SCRIPTS / name, target)
-        launcher = stage / LAUNCHER
-        launcher.parent.mkdir()
-        source = (SCRIPTS / LAUNCHER).read_bytes()
-        files = {str(path.relative_to(stage)): hashlib.sha256(path.read_bytes()).hexdigest()
-                 for path in engine.parent.rglob("*") if path.is_file()}
-        host = os.uname()
-        receipt = dict(version="0.0.0-local", revision=adapter["REV"], build=key,
-                       target=[host.sysname, host.machine], inventory_sha256=args.inventory_sha256,
-                       launcher_sha256=hashlib.sha256(source).hexdigest(), files=files)
-        data = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
-        (stage / "receipt.json").write_bytes(data)
-        pin = hashlib.sha256(data).hexdigest().encode()
-        launcher.write_bytes(source.replace(b"@receipt-sha256@", pin, 1))
-        launcher.chmod(0o700)
+        package(stage, engine, adapter["REV"], args.inventory_sha256)
         stage.rename(output)
     print(output / LAUNCHER)
+
+
+def package(stage, engine, revision, inventory_sha256):
+    for name in ("no-mistakes.py", "no-mistakes/managed.py"):
+        target = engine.parent / name
+        target.parent.mkdir(exist_ok=True)
+        shutil.copyfile(SCRIPTS / name, target)
+    launcher = stage / LAUNCHER
+    launcher.parent.mkdir()
+    source = (SCRIPTS / LAUNCHER).read_bytes()
+    files = {str(path.relative_to(stage)): hashlib.sha256(path.read_bytes()).hexdigest()
+             for path in engine.parent.rglob("*") if path.is_file()}
+    host = os.uname()
+    receipt = dict(version="0.0.0-local", revision=revision, build=engine.name,
+                   target=[host.sysname, host.machine], inventory_sha256=inventory_sha256,
+                   launcher_sha256=hashlib.sha256(source).hexdigest(), files=files)
+    data = json.dumps(receipt, indent=2, sort_keys=True).encode() + b"\n"
+    (stage / "receipt.json").write_bytes(data)
+    pin = hashlib.sha256(data).hexdigest().encode()
+    launcher.write_bytes(source.replace(b"@receipt-sha256@", pin, 1))
+    launcher.chmod(0o700)
 
 
 if __name__ == "__main__":
