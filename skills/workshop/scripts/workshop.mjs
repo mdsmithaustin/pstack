@@ -190,7 +190,7 @@ try {
     async function ensureListener(result, commit) {
       const current = checkedListener(result)
       if (target && !current) return launch(dir, target, result.investigator, commit)
-      commit?.()
+      await commit?.()
       return current
     }
     const live = checkedListener()

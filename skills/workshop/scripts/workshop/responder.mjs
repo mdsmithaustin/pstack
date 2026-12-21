@@ -1,6 +1,7 @@
 import { formats, chartExample } from './simulation.mjs'
 import { illustrations, illustrationInput, illustrationPrompt, exampleRequest, requests } from './illustrations.mjs'
 import { executable, hostEnv } from './host.mjs'
+import { once } from 'node:events'
 import { execFile, fork } from 'node:child_process'
 import { parseArgs, promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -309,35 +310,39 @@ export async function launch(dir, target, investigator, commit) {
   const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
     detached: true, stdio: 'ignore', env, execArgv: [],
   })
-  return new Promise((resolve, reject) => {
-    let failure
-    child.once('error', reject)
-    child.once('exit', () => reject(failure ?? Error('Workshop listener failed to start')))
-    child.once('message', (record) => {
-      if (commit) {
-        try {
-          commit(staging => {
-            const ready = file(staging)
-            fs.writeFileSync(ready, JSON.stringify(record), { flag: 'wx' })
-            try {
-              fs.linkSync(ready, file(dir))
-            } catch (error) {
-              if (error.code === 'EEXIST') throw Error('A listener is already active')
-              throw error
-            }
-          })
-        } catch (error) {
-          failure = error
-          child.disconnect()
-          return
-        }
-        child.send('activate')
-      }
-      child.disconnect()
-      child.unref()
-      resolve(record)
+  const stopped = new AbortController()
+  child.once('exit', () => stopped.abort())
+  child.once('disconnect', () => stopped.abort())
+  async function receive() {
+    const signal = commit ? AbortSignal.any([stopped.signal, AbortSignal.timeout(5000)]) : stopped.signal
+    const [message] = await once(child, 'message', { signal }).catch(() => {
+      throw Error('Workshop listener failed to start. Retry this command.')
     })
-  })
+    return message
+  }
+  try {
+    const record = await receive()
+    if (commit) {
+      await commit(async staging => {
+        const ready = file(staging)
+        fs.writeFileSync(ready, JSON.stringify(record), { flag: 'wx' })
+        child.send('activate', error => {
+          if (error) stopped.abort()
+        })
+        if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
+        try {
+          fs.linkSync(ready, file(dir))
+        } catch (error) {
+          if (error.code === 'EEXIST') throw Error('A listener is already active')
+          throw error
+        }
+      })
+    }
+    return record
+  } finally {
+    if (child.connected) child.disconnect()
+    child.unref()
+  }
 }
 
 async function listen(dir, target) {
@@ -346,15 +351,14 @@ async function listen(dir, target) {
   const controller = new AbortController()
   const { signal } = controller
   if (process.argv[4] === 'resume') {
-    const activation = new Promise(resolve => {
-      process.once('message', resolve)
-      process.once('disconnect', () => resolve(null))
-    })
+    const released = once(process, 'disconnect')
+    const activation = once(process, 'message')
     process.send(record)
-    if (await activation !== 'activate') {
-      if (listener(dir)?.pid === process.pid) fs.rmSync(file(dir), { force: true })
-      return
-    }
+    const [message] = await Promise.race([activation, released])
+    if (message !== 'activate') return
+    process.send('active')
+    await released
+    if (listener(dir)?.pid !== process.pid) return
   } else {
     fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
     process.send(record)
@@ -540,7 +544,7 @@ async function listen(dir, target) {
   } finally {
     controller.abort()
     clearInterval(watch)
-    fs.rmSync(file(dir), { force: true })
+    if (listener(dir)?.pid === process.pid) fs.rmSync(file(dir), { force: true })
   }
 }
 

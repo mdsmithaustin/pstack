@@ -273,11 +273,42 @@ try {
   assert.deepEqual(workshop('status').listener, listener)
   assert.equal(workshop('pause').listener, null)
   assert.equal(fs.existsSync(calls), false)
+  const childFixture = temp + '/child.mjs'
+  const exited = temp + '/exited'
+  const silent = temp + '/silent'
+  fs.writeFileSync(childFixture, `
+    import fs from 'node:fs'
+    if (process.env.OUTCOME === 'exit') {
+      setInterval(() => {
+        if (fs.existsSync(${JSON.stringify(temp + '/waiting')})) process.exit(1)
+      }, 10)
+      process.on('exit', () => fs.writeFileSync(${JSON.stringify(exited)}, ''))
+    } else {
+      const send = process.send.bind(process)
+      process.send = message => {
+        process.send = () => {
+          fs.writeFileSync(${JSON.stringify(silent)}, '')
+          return true
+        }
+        return send(message)
+      }
+    }
+  `)
   const barrier = temp + '/barrier.mjs'
   const waiting = temp + '/waiting'
   const release = temp + '/release'
   fs.writeFileSync(barrier, `
     import fs from 'node:fs'
+    import children from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    if (['exit', 'silent'].includes(process.env.OUTCOME)) {
+      const fork = children.fork
+      children.fork = (module, args, options) => fork(module, args, {
+        ...options, execArgv: ['--import', ${JSON.stringify(childFixture)}],
+        env: { ...options.env, OUTCOME: process.env.OUTCOME },
+      })
+      syncBuiltinESMExports()
+    }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (to === ${JSON.stringify(dir + '/state.json')}) {
@@ -287,17 +318,17 @@ try {
           if (Date.now() >= deadline) throw Error('Publication timed out')
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
         }
-        if (process.env.INTERRUPT) throw Error('Review write interrupted')
+        if (process.env.OUTCOME === 'interrupt') throw Error('Review write interrupted')
       }
       rename(from, to)
     }
   `)
-  for (const outcome of ['interrupt', 'conflict', 'success']) {
+  for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'success']) {
     const saved = fs.readFileSync(dir + '/state.json')
     const args = ['--import', barrier, launcher, 'open', dir, ...illustrated]
     const pending = new Promise(resolve => {
       execFile(process.execPath, args, {
-        env: { ...env, INTERRUPT: outcome === 'interrupt' ? 'yes' : '' }, timeout: 20000,
+        env: { ...env, OUTCOME: outcome }, timeout: 20000,
       }, (error, stdout, stderr) => resolve({ error, stdout, stderr }))
     })
     let result
@@ -313,9 +344,20 @@ try {
       }
       assert.equal(fs.existsSync(calls), false)
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      if (outcome === 'exit') {
+        for (let n = 0; n < 100 && !fs.existsSync(exited); n++) await delay(20)
+        assert.ok(fs.existsSync(exited))
+      }
       if (outcome === 'conflict') fs.writeFileSync(listenerFile, JSON.stringify(live), { flag: 'wx' })
     } finally {
       fs.writeFileSync(release, '')
+      if (outcome === 'silent') {
+        for (let n = 0; n < 100 && !fs.existsSync(silent); n++) await delay(20)
+        assert.ok(fs.existsSync(silent))
+        assert.equal(workshop('status').listener, null)
+        assert.equal((await (await lifecycle()).json()).active, false)
+        assert.equal(fs.existsSync(calls), false)
+      }
       result = await pending
       fs.rmSync(waiting, { force: true })
       fs.unlinkSync(release)
@@ -328,7 +370,9 @@ try {
       assert.equal((await (await lifecycle()).json()).active, true)
     } else {
       assert.equal(result.error?.code, 1, result.stderr)
-      assert.match(result.stderr, outcome === 'interrupt' ? /Review write interrupted/ : /listener is already active/)
+      if (outcome === 'interrupt') assert.match(result.stderr, /Review write interrupted/)
+      else if (outcome === 'conflict') assert.match(result.stderr, /listener is already active/)
+      else assert.match(result.stderr, /listener failed to start/i)
       assert.deepEqual(workshop('status').listener, outcome === 'conflict' ? live : null)
       if (outcome === 'conflict') fs.unlinkSync(listenerFile)
       assert.equal(fs.existsSync(listenerFile), false)

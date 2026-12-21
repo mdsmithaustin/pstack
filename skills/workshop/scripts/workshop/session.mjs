@@ -677,18 +677,19 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         fs.writeFileSync(next, text)
         const previous = fs.existsSync(dest) ? next + '.old' : null
         if (previous) fs.copyFileSync(dest, previous)
-        changes.push({ dest, next, previous })
+        changes.push({ dest, next, previous, text })
       }
-      function commit(claimListener) {
+      async function commit(claimListener) {
         const applied = []
         try {
           for (const change of changes) {
             fs.renameSync(change.next, change.dest)
             applied.push(change)
           }
-          claimListener?.(staging)
+          await claimListener?.(staging)
         } catch (error) {
-          for (const { dest, previous } of applied.reverse()) {
+          for (const { dest, previous, text } of applied.reverse()) {
+            if (!fs.existsSync(dest) || read(dest) !== text) continue
             if (previous) fs.renameSync(previous, dest)
             else fs.unlinkSync(dest)
           }
@@ -700,7 +701,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         persist(stage)
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
-        else commit()
+        else await commit()
         return result
       } finally {
         fs.rmSync(staging, { recursive: true, force: true })
