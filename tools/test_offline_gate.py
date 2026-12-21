@@ -305,7 +305,9 @@ class OfflineGate(unittest.TestCase):
         shutil.copyfile(engine.with_name("LICENSE"), cache / "LICENSE")
         activate = [sys.executable, "-IB", WRAPPER, "activate"]
         preview = json.loads(run(*activate))
-        self.assertEqual(json.loads(run(*activate, "--accept", preview["digest"]))["status"], "managed")
+        first = json.loads(run(*activate, "--accept", preview["digest"]))
+        self.assertEqual(first["status"], "managed")
+        first_url = run("git", "remote", "get-url", "no-mistakes").strip()
         active = config.read_bytes()
         linked = root / "linked"
         run("git", "worktree", "add", "-qb", "topic", linked)
@@ -379,6 +381,18 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(inspect("status", cwd=child)["status"], "off")
         commands = [("status",), ("recover",), ("rollback",), ("deactivate",),
                     ("rollback", "--accept", rollback["digest"]), ("deactivate", "--accept", plan["digest"])]
+        registration = manifest.parent.parent / "registered"
+        saved_registration = registration.rename(root / "saved-registration")
+        try:
+            for command in ("status", "recover"):
+                conflict = inspect(command, cwd=linked)
+                self.assertEqual(conflict["status"], "conflict")
+                self.assertIsNone(conflict["owner"])
+            for command in commands[2:]:
+                inspect(*command, cwd=linked, code=2)
+            self.assertEqual(config.read_bytes(), active)
+        finally:
+            saved_registration.replace(registration)
         copied = root / "copied linked"
         shutil.copytree(linked, copied)
         self.assertEqual(inspect("deactivate", cwd=linked)["status"], "preview")
@@ -396,6 +410,22 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(config.read_bytes(), active)
         inspect("deactivate", "--accept", "stale", code=2)
         self.assertEqual(config.read_bytes(), active)
+        self.assertEqual(inspect("deactivate", "--accept", plan["digest"])["status"], "off")
+        self.assertEqual(config.read_bytes(), before)
+        preview = json.loads(run(*activate))
+        second = json.loads(run(*activate, "--accept", preview["digest"]))
+        self.assertNotEqual(second["generation"], first["generation"])
+        self.assertNotEqual(run("git", "remote", "get-url", "no-mistakes").strip(), first_url)
+        second_manifest = manifest.parent.parent / second["generation"] / "manifest.json"
+        record2 = json.loads(second_manifest.read_bytes())
+        record2["previous"] = first["generation"]
+        second_manifest.write_text(json.dumps(record2))
+        rollback = inspect("rollback", cwd=linked)
+        restored = inspect("rollback", "--accept", rollback["digest"], cwd=linked)
+        self.assertEqual(restored["status"], "managed")
+        self.assertEqual(restored["generation"], first["generation"])
+        self.assertEqual(run("git", "remote", "get-url", "no-mistakes").strip(), first_url)
+        plan = inspect("deactivate")
         self.assertEqual(inspect("deactivate", "--accept", plan["digest"])["status"], "off")
         self.assertEqual(config.read_bytes(), before)
         self.assertIn("Retained", inspect("check-removal", cwd=root, code=2)["reason"])

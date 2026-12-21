@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import stat
 import subprocess
 import sys
 
@@ -93,6 +94,18 @@ def main():
         info = adapter["repository"]()
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
+        if info["main"] and info["status"] in ("managed", "upstream", "trial", "off", "required"):
+            marker = managed.location(info) / "registered"
+            try:
+                registered = stat.S_ISREG(marker.lstat().st_mode)
+            except FileNotFoundError:
+                registered = False
+            else:
+                if not registered:
+                    raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
+            if registered != (info["status"] == "managed"):
+                reason = "The managed registration and remote disagree. Stop publication and restore the original routing."
+                return dict(status="conflict", reason=reason, recovery=reason, worktrees=worktrees)
         return dict(info, worktrees=worktrees)
 
     if args.command in ("rollback", "deactivate"):

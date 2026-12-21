@@ -355,18 +355,29 @@ esac
         self.assertEqual(self.status(), result)
         self.assertFalse(self.marker.exists())
 
-    def test_status_missing_managed_remote(self):
+    def test_status_missing_or_replaced_managed_remote(self):
         """G2-3 Keep existing status codes and muted offers."""
         self.install_launcher()
         key = hashlib.sha256(os.fsencode(self.repo / ".git")).hexdigest()[:16]
         state = self.home / "state/pstack/nm" / key
         state.mkdir(parents=True)
         (state / "registered").touch()
-        result = self.status()
-        self.assertEqual(result["status"], "conflict")
-        self.assertIsNone(result["offer"])
-        self.assertIn("remote", result["reason"])
-        self.assertIn("restore", result["reason"])
+        for home in (None, ".no-mistakes", "pstack-nm-trial"):
+            if home:
+                self.gate(home)
+                self.env["NM_HOME"] = str(self.home / home)
+            for command in ("status", "recover"):
+                with self.subTest(home=home, command=command):
+                    result = self.status(command)
+                    self.assertEqual(result["status"], "conflict")
+                    self.assertIsNone(result["owner"])
+                    self.assertIsNone(result["offer"])
+                    self.assertIn("remote", result["reason"])
+                    self.assertIn("restore", result["reason"])
+                    if command == "recover":
+                        self.assertIn("restore", result["next"])
+            if home:
+                self.git("remote", "remove", "no-mistakes")
 
     def test_status_muted_offers(self):
         """G2-4 Keep existing status codes and muted offers."""
