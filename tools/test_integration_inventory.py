@@ -840,6 +840,9 @@ class InventoryTest(unittest.TestCase):
                 ("tools/test_integration_inventory.py", (GATE, WORKSHOP)),
                 ("tools/test_rebase_integrations.py", (GATE, WORKSHOP)),
                 ("tools/test_integration_ci.py", (GATE, WORKSHOP)),
+                ("tools/check_gate_upgrade.py", (GATE,)),
+                (".no-mistakes.yaml", (GATE,)),
+                (".github/pull_request_template.md", (GATE,)),
                 ("tools/test_gate_readiness.py", (GATE,)),
                 ("tools/test_gate_review.py", (GATE,)),
                 ("README.md", (GATE,)),
@@ -847,11 +850,14 @@ class InventoryTest(unittest.TestCase):
                 ("skills/gatekeeper/scripts/check-references.py", (GATE,)),
                 ("tools/test_managed_gate.py", (GATE,)),
                 ("tools/test_no_mistakes_wrapper.py", (GATE,)),
+                ("tools/ci-tlc.sh", (WORKSHOP,)),
                 ("tools/workshop-pins.js", (WORKSHOP,)),
                 ("tools/workshop-chrome.js", (WORKSHOP,)),
                 ("tools/trial_workshop.py", (WORKSHOP,)),
                 ("tools/test_rebuild_workshop.py", (WORKSHOP,))):
             with self.subTest(path=path):
+                for owner in owners:
+                    self.assertIn(path, original[owner]["evidence"]["files"])
                 source = self.root / path
                 contents = source.read_bytes()
                 source.write_bytes(contents + b"\n")
