@@ -744,6 +744,26 @@ class InventoryTest(unittest.TestCase):
                         self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
             path.write_bytes(contents)
 
+    def test_distinct_workflow_job_ids_preserve_both_action_pins(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        pinned = "a" * 40
+        for first, second in (("on", "yes"), ("yes", "on"), ("off", "no"), ("no", "off")):
+            for ref in ("main", pinned):
+                workflow.write_text(original +
+                                    f"  {first}: {{uses: vendor/repo/.github/workflows/first.yml@{ref}}}\n"
+                                    f"  {second}: {{uses: vendor/repo/.github/workflows/second.yml@{pinned}}}\n")
+                for args in ((), ("--check",), ("--write",)):
+                    with self.subTest(first=first, second=second, ref=ref, args=args):
+                        result = cli(self.root, *args)
+                        if ref == pinned:
+                            self.assertEqual(result.returncode, 0, result.stderr.decode())
+                        else:
+                            self.assertEqual(result.returncode, 1)
+                            self.assertIn(b"Expected full commit for vendor/repo/.github/workflows/first.yml", result.stderr)
+                        for record in (GATE_META, WORKSHOP_META):
+                            self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
     def test_decoded_workflow_actions_in_all_modes(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()

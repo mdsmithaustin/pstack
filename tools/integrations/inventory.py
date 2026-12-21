@@ -107,13 +107,19 @@ def match_pin(root, file, pattern):
 
 def workflow_pins(root):
     decoder = """
-source = STDIN.read
-YAML.parse(source).each do |node|
+document = YAML.parse(STDIN.read)
+document.each do |node|
   next unless node.mapping?
-  keys = node.children.each_slice(2).map { |key, _| key.value }
+  keys = node.children.each_slice(2).map do |key, _|
+    abort "Expected a scalar workflow key" unless key.scalar?
+    key.tag = "tag:yaml.org,2002:str"
+    key.value
+  end
   abort "Expected one pin per workflow key" unless keys.uniq == keys
 end
-puts JSON.generate(YAML.safe_load(source, aliases: true))
+loader = Psych::ClassLoader::Restricted.new([], [])
+visitor = Psych::Visitors::ToRuby.new(Psych::ScalarScanner.new(loader), loader)
+puts JSON.generate(visitor.accept(document))
 """
     decoded = subprocess.check_output(["ruby", "-ryaml", "-rjson", "-e", decoder], input=(root / CI).read_bytes())
     jobs = json.loads(decoded)["jobs"].values()
