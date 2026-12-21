@@ -238,12 +238,22 @@ def configure():
 def inspect_settings():
     if retry:
         inspect_settings()
+class Settings:
+    @staticmethod
+    def configure():
+        os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
 """
         for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
             path = self.root / filename
             original = path.read_text()
-            for invocation, bound in [("", True), ("inspect_settings(); ", True),
-                                      ("set_broker(); ", False), ("configure(); ", False)]:
+            for invocation, bound in [
+                ("", True), ("inspect_settings(); ", True),
+                ("set_broker(); ", False), ("configure(); ", False),
+                ("prepare = configure; prepare(); ", False),
+                ("prepare = inspect_settings; prepare(); ", True),
+                ("Settings.configure(); ", False),
+                ("prepare = Settings.configure; prepare(); ", False),
+            ]:
                 with self.subTest(filename=filename, invocation=invocation):
                     source = original.replace("import os\n", "import os\n" + helper)
                     path.write_text(source.replace(statement, invocation + statement))
@@ -622,14 +632,14 @@ networks:
         worker = self.root / "worker/process.py"
         original = worker.read_text()
         for action in ("subscribe(topics)", "unsubscribe()", "assign(parts)", "subscription()"):
-            for called in (False, True):
-                with self.subTest(action=action, called=called):
+            for invocation in ("", "reset()", "prepare = reset; prepare()"):
+                with self.subTest(action=action, invocation=invocation):
                     source = original.replace("    consumer =", f"    def reset():\n        consumer.{action}\n    consumer =")
-                    if called:
-                        source = source.replace("    for message", "    reset()\n    for message")
+                    if invocation:
+                        source = source.replace("    for message", f"    {invocation}\n    for message")
                     worker.write_text(source)
                     data = self.scan()
-                    retained = not called or action == "subscription()"
+                    retained = not invocation or action == "subscription()"
                     self.assertEqual("worker" in data["members"], retained)
                     self.assertEqual(any(f["type"] == "subscribe" for f in data["inventory"]), retained)
                     self.assertEqual(len(data["checkout"]), 2 if retained else 1)
@@ -639,15 +649,19 @@ networks:
         self.compose.write_text(self.binding)
         worker = self.root / "worker/process.py"
         source = worker.read_text().split("    for message")[0]
-        worker.write_text(source + """    try:
-        for message in consumer:
-            print(message)
+        for read in ("for message in consumer:\n            print(message)", "records = consumer.poll()"):
+            for cleanup in ("consumer.close()", "consumer.unsubscribe()", "finish()"):
+                with self.subTest(read=read, cleanup=cleanup):
+                    worker.write_text(source + f"""    def finish():
+        consumer.unsubscribe()
+    try:
+        {read}
     finally:
-        consumer.close()
+        {cleanup}
 """)
-        data = self.scan()
-        self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
-        self.assertIn("worker", data["members"])
+                    data = self.scan()
+                    self.assertEqual([link["status"] for link in data["checkout"]], ["supported"] * 2)
+                    self.assertIn("worker", data["members"])
 
     def test_consumer_alias_reassignment(self):
         self.configure_kafka()
@@ -718,6 +732,7 @@ networks:
             'consumer.subscribe(["other"])',
             "consumer.subscribe(topics)",
             "consumer.unsubscribe()",
+            "if ready: consumer.poll()\n    consumer.unsubscribe()",
             "consumer.assign(parts)",
             "alias = consumer\n    alias.unsubscribe()",
             "alias = consumer\n    alias.unsubscribe()\n    alias = None",

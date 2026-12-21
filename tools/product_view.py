@@ -135,7 +135,7 @@ def python_facts(text):
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
     subscriptions = {}
-    changed = set()
+    first_use = {}
     active = set()
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
@@ -171,6 +171,14 @@ def python_facts(text):
             )
         return ast.unparse(item) in environments
 
+    def resolve(ref, names):
+        if isinstance(ref, ast.Name):
+            return names.get(ref.id)
+        if isinstance(ref, ast.Attribute) and isinstance(ref.value, ast.Name):
+            methods = names.get(ref.value.id)
+            if isinstance(methods, dict):
+                return methods.get(ref.attr)
+
     def scope(node, outer, seen=None):
         if seen is None:
             seen = set()
@@ -187,8 +195,8 @@ def python_facts(text):
                 return
             if isinstance(item, ast.arg):
                 writes[item.arg].append(None)
-            if isinstance(item, ast.Call) and isinstance(item.func, ast.Name):
-                called.add(item.func.id)
+            if isinstance(item, ast.Call):
+                called.add(item.func)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
             if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
@@ -236,13 +244,29 @@ def python_facts(text):
             collect(statement, direct=True)
         names = outer.copy()
         names["os.environ"] = environments
+        defining = outer if isinstance(node, ast.ClassDef) else names
         for name, values in writes.items():
             value = values[0] if len(values) == 1 else None
             if isinstance(value, functions):
-                value = (value, outer if isinstance(node, ast.ClassDef) else names)
+                value = (value, defining)
+            elif isinstance(value, ast.ClassDef):
+                value = {
+                    method.name: (method, defining) for method in value.body
+                    if isinstance(method, functions) and any(
+                        isinstance(dec, ast.Name) and dec.id == "staticmethod" for dec in method.decorator_list
+                    )
+                }
             names[name] = value
-        for name in called:
-            definition = names.get(name)
+        for statement in body:
+            if isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                definition = resolve(statement.value, names)
+                if isinstance(definition, (tuple, dict)):
+                    targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
+                    for target in targets:
+                        if isinstance(target, ast.Name) and names.get(target.id) is target:
+                            names[target.id] = definition
+        for ref in called:
+            definition = resolve(ref, names)
             if not isinstance(definition, tuple):
                 continue
             helper, defining = definition
@@ -305,7 +329,7 @@ def python_facts(text):
                 for target in targets:
                     if not isinstance(target, ast.Name) or names.get(target.id) is not target:
                         if constructor == "kafka.KafkaConsumer":
-                            changed.add(call)
+                            first_use[call] = "changed"
                         continue
                     if constructor == "fastapi.FastAPI":
                         names[target.id] = app
@@ -339,14 +363,14 @@ def python_facts(text):
             yield from walk(node.body, scope(node, enclosing), "lambda", None)
             return
         if isinstance(node, ast.Call):
-            definition = names.get(node.func.id) if isinstance(node.func, ast.Name) else None
+            definition = resolve(node.func, names)
             if isinstance(definition, tuple):
                 helper, defining = definition
                 if helper not in active and any(isinstance(v, frozenset) for v in defining.values()):
                     active.add(helper)
                     local = scope(helper, defining)
                     for statement in helper.body:
-                        yield from walk(statement, local, helper.name, helper.lineno)
+                        yield from walk(statement, local, helper.name, helper.lineno, direct=direct)
                     active.remove(helper)
             if not active and definition == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
@@ -374,12 +398,27 @@ def python_facts(text):
                 and any(not isinstance(t, ast.Name) for t in node.targets)
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
-                changed.update(consumer_refs(child, names))
-            yield from walk(child, names, symbol, owner, enclosing, direct=isinstance(node, ast.Module))
+                for client in consumer_refs(child, names):
+                    first_use.setdefault(client, "changed")
+            straight = direct and (
+                isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await))
+                or isinstance(node, ast.Try) and child in node.body
+            )
+            yield from walk(child, names, symbol, owner, enclosing, direct=straight)
+            if direct and isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter:
+                record_consumption(child, names)
+        if direct and isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "poll":
+            record_consumption(node.func.value, names)
+
+    def record_consumption(receiver, names):
+        if isinstance(receiver, ast.Name):
+            clients = names.get(receiver.id)
+            if isinstance(clients, frozenset) and len(clients) == 1:
+                first_use.setdefault(next(iter(clients)), "consumed")
 
     yield from walk(tree, scope(tree, {}))
     for call, (symbol, bound) in subscriptions.items():
-        topics = [] if call in changed else call.args
+        topics = [] if first_use.get(call) == "changed" else call.args
         for arg in topics or [None]:
             yield call.lineno, symbol, "subscribe", literal(arg), dict(bound=bound)
 
