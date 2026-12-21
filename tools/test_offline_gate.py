@@ -276,8 +276,9 @@ class OfflineGate(unittest.TestCase):
         def run(*args, cwd=checkout):
             return subprocess.check_output(args, cwd=cwd, env=env, text=True)
 
-        def inspect(*args, cwd=checkout, code=0, **extra):
-            result = subprocess.run([launcher, *args], cwd=cwd, env=env | extra, capture_output=True, text=True)
+        def inspect(*args, cwd=checkout, code=0, timeout=None, **extra):
+            result = subprocess.run([launcher, *args], cwd=cwd, env=env | extra, capture_output=True, text=True,
+                                    timeout=timeout)
             self.assertEqual(result.returncode, code, result.stdout + result.stderr)
             value = json.loads(result.stdout)
             if code:
@@ -334,6 +335,10 @@ class OfflineGate(unittest.TestCase):
         run("git", "init", "-q", other)
         saved_config = config.rename(root / "saved-config")
         try:
+            os.mkfifo(config)
+            for folder in (checkout, linked):
+                inspect("status", cwd=folder, code=2, timeout=5)
+            config.unlink()
             for kind in ("missing", "dangling", "linked"):
                 if kind == "dangling":
                     config.symlink_to(root / "missing-config")
@@ -398,8 +403,11 @@ class OfflineGate(unittest.TestCase):
                 self.assertEqual(config.read_bytes(), shared_config)
             path.unlink()
             local_target.unlink()
-        for setting in ("remote.no-mistakes.url", "remote.no-mistakes.pushurl", "url.other.pushInsteadOf"):
-            value = first_url if setting.startswith("url.") else str(other)
+        origin = run("git", "remote", "get-url", "origin").strip()
+        for setting, value in (("remote.no-mistakes.url", str(other)), ("remote.no-mistakes.pushurl", str(other)),
+                               ("url.other.pushInsteadOf", first_url), ("remote.origin.url", str(other)),
+                               ("remote.origin.pushurl", str(other)), ("url.other.insteadOf", origin),
+                               ("url.other.pushInsteadOf", origin)):
             run("git", "config", "--worktree", setting, value, cwd=linked)
             local = local_config.read_bytes()
             for action, digest in approvals.items():

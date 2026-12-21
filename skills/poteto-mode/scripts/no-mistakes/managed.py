@@ -49,32 +49,35 @@ def verify_worktree(git, folder):
     if marker.is_symlink():
         raise ValueError("Cannot verify a linked Git marker.")
     directory = Path(git("rev-parse", "--resolve-git-dir", marker))
-    local = directory / "config.worktree"
-    try:
-        entry = local.lstat()
-    except FileNotFoundError:
-        pass
+    common = directory
+    pointer = directory / "commondir"
+    if directory == marker:
+        if os.path.lexists(pointer):
+            raise ValueError("Unexpected shared Git directory redirect.")
     else:
-        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or not os.access(local, os.R_OK):
-            raise ValueError("Cannot verify worktree configuration.")
-    if (git("rev-parse", "--show-toplevel") != str(folder)
-            or git("rev-parse", "--absolute-git-dir") != str(directory)):
-        raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
-    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-    if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
-        raise ValueError("Cannot verify Git directory paths.")
-    config = common / "config"
-    if config.is_symlink() or not config.is_file() or not os.access(config, os.R_OK):
-        raise ValueError("Cannot read the shared Git configuration. Check the checkout before retrying.")
-    if directory == common:
-        if directory != marker:
-            raise ValueError("Git directory does not belong to this checkout.")
-    else:
+        common = directory.parent.parent
         backlink = directory / "gitdir"
         if (directory.parent != common / "worktrees" or not marker.is_file()
+                or pointer.is_symlink() or not pointer.is_file() or pointer.stat().st_size > 16384
+                or (directory / pointer.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != common
                 or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
                 or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
-            raise ValueError("Linked worktree does not point back to this checkout.")
+            raise ValueError("Cannot verify linked worktree paths.")
+    if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
+        raise ValueError("Cannot verify Git directory paths.")
+    for config in (common / "config", directory / "config.worktree"):
+        try:
+            entry = config.lstat()
+        except FileNotFoundError:
+            if config.name == "config.worktree":
+                continue
+            raise
+        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1 or not os.access(config, os.R_OK):
+            raise ValueError("Cannot verify Git configuration.")
+    if (git("rev-parse", "--show-toplevel") != str(folder)
+            or git("rev-parse", "--absolute-git-dir") != str(directory)
+            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)):
+        raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
     return common
 
 
@@ -167,7 +170,7 @@ def publication(info, git):
     if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
             or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
         raise ValueError("Expected one credential-free origin")
-    for root in {info["root"], info["main"]}:
+    for root in {info["root"], info["main"], *info.get("worktrees", ())}:
         if (git("-C", root, "config", "--null", "--get-all", "remote.origin.url") != literal + "\0"
                 or git("-C", root, "remote", "get-url", "--all", "origin") != literal
                 or git("-C", root, "remote", "get-url", "--push", "--all", "origin") != literal):
