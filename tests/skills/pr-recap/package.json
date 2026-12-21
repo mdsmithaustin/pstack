@@ -1,0 +1,8 @@
+{
+  "name": "@pstack-tests/pr-recap",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test ./"
+  }
+}

@@ -51,10 +51,10 @@ run test "tools unit tests" . "${py[@]}" -m unittest discover -s tools -p 'test_
 run test "promise unit tests" . "${py[@]}" -m unittest discover -s evals/promises -p 'test_*.py'
 run test "poteto-mode bun install" skills/poteto-mode/scripts bun install --frozen-lockfile
 run test "poteto-mode test bun install" tests/skills/poteto-mode/scripts bun install --frozen-lockfile
-run test "poteto-mode bun tests" skills/poteto-mode/scripts bun run test
-run test "poteto-mode typecheck" skills/poteto-mode/scripts bun run typecheck
+run test "poteto-mode bun tests" tests/skills/poteto-mode/scripts bun run test
+run test "poteto-mode typecheck" tests/skills/poteto-mode/scripts bun run typecheck
 run test "pr-recap bun install" skills/pr-recap/scripts/sketch bun install --frozen-lockfile
-run test "pr-recap sketch tests" skills/pr-recap/scripts/sketch bun run test
+run test "pr-recap sketch tests" tests/skills/pr-recap bun run test
 run test "statechart bun install" tests/skills/statechart/scripts bun install --frozen-lockfile
 run test "statechart node tests" tests/skills/statechart/scripts bun run test
 
