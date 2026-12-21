@@ -393,6 +393,23 @@ class OfflineGate(unittest.TestCase):
             self.assertEqual(config.read_bytes(), active)
         finally:
             saved_registration.replace(registration)
+        hook = Path(first_url) / "hooks/pre-receive"
+        original_hook = hook.read_bytes()
+        try:
+            hook.write_bytes(b"changed")
+            for command in commands:
+                inspection = command[0] in ("status", "recover")
+                result = inspect(*command, cwd=linked, code=0 if inspection else 2)
+                if inspection:
+                    self.assertEqual(result["status"], "conflict")
+                    self.assertIsNone(result["owner"])
+                self.assertIn("Stop publication", result["reason"])
+                self.assertNotIn("restore", result["reason"])
+                if command[0] == "recover":
+                    self.assertNotIn("restore", result["next"])
+            self.assertEqual(config.read_bytes(), active)
+        finally:
+            hook.write_bytes(original_hook)
         copied = root / "copied linked"
         shutil.copytree(linked, copied)
         self.assertEqual(inspect("deactivate", cwd=linked)["status"], "preview")

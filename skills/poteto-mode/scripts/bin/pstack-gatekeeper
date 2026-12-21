@@ -52,8 +52,6 @@ def status(info):
         reason = "A gate is required. This clone has no local registration."
     elif state == "managed":
         reason = "PStack Gatekeeper manages this clone."
-    elif state == "conflict":
-        reason = info.get("recovery", "Stop publication. Verify this clone's gate registration and remote.")
     return dict(status=state, owner=owner, worktrees=info.get("worktrees", []), reason=reason, offer=None)
 
 
@@ -105,9 +103,15 @@ def main():
                     raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
                 registered = True
             if registered != (info["status"] == "managed"):
-                reason = ("The managed registration and remote disagree. Stop publication. Verify the saved registration "
-                          "and restore the original routing before retrying. Do not switch gates.")
-                return dict(status="conflict", reason=reason, recovery=reason, worktrees=worktrees)
+                if registered and (info["status"] in ("upstream", "trial")
+                                   or "no-mistakes" not in adapter["git"]("remote").splitlines()):
+                    reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
+                              "registration and restore the original routing before retrying. Do not switch gates.")
+                    return dict(status="conflict", reason=reason, worktrees=worktrees)
+                info["status"] = "conflict"
+        if info["status"] == "conflict":
+            return dict(status="conflict", reason="Stop publication. Verify this clone's gate registration and remote.",
+                        worktrees=worktrees)
         return dict(info, worktrees=worktrees)
 
     if args.command in ("rollback", "deactivate"):
