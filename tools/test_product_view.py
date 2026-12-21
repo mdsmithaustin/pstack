@@ -178,6 +178,108 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertTrue(next(r["dirty"] for r in data["repositories"] if r["path"] == "web"))
         self.assertTrue(next(f["dirty"] for f in data["inventory"] if f["path"] == "extra.ts"))
 
+    def test_partial_build_copies(self):
+        self.configure_kafka()
+        for name in ("orders", "worker", "web"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        partial = self.binding.split("  broker:")[0]
+        for config, http in [(partial, "supported"), (partial.replace("8000", "8001"), "candidate")]:
+            self.compose.write_text(config)
+            data = self.scan()
+            self.assert_endpoints(data)
+            self.assertEqual([link["status"] for link in data["checkout"]], [http, "candidate"])
+            self.assertNotIn("worker", data["members"])
+        shutil.rmtree(self.root / "aaa-web")
+        self.compose.write_text(partial.replace("build: ./web", "image: nginx"))
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual([link["status"] for link in data["checkout"]], ["candidate"] * 2)
+        (self.root / "docker-compose.yml").write_text(
+            self.compose.read_text().replace("./worker", "./aaa-worker")
+        )
+        data = self.scan()
+        self.assertEqual(len(data["checkout"]), 1)
+        self.assertTrue(data["gaps"])
+
+    def test_health_only_copy(self):
+        git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
+        shutil.copytree(self.root / "web", self.root / "aaa-web")
+        self.compose.write_text(self.binding)
+        (self.root / "docker-compose.yml").write_text(
+            self.binding.replace("./web", "./aaa-web").replace("./orders", "./unrelated")
+        )
+        data = self.scan()
+        self.assertEqual(data["members"], ["orders", "web"])
+        self.assertEqual([link["status"] for link in data["checkout"]], ["supported", "candidate"])
+        self.assertEqual(data["checkout"][0]["source"]["repo"], "web")
+
+    def test_shadowed_clients(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        source = api.read_text()
+        for statement in [
+            "producer = KafkaProducer()",
+            "producer = KafkaProducer(bootstrap_servers=other)",
+        ]:
+            api.write_text(source.replace("    producer.send", f"    {statement}\n    producer.send"))
+            data = self.scan()
+            self.assertEqual(data["checkout"][1]["status"], "candidate")
+            self.assertNotIn("worker", data["members"])
+        for changed in [
+            source.replace("create_order()", "create_order(producer)"),
+            source.replace("@app.post", "producer = other\n@app.post"),
+            source.replace(
+                "producer = KafkaProducer", "KafkaProducer = other\nproducer = KafkaProducer"
+            ),
+            source.replace("@app.post", "app = other\n@app.post"),
+        ]:
+            api.write_text(changed)
+            data = self.scan()
+            self.assertNotIn("worker", data["members"])
+            self.assertTrue(data["gaps"] or len(data["checkout"]) < 2)
+        api.write_text(source)
+        worker = self.root / "worker/process.py"
+        original = worker.read_text()
+        for name in ("KafkaConsumer", "os"):
+            worker.write_text(original.replace("dispatch()", f"dispatch({name})"))
+            data = self.scan()
+            self.assertNotIn("worker", data["members"])
+            self.assertFalse(any(link["status"] == "supported" for link in data["checkout"][1:]))
+
+    def test_only_kafka_sends(self):
+        api = self.root / "orders/api.py"
+        api.write_text(api.read_text() + "\nsocket.send(payload)\nresponse.send(data)\n")
+        data = self.scan()
+        self.assertFalse(data["gaps"])
+        self.assertEqual(sum(f["type"] == "send" for f in data["inventory"]), 1)
+        api.write_text(api.read_text().replace('"order.created"', "topic"))
+        data = self.scan()
+        self.assertEqual(len(data["gaps"]), 1)
+        self.assertIn("unresolved send", data["gaps"][0])
+
+    def test_arrow_ownership(self):
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST", body: order})'
+        for body in [call, f"{{ return {call}; }}"]:
+            self.client.write_text(f"export const checkout = async (order: string) => {body};")
+            data = self.scan()
+            self.assertEqual(len(data["checkout"]), 2)
+            self.assertEqual(data["checkout"][0]["source"]["symbol"], "checkout")
+        self.client.write_text(f"""function checkout(order: string) {{
+  const helper = () => {call};
+  items.map(item => {call});
+  return {call};
+}}
+""")
+        data = self.scan()
+        self.assertEqual([link["source"]["line"] for link in data["checkout"]], [4, 7])
+        self.assertEqual(
+            [f["symbol"] for f in data["inventory"] if f["type"] == "fetch"],
+            ["helper", "", "checkout"],
+        )
+
     def test_bound_copies(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -256,9 +358,13 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         (self.root / "web/.gitignore").write_text("ignored/\n")
         (self.root / "web/ignored").mkdir()
         git(self.root / "web/ignored", "init", "-q")
-        for path in ["ignored/x.ts", "secrets.ts", ".env.ts", "api-key.ts", "API_TOKEN.ts"]:
+        for path in [
+            "ignored/x.ts", "secrets.ts", ".env.ts", "api-key.ts", "API_TOKEN.ts",
+            "private-key.ts", "private.key.ts", "authTokens.ts", "refresh_tokens.ts",
+        ]:
             shutil.copy(self.client, self.root / "web" / path)
-        shutil.copy(self.root / "orders/api.py", self.root / "web/api_token.py")
+        for path in ["api_token.py", "privateKey.py", "tokens.py", "accessToken.py"]:
+            shutil.copy(self.root / "orders/api.py", self.root / "web" / path)
         (self.root / "web/link.ts").symlink_to(self.client)
         data = self.scan()
         self.assertFalse(data["gaps"])

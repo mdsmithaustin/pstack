@@ -103,15 +103,12 @@ def files(root):
         "*.pem",
         "*.key",
         "*password*",
-        "*private_key*",
-        "*api[-_.]token*",
-        "*apitoken*",
-        "*access[-_.]token*",
-        "*auth[-_.]token*",
-        "token.*",
-        "*[-_.]token.*",
-        "*api[-_.]key*",
-        "*apikey*",
+        "*{private,api}[-_.]key*",
+        "*{private,api}key*",
+        "*{api,access,auth}[-_.]token*",
+        "*{api,access,auth}token*",
+        "{token,tokens}.*",
+        "*[-_.]{token,tokens}.*",
     ):
         args += ["--iglob", "!" + pattern]
     output = subprocess.run(args, cwd=root, capture_output=True)
@@ -129,66 +126,130 @@ def python_facts(text):
         if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
             return arg.value
 
-    apps = set()
-    producers = {}
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    app = object()
 
-    def binding(call):
-        return any(
+    def binding(call, names):
+        return names.get("os") == "os" and any(
             kw.arg == "bootstrap_servers"
             and ast.unparse(kw.value) == "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
             for kw in call.keywords
         )
 
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-            constructor = ast.unparse(node.value.func)
-            for target in node.targets:
-                if constructor == "FastAPI":
-                    apps.add(ast.unparse(target))
-                if constructor == "KafkaProducer":
-                    producers[ast.unparse(target)] = binding(node.value)
+    def scope(node, outer):
+        writes = defaultdict(list)
 
-    def walk(node, symbol="module", owner=0):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        def collect(item, direct=False):
+            if isinstance(item, (*functions, ast.ClassDef)):
+                writes[item.name].append(None)
+                return
+            if isinstance(item, ast.Lambda):
+                return
+            if isinstance(item, ast.arg):
+                writes[item.arg].append(None)
+            if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
+                writes[item.id].append(item if direct else None)
+            if isinstance(item, (ast.Import, ast.ImportFrom)):
+                for alias in item.names:
+                    name = alias.asname or alias.name.split(".")[0]
+                    writes[name].append(item if direct else None)
+            if isinstance(item, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and item.name:
+                writes[item.name].append(None)
+            if isinstance(item, (ast.Global, ast.Nonlocal)):
+                for name in item.names:
+                    writes[name].append(None)
+            for child in ast.iter_child_nodes(item):
+                collect(child, direct and isinstance(item, (ast.Assign, ast.AnnAssign)))
+
+        body = node.body if isinstance(node.body, list) else [node.body]
+        if isinstance(node, (*functions, ast.Lambda)):
+            collect(node.args)
+        for statement in body:
+            collect(statement, direct=True)
+        names = outer.copy()
+        for name, values in writes.items():
+            names[name] = values[0] if len(values) == 1 else None
+        return names
+
+    def walk(node, names, symbol="module", owner=0):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                name = alias.asname or alias.name.split(".")[0]
+                if names.get(name) is not node:
+                    continue
+                if isinstance(node, ast.ImportFrom) and not node.level:
+                    names[name] = f"{node.module}.{alias.name}"
+                elif isinstance(node, ast.Import) and alias.name == "os":
+                    names[name] = "os"
+            return
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            call = node.value
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+                constructor = names.get(call.func.id)
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for target in targets:
+                    if not isinstance(target, ast.Name) or names.get(target.id) is not target:
+                        continue
+                    if constructor == "fastapi.FastAPI":
+                        names[target.id] = app
+                    elif constructor == "kafka.KafkaProducer":
+                        names[target.id] = binding(call, names)
+        if isinstance(node, functions):
             symbol, owner = node.name, node.lineno
             for dec in node.decorator_list:
                 if (
                     isinstance(dec, ast.Call)
                     and isinstance(dec.func, ast.Attribute)
-                    and ast.unparse(dec.func.value) in apps
+                    and isinstance(dec.func.value, ast.Name)
+                    and names.get(dec.func.value.id) is app
                 ):
                     method = dec.func.attr.upper()
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
+            local = scope(node, names)
             for statement in node.body:
-                yield from walk(statement, symbol, owner)
+                yield from walk(statement, local, symbol, owner)
             return
         if isinstance(node, (ast.Lambda, ast.ClassDef)):
+            names = scope(node, names)
             symbol, owner = getattr(node, "name", "lambda"), None
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id == "KafkaConsumer":
+            if isinstance(node.func, ast.Name) and names.get(node.func.id) == "kafka.KafkaConsumer":
                 for arg in node.args or [None]:
-                    yield node.lineno, symbol, "subscribe", literal(arg), dict(bound=binding(node))
-            if isinstance(node.func, ast.Attribute) and node.func.attr == "send":
-                producer = ast.unparse(node.func.value)
+                    yield (
+                        node.lineno,
+                        symbol,
+                        "subscribe",
+                        literal(arg),
+                        dict(bound=binding(node, names)),
+                    )
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "send"
+                and isinstance(node.func.value, ast.Name)
+                and isinstance(producer := names.get(node.func.value.id), bool)
+            ):
                 yield (
                     node.lineno,
                     symbol,
                     "send",
-                    literal(node.args[0]) if node.args and producer in producers else None,
-                    dict(bound=producers.get(producer, False), owner=owner),
+                    literal(node.args[0]) if node.args else None,
+                    dict(bound=producer, owner=owner),
                 )
         for child in ast.iter_child_nodes(node):
-            yield from walk(child, symbol, owner)
+            yield from walk(child, names, symbol, owner)
 
-    yield from walk(tree)
+    yield from walk(tree, scope(tree, {}))
 
 
 def fetches(text):
     tokens = re.compile(
         r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/"""
-        r"|\bfunction\s+(\w+)\s*\([^)]*\)[^{;]*\{|=>\s*\{|[{}]|(?<![\w.$])fetch\s*\(",
+        r"|\bfunction\s+(\w+)\s*\([^)]*\)[^{;]*\{"
+        r"|(?:\b(?:const|let|var)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*)?(=>)\s*(\{)?"
+        r"|(?<![\w.$])fetch\s*\(|[{}()\[\],;]"
+        r"|\n(?=\s*(?:return|const|let|var|export|function)\b)|(?<=\))\n(?=\s*(?:await|fetch)\b)",
         re.S,
     )
     literal = re.compile(
@@ -196,30 +257,35 @@ def fetches(text):
         r"""(?:\s*,\s*\{\s*method\s*:\s*['"]([A-Za-z]+)['"]"""
         r"""(?:\s*,\s*body\s*:\s*\w+)?\s*,?\s*\})?\s*,?\s*\)"""
     )
-    scopes = [""]
+    scopes = [("", False)]
     line, offset = 1, 0
     for token in tokens.finditer(text):
         value = token[0]
-        if token[1] or value.startswith("=>"):
-            scopes.append(token[1] or "")
-        elif value == "{":
-            scopes.append(scopes[-1])
-        elif value == "}" and len(scopes) > 1:
-            scopes.pop()
-        elif value.startswith("fetch"):
+        if value in (",", ";", ")", "]", "}", "\n"):
+            while scopes[-1][1]:
+                scopes.pop()
+            if value in ")]}" and len(scopes) > 1:
+                scopes.pop()
+        elif token[1] or token[3]:
+            scopes.append((token[1] or token[2] or "", not (token[1] or token[4])))
+        elif value in ("{", "(", "[") or value.startswith("fetch"):
+            symbol = scopes[-1][0]
+            scopes.append((symbol, False))
+            if not value.startswith("fetch"):
+                continue
             line += text.count("\n", offset, token.start())
             offset = token.start()
             match = literal.match(text, token.end())
             if match:
                 yield (
                     line,
-                    scopes[-1],
+                    symbol,
                     "fetch",
                     match[3],
                     dict(host=match[1], port=match[2], method=(match[4] or "GET").upper()),
                 )
             else:
-                yield line, scopes[-1], "fetch", None, {}
+                yield line, symbol, "fetch", None, {}
 
 
 def deployment(path, text, root):
@@ -383,7 +449,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             targets[fact["type"], fact["value"], fact.get("method")].append(fact)
     options = []
     http = defaultdict(set)
-    kafka = defaultdict(list)
+    events = defaultdict(list)
     evidence = {item["path"]: item for item, _ in configs}
     for source in inventory:
         kind = source["type"]
@@ -410,25 +476,40 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             choices.append((target, paths))
             if entrypoint(source):
                 http[handler(target)].update(paths)
-            elif kind == "send" and paths:
-                kafka[handler(source)].append(paths)
+            elif kind == "send":
+                events[handler(source)].append((target, paths))
         options.append((source, choices))
 
     def shared(source, target, paths):
         if entrypoint(source):
-            matches = [paths & group for group in kafka[handler(target)] if paths & group]
+            matches = [paths & group for _, group in events[handler(target)] if paths & group]
             return set.intersection(*matches) if matches else set()
         if source["type"] == "send":
             return paths & http[handler(source)]
         return set()
 
-    priority = defaultdict(int)
-    for source, choices in options:
-        for target, paths in choices:
-            if paths:
-                rank = 2 if shared(source, target, paths) else 1
-                for fact in (source, target):
-                    priority[fact["repo"]] = max(priority[fact["repo"]], rank)
+    priority = defaultdict(tuple)
+    for entry, choices in options:
+        if not entrypoint(entry):
+            continue
+        for route, paths in choices:
+            for item, services in configs:
+                if route["repo"] not in services or services[route["repo"]][0] != entry["host"]:
+                    continue
+                client = entry["repo"] in services
+                subscribers = [
+                    (target, bindings)
+                    for target, bindings in events[handler(route)]
+                    if target["repo"] in services
+                ]
+                rank = (item["path"] in paths, client, bool(subscribers))
+                bound = any(item["path"] in bindings for _, bindings in subscribers)
+                for fact in (entry, route) if client else (route,):
+                    priority[fact["repo"]] = max(priority[fact["repo"]], (*rank, bound))
+                for target, bindings in subscribers:
+                    priority[target["repo"]] = max(
+                        priority[target["repo"]], (*rank, item["path"] in bindings)
+                    )
 
     groups = defaultdict(list)
     for repo, info in repos.items():
@@ -473,7 +554,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             if (
                 entrypoint(source)
                 and not common
-                and any(paths & group for group in kafka[handler(target)])
+                and any(paths & group for _, group in events[handler(target)])
             ):
                 gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
                 paths = set()
