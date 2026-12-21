@@ -9,8 +9,15 @@ import { pathToFileURL } from 'node:url'
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-missing-site-'))
-const dir = temp + '/review'
+const dir = path.resolve(temp, 'review')
 const file = dir + '/site/index.html'
+
+function preload(name, source) {
+  const url = pathToFileURL(path.join(temp, name))
+  fs.writeFileSync(url, source)
+  return url.href
+}
+
 function request(url) {
   return fetch(url, { headers: { connection: 'close' }, signal: AbortSignal.timeout(3000) })
 }
@@ -81,12 +88,11 @@ function assertPublishedSequence(sequence) {
 function resumeAfterPoll(cmd, args, replacement) {
   const lock = dir + '/session.lock'
   const listener = dir + '/listener.json'
-  const poll = temp + '/poll.mjs'
   const saved = fs.readFileSync(dir + '/state.json')
   fs.unlinkSync(file)
   fs.writeFileSync(listener, JSON.stringify({ pid: process.pid, harness: 'grok' }))
   fs.writeFileSync(lock, String(process.pid))
-  fs.writeFileSync(poll, `
+  const poll = preload('poll.mjs', `
     import fs from 'node:fs'
     const read = fs.readFileSync
     fs.readFileSync = (name, ...args) => {
@@ -194,12 +200,21 @@ try {
   assert.equal(conflict.status, 1)
   assert.match(conflict.stderr, /before switching routes/)
   const calls = temp + '/calls'
-  fs.writeFileSync(temp + '/grok', `#!${process.execPath}
+  const harness = `
     const fs = require('node:fs')
     const state = JSON.parse(fs.readFileSync(${JSON.stringify(dir + '/state.json')}))
     fs.appendFileSync(${JSON.stringify(calls)}, state.sequence + '\\n')
     console.log('{"scenes":[]}')
-  `, { mode: 0o700 })
+  `
+  if (process.platform === 'win32') {
+    const main = path.join(temp, 'grok.cjs')
+    const config = path.join(temp, 'grok.json')
+    fs.writeFileSync(main, harness)
+    fs.writeFileSync(config, JSON.stringify({ main, output: path.join(temp, 'grok.exe') }))
+    execFileSync(process.execPath, ['--build-sea', config])
+  } else {
+    fs.writeFileSync(temp + '/grok', `#!${process.execPath}${harness}`, { mode: 0o700 })
+  }
   fs.mkdirSync(dir + '/pause')
   try {
     const failed = resumeAfterPoll('open', route)
@@ -252,8 +267,7 @@ try {
       if (typeof afterLinks === 'function' && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) afterLinks()
     }
   `
-  const interrupted = temp + '/interrupted.mjs'
-  fs.writeFileSync(interrupted, `
+  const interrupted = preload('interrupted.mjs', `
     import fs from 'node:fs'
     ${beforeStateChange}
     function beforeWrite() {
@@ -265,8 +279,7 @@ try {
   const illustrated = [...route, '--illustrate']
   publicationFailure('reopen', /Review write interrupted/, ['--import', interrupted], illustrated)
   assert.equal(fs.existsSync(calls), false)
-  const departure = temp + '/departure.mjs'
-  fs.writeFileSync(departure, `
+  const departure = preload('departure.mjs', `
     import fs from 'node:fs'
     const json = Response.prototype.json
     Response.prototype.json = async function () {
@@ -297,10 +310,9 @@ try {
   assert.deepEqual(workshop('status').listener, listener)
   assert.equal(workshop('pause').listener, null)
   assert.equal(fs.existsSync(calls), false)
-  const childFixture = temp + '/child.mjs'
   const exited = temp + '/exited'
   const silent = temp + '/silent'
-  fs.writeFileSync(childFixture, `
+  const childFixture = preload('child.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
     if (process.env.OUTCOME === 'fresh') process.exit(1)
@@ -326,11 +338,10 @@ try {
       }
     }
   `)
-  const barrier = temp + '/barrier.mjs'
   const waiting = temp + '/waiting'
   const release = temp + '/release'
   const observed = temp + '/stale-owner'
-  fs.writeFileSync(barrier, `
+  const barrier = preload('barrier.mjs', `
     import fs from 'node:fs'
     import http from 'node:http'
     import children from 'node:child_process'
@@ -452,8 +463,7 @@ try {
     const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
     assert.equal(JSON.parse(payload).sequence, sequence)
   }
-  const preparation = temp + '/preparation.mjs'
-  fs.writeFileSync(preparation, `
+  const preparation = preload('preparation.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
     const write = fs.writeFileSync
@@ -523,8 +533,7 @@ try {
     fs.unlinkSync(listenerFile)
   }
   for (const folder of folders) fs.rmSync(folder + '/resume-unused', { recursive: true })
-  const denied = temp + '/denied.mjs'
-  fs.writeFileSync(denied, `
+  const denied = preload('denied.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
     const symlink = fs.symlinkSync
@@ -550,18 +559,16 @@ try {
     }
     const before = fs.readFileSync(dir + '/state.json')
     const args = ['--import', denied, launcher, cmd, dir]
-    if (process.platform !== 'win32') {
-      const failure = spawnSync(process.execPath, args, {
-        env: { ...process.env, REFUSE_COMMIT: '1' }, encoding: 'utf8', timeout: 20000,
-      })
-      assert.equal(failure.status, 1, failure.stderr)
-      assert.match(failure.stderr, /could not publish.*retry/i)
-      assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
-      assertPublishedSequence(JSON.parse(before).sequence)
-      if (cmd === 'reopen') fs.unlinkSync(file)
-    }
+    const failure = spawnSync(process.execPath, args, {
+      env: { ...process.env, REFUSE_COMMIT: '1' }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(failure.status, 1, failure.stderr)
+    assert.match(failure.stderr, /could not publish.*retry/i)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    assertPublishedSequence(JSON.parse(before).sequence)
+    if (cmd === 'reopen') fs.unlinkSync(file)
     const resumed = JSON.parse(execFileSync(process.execPath, args, {
-      env: { ...process.env, FILE_ONLY: cmd === 'open' && process.platform !== 'win32' ? '1' : '' }, timeout: 20000,
+      env: { ...process.env, FILE_ONLY: cmd === 'open' ? '1' : '' }, timeout: 20000,
     }))
     assert.equal(resumed.url, first.url)
     assert.equal(resumed.key, first.key)
@@ -641,9 +648,7 @@ try {
       fs.unlinkSync(listenerFile)
     }
   }
-  fs.linkSync(temp + '/grok', temp + '/grok.exe')
-  const blockedListener = temp + '/blocked-listener.mjs'
-  fs.writeFileSync(blockedListener, `
+  const blockedListener = preload('blocked-listener.mjs', `
     import children from 'node:child_process'
     import { syncBuiltinESMExports } from 'node:module'
     const fork = children.fork
@@ -685,8 +690,7 @@ try {
   assertPublishedSequence(savedSequence)
   await checkServed(savedSequence)
   assert.equal(workshop('pause').listener, null)
-  const cleanup = temp + '/cleanup.mjs'
-  fs.writeFileSync(cleanup, `
+  const cleanup = preload('cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
     const remove = fs.rmSync
