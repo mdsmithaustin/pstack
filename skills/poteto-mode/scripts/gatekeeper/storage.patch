@@ -153,11 +153,13 @@ new file mode 100644
 index 0000000..e113b22
 --- /dev/null
 +++ b/internal/evidence/pstack_test.go
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,53 @@
 +package evidence
 +
 +import (
 +	"context"
++	"os"
++	"path/filepath"
 +	"strings"
 +	"testing"
 +)
@@ -183,6 +185,23 @@ index 0000000..e113b22
 +		if !strings.Contains(marker, "pstack-gatekeeper") {
 +			t.Fatal(marker)
 +		}
++	}
++	const ref = "refs/heads/pstack-gatekeeper/evidence"
++	const marker = ".pstack-gatekeeper-evidence"
++	runGit(t, work, "fetch", "origin", ref)
++	runGit(t, work, "checkout", "--detach", "FETCH_HEAD")
++	if err := os.WriteFile(filepath.Join(work, marker), []byte("foreign evidence\n"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	runGit(t, work, "commit", "-am", "replace evidence marker")
++	runGit(t, work, "push", "origin", "HEAD:"+ref)
++	foreign := runGit(t, remote, "rev-parse", ref)
++	req.SourceDir = writeEvidence(t, t.TempDir(), map[string]string{"proof.txt": "replacement"})
++	if _, err := Publish(context.Background(), req); err == nil || !strings.Contains(err.Error(), "invalid "+marker+" marker") {
++		t.Fatalf("expected foreign evidence refusal, got %v", err)
++	}
++	if runGit(t, remote, "rev-parse", ref) != foreign || runGit(t, remote, "show", ref+":"+marker) != "foreign evidence" {
++		t.Fatal("foreign evidence changed")
 +	}
 +	if runGit(t, remote, "rev-parse", "refs/heads/no-mistakes/evidence") != old || runGit(t, remote, "rev-parse", "main") != old {
 +		t.Fatal("foreign ref changed")

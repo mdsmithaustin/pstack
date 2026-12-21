@@ -208,7 +208,7 @@ diff --git a/internal/pipeline/steps/pstack_preflight.go b/internal/pipeline/ste
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_preflight.go
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,87 @@
 +package steps
 +
 +import (
@@ -239,22 +239,36 @@ new file mode 100644
 +	if !ok {
 +		return fmt.Errorf("provider cannot verify required checks")
 +	}
-+	required, err := readerChecks.RequiredChecks(ctx, effectivePRBaseBranch(sctx))
-+	if err != nil {
-+		return err
-+	}
-+	for _, name := range required {
-+		if incompatibleCheck(name) {
-+			return fmt.Errorf("incompatible check %q", name)
-+		}
-+	}
 +	pr, err := host.FindPR(ctx, branch, "")
 +	if err != nil {
 +		return err
 +	}
 +	pr, err = bindExistingPR(sctx, host, pr)
-+	if err != nil || pr == nil {
++	if err != nil {
 +		return err
++	}
++	bases := []string{effectivePRBaseBranch(sctx)}
++	if pr != nil {
++		if strings.TrimSpace(pr.BaseBranch) == "" {
++			return fmt.Errorf("cannot verify existing PR base")
++		}
++		if pr.BaseBranch != bases[0] {
++			bases = append(bases, pr.BaseBranch)
++		}
++	}
++	for _, base := range bases {
++		required, err := readerChecks.RequiredChecks(ctx, base)
++		if err != nil {
++			return err
++		}
++		for _, name := range required {
++			if incompatibleCheck(name) {
++				return fmt.Errorf("incompatible check %q", name)
++			}
++		}
++	}
++	if pr == nil {
++		return nil
 +	}
 +	reader, ok := host.(scm.PRContentReader)
 +	if !ok {
@@ -286,7 +300,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,136 @@
 +package steps
 +
 +import (
@@ -313,6 +327,8 @@ new file mode 100644
 +			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"missing-reports", "", "null", "missing reported checks"},
 +			{"base-mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"base-required", "", "[]", "incompatible check"},
++			{"base-configured", "", "[]", "incompatible check"},
 +			{"base-accepted", "", "[]", ""},
 +			{"accepted", "", "[]", ""},
 +		} {
@@ -341,8 +357,10 @@ new file mode 100644
 +				bin := t.TempDir()
 +				service := `#!/bin/sh
 +case "$4" in
-+ repos/test/repo/branches/main|repos/test/repo/branches/feature) printf '%s' "$PROTECTION"; exit 0;;
-+ repos/test/repo/rules/branches/main|repos/test/repo/rules/branches/feature) printf '%s' "$RULES"; exit 0;;
++ repos/test/repo/branches/main) printf '%s' "$PROTECTION"; exit 0;;
++ repos/test/repo/rules/branches/main) printf '%s' "$RULES"; exit 0;;
++ repos/test/repo/branches/feature) printf '%s' "$FEATURE_PROTECTION"; exit 0;;
++ repos/test/repo/rules/branches/feature) echo '[]'; exit 0;;
 +esac
 +if [ "$1" = api ] && [ "$4" = repos/test/repo/pulls/42 ]; then
 + printf '%s' "$FAKE_CLI_PR_PROOF_JSON"
@@ -355,17 +373,20 @@ new file mode 100644
 +				}
 +				rules := "[]"
 +				protection := `{"protected":true,"protection":{"required_status_checks":{"contexts":["build"]}}}`
++				featureProtection := `{"protected":false}`
 +				switch tc.name {
++				case "base-configured":
++					featureProtection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
 +				case "missing-protection":
 +					protection = `{"protected":true}`
 +				case "classic":
 +					protection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
 +				case "missing-type":
 +					rules = `[{}]`
-+				case "required":
++				case "required", "base-required":
 +					rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"require-no-mistakes"}]}}]`
 +				}
-+				env := append(fakeCIGH(t, "OPEN", tc.checks), "RULES="+rules, "PROTECTION="+protection)
++				env := append(fakeCIGH(t, "OPEN", tc.checks), "RULES="+rules, "PROTECTION="+protection, "FEATURE_PROTECTION="+featureProtection)
 +				recording := strings.Split(strings.TrimPrefix(env[0], "PATH="), ":")[0]
 +				env[0] = "PATH=" + bin + ":" + os.Getenv("PATH")
 +				f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_HEAD_SHA="+f.headSHA,
@@ -373,6 +394,7 @@ new file mode 100644
 +					`FAKE_CLI_PR_PROOF_JSON={"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"`+f.headSHA+`","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}`,
 +					"FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log)
 +				before := f.remoteHead(t)
++				mainBefore := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
 +				writeCIFix(f.dir)
 +				var err error
 +				if path == "repair" {
@@ -381,6 +403,9 @@ new file mode 100644
 +					_, err = (&PushStep{}).Execute(f.sctx)
 +				}
 +				calls, readErr := os.ReadFile(log)
++				if gitCmd(t, f.upstream, "rev-parse", "refs/heads/main") != mainBefore {
++					t.Fatal("PR base changed")
++				}
 +				if tc.want == "" {
 +					if err != nil || readErr != nil || f.remoteHead(t) == before {
 +						t.Fatalf("expected successful update, got %v, %v, %s", err, readErr, calls)

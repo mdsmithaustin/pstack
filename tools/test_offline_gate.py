@@ -680,9 +680,12 @@ class OfflineGate(unittest.TestCase):
             run("git", "init", "--bare", "-b", "main", origin)
             seed = root / "seed"
             run("git", "clone", origin, seed)
+            policy_log = root / "policy.log"
             for team in ("no-mistakes", "pstack-gatekeeper"):
                 (seed / ("." + team + ".yaml")).write_text(
-                    "commands:\n  test: 'test -s fixture.txt'\n  lint: 'test -s fixture.txt'\n"
+                    "commands:\n"
+                    f"  test: 'test -s fixture.txt && echo {team} test >> {policy_log}'\n"
+                    f"  lint: 'test -s fixture.txt && echo {team} lint >> {policy_log}'\n"
                 )
             run("git", "add", ".", cwd=seed)
             run("git", "config", "user.name", "fixture", cwd=seed)
@@ -820,6 +823,7 @@ class OfflineGate(unittest.TestCase):
             for index in range(6):
                 for name, remote, checkout, settings, home, binary in hooks:
                     branch = f"fixture-{index}"
+                    policy_log.write_text("")
                     if not index:
                         real = binary.rename(binary.with_suffix(".real"))
                         trace = root / (name + ".hooks")
@@ -872,6 +876,7 @@ class OfflineGate(unittest.TestCase):
                             self.assertEqual(steps[step], "completed")
                         for step in ("push", "pr", "ci"):
                             self.assertEqual(steps[step], "skipped")
+                    self.assertCountEqual(policy_log.read_text().splitlines(), [f"{remote} test", f"{remote} lint"])
                     if index:
                         samples[name].append(elapsed)
             for name in samples:
