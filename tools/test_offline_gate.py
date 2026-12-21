@@ -250,8 +250,8 @@ class OfflineGate(unittest.TestCase):
         def run(*args, cwd=checkout):
             return subprocess.check_output(args, cwd=cwd, env=env, text=True)
 
-        def inspect(*args, cwd=checkout, code=0):
-            result = subprocess.run([launcher, *args], cwd=cwd, env=env, capture_output=True, text=True)
+        def inspect(*args, cwd=checkout, code=0, **extra):
+            result = subprocess.run([launcher, *args], cwd=cwd, env=env | extra, capture_output=True, text=True)
             self.assertEqual(result.returncode, code, result.stdout + result.stderr)
             value = json.loads(result.stdout)
             if code:
@@ -268,6 +268,7 @@ class OfflineGate(unittest.TestCase):
         run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         self.assertEqual(inspect("check-removal", cwd=root)["status"], "empty")
+        self.assertEqual(inspect("check-removal")["status"], "empty")
         config = checkout / ".git/config"
         before = config.read_bytes()
         self.assertEqual(inspect("recover")["status"], "off")
@@ -301,8 +302,15 @@ class OfflineGate(unittest.TestCase):
             self.assertIn("Active", inspect("check-removal", cwd=folder, code=2)["reason"])
         alternate = root / "empty-state"
         env["XDG_STATE_HOME"] = str(alternate)
+        other = root / "other"
+        run("git", "init", "-q", other)
         for folder in (checkout, linked):
             self.assertIn("routing", inspect("check-removal", cwd=folder, code=2)["reason"])
+            inspect("check-removal", cwd=folder, code=2, GIT_CONFIG=os.devnull)
+            inspect("check-removal", cwd=folder, code=2, GIT_DIR=str(other / ".git"))
+            nested = folder / "nested"
+            nested.mkdir()
+            inspect("check-removal", cwd=nested, code=2, GIT_CEILING_DIRECTORIES=str(folder))
         self.assertFalse(alternate.exists())
         self.assertEqual(config.read_bytes(), active)
         env["XDG_STATE_HOME"] = str(root / "s")

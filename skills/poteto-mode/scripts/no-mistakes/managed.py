@@ -57,6 +57,9 @@ def check_removal(optional_git, repository):
                 raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
             if any(state.iterdir()):
                 raise ValueError("Retained generations. Verify each checkout before removing the package.")
+    redirects = {"GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
+    if redirects.intersection(os.environ):
+        raise ValueError("Cannot verify checkout routing. Clear Git configuration and checkout overrides before removal.")
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
         if repository()["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")
