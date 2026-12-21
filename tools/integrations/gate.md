@@ -93,8 +93,10 @@ Use only the binary and home for the same build. Keep these values private.
   Trial readiness does not return the managed fields.
 
 The managed rehearsal checks plan previews and accepted launch arguments
-for Push and PR, then rolls back the candidate registration. Within a
-disposable managed rehearsal, use its temporary wrapper to prepare a new run.
+for Push and PR with `NM_HOME` unset and with it set to an unrelated directory.
+The temporary wrapper validates profiles using the registered gate's home.
+Within a disposable managed rehearsal, use its temporary wrapper to prepare
+a new run.
 Preview `plan` with the chosen `--harness`, `--builder` and authorized
 `--endpoint push` or `--endpoint pr`. Check reviewer, builder and prose roles
 against the project's `.agents/anyharness-models.md` and then the host's
