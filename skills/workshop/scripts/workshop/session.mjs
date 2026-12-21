@@ -194,15 +194,15 @@ function control(m, p) {
   return check(m)
 }
 
-async function editorSession(file, state) {
+async function editorSession(dir, state) {
   if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
   const client = await import('./editor/dist/client.mjs')
-  const absolute = await client.canonicalFile(file)
+  const absolute = await client.canonicalFile(dir + '/site/index.html')
   const origin = 'http://127.0.0.1:' + state.port
   const key = client.sessionKey(absolute)
   if (state.url !== origin + '/session/' + key)
     throw Error('Workshop session changed. Reopen the directory.')
-  return { client, origin, absolute, key }
+  return { client, origin, absolute, key, dir, port: state.port, stateId: editorStateId(dir) }
 }
 
 async function canResume(dir) {
@@ -210,15 +210,19 @@ async function canResume(dir) {
   const file = dir + '/site/index.html'
   if (!await checkPort(dir, state.port) || state.ended || !state.url || !fs.existsSync(file)) return false
   if (fs.lstatSync(file).isSymbolicLink()) return false
-  const { origin, key } = await editorSession(file, state)
+  const review = await editorSession(dir, state)
+  return (await confirmReview(review))?.active
+}
+
+async function confirmReview({ dir, port, origin, key, stateId }) {
   const options = { method: 'POST', headers: { origin } }
-  const response = await editorRequest(origin, editorStateId(dir), origin + '/api/' + key + '/listener', options, 3000)
+  const response = await editorRequest(origin, stateId, origin + '/api/' + key + '/listener', options, 3000)
     .catch(() => null)
-  if (response?.status === 409) return false
+  if (response?.status === 409) return null
   const listener = response?.ok && await response.json().catch(() => null)
-  if (typeof listener?.active === 'boolean') return listener.active
-  await checkPort(dir, state.port)
-  throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
+  if (typeof listener?.active === 'boolean') return listener
+  await checkPort(dir, port)
+  throw Error(`Could not confirm the review on port ${port}. Retry this command.`)
 }
 
 function finishPublication(dir, staging, assets) {
@@ -352,7 +356,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   try {
     if (fs.existsSync(stateFile) && (cmd === 'open' || cmd === 'reopen' ||
         fs.lstatSync(dir + '/site/index.html', { throwIfNoEntry: false })?.isSymbolicLink()))
-      finishInterruptedPublication(dir)
+      finishInterruptedPublication(fs.realpathSync(dir))
     if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, options)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
@@ -711,11 +715,15 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || session.status !== 'opened')
       throw Error('Review ended. Reopen only at the operator’s request.')
+    if (existing && state.url && state.url !== session.url)
+      throw Error('Workshop session changed. Reopen the directory.')
     state.url = session.url
     state.ended = false
     if (existing) {
+      const review = await editorSession(dir, state)
       if (!restore) prepareSite()
-      const staging = fs.mkdtempSync(dir + '/resume-')
+      const reviewDir = fs.realpathSync(dir)
+      const staging = fs.mkdtempSync(reviewDir + '/resume-')
       let assets
       const current = staging + '/current'
       const changes = []
@@ -739,6 +747,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
           fs.symlinkSync(current + '/' + name, staging + '/link')
           fs.renameSync(staging + '/link', dest)
         }
+        if (!await confirmReview(review))
+          throw Error('Review ended. Reopen only at the operator’s request.')
         if (activate) await activate()
         else {
           verifyListener?.()
@@ -746,7 +756,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         }
       }
       try {
-        assets = fs.mkdtempSync(site + '/resume-')
+        assets = fs.mkdtempSync(reviewDir + '/site/resume-')
         for (const version of ['old', 'new']) {
           fs.mkdirSync(staging + '/' + version)
           fs.mkdirSync(assets + '/' + version)
@@ -808,12 +818,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
     return status()
   }
   async function connection() {
-    const { client, origin, absolute, key } = await editorSession(file, state)
+    const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
     async function request(route, options, timeout) {
       const replying = options.method === 'POST'
       let response, payload
       try {
-        response = await editorRequest(origin, editorStateId(dir), origin + route, options, timeout)
+        response = await editorRequest(origin, stateId, origin + route, options, timeout)
         payload = await response.json()
       } catch {
         payload = null

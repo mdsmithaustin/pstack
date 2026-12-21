@@ -18,7 +18,7 @@ function workshop(cmd, ...args) {
 }
 
 // Repeating close on de91fa59 reported only a failed command when Lavish took the saved port.
-async function checkCollision(url) {
+async function checkCollision(url, duringResume) {
   const { port, origin } = new URL(url)
   const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
   const stock = process.argv[2] || cache + '/node_modules/lavish-axi/dist/cli.mjs'
@@ -38,10 +38,20 @@ async function checkCollision(url) {
   const saved = fs.readFileSync(dir + '/state.json')
   const html = temp + '/stock.html'
   fs.writeFileSync(html, '<!doctype html><title>Stock</title><h1>Stock</h1>')
+  if (duringResume) execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+    env: { ...env, LAVISH_AXI_STATE_DIR: dir + '/runtime' }, timeout: 20000,
+  })
   lavish(html, '--no-open', '--no-gate')
   try {
     const id = await processId()
     assert.ok(id)
+    if (duringResume) {
+      const result = await duringResume()
+      assert.equal(result.error?.code, 1, result.stderr)
+      assert.match(result.stderr, new RegExp('port ' + port + ' is in use.*retry', 'i'))
+      assert.equal(await processId(), id)
+      return
+    }
     for (const cmd of ['close', 'open', 'reopen']) {
       const result = spawnSync(process.execPath, [launcher, cmd, dir], { encoding: 'utf8', timeout: 20000 })
       assert.equal(result.status, 1)
@@ -331,7 +341,7 @@ try {
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
     }
-    const late = ['late-exit', 'write-failure', 'pause'].includes(outcome)
+    const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied'].includes(outcome)
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
@@ -382,10 +392,15 @@ try {
       rename(from, to)
     }
   `)
-  for (const [cmd, dest] of [['open', dir + '/state.json'], ['reopen', file]]) {
+  const alias = temp + '/alias'
+  fs.symlinkSync(dir, alias, 'dir')
+  for (const [cmd, dest, folder = dir, retry = dir] of [
+    ['open', dir + '/state.json'], ['reopen', file],
+    ['open', alias + '/site/index.html', alias, dir], ['reopen', file, dir, alias],
+  ]) {
     if (cmd === 'reopen') workshop('close')
     const previous = JSON.parse(fs.readFileSync(dir + '/state.json'))
-    const result = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, dir], {
+    const result = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, folder], {
       env: { ...env, DESTINATION: dest }, encoding: 'utf8', timeout: 20000,
     })
     assert.equal(result.status, 0, result.stderr)
@@ -396,9 +411,59 @@ try {
     assert.equal(workshop('status').ended, false)
     assertPublishedSequence(committed.sequence)
     await checkServed(committed.sequence)
-    assert.equal(workshop('open').url, first.url)
+    const resumed = JSON.parse(execFileSync(process.execPath, [launcher, 'open', retry]))
+    assert.equal(resumed.url, first.url)
+    assert.equal(resumed.key, first.key)
     for (const name of [dir + '/state.json', file, dir + '/site/snapshot.json']) assert.ok(fs.lstatSync(name).isFile())
     for (const folder of [dir, dir + '/site']) assert.ok(!fs.readdirSync(folder).some(name => name.startsWith('resume-')))
+  }
+  for (const outcome of ['ended', 'occupied']) {
+    const retained = outcome === 'ended'
+    const saved = fs.readFileSync(dir + '/state.json')
+    fs.rmSync(dir + '/pause', { force: true })
+    fs.unlinkSync(file)
+    if (retained) fs.writeFileSync(listenerFile, JSON.stringify(live))
+    const args = retained ? ['open', dir, ...route] : ['reopen', dir, ...illustrated]
+    const pending = new Promise(resolve => {
+      execFile(process.execPath, ['--import', barrier, launcher, ...args], {
+        env: { ...env, OUTCOME: outcome }, timeout: 20000,
+      }, (error, stdout, stderr) => resolve({ error, stderr }))
+    })
+    function resume() {
+      fs.writeFileSync(release, '')
+      return pending
+    }
+    try {
+      for (let n = 0; n < 200 && !fs.existsSync(waiting); n++) await delay(25)
+      assert.ok(fs.existsSync(waiting))
+      await checkServed(JSON.parse(saved).sequence)
+      if (retained) {
+        const other = temp + '/other.html'
+        fs.writeFileSync(other, '<!doctype html><title>Other review</title>')
+        const opened = await fetch(origin + '/api/sessions', {
+          method: 'POST', headers: { origin, 'content-type': 'application/json' },
+          body: JSON.stringify({ file: other }), signal: AbortSignal.timeout(3000),
+        })
+        assert.equal((await opened.json()).status, 'opened')
+        const response = await fetch(origin + '/api/' + pathname.split('/').at(-1) + '/end', {
+          method: 'POST', headers: { origin, connection: 'close' }, signal: AbortSignal.timeout(3000),
+        })
+        assert.equal((await response.json()).status, 'ended')
+        const result = await resume()
+        assert.equal(result.error?.code, 1, result.stderr)
+        assert.match(result.stderr, /review ended.*reopen/i)
+      } else await checkCollision(first.url, resume)
+      assert.deepEqual(workshop('status').listener, retained ? live : null)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assertPublishedSequence(JSON.parse(saved).sequence)
+      assert.equal(fs.existsSync(calls), false)
+    } finally {
+      if (!fs.existsSync(release)) await resume()
+      fs.rmSync(waiting, { force: true })
+      fs.unlinkSync(release)
+      if (retained) fs.unlinkSync(listenerFile)
+    }
+    assert.equal(workshop('reopen').url, first.url)
   }
   for (const cmd of ['open', 'reopen']) {
     const saved = fs.readFileSync(dir + '/state.json')
