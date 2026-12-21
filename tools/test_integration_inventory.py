@@ -16,6 +16,10 @@ GATE = "pstack-gatekeeper"
 WORKSHOP = "pstack-workshop"
 PATCH = "skills/poteto-mode/scripts/no-mistakes/anyharness.patch"
 WRAPPER = "skills/poteto-mode/scripts/no-mistakes.py"
+PREPARATION_FILES = {
+    GATE: (WRAPPER, "skills/poteto-mode/scripts/no-mistakes/managed.py", "skills/poteto-mode/scripts/no-mistakes/LICENSE"),
+    WORKSHOP: ("skills/workshop/scripts/workshop.mjs",),
+}
 WORKSHOP_LOCK = "skills/workshop/scripts/workshop/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
 TOOLCHAIN = "tools/integrations/toolchain-lock.json"
@@ -49,6 +53,8 @@ class InventoryTest(unittest.TestCase):
         cls.figma = {name for name in tracked if name.startswith("skills/poteto-mode/scripts/figma/")}
         cls.figma.add("skills/poteto-mode/scripts/figma.mjs")
         paths = {GATE_META, WORKSHOP_META, "CONTRIBUTING.md", SCRIPT} | cls.copied | cls.personas | cls.figma
+        for files in PREPARATION_FILES.values():
+            paths.update(files)
         for component in cls.baseline["components"].values():
             paths.update(component["inputs"]["files"])
             paths.update(component["evidence"]["files"])
@@ -81,6 +87,13 @@ class InventoryTest(unittest.TestCase):
         unaffected = WORKSHOP if component == GATE else GATE
         self.assertNotEqual(old[component]["recipe_sha256"], new[component]["recipe_sha256"])
         self.assertEqual(old[unaffected]["recipe_sha256"], new[unaffected]["recipe_sha256"])
+        self.assertEqual(old[unaffected]["targets"], new[unaffected]["targets"])
+        for target in ("linux-amd64", "darwin-arm64"):
+            for mode in ("local", "prebuilt"):
+                before = old[component]["targets"][target]["identities"][mode]
+                after = new[component]["targets"][target]["identities"][mode]
+                self.assertNotEqual(before["input_sha256"], after["input_sha256"])
+                self.assertNotEqual(before["build_id"], after["build_id"])
 
     def mutate(self, name, original, replacement):
         path = self.root / name
@@ -124,6 +137,8 @@ class InventoryTest(unittest.TestCase):
         self.assertIs(type(inputs["packaging_revision"]), int)
         self.assertEqual(inputs["packaging_revision"], 1)
         self.assertEqual(inputs["runtime"], runtimes[key])
+        for path in PREPARATION_FILES[key]:
+            self.assertEqual(inputs["files"][path], hashlib.sha256((self.root / path).read_bytes()).hexdigest())
         gaps = json.loads((self.root / TOOLCHAIN).read_text())["unresolved"]
         expected = sorted(gaps["common"] + gaps[key])
         self.assertEqual(record["targets"]["linux-amd64"]["unresolved"], expected)
@@ -848,6 +863,18 @@ class InventoryTest(unittest.TestCase):
                     self.assertNotEqual(files[path], original[owner]["evidence"]["files"][path])
                     files[path] = original[owner]["evidence"]["files"][path]
                 self.assertEqual(components, original)
+
+    def test_preparation_files_change_owning_recipe_and_identities(self):
+        for owner, files in PREPARATION_FILES.items():
+            for path in files:
+                with self.subTest(owner=owner, path=path):
+                    source = self.root / path
+                    contents = source.read_bytes()
+                    source.write_bytes(contents + b"\n")
+                    try:
+                        self.assert_recipe_changes(owner)
+                    finally:
+                        source.write_bytes(contents)
 
     def test_patch_changes_gate_recipe(self):
         with (self.root / PATCH).open("a") as output:
