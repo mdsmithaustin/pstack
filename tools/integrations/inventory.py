@@ -105,13 +105,14 @@ def match_pin(root, file, pattern):
     return matches[0]
 
 
-def workflow_pins(root):
-    decoder = """
+def decode_workflow(root):
+    decoder = r"""
 document = YAML.parse(STDIN.read)
+plain = {}.compare_by_identity
 document.each do |node|
   if node.scalar?
-    numeric_version = node.plain && node.value.match?(/^[0-9]+[.][0-9]+$/)
-    node.tag ||= "tag:yaml.org,2002:str" unless numeric_version
+    plain[node.value] = true if node.plain && !node.tag
+    node.tag ||= "tag:yaml.org,2002:str"
   end
   next unless node.mapping?
   keys = node.children.each_slice(2).map do |key, _|
@@ -123,10 +124,31 @@ document.each do |node|
 end
 loader = Psych::ClassLoader::Restricted.new([], [])
 visitor = Psych::Visitors::ToRuby.new(Psych::ScalarScanner.new(loader), loader)
-puts JSON.generate(visitor.accept(document))
+workflow = visitor.accept(document)
+workflow.fetch("jobs").each_value do |job|
+  job.each do |field, steps|
+    next unless field.downcase == "steps"
+    steps.each do |step|
+      next unless step["with"].is_a?(Hash)
+      step.each do |field, ref|
+        next unless field.downcase == "uses"
+        setup = ref.to_s.downcase.match(%r{\Aactions/setup-(python|go|node)@})
+        next unless setup
+        key = "#{setup[1]}-version"
+        value = step["with"][key]
+        abort "Expected one pin for #{key}" if plain[value] && value.match?(/\A[0-9]+[.][0-9]+\z/)
+      end
+    end
+  end
+end
+puts JSON.generate(workflow)
 """
     decoded = subprocess.check_output(["ruby", "-ryaml", "-rjson", "-e", decoder], input=(root / CI).read_bytes())
-    jobs = json.loads(decoded)["jobs"].values()
+    return json.loads(decoded)
+
+
+def workflow_pins(root):
+    jobs = decode_workflow(root)["jobs"].values()
     runners = [job["runs-on"] for job in jobs if "runs-on" in job]
     if runners != ["ubuntu-24.04"]:
         raise ValueError(f"Unreviewed OS baseline in {CI}: {runners}")

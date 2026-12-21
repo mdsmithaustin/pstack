@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -748,6 +749,9 @@ class InventoryTest(unittest.TestCase):
         '''I8-1 "Preserve the scalar text and check both examples across all modes."'''
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
+        workflow.write_text(original + "      - run: 3.10\n        env: {VERSION: 3.10}\n")
+        decoded = runpy.run_path(str(self.root / SCRIPT))["decode_workflow"](self.root)
+        self.assertEqual(decoded["jobs"]["verify"]["steps"][-1], {"run": "3.10", "env": {"VERSION": "3.10"}})
         for step in ("true", "'true'", "1.25", "echo test\n        env:\n          START_DATE: 2026-01-01",
                      "echo test\n        env:\n          START_DATE: '2026-01-01'"):
             workflow.write_text(original + f"      - run: {step}\n")
@@ -783,9 +787,13 @@ class InventoryTest(unittest.TestCase):
     def test_inventory_test_prerequisites(self):
         '''I8-3 "Include Ruby with Psych and JSON in the test prerequisites in CONTRIBUTING.md so contributors can run the full test tier."'''
         instructions = (ROOT / "CONTRIBUTING.md").read_text()
-        prerequisites = next(line for line in instructions.splitlines() if "The test tier also needs" in line)
-        for name in ("Ruby", "Psych", "JSON"):
-            self.assertIn(name, prerequisites)
+        paragraphs = [" ".join(block.split()) for block in re.split(r"\n\s*\n", instructions)]
+        self.assertTrue(any(
+            re.search(r"\btest tier\b", paragraph, re.IGNORECASE)
+            and {"Ruby", "Psych", "JSON"} <= set(re.findall(r"\w+", paragraph))
+            and "tools/integrations/README.md" in re.findall(r"\[[^]]+\]\(([^)]+)\)", paragraph)
+            for paragraph in paragraphs
+        ), "The test tier must name Ruby, Psych and JSON and link to the inventory prerequisites")
         subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "Psych::VERSION; JSON::VERSION"], check=True)
 
     def test_distinct_workflow_job_ids_preserve_both_action_pins(self):
