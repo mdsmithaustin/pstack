@@ -131,6 +131,9 @@ puts JSON.generate(YAML.safe_load(source, aliases: true))
             if ref.startswith("./"):
                 continue
             name, _, commit = ref.partition("@")
+            parts = name.split("/", 2)
+            parts[:2] = [part.lower() for part in parts[:2]]
+            name = "/".join(parts)
             actions.setdefault(name, []).append((commit, item))
     for name in ("actions/checkout", "actions/upload-artifact", "actions/setup-python",
                  "actions/setup-go", "actions/setup-node"):

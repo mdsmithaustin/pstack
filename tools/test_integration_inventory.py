@@ -857,6 +857,27 @@ class InventoryTest(unittest.TestCase):
                         for record in (GATE_META, WORKSHOP_META):
                             self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
 
+    def test_required_actions_ignore_owner_and_repository_case(self):
+        workflow = self.root / ".github/workflows/integration-build.yml"
+        original = workflow.read_text()
+        for action in ("checkout", "upload-artifact", "setup-python", "setup-go", "setup-node"):
+            name = f"actions/{action}"
+            mixed = f"Actions/{action.capitalize()}"
+            duplicate = f"      - uses: {mixed}@{'a' * 40}\n"
+            if action.startswith("setup-"):
+                duplicate += f"        with: {{{action.removeprefix('setup-')}-version: latest}}\n"
+            for content, expected in ((original.replace(name + "@", mixed + "@"), 0),
+                                      (original + duplicate, 1)):
+                workflow.write_text(content)
+                for args in ((), ("--check",), ("--write",)):
+                    with self.subTest(action=action, duplicate=bool(expected), args=args):
+                        result = cli(self.root, *args)
+                        self.assertEqual(result.returncode, expected, result.stderr.decode())
+                        if expected:
+                            self.assertIn(f"Expected one pin for {name}".encode(), result.stderr)
+                        for record in (GATE_META, WORKSHOP_META):
+                            self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
+
     def test_duplicate_setup_versions(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
