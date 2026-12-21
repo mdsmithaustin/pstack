@@ -342,7 +342,6 @@ class OfflineGate(unittest.TestCase):
                     ("rollback", "--accept", rollback["digest"]), ("deactivate", "--accept", plan["digest"])]
         copied = root / "copied linked"
         shutil.copytree(linked, copied)
-        inspect("check-removal", cwd=copied, code=2, XDG_STATE_HOME=str(alternate))
         self.assertEqual(inspect("deactivate", cwd=linked)["status"], "preview")
         for command in commands:
             inspect(*command, cwd=copied / "nested", code=2)
@@ -361,6 +360,10 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(inspect("deactivate", "--accept", plan["digest"])["status"], "off")
         self.assertEqual(config.read_bytes(), before)
         self.assertIn("Retained", inspect("check-removal", cwd=root, code=2)["reason"])
+        for subdir in (".", "nested"):
+            result = inspect("check-removal", cwd=linked / subdir, XDG_STATE_HOME=str(alternate))
+            self.assertEqual(result["status"], "empty")
+            inspect("check-removal", cwd=copied / subdir, code=2, XDG_STATE_HOME=str(alternate))
 
         record["target"] = ["Other", "unsupported"]
         receipt.write_text(json.dumps(record))
