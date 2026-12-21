@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import { createRequire } from 'node:module'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium } from 'playwright'
+
+const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
+const launcher = scripts + '/workshop.mjs'
+const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
+const stock = process.argv[2] || cache + '/node_modules/lavish-axi/dist/cli.mjs'
+const { decode } = createRequire(cache + '/package.json')('@toon-format/toon')
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-port-'))
+const dir = temp + '/review'
+const env = {
+  ...process.env,
+  LAVISH_AXI_STATE_DIR: temp + '/stock',
+  LAVISH_AXI_HOST: '127.0.0.1',
+  LAVISH_AXI_LINK_HOST: '127.0.0.1',
+  LAVISH_AXI_NO_OPEN: '1',
+  LAVISH_AXI_TELEMETRY: '0',
+}
+const options = { env, encoding: 'utf8', timeout: 20000 }
+const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [launcher, cmd, dir, ...args], options))
+const lavish = (...args) => decode(execFileSync(process.execPath, [stock, ...args], options))
+
+// PC-1 "Force a port collision and require a safe retry or clear refusal."
+const first = workshop('open', scripts + '/workshop/example.json')
+const { port, origin } = new URL(first.url)
+try {
+  const edit = temp + '/edit.json'
+  const title = 'Workshop draft'
+  fs.writeFileSync(edit, JSON.stringify({ key: first.key, changes: [['/title', title]], reply: 'Review this.' }))
+  const draft = workshop('revise', edit)
+  assert.equal(workshop('open').url, first.url)
+  workshop('close')
+  const saved = fs.readFileSync(dir + '/state.json')
+  env.LAVISH_AXI_PORT = port
+  const file = temp + '/stock.html'
+  fs.writeFileSync(file, '<!doctype html><title>Stock</title><h1>Stock</h1>')
+  const { session } = lavish(file, '--no-open', '--no-gate')
+  try {
+    assert.equal(new URL(session.url).origin, origin)
+    const health = async () => (await fetch(origin + '/health', { signal: AbortSignal.timeout(3000) })).json()
+    const { process_id } = await health()
+    assert.ok(process_id)
+    const browser = await chromium.launch({ executablePath: process.env.CHROME })
+    try {
+      const page = await browser.newPage()
+      await page.goto(session.url)
+      const input = page.locator('#chatInput')
+      await input.fill('Unsent stock draft')
+      const result = spawnSync(process.execPath, [launcher, 'reopen', dir], options)
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, new RegExp(`port ${port} is in use`, 'i'))
+      assert.match(result.stderr, /retry|try again/i)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assert.equal((await health()).process_id, process_id)
+      assert.equal(await input.inputValue(), 'Unsent stock draft')
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    lavish('stop', '--port', port)
+  }
+  const resumed = workshop('reopen')
+  assert.equal(resumed.url, first.url)
+  assert.equal(resumed.key, draft.key)
+  assert.equal(resumed.proposal, true)
+  assert.equal(JSON.parse(fs.readFileSync(resumed.design)).title, title)
+  console.log('Workshop refused the occupied port, preserved both drafts and reopened the same review.')
+} finally {
+  if (!workshop('status').ended) workshop('close')
+  fs.rmSync(temp, { recursive: true, force: true })
+}
