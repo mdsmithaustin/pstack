@@ -260,6 +260,19 @@ function finishInterruptedPublication(dir) {
   }
 }
 
+export function sessionLocked(lock, reclaim = false) {
+  try {
+    const pid = Number(read(lock))
+    if (pid) process.kill(pid, 0)
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    if (error.code !== 'ESRCH') throw error
+    if (reclaim) fs.rmSync(lock, { force: true })
+    return false
+  }
+}
+
 export async function run(cmd, dir, arg, links, plan, options = {}) {
   const { reuseListener } = options
   const stateFile = dir + '/state.json'
@@ -339,15 +352,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       break
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
-      try {
-        const pid = Number(read(lock))
-        if (pid) process.kill(pid, 0)
-      } catch (owner) {
-        if (owner.code === 'ENOENT') continue
-        if (owner.code !== 'ESRCH') throw owner
-        fs.rmSync(lock, { force: true })
-        continue
-      }
+      if (!sessionLocked(lock, true)) continue
       if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
       if (Date.now() >= deadline) throw Error('Another workshop command is active')
       await delay(25)

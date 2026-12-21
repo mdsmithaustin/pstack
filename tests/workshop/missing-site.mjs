@@ -355,7 +355,7 @@ try {
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
     }
-    const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied'].includes(outcome)
+    const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied', 'interrupted-resume'].includes(outcome)
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
@@ -363,7 +363,10 @@ try {
         if (outcome === 'interrupt') throw Error('Review write interrupted')
       }
       rename(from, to)
-      if (late && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) hold()
+      if (late && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) {
+        if (outcome === 'interrupted-resume') process.exit(17)
+        hold()
+      }
     }
   `)
   const fresh = temp + '/fresh'
@@ -515,6 +518,30 @@ try {
     await checkServed(JSON.parse(saved).sequence)
     assert.equal(fs.existsSync(calls), false)
   }
+  for (const cmd of ['open', 'reopen']) {
+    const prior = workshop('status')
+    const saved = fs.readFileSync(dir + '/state.json')
+    const interrupted = spawnSync(process.execPath, ['--import', barrier, launcher, cmd, dir, ...illustrated], {
+      env: { ...env, OUTCOME: 'interrupted-resume' }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    assert.deepEqual(workshop('status'), prior)
+    assert.deepEqual(workshop('pause'), prior)
+    assert.equal(fs.readFileSync(dir + '/session.lock', 'utf8'), String(interrupted.pid))
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    await checkServed(JSON.parse(saved).sequence)
+    if (cmd === 'reopen') {
+      await checkCollision(first.url, () => new Promise(resolve => {
+        execFile(process.execPath, [launcher, 'close', dir], { timeout: 10000 },
+          (error, stdout, stderr) => resolve({ error, stderr }))
+      }))
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    }
+    assert.equal(workshop('close').ended, true)
+    assert.equal(workshop('close').ended, true)
+    assert.equal(fs.existsSync(calls), false)
+  }
+  assert.equal(workshop('reopen').url, first.url)
   for (const outcome of ['interrupt', 'conflict', 'exit', 'silent', 'late-exit', 'write-failure', 'success']) {
     if (outcome !== 'interrupt' && !workshop('status').ended) workshop('close')
     fs.rmSync(exited, { force: true })

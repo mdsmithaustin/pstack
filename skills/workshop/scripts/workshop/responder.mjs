@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { run } from './session.mjs'
+import { run, sessionLocked } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
@@ -294,7 +294,7 @@ export function listenerActive(dir) {
 }
 
 export async function pause(dir) {
-  const resuming = fs.existsSync(dir + '/session.lock') && fs.readdirSync(dir, { withFileTypes: true }).some(entry =>
+  const resuming = sessionLocked(dir + '/session.lock') && fs.readdirSync(dir, { withFileTypes: true }).some(entry =>
     entry.isDirectory() && /^resume-[a-zA-Z0-9]{6}$/.test(entry.name) &&
     fs.lstatSync(dir + '/' + entry.name + '/publish', { throwIfNoEntry: false })?.isSymbolicLink())
   const live = listener(dir)
