@@ -237,16 +237,28 @@ try {
     fs.rmdirSync(current)
     fs.renameSync(current + '.saved', current)
   }
+  const beforeStateChange = `
+    import path from 'node:path'
+    const stat = fs.statSync
+    fs.statSync = (name, options) => {
+      if (typeof name === 'string' && name.endsWith(path.join('old', 'state.json')) &&
+          fs.lstatSync(path.join(path.dirname(name), '..', 'current')).isFile()) beforeWrite()
+      return stat(name, options)
+    }
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (to === ${JSON.stringify(dir + '/state.json')}) beforeWrite()
+      rename(from, to)
+      if (typeof afterLinks === 'function' && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) afterLinks()
+    }
+  `
   const interrupted = temp + '/interrupted.mjs'
   fs.writeFileSync(interrupted, `
     import fs from 'node:fs'
-    const rename = fs.renameSync
-    fs.renameSync = (from, to) => {
-      if (to === ${JSON.stringify(dir + '/state.json')}) {
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
-        throw Error('Review write interrupted')
-      }
-      rename(from, to)
+    ${beforeStateChange}
+    function beforeWrite() {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
+      throw Error('Review write interrupted')
     }
   `)
   publicationFailure('open', /Review write interrupted/, ['--import', interrupted])
@@ -259,8 +271,9 @@ try {
     const json = Response.prototype.json
     Response.prototype.json = async function () {
       const body = await json.call(this)
-      if (typeof body?.active === 'boolean') {
-        fs.unlinkSync(${JSON.stringify(listenerFile)})
+      const listener = ${JSON.stringify(listenerFile)}
+      if (typeof body?.active === 'boolean' && JSON.parse(fs.readFileSync(listener)).pid === ${process.pid}) {
+        fs.unlinkSync(listener)
         fs.writeFileSync(${JSON.stringify(temp + '/observed')}, String(body.active))
       }
       return body
@@ -289,11 +302,12 @@ try {
   const silent = temp + '/silent'
   fs.writeFileSync(childFixture, `
     import fs from 'node:fs'
+    import path from 'node:path'
     if (process.env.OUTCOME === 'fresh') process.exit(1)
     if (process.env.OUTCOME === 'write-failure') {
       const rename = fs.renameSync
       fs.renameSync = (from, to) => {
-        if (to.endsWith('/current')) throw Error('Write interrupted')
+        if (path.basename(from) === 'publish') throw Error('Write interrupted')
         rename(from, to)
       }
     } else if (['exit', 'late-exit'].includes(process.env.OUTCOME)) {
@@ -318,6 +332,7 @@ try {
   const observed = temp + '/stale-owner'
   fs.writeFileSync(barrier, `
     import fs from 'node:fs'
+    import http from 'node:http'
     import children from 'node:child_process'
     import { syncBuiltinESMExports } from 'node:module'
     if (['fresh', 'exit', 'silent', 'late-exit', 'write-failure'].includes(process.env.OUTCOME)) {
@@ -377,24 +392,33 @@ try {
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
       }
     }
+    ${beforeStateChange}
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'conflict') hold()
       link(from, to)
       if (to === ${JSON.stringify(listenerFile)} && outcome === 'exit') hold()
+      if (late && path.basename(to) === 'publish') {
+        const request = http.request
+        http.request = (...args) => {
+          http.request = request
+          syncBuiltinESMExports()
+          afterLinks()
+          return request(...args)
+        }
+        syncBuiltinESMExports()
+      }
     }
     const late = ['late-exit', 'write-failure', 'pause', 'ended', 'occupied', 'interrupted-resume', 'recover'].includes(outcome)
-    const rename = fs.renameSync
-    fs.renameSync = (from, to) => {
-      if (!late && to === ${JSON.stringify(dir + '/state.json')}) {
-        hold()
-        if (outcome === 'interrupt') throw Error('Review write interrupted')
-      }
-      rename(from, to)
-      if (late && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) {
-        if (outcome === 'interrupted-resume') process.exit(17)
-        hold()
-      }
+    function beforeWrite() {
+      if (late) return
+      hold()
+      if (outcome === 'interrupt') throw Error('Review write interrupted')
+    }
+    function afterLinks() {
+      if (!late) return
+      if (outcome === 'interrupted-resume') process.exit(17)
+      hold()
     }
   `)
   const fresh = temp + '/fresh'
@@ -437,6 +461,11 @@ try {
       write(file, ...args)
       if (typeof file === 'string' && file.endsWith(path.join('new', 'state.json')) &&
           process.env.STEP === 'state') process.exit(17)
+    }
+    const link = fs.linkSync
+    fs.linkSync = (from, to) => {
+      link(from, to)
+      if (path.basename(to) === ({ old: 'current', new: 'publish' })[process.env.STEP]) process.exit(17)
     }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
@@ -660,6 +689,13 @@ try {
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
     import path from 'node:path'
+    const remove = fs.rmSync
+    fs.rmSync = (folder, options) => {
+      if (process.env.DESTINATION && options?.recursive && path.basename(folder).startsWith('resume-') &&
+          fs.lstatSync(path.join(folder, 'current'), { throwIfNoEntry: false })?.isFile())
+        throw Error('Portable cleanup interrupted')
+      remove(folder, options)
+    }
     const readlink = fs.readlinkSync
     fs.readlinkSync = (file, ...args) => {
       const target = readlink(file, ...args)
@@ -678,10 +714,17 @@ try {
     }
   `)
   const alias = temp + '/alias'
-  fs.symlinkSync(dir, alias, 'dir')
+  const aliases = []
+  try {
+    fs.symlinkSync(dir, alias, 'dir')
+    aliases.push(['open', alias + '/site/index.html', alias, dir], ['reopen', file, dir, alias])
+  } catch (error) {
+    if (error.syscall !== 'symlink' || !['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code)) throw error
+    console.log('Directory aliases unavailable:', error.code)
+  }
   for (const [cmd, dest, folder = dir, retry = dir, uncertain = ''] of [
     ['open', dir + '/state.json'], ['reopen', file],
-    ['open', alias + '/site/index.html', alias, dir], ['reopen', file, dir, alias],
+    ...aliases,
     ['open', dir + '/state.json', dir, dir, 'yes'],
   ]) {
     if (cmd === 'reopen') workshop('close')
@@ -689,10 +732,16 @@ try {
     const result = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, folder], {
       env: { ...env, DESTINATION: dest, UNCERTAIN: uncertain }, encoding: 'utf8', timeout: 20000,
     })
-    assert.equal(result.status, 0, result.stderr)
-    if (uncertain) assert.match(result.stderr, /Review link changed/)
-    else assert.match(result.stderr, /Cleanup interrupted/)
-    assert.equal(JSON.parse(result.stdout).url, first.url)
+    if (result.stderr.includes('Portable cleanup interrupted')) {
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /saved.*finish publishing/i)
+      assert.equal(workshop('status').url, first.url)
+    } else {
+      assert.equal(result.status, 0, result.stderr)
+      if (uncertain) assert.match(result.stderr, /Review link changed/)
+      else assert.match(result.stderr, /Cleanup interrupted/)
+      assert.equal(JSON.parse(result.stdout).url, first.url)
+    }
     const committed = JSON.parse(fs.readFileSync(dir + '/state.json'))
     assert.ok(committed.sequence > previous.sequence)
     assert.equal(workshop('status').ended, false)
