@@ -238,16 +238,24 @@ def python_facts(text):
             call = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             clients = names.get(call.id) if isinstance(call, ast.Name) else None
+            definite = direct and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
+            if call is not None and not isinstance(call, (ast.Name, ast.Constant)):
+                clients = frozenset(
+                    client
+                    for ref in ast.walk(call)
+                    if isinstance(ref, ast.Name) and isinstance(names.get(ref.id), frozenset)
+                    for client in names[ref.id]
+                )
             for target in targets:
                 if not isinstance(target, ast.Name) or call is None:
                     continue
                 prior = names.get(target.id)
-                if isinstance(clients, frozenset):
-                    if not direct and isinstance(prior, frozenset):
+                if isinstance(clients, frozenset) and clients:
+                    if not definite and isinstance(prior, frozenset):
                         names[target.id] = prior | clients
                     else:
                         names[target.id] = clients
-                elif direct and isinstance(prior, frozenset):
+                elif definite and isinstance(prior, frozenset):
                     names[target.id] = None
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
@@ -350,6 +358,9 @@ def fetches(text):
         bindings = re.sub(r"\{[^{}]*\}", local_names, declaration)
         return re.search(r"\bfetch\b", bindings)
 
+    control = re.compile(
+        r"(?:^|[;{}]|\b(?:else|try|finally|do|catch)|\b(?:if|for|while|switch|catch)\s*\([^{}]*\))\s*$"
+    )
     scopes = [("", False, -1, -1)]
     shadowed = set()
     calls = []
@@ -375,6 +386,10 @@ def fetches(text):
             if parameters is None or token["typed"] or binds_fetch(parameters):
                 shadowed.add(token.start())
         elif value in ("{", "(", "[") or value.startswith("fetch"):
+            if value == "{" and not control.search(text, 0, token.start()):
+                scopes.append(("", False, token.start(), token.start()))
+                shadowed.add(token.start())
+                continue
             symbol = scopes[-1][0]
             if value.startswith("fetch"):
                 line += text.count("\n", offset, token.start())
@@ -546,15 +561,18 @@ def deployment(path, text, root):
         extra = service.get("extra_hosts", [])
         if not isinstance(extra, (list, dict)):
             raise ValueError
-        overrides = {
-            re.split(r"[:=]", entry, maxsplit=1)[0].strip().lower().rstrip(".") for entry in extra
-        }
+        hosts = []
+        if isinstance(extra, list):
+            for entry in extra:
+                match = re.fullmatch(r"([\w.-]+)[:=].+", entry) if isinstance(entry, str) else None
+                hosts.append(match[1] if match else None)
+        else:
+            hosts.extend(extra)
         if "hostname" in service:
-            hostname = service["hostname"]
-            if isinstance(hostname, str) and re.fullmatch(r"[\w.-]+", hostname):
-                overrides.add(hostname.lower().rstrip("."))
-            else:
-                overrides.update(host.lower().rstrip(".") for host in data["services"])
+            hosts.append(service["hostname"])
+        if not all(isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts):
+            hosts = data["services"]
+        overrides = {host.lower().rstrip(".") for host in hosts}
         result[repo] = (name, ports, broker, networks, overrides)
     for repo, (name, ports, broker, networks, overrides) in result.items():
         for network in networks:

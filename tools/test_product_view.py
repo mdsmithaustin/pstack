@@ -112,6 +112,10 @@ class ProductView(unittest.TestCase):
             ("web", '["orders:127.0.0.1"]', ["candidate", "supported"]),
             ("web", '{"orders": "192.0.2.1"}', ["candidate", "supported"]),
             ("worker", '["other=127.0.0.1"]', ["supported", "supported"]),
+            ("worker", '["${DEST:-broker}=127.0.0.1"]', ["supported", "candidate"]),
+            ("orders", '["${DEST:-broker}:127.0.0.1"]', ["supported", "candidate"]),
+            ("web", '["${DEST:-orders}=127.0.0.1"]', ["candidate", "supported"]),
+            ("web", '{"${DEST}": "127.0.0.1"}', ["candidate", "supported"]),
         ]:
             with self.subTest(name=name, extra=extra):
                 build = f"build: ./{name}"
@@ -404,6 +408,28 @@ networks:
                     topics = [f["value"] for f in data["inventory"] if f["type"] == "subscribe"]
                     self.assertEqual(topics, [] if condition else ["order.created"])
                     self.assertEqual("worker" in data["members"], not condition)
+
+    def test_uncertain_consumer_alias(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for action in ("unsubscribe()", "assign(parts)", "subscribe(topics)"):
+            for assignment in (
+                "alias = alias if enabled else other",
+                "alias: Client = other if enabled else consumer",
+                "alias = select_client(other)",
+            ):
+                with self.subTest(action=action, assignment=assignment):
+                    worker.write_text(source.replace("    for message", f"""    other = KafkaConsumer("other")
+    alias = consumer
+    {assignment}
+    alias.{action}
+    for message"""))
+                    data = self.scan()
+                    self.assertFalse(any(f["type"] == "subscribe" for f in data["inventory"]))
+                    self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+                    self.assertEqual(data["members"], ["orders", "web"])
 
     def test_replaced_subscriptions(self):
         self.configure_kafka()
@@ -766,6 +792,26 @@ class Worker:
         data = self.scan()
         self.assertEqual(len(data["gaps"]), 1)
         self.assertIn("unresolved send", data["gaps"][0])
+
+    def test_nested_method_ownership(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for definition in (
+            f"return {{ submit() {{ return {call}; }} }};",
+            f"class Form {{ async submit(): Promise<Response> {{ return {call}; }} }}",
+        ):
+            with self.subTest(definition=definition):
+                self.client.write_text(f"function checkout() {{ {definition} }}")
+                data = self.scan()
+                self.assertFalse(data["checkout"])
+                self.assertFalse(data["members"])
+                self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+        self.client.write_text(f"""function checkout() {{
+  const form = {{ submit() {{ return {call}; }} }};
+  if (ready()) {{ return {call}; }}
+}}""")
+        data = self.scan()
+        self.assertEqual([e["source"]["line"] for e in data["checkout"] if e["source"]["type"] == "fetch"], [3])
 
     def test_typed_arrow_boundary(self):
         self.compose.write_text(self.binding)
