@@ -2,6 +2,8 @@
 
 PStack is a set of skills for coding agents. You should be able to hand an agent a task and trust it to solve the right problem, meet your standards for quality and stop where you agreed.
 
+Can the human and the agent predict the same outcome, identify the action where work must stop, and point to evidence that would look different if the result were wrong? Minimum rigor is the least work that answers those questions credibly, preserves required safeguards and resolves material uncertainty. Extra autonomy never lowers the proof required.
+
 This independent community port of [Poteto’s Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) supports Claude Code, Codex, Grok Build, fx, Hermes and pi. [Install PStack](#install) or [try a first task](#get-started).
 
 ## How PStack earns trust
