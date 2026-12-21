@@ -311,6 +311,21 @@ class OfflineGate(unittest.TestCase):
             nested = folder / "nested"
             nested.mkdir()
             inspect("check-removal", cwd=nested, code=2, GIT_CEILING_DIRECTORIES=str(folder))
+            head = Path(run("git", "rev-parse", "--absolute-git-dir", cwd=folder).strip()) / "HEAD"
+            saved_head = head.rename(head.with_name("saved-HEAD"))
+            try:
+                for location in (folder, nested):
+                    inspect("check-removal", cwd=location, code=2)
+                head.write_text("invalid HEAD\n")
+                inspect("check-removal", cwd=nested, code=2)
+            finally:
+                saved_head.replace(head)
+        run("git", "init", "-q", root)
+        saved_head = (checkout / ".git/HEAD").rename(root / "saved-HEAD")
+        try:
+            inspect("check-removal", cwd=checkout / "nested", code=2)
+        finally:
+            saved_head.replace(checkout / ".git/HEAD")
         self.assertFalse(alternate.exists())
         self.assertEqual(config.read_bytes(), active)
         env["XDG_STATE_HOME"] = str(root / "s")
