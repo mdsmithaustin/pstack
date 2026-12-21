@@ -173,7 +173,7 @@ try {
     const dir = path.resolve(folder)
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
-    if (cmd === 'close' && listener(dir)) await checkPort(dir)
+    const liveBeforePause = cmd === 'close' && listener(dir) && await checkPort(dir)
     if (['close', 'pause'].includes(cmd)) await pause(dir)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
     function checkedListener() {
@@ -193,7 +193,7 @@ try {
       arg,
       figma,
       plan,
-      live && opening,
+      { resumingListener: live && opening, liveBeforePause },
     )
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)

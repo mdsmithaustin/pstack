@@ -105,6 +105,24 @@ try {
     assert.match(fs.readFileSync(file, 'utf8'), /<title>PStack Workshop<\/title>/)
     assert.equal((await request(first.url)).status, 200)
   }
+  const { origin, pathname } = new URL(first.url)
+  const ended = await fetch(origin + '/api/' + pathname.split('/').at(-1) + '/end', {
+    method: 'POST', headers: { origin, connection: 'close' }, signal: AbortSignal.timeout(3000),
+  })
+  assert.equal((await ended.json()).status, 'ended')
+  const saved = fs.readFileSync(dir + '/state.json')
+  const { sequence } = JSON.parse(saved)
+  for (const missing of [false, true]) {
+    if (missing) fs.unlinkSync(file)
+    const result = spawnSync(process.execPath, [launcher, 'open', dir], { encoding: 'utf8', timeout: 20000 })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /review ended.*reopen/i)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence, sequence)
+    const payload = fs.readFileSync(file, 'utf8').match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
+    assert.equal(JSON.parse(payload).sequence, sequence)
+  }
+  assert.equal(workshop('reopen').url, first.url)
   const route = ['--harness', 'grok']
   const manual = resumeAfterPoll('open', [])
   assert.equal(manual.status, 0, manual.stderr)

@@ -1,5 +1,5 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
-import { hostPath, editorDisconnected } from './host.mjs'
+import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -117,12 +117,13 @@ export async function checkPort(dir, saved = parse(dir + '/state.json').port) {
   } catch (error) {
     if (error.code !== 'EADDRINUSE') throw error
   }
-  const health = await fetch(`http://127.0.0.1:${saved}/health`, {
+  const owned = await fetch(`http://127.0.0.1:${saved}/health`, {
     redirect: 'error',
     signal: AbortSignal.timeout(2000),
-  }).then(response => response.json()).catch(() => null)
-  if (health?.app === 'lavish-axi' && fs.existsSync(dir + '/runtime') && health.state_id === editorStateId(dir))
-    return true
+  })
+    .then(response => fs.existsSync(dir + '/runtime') && matchesEditor(response, editorStateId(dir)))
+    .catch(() => false)
+  if (owned) return true
   throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
 }
 
@@ -192,7 +193,7 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg, links, plan, resumingListener) {
+export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBeforePause } = {}) {
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -281,7 +282,7 @@ export async function run(cmd, dir, arg, links, plan, resumingListener) {
     }
   }
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan)
+    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, liveBeforePause)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
     const stem = dir + '/exchange-' + request.key
@@ -309,7 +310,7 @@ export async function run(cmd, dir, arg, links, plan, resumingListener) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan) {
+async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = fs.existsSync(stateFile)
@@ -630,7 +631,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       publish({ restore })
     }
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
-    if (!session?.url || session.status === 'ended')
+    if (!session?.url || session.status !== 'opened')
       throw Error('Review ended. Reopen only at the operator’s request.')
     state.url = session.url
     state.ended = false
@@ -666,11 +667,14 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
   }
   if (cmd === 'close') {
-    await checkPort(dir, state.port)
+    const live = await checkPort(dir, state.port)
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
     const { server } = await editor(['stop', '--port', String(state.port)])
-    if (server.status !== 'stopped' && await checkPort(dir, state.port))
-      throw Error(`Editor still running on port ${state.port}. Retry this command.`)
+    if (server.status !== 'stopped') {
+      const occupied = await checkPort(dir, state.port)
+      if (occupied || live || liveBeforePause || server.status !== 'not-running')
+        throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
+    }
     state.ended = true
     persist()
     return status()

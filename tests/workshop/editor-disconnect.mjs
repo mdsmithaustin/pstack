@@ -23,24 +23,54 @@ try {
   // On 0de983c2 a disconnected editor could leave a saved review marked ended.
   const saved = fs.readFileSync(dir + '/state.json')
   const requests = []
+  const listener = dir + '/listener.json'
+  async function refused(command) {
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir], { timeout: 15000 }),
+      error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr))
+    assert.deepEqual(requests, [])
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+  }
+  let status = 200
+  let disappear = false
   const server = createServer((req, res) => {
     if (req.method !== 'GET') {
       requests.push(req.method)
       return req.socket.destroy()
     }
-    res.writeHead(200, { 'Content-Type': 'application/json', Connection: 'close' })
+    if (disappear) server.close()
+    res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' })
     res.end(health)
   })
-  await new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
+  const listen = () => new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
+  await listen()
   try {
-    for (const command of ['close', 'reopen']) {
-      await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir], { timeout: 15000 }),
-        error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr))
-      assert.deepEqual(requests, [])
-      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
-    }
+    for (const command of ['close', 'reopen']) await refused(command)
+    status = 503
+    fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+    for (const command of ['open', 'reopen']) await refused(command)
   } finally {
+    fs.rmSync(listener, { force: true })
     await new Promise(resolve => server.close(resolve))
+  }
+  status = 200
+  disappear = true
+  for (const withListener of [false, true]) {
+    await listen()
+    if (withListener) fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+    const pause = dir + '/pause'
+    const timer = setInterval(() => {
+      if (fs.existsSync(pause)) fs.rmSync(listener, { force: true })
+    }, 20)
+    try {
+      await refused('close')
+      assert.equal(server.listening, false)
+      assert.equal(fs.existsSync(pause), withListener)
+    } finally {
+      clearInterval(timer)
+      fs.rmSync(listener, { force: true })
+      fs.rmSync(pause, { force: true })
+      if (server.listening) server.close()
+    }
   }
   assert.equal(workshop('open').url, first.url)
   assert.equal(workshop('close').ended, true)

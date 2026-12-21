@@ -1,6 +1,6 @@
 import { Agent, request } from 'node:http'
 import { once } from 'node:events'
-import { editorDisconnected } from './host.mjs'
+import { editorDisconnected, matchesEditor } from './host.mjs'
 
 const stateId = process.env.WORKSHOP_STATE_ID
 delete process.env.WORKSHOP_STATE_ID
@@ -26,9 +26,7 @@ globalThis.fetch = async (url, options) => {
   try {
     if (target.origin !== origin) throw Error('Unexpected editor origin')
     const response = await send(agent, origin + '/health', { signal: AbortSignal.timeout(2000) })
-    if (!response.ok) throw Error('Editor not ready')
-    const health = await response.json()
-    if (!stateId || health.app !== 'lavish-axi' || health.state_id !== stateId) throw Error('Unexpected editor')
+    if (!(await matchesEditor(response, stateId))) throw Error('Unexpected editor')
     agent.createConnection = (_, done) => done(Error('Editor disconnected'))
     const result = await send(agent, url, { ...options, signal: AbortSignal.timeout(15000) })
     if (!result.ok && target.pathname === '/shutdown') throw Error('Editor did not shut down')

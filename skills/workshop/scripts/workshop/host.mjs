@@ -6,6 +6,12 @@ const folders = (process.env.PATH || '').split(path.delimiter).filter(path.isAbs
 export const hostPath = folders.join(path.delimiter)
 export const editorDisconnected = 74
 
+export async function matchesEditor(response, stateId) {
+  if (!response.ok || !stateId) return false
+  const health = await response.json()
+  return health?.app === 'lavish-axi' && health.state_id === stateId
+}
+
 export function executable(name) {
   const filename = process.platform === 'win32' ? name + (name === 'npm' ? '.cmd' : '.exe') : name
   for (const folder of folders) {
