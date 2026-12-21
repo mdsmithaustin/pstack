@@ -24,8 +24,9 @@ replacement inventory.
 
 ## Rebuild the legacy gate offline
 
-Disconnect external networking. Allow local sockets for the wrapper tests.
-Set `work` to the directory that contains the restored `inputs` if you changed hosts.
+Before either offline build, disconnect external networking. Allow local
+sockets for the wrapper tests. Set `work` to the absolute path of the
+directory that contains the restored `inputs` if you changed hosts.
 
 ```sh
 python3 -IB tools/integrations/gate.py build --inputs "$work/inputs" --output "$work/engine"
@@ -88,7 +89,9 @@ Use only the binary and home for the same build. Keep these values private.
   that initialized it. Set `home` to that trial's absolute `NM_HOME`.
   Trial readiness does not return the managed fields.
 
-For a new managed run, use the rehearsal wrapper while it is available.
+The managed rehearsal checks plan previews and accepted launch arguments
+for Push and PR, then rolls back the candidate registration. Within a
+disposable managed rehearsal, use its temporary wrapper to prepare a new run.
 Preview `plan` with the chosen `--harness`, `--builder` and authorized
 `--endpoint push` or `--endpoint pr`. Check reviewer, builder and prose roles
 against the project's `.agents/anyharness-models.md` and then the host's
@@ -209,5 +212,7 @@ the upgrade rehearsal for each build and checks attribution, the packaged
 license and file hashes, and the removed commands. It checks acceptance and
 rejection of profiles in both modes, and verifies private trial initialization
 with `--skip-user-skill`, branch inventory, and preservation of agent skills.
+The trial test checks that `daemon stop` removes the private daemon socket
+before deleting the fixture.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
