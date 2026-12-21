@@ -42,23 +42,41 @@ def state_root():
     return base.resolve() / "pstack/nm"
 
 
-def verify_checkout(optional_git):
+def verify_checkout(git):
     redirects = {"GIT_CONFIG", "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CEILING_DIRECTORIES"}
     if redirects.intersection(os.environ):
         raise ValueError("Cannot verify checkout routing. Clear Git configuration and checkout overrides before retrying.")
     cwd = Path.cwd()
     for folder in (cwd, *cwd.parents):
+        marker = folder / ".git"
         try:
-            (folder / ".git").lstat()
+            marker.lstat()
         except FileNotFoundError:
             continue
-        if optional_git("rev-parse", "--show-toplevel") != str(folder):
+        if marker.is_symlink() or git("rev-parse", "--show-toplevel") != str(folder):
             raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
-        return folder
-    return None
+        directory = Path(git("rev-parse", "--absolute-git-dir"))
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
+            raise ValueError("Cannot verify Git directory paths.")
+        if directory == common:
+            if directory != marker:
+                raise ValueError("Git directory does not belong to this checkout.")
+        else:
+            backlink = directory / "gitdir"
+            if (directory.parent != common / "worktrees" or not marker.is_file()
+                    or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
+                    or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
+                raise ValueError("Linked worktree does not point back to this checkout.")
+        rows = git("worktree", "list", "--porcelain", "-z")
+        worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
+        if worktrees.count(str(folder)) != 1:
+            raise ValueError("Cannot verify this checkout in the registered worktrees.")
+        return folder, worktrees
+    return None, []
 
 
-def check_removal(optional_git, repository):
+def check_removal(git, optional_git, repository):
     root = state_root()
     if root.resolve() != root or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
         raise ValueError("Cannot verify registrations. Keep the package and check on the host.")
@@ -73,7 +91,7 @@ def check_removal(optional_git, repository):
                 raise ValueError("Active registration. Keep the package and run recover in the managed checkout.")
             if any(state.iterdir()):
                 raise ValueError("Retained generations. Verify each checkout before removing the package.")
-    verify_checkout(optional_git)
+    verify_checkout(git)
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
         if repository()["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")

@@ -340,9 +340,16 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(inspect("status", cwd=child)["status"], "off")
         commands = [("status",), ("recover",), ("rollback",), ("deactivate",),
                     ("rollback", "--accept", rollback["digest"]), ("deactivate", "--accept", plan["digest"])]
+        copied = root / "copied linked"
+        shutil.copytree(linked, copied)
+        inspect("check-removal", cwd=copied, code=2, XDG_STATE_HOME=str(alternate))
+        self.assertEqual(inspect("deactivate", cwd=linked)["status"], "preview")
         for command in commands:
+            inspect(*command, cwd=copied / "nested", code=2)
             inspect(*command, cwd=child, code=2, GIT_DIR=str(checkout / ".git"), GIT_WORK_TREE=str(checkout))
             inspect(*command, cwd=linked, code=2, GIT_CONFIG=os.devnull)
+        self.assertEqual(inspect("status", cwd=linked), status)
+        self.assertEqual(config.read_bytes(), active)
         (child / ".git/HEAD").unlink()
         for command in commands:
             inspect(*command, cwd=child, code=2)
