@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
@@ -15,6 +16,24 @@ const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [la
 const first = workshop('open', scripts + '/workshop/example.json')
 const { origin, port } = new URL(first.url)
 try {
+  // On e50de193 an active poll looked like an interrupted request.
+  const query = new URLSearchParams({ file: dir + '/site/index.html', owner: 'reviewer', timeoutMs: '15000' })
+  const controller = new AbortController()
+  const held = fetch(origin + '/api/poll?' + query, { signal: controller.signal }).catch(() => null)
+  try {
+    const signal = AbortSignal.timeout(5000)
+    for (;;) {
+      const response = await fetch(origin + '/health', { signal })
+      const { listeners } = await response.json()
+      if (listeners.some(holder => holder.label === 'reviewer')) break
+      await delay(50)
+    }
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'next', dir, '1']),
+      error => error.code === 1 && /active poll listener.*reviewer/i.test(error.stderr))
+  } finally {
+    controller.abort()
+    await held
+  }
   const health = await (await fetch(origin + '/health', { headers: { connection: 'close' } })).text()
   execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
     env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
@@ -84,6 +103,7 @@ try {
     acknowledge = false
     const poll = [['GET', '/api/poll', true]]
     await refused('next', poll)
+    await refused('next', poll, /feedback.*resend/i)
     stall = true
     await refused('next', poll)
     stall = false
@@ -94,6 +114,7 @@ try {
     identity = health
     const reply = '/api/' + new URL(first.url).pathname.split('/').at(-1) + '/agent-reply'
     await refused('next', [['POST', reply, true]], /check the conversation/i)
+    await refused('next', [['POST', reply, true]], /already visible.*duplicate/i)
     partial = false
     await refused('next')
     fs.writeFileSync(dir + '/state.json', saved)
@@ -106,6 +127,18 @@ try {
   }
   status = 200
   disappear = true
+  // On e50de193 a listener could resume a disconnected review from disk alone.
+  fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+  try {
+    for (const command of ['open', 'reopen']) {
+      await listen()
+      await refused(command)
+      assert.equal(server.listening, false)
+    }
+  } finally {
+    fs.rmSync(listener, { force: true })
+    if (server.listening) server.close()
+  }
   for (const withListener of [false, true]) {
     await listen()
     if (withListener) fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
@@ -123,6 +156,22 @@ try {
       fs.rmSync(pause, { force: true })
       if (server.listening) server.close()
     }
+  }
+  const missing = createServer((req, res) => {
+    if (req.url === '/health') return res.end(health)
+    res.writeHead(404).end(JSON.stringify({ error: 'session not found' }))
+  })
+  await new Promise((resolve, reject) => missing.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
+  try {
+    for (const state of [saved, pending]) {
+      fs.writeFileSync(dir + '/state.json', state)
+      await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'next', dir, '1']),
+        error => error.code === 1 && /no active .*session.*open DIR/i.test(error.stderr))
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), state)
+    }
+  } finally {
+    await new Promise(resolve => missing.close(resolve))
+    fs.writeFileSync(dir + '/state.json', saved)
   }
   for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*retry/i)
   fs.writeFileSync(dir + '/state.json', pending)
