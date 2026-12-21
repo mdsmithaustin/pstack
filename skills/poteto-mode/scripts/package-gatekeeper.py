@@ -87,7 +87,12 @@ def stage_adapter(source, destination):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
-        text = text.replace('not in ("upstream", "trial")', '!= "trial"')
+        exemption = ('        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):\n'
+                     '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
+        if text.count(exemption) != 1:
+            raise ValueError("Removal rules changed. Review the isolated package.")
+        text = text.replace(exemption, '        status = repository(worktrees=worktrees)["status"]\n'
+                            '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")
     text = text.replace("pstack.noMistakesOffer", "pstack.gatekeeperOffer")
     text = text.replace("pstack-nm", "pstack-gatekeeper").replace("NM_HOME", "PSTACK_GATEKEEPER_HOME")

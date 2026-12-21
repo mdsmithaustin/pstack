@@ -21,9 +21,14 @@ diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 +++ b/internal/paths/paths.go
 @@ -6,0 +7 @@
 +	"runtime"
-@@ -74,0 +76,11 @@
+@@ -74,0 +76,16 @@
 +	}
-+	return checkSocketPath(filepath.Join(resolved, "socket"), runtime.GOOS)
++	for _, dir := range []string{root, candidate, resolved} {
++		if err := checkSocketPath(WithRoot(dir).Socket(), runtime.GOOS); err != nil {
++			return err
++		}
++	}
++	return nil
 +}
 +
 +func checkSocketPath(path, system string) error {
@@ -154,7 +159,7 @@ new file mode 100644
 index 0000000..e5e504c
 --- /dev/null
 +++ b/internal/gate/pstack_test.go
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,42 @@
 +package gate
 +
 +import (
@@ -174,18 +179,27 @@ index 0000000..e5e504c
 +	bare := filepath.Join(t.TempDir(), "gate.git")
 +	reconcileGit(t, "", "init", "--bare", bare)
 +	reconcileGit(t, bare, "fetch", work, submitted+":refs/heads/feature")
++	legacy := "refs/tags/no-mistakes-abandoned/feature/" + submitted
++	reconcileGit(t, bare, "update-ref", legacy, live)
 +	result, err := ReconcileStaleBranch(ctx, bare, work, "feature", live, submitted, nil)
 +	if err != nil {
 +		t.Fatal(err)
 +	}
-+	if result.ArchivedTag != "refs/tags/pstack-gatekeeper/abandoned/feature/"+submitted || !ArchivedHeadRecorded(ctx, bare, "feature", submitted) {
++	archive := "refs/tags/pstack-gatekeeper/abandoned/feature/" + submitted
++	if result.ArchivedTag != archive || !ArchivedHeadRecorded(ctx, bare, "feature", submitted) {
 +		t.Fatalf("missing archive %+v", result)
++	}
++	if reconcileGit(t, bare, "rev-parse", "--verify", archive) != submitted || reconcileGit(t, bare, "rev-parse", "--verify", legacy) != live {
++		t.Fatal("wrong archive target or changed legacy tag")
 +	}
 +	if err := RestoreReconciledBranch(ctx, bare, "feature", result); err != nil {
 +		t.Fatal(err)
 +	}
 +	if reconcileGit(t, bare, "rev-parse", "refs/heads/feature") != submitted {
 +		t.Fatal("restored wrong head")
++	}
++	if reconcileGit(t, bare, "rev-parse", "--verify", legacy) != live {
++		t.Fatal("restoration changed legacy tag")
 +	}
 +}
 diff --git a/internal/evidence/pstack_test.go b/internal/evidence/pstack_test.go

@@ -763,7 +763,7 @@ class OfflineGate(unittest.TestCase):
                     run("git", "remote", "remove", remote, cwd=checkout)
                     for owner in ("nm", "gatekeeper"):
                         marker = root / ".local/state/pstack" / owner / key / "registered"
-                        marker.parent.mkdir(parents=True)
+                        marker.parent.mkdir(parents=True, mode=0o700)
                         marker.write_bytes(b"retained")
                         before = (checkout / ".git/config").read_bytes()
                         for folder in (checkout, linked):
@@ -777,7 +777,15 @@ class OfflineGate(unittest.TestCase):
                         self.assertFalse((home / "state.sqlite").exists())
                         self.assertFalse((home / "repos").exists())
                         marker.unlink()
-                    run("git", "worktree", "remove", linked, cwd=checkout)
+                    for folder in (checkout, linked):
+                        self.assertEqual(json.loads(run(launcher, "check-removal", cwd=folder, settings=settings))["status"], "empty")
+                    alias = root / ("a" * 85)
+                    alias.symlink_to(root, target_is_directory=True)
+                    run(binary, "init", "--skip-user-skill", cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(alias / home.name)},
+                        expect="socket path too long")
+                    self.assertFalse((home / "state.sqlite").exists())
+                    self.assertFalse((home / "repos").exists())
                     run(binary, "init", cwd=checkout, settings=settings, expect="requires --skip-user-skill")
                     for conflict in ("no-mistakes", "pstack-gatekeeper"):
                         run("git", "remote", "add", conflict, str(origin), cwd=checkout)
@@ -811,6 +819,14 @@ class OfflineGate(unittest.TestCase):
                     self.assertEqual(
                         json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
                     )
+                    for folder in (checkout, linked):
+                        refusal = subprocess.run([launcher, "check-removal"], cwd=folder, env=settings,
+                                                 capture_output=True, text=True, timeout=15)
+                        self.assertEqual(refusal.returncode, 2, refusal.stdout)
+                        response = json.loads(refusal.stdout)
+                        self.assertEqual(response["route"], "hold")
+                        self.assertIn("trial", response["reason"])
+                    run("git", "worktree", "remove", linked, cwd=checkout)
                     self.assertEqual(
                         json.loads(
                             run(launcher, "recover", cwd=checkout, settings=settings | {"NO_MISTAKES_GATE": "1"})
@@ -823,6 +839,11 @@ class OfflineGate(unittest.TestCase):
                     )
                     long = root / ("x" * 85) / home.name
                     long.mkdir(parents=True)
+                    short = root / "short"
+                    short.symlink_to(long.parent, target_is_directory=True)
+                    run(binary, "daemon", "status", cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(short / home.name)},
+                        expect="socket path too long")
                     run(
                         binary,
                         "daemon",
