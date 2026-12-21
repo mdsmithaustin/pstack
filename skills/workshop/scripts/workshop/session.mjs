@@ -252,8 +252,16 @@ export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBe
       await delay(250)
     }
   }
-  if (cmd === 'status' || (resumingListener && await checkPort(dir) && fs.existsSync(dir + '/site/index.html')))
-    return session('status', dir, arg, stateFile)
+  if (cmd === 'status') return session('status', dir, arg, stateFile)
+  if (resumingListener && await checkPort(dir) && fs.existsSync(dir + '/site/index.html')) {
+    const { url, ended } = parse(stateFile)
+    const runtime = dir + '/runtime/state.json'
+    if (!ended && url && fs.existsSync(runtime)) {
+      const { sessions } = parse(runtime)
+      if (Object.values(sessions).some(review => review.url === url && ['open', 'feedback'].includes(review.status)))
+        return session('status', dir, arg, stateFile)
+    }
+  }
   const lock = dir + '/session.lock'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =

@@ -122,8 +122,35 @@ try {
     const payload = fs.readFileSync(file, 'utf8').match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
     assert.equal(JSON.parse(payload).sequence, sequence)
   }
-  assert.equal(workshop('reopen').url, first.url)
   const route = ['--harness', 'grok']
+  const live = { pid: process.pid, harness: 'grok' }
+  const listenerFile = dir + '/listener.json'
+  const review = origin + '/api/' + pathname.split('/').at(-1) + '/listener'
+  const lifecycle = () => fetch(review, {
+    method: 'POST', headers: { origin, connection: 'close' }, signal: AbortSignal.timeout(3000),
+  })
+  fs.writeFileSync(listenerFile, JSON.stringify(live))
+  try {
+    assert.equal((await lifecycle()).status, 409)
+    assert.deepEqual(workshop('status').listener, live)
+    const refused = spawnSync(process.execPath, [launcher, 'open', dir, ...route], { encoding: 'utf8', timeout: 20000 })
+    assert.equal(refused.status, 1, refused.stderr)
+    assert.match(refused.stderr, /review ended.*reopen/i)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+    assert.equal((await lifecycle()).status, 409)
+    const resumed = workshop('reopen', ...route)
+    assert.equal(resumed.url, first.url)
+    assert.deepEqual(resumed.listener, live)
+    assert.equal((await lifecycle()).status, 200)
+    const active = fs.readFileSync(dir + '/state.json')
+    for (const cmd of ['open', 'reopen']) {
+      assert.deepEqual(workshop(cmd, ...route).listener, live)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), active)
+    }
+  } finally {
+    fs.unlinkSync(listenerFile)
+  }
+  assert.equal(workshop('reopen').url, first.url)
   const manual = resumeAfterPoll('open', [])
   assert.equal(manual.status, 0, manual.stderr)
   assert.equal(JSON.parse(manual.stdout).listener, null)

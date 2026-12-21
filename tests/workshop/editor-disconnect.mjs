@@ -24,27 +24,39 @@ try {
   const saved = fs.readFileSync(dir + '/state.json')
   const requests = []
   const listener = dir + '/listener.json'
-  async function refused(command) {
+  async function refused(command, expected = []) {
     await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir], { timeout: 15000 }),
       error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr))
-    assert.deepEqual(requests, [])
+    assert.deepEqual(requests.splice(0), expected)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
   }
+  const verified = new WeakSet()
+  let partial = false
   let status = 200
   let disappear = false
   const server = createServer((req, res) => {
     if (req.method !== 'GET') {
-      requests.push(req.method)
-      return req.socket.destroy()
+      requests.push([req.method, req.url, verified.has(req.socket)])
+      if (!partial) return req.socket.destroy()
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.write('{"status":', () => setTimeout(() => req.socket.resetAndDestroy(), 50))
+      return
     }
     if (disappear) server.close()
-    res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' })
+    verified.add(req.socket)
+    res.writeHead(status, { 'Content-Type': 'application/json', Connection: partial ? 'keep-alive' : 'close' })
     res.end(health)
   })
   const listen = () => new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
   await listen()
   try {
     for (const command of ['close', 'reopen']) await refused(command)
+    partial = true
+    for (const command of ['open', 'reopen', 'close']) {
+      const endpoint = command === 'close' ? '/shutdown' : '/api/sessions'
+      await refused(command, [['POST', endpoint, true]])
+    }
+    partial = false
     status = 503
     fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
     for (const command of ['open', 'reopen']) await refused(command)

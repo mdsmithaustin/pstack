@@ -1,5 +1,5 @@
 import { Agent, request } from 'node:http'
-import { once } from 'node:events'
+import { buffer } from 'node:stream/consumers'
 import { editorDisconnected, matchesEditor } from './host.mjs'
 
 const stateId = process.env.WORKSHOP_STATE_ID
@@ -7,14 +7,14 @@ delete process.env.WORKSHOP_STATE_ID
 const origin = 'http://127.0.0.1:' + process.env.LAVISH_AXI_PORT
 const fetch = globalThis.fetch
 
-async function send(agent, url, options) {
-  const req = request(url, { agent, ...options })
-  const received = once(req, 'response')
-  req.end(options.body)
-  const [res] = await received
-  const chunks = []
-  for await (const chunk of res) chunks.push(chunk)
-  return new Response(Buffer.concat(chunks), { status: res.statusCode })
+function send(agent, url, options) {
+  return new Promise((resolve, reject) => {
+    const req = request(url, { agent, ...options }, res => {
+      buffer(res).then(body => new Response(body, { status: res.statusCode })).then(resolve, reject)
+    })
+    req.on('error', reject)
+    req.end(options.body)
+  })
 }
 
 globalThis.fetch = async (url, options) => {
@@ -29,7 +29,7 @@ globalThis.fetch = async (url, options) => {
     if (!(await matchesEditor(response, stateId))) throw Error('Unexpected editor')
     agent.createConnection = (_, done) => done(Error('Editor disconnected'))
     const result = await send(agent, url, { ...options, signal: AbortSignal.timeout(15000) })
-    if (!result.ok && target.pathname === '/shutdown') throw Error('Editor did not shut down')
+    if (!result.ok) throw Error('Editor request failed')
     return result
   } catch {
     // The editor ignores shutdown request failures and can still report success.
