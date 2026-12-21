@@ -123,7 +123,7 @@ index 09a2885..1d781aa 100644
 -	cmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "auto-resolve eligible gates (fix findings, then accept) until a decision point or outcome; protected-path and Test unvalidated-work refusals require an explicit response, and an open review question requires `axi answer`")
 @@ -303 +297 @@ func newAxiRunCmd() *cobra.Command {
 -	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for an attended trial")
-+	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for attended managed and trial runs")
++	cmd.Flags().String("pstack-profiles", "", "pin a repository's Anyharness profiles for attended managed and trial runs as one JSON argument. Omit for trials without a selection")
 @@ -621 +615 @@ func requireDaemonHonorsClosingIssueRefs(client closingIssueRefsUpdateClient, re
 -		return fmt.Errorf("the running daemon is too old to honor --closes (%v); restart it with `no-mistakes daemon restart` so the current binary serves it", err)
 +		return fmt.Errorf("the running daemon is too old to honor --closes (%v). Check the daemon with `no-mistakes daemon status`", err)
@@ -285,7 +285,7 @@ index 799b409..247d86f 100644
 +	"github.com/kunchenguid/no-mistakes/internal/ipc"
 @@ -52,0 +54,48 @@ func Execute() int {
 +const managedLaunch = "For new managed runs, use the readiness binary and environment. Pass the accepted plan's arguments exactly once, preserving --pstack-profiles, --no-publish-intent and endpoint flags."
-+const trialGuidance = "For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME. Start with axi run --intent-file PATH --skip push,pr,ci. Keep any selected --pstack-profiles. Private trials never publish."
++const trialGuidance = "For private trials, use the packaged pstack-gatekeeper with the existing trial NM_HOME. Start with axi run --intent-file PATH --skip push,pr,ci. Pass the selected profile as one JSON argument to --pstack-profiles. Omit the flag if no profile was selected. Private trials never publish."
 +
 +func ShowInfo(args []string, managedCommand func([]string) bool) bool {
 +	if len(args) == 0 {
@@ -727,29 +727,31 @@ new file mode 100644
 diff --git a/internal/branchsync/sync.go b/internal/branchsync/sync.go
 --- a/internal/branchsync/sync.go
 +++ b/internal/branchsync/sync.go
-@@ -122,0 +123,8 @@
+@@ -122,0 +123,10 @@
 +
 +func newRunAction() *NextAction {
 +	command := `no-mistakes axi run --intent "<what the user set out to accomplish>"`
 +	if filepath.Base(os.Getenv("NM_HOME")) == "pstack-nm" {
 +		command += " <accepted plan arguments>"
++	} else {
++		command += ` [--pstack-profiles "<selected trial profile JSON>"]`
 +	}
 +	return &NextAction{Code: "run_pipeline", Command: command}
 +}
-@@ -2215 +2223 @@
+@@ -2215 +2225 @@
 -			state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
 +			state.NextAction = newRunAction()
-@@ -3025 +3033 @@
+@@ -3025 +3035 @@
 -				state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
 +				state.NextAction = newRunAction()
-@@ -3034 +3042 @@
+@@ -3034 +3044 @@
 -	state.NextAction = &NextAction{Code: "run_pipeline", Command: `no-mistakes axi run --intent "<what the user set out to accomplish>"`}
 +	state.NextAction = newRunAction()
 diff --git a/internal/cli/gatekeeper_test.go b/internal/cli/gatekeeper_test.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/cli/gatekeeper_test.go
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,18 @@
 +package cli
 +
 +import (
@@ -760,6 +762,7 @@ new file mode 100644
 +func TestGatekeeperLaunchGuidance(t *testing.T) {
 +	for _, help := range []string{startRunHelp(), strings.Join(noRunLogsHelp(), " ")} {
 +		for _, want := range []string{"--intent", "accepted plan's arguments exactly once", "--pstack-profiles",
++			"one JSON argument to --pstack-profiles", "Omit the flag if no profile was selected",
 +			"endpoint flags", "packaged pstack-gatekeeper", "trial NM_HOME", "reattach, use axi run without launch arguments"} {
 +			if !strings.Contains(help, want) {
 +				t.Fatalf("missing launch guidance for %s", want)
@@ -774,17 +777,17 @@ new file mode 100644
 @@ -0,0 +1,17 @@
 +package branchsync
 +
-+import (
-+	"strings"
-+	"testing"
-+)
++import "testing"
 +
 +func TestGatekeeperRunTemplate(t *testing.T) {
-+	for _, home := range []string{"pstack-nm-trial", "pstack-nm"} {
++	const launch = `pstack-gatekeeper axi run --intent "<what the user set out to accomplish>"`
++	for home, options := range map[string]string{
++		"pstack-nm-trial": ` [--pstack-profiles "<selected trial profile JSON>"]`,
++		"pstack-nm":       " <accepted plan arguments>",
++	} {
 +		t.Setenv("NM_HOME", home)
 +		action := newRunAction()
-+		if action.Code != "run_pipeline" || !strings.HasPrefix(action.Command, "pstack-gatekeeper axi run --intent ") ||
-+			strings.Contains(action.Command, "<accepted plan arguments>") != (home == "pstack-nm") {
++		if action.Code != "run_pipeline" || action.Command != launch+options {
 +			t.Fatalf("incorrect new run template for %s", home)
 +		}
 +	}

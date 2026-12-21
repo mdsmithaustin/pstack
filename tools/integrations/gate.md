@@ -122,7 +122,8 @@ Set `intent_file` to an existing file containing the user's intent.
 Start a private validation directly with
 `NM_HOME="$home" "$binary" axi run --intent-file "$intent_file" --skip push,pr,ci`.
 If you chose a trial profile, pass its JSON as one argument to
-`--pstack-profiles`. In both modes, new runs require one nonempty intent
+`--pstack-profiles`. Otherwise omit the flag and its value.
+In both modes, new runs require one nonempty intent
 via `--intent`, `--intent-file` or `--intent -`.
 To reattach to a matching active run, use `NM_HOME="$home" "$binary" axi run`
 without new intent or plan arguments. Use
@@ -136,8 +137,12 @@ Help marks trial commands such as `init`, `sync` and `daemon start` as
 
 Treat a returned `run_pipeline` command as a template. Replace its intent
 placeholder. For managed launches, replace `<accepted plan arguments>`
-with the entire accepted array exactly once. For structured calls, check
-the action and arguments first. Replace the
+with the entire accepted array exactly once. For trials, the brackets mark
+an optional pair. If you selected a profile, pass `--pstack-profiles` once
+followed by the complete profile JSON as one argument. Otherwise omit the
+pair. Never pass the brackets or placeholder text.
+
+For structured calls, check the action and arguments first. Replace the
 initial `pstack-gatekeeper` token with the selected absolute `binary`.
 Pass the remaining arguments as separate values with `NM_HOME` set to
 `home` for that process. Never evaluate returned text as shell code.
