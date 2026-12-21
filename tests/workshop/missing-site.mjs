@@ -431,32 +431,46 @@ try {
   const cleanup = temp + '/cleanup.mjs'
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
+    import path from 'node:path'
+    const readlink = fs.readlinkSync
+    fs.readlinkSync = (file, ...args) => {
+      const target = readlink(file, ...args)
+      if (typeof target !== 'string' || !target.includes('resume-')) return target
+      if (process.env.UNCERTAIN && file === path.normalize(process.env.DESTINATION))
+        return target.replace(path.sep + 'current' + path.sep, path.sep + 'new' + path.sep)
+      const native = path.win32.normalize(target).replaceAll(path.win32.sep, path.sep)
+      return native.replace('resume-', './resume-')
+    }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      if (from.includes('/current/') && to === process.env.DESTINATION) throw Error('Cleanup interrupted')
+      if (!process.env.UNCERTAIN && process.env.DESTINATION &&
+          from.includes(path.sep + 'current' + path.sep) && to === path.normalize(process.env.DESTINATION))
+        throw Error('Cleanup interrupted')
       rename(from, to)
     }
   `)
   const alias = temp + '/alias'
   fs.symlinkSync(dir, alias, 'dir')
-  for (const [cmd, dest, folder = dir, retry = dir] of [
+  for (const [cmd, dest, folder = dir, retry = dir, uncertain = ''] of [
     ['open', dir + '/state.json'], ['reopen', file],
     ['open', alias + '/site/index.html', alias, dir], ['reopen', file, dir, alias],
+    ['open', dir + '/state.json', dir, dir, 'yes'],
   ]) {
     if (cmd === 'reopen') workshop('close')
     const previous = JSON.parse(fs.readFileSync(dir + '/state.json'))
     const result = spawnSync(process.execPath, ['--import', cleanup, launcher, cmd, folder], {
-      env: { ...env, DESTINATION: dest }, encoding: 'utf8', timeout: 20000,
+      env: { ...env, DESTINATION: dest, UNCERTAIN: uncertain }, encoding: 'utf8', timeout: 20000,
     })
     assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stderr, /Cleanup interrupted/)
+    if (uncertain) assert.match(result.stderr, /Review link changed/)
+    else assert.match(result.stderr, /Cleanup interrupted/)
     assert.equal(JSON.parse(result.stdout).url, first.url)
     const committed = JSON.parse(fs.readFileSync(dir + '/state.json'))
     assert.ok(committed.sequence > previous.sequence)
     assert.equal(workshop('status').ended, false)
     assertPublishedSequence(committed.sequence)
     await checkServed(committed.sequence)
-    const resumed = JSON.parse(execFileSync(process.execPath, [launcher, 'open', retry]))
+    const resumed = JSON.parse(execFileSync(process.execPath, ['--import', cleanup, launcher, 'open', retry]))
     assert.equal(resumed.url, first.url)
     assert.equal(resumed.key, first.key)
     for (const name of [dir + '/state.json', file, dir + '/site/snapshot.json']) assert.ok(fs.lstatSync(name).isFile())

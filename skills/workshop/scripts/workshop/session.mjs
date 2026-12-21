@@ -226,12 +226,20 @@ async function confirmReview({ dir, port, origin, key, stateId }) {
 }
 
 function finishPublication(dir, staging, assets) {
-  for (const folder of [dir, dir + '/site']) {
+  for (const folder of [dir, path.join(dir, 'site')]) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
       if (!entry.isSymbolicLink()) continue
-      const dest = folder + '/' + entry.name
-      const source = staging + '/current/' + path.relative(dir, dest)
-      if (fs.readlinkSync(dest) !== source) continue
+      const dest = path.join(folder, entry.name)
+      const name = path.relative(dir, dest)
+      const source = path.join(staging, 'current', name)
+      const target = path.resolve(folder, fs.readlinkSync(dest))
+      if (target !== source) {
+        if (target.startsWith(staging + path.sep) || (assets && target.startsWith(assets + path.sep)) ||
+            fs.lstatSync(path.join(staging, 'old', name), { throwIfNoEntry: false }) ||
+            fs.lstatSync(path.join(staging, 'new', name), { throwIfNoEntry: false }))
+          throw Error('Review link changed at ' + dest)
+        continue
+      }
       if (fs.statSync(source, { throwIfNoEntry: false })) fs.renameSync(source, dest)
       else fs.unlinkSync(dest)
     }
@@ -243,19 +251,20 @@ function finishPublication(dir, staging, assets) {
 function finishInterruptedPublication(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
-    const staging = dir + '/' + entry.name
-    const current = staging + '/current'
-    const site = staging + '/new/site'
+    const staging = path.join(dir, entry.name)
+    const current = path.join(staging, 'current')
+    const site = path.join(staging, 'new', 'site')
     if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
         !['old', 'new'].includes(fs.readlinkSync(current)) ||
-        !fs.lstatSync(staging + '/new', { throwIfNoEntry: false })?.isDirectory() ||
-        !fs.lstatSync(staging + '/old', { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(path.join(staging, 'old'), { throwIfNoEntry: false })?.isDirectory() ||
         !fs.lstatSync(site, { throwIfNoEntry: false })?.isSymbolicLink()) continue
-    const assets = path.dirname(fs.readlinkSync(site))
-    if (path.dirname(assets) !== dir + '/site' || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
-    const oldSite = staging + '/old/site'
-    if (fs.readlinkSync(site) !== assets + '/new' || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
-        fs.readlinkSync(oldSite) !== assets + '/old') continue
+    const newSite = path.normalize(fs.readlinkSync(site))
+    const assets = path.dirname(newSite)
+    if (path.dirname(assets) !== path.join(dir, 'site') || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
+    const oldSite = path.join(staging, 'old', 'site')
+    if (newSite !== path.join(assets, 'new') || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        path.normalize(fs.readlinkSync(oldSite)) !== path.join(assets, 'old')) continue
     finishPublication(dir, staging, assets)
   }
 }
@@ -787,14 +796,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
       const review = await editorSession(dir, state)
       if (!restore) prepareSite()
       const reviewDir = fs.realpathSync(dir)
-      const staging = fs.mkdtempSync(reviewDir + '/resume-')
+      const staging = fs.mkdtempSync(path.join(reviewDir, 'resume-'))
       let assets
-      const current = staging + '/current'
+      const current = path.join(staging, 'current')
       const changes = []
       function stage(dest, text) {
         const name = path.relative(dir, dest)
-        const previous = staging + '/old/' + name
-        const next = staging + '/new/' + name
+        const previous = path.join(staging, 'old', name)
+        const next = path.join(staging, 'new', name)
         if (fs.existsSync(dest)) {
           if (!fs.statSync(dest).isFile()) throw Error('Expected a file at ' + dest)
           if (read(dest) === text) return
@@ -808,26 +817,26 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause,
         for (const { dest, name, previous } of changes) {
           if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
             throw Error('Review changed. Retry this command.')
-          fs.symlinkSync(current + '/' + name, staging + '/link')
-          fs.renameSync(staging + '/link', dest)
+          fs.symlinkSync(path.join(current, name), path.join(staging, 'link'))
+          fs.renameSync(path.join(staging, 'link'), dest)
         }
         if (!await confirmReview(review))
           throw Error('Review ended. Reopen only at the operator’s request.')
         if (activate) await activate()
         else {
           verifyListener?.()
-          fs.renameSync(staging + '/publish', current)
+          fs.renameSync(path.join(staging, 'publish'), current)
         }
       }
       try {
-        assets = fs.mkdtempSync(reviewDir + '/site/resume-')
+        assets = fs.mkdtempSync(path.join(reviewDir, 'site', 'resume-'))
         for (const version of ['old', 'new']) {
-          fs.mkdirSync(staging + '/' + version)
-          fs.mkdirSync(assets + '/' + version)
-          fs.symlinkSync(assets + '/' + version, staging + '/' + version + '/site', 'dir')
+          fs.mkdirSync(path.join(staging, version))
+          fs.mkdirSync(path.join(assets, version))
+          fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'site'), 'dir')
         }
         fs.symlinkSync('old', current, 'dir')
-        fs.symlinkSync('new', staging + '/publish', 'dir')
+        fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
         publish({ stage })
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)

@@ -64,7 +64,7 @@
   "workshop/scenario.mjs": "64fd9df541e80d6e456e9f2e6c2b8d647d4343a0fb7d3fb0af9900c81472f34a",
   "workshop/sections.mjs": "6042ce2c9553cae87947004aa382e471cecbfdd6a79a43c1eec225d054d0efb4",
   "workshop/sequence.mjs": "cea396d73a20edc816c9958ce072ab1ebeb132345b8465c93a4d9dd768ae5cc8",
-  "workshop/session.mjs": "902147adfde7fdf88171b5df26735b268bf41dfdfd6e2a334616bc3d065ecacc",
+  "workshop/session.mjs": "a9a4d6b66b21b3e144874d035d20f921b98a1e6045e512c764a3ecd3c0087d7f",
   "workshop/simulation.mjs": "4f426b0eefb221ccd687ec46d539115075166feba5835f9a5edae83c4316b944",
   "workshop/snapshots.mjs": "e4a5e109fca927c5dff680c34e6e32e3dabaa1b4001776810d1c075f14b8032b",
   "workshop/style.css": "7506df28904bc1c2dbecc34699bf3630a60c03fee2598c311d77bda1fdf2072e",
