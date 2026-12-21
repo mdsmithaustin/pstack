@@ -504,6 +504,10 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       }
     }
     return { ...request, event: 'awaiting file reply', error: parse(file).error }
+  } catch (error) {
+    if (listenerCommand && error.code === 'ENOENT' && error.path &&
+        path.resolve(error.path) === path.resolve(dir, 'site/index.html')) return { event: 'busy' }
+    throw error
   } finally {
     release(true)
   }

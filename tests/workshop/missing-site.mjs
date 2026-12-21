@@ -547,6 +547,17 @@ try {
   const denied = preload('denied.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
+    if (process.send) {
+      const exists = fs.existsSync
+      fs.existsSync = name => {
+        const found = exists(name)
+        if (found && name === ${JSON.stringify(file)}) {
+          fs.existsSync = exists
+          fs.unlinkSync(name)
+        }
+        return found
+      }
+    }
     const symlink = fs.symlinkSync
     fs.symlinkSync = (target, dest, type) => {
       if (process.env.FILE_ONLY && type === 'dir') return symlink(target, dest, type)
@@ -675,7 +686,8 @@ try {
   assert.equal(replacement.listener.harness, 'grok')
   assert.deepEqual(workshop('status').listener, replacement.listener)
   const priorSequence = JSON.parse(fs.readFileSync(dir + '/state.json')).sequence
-  fs.unlinkSync(file)
+  for (let n = 0; n < 60 && fs.existsSync(file); n++) await delay(50)
+  assert.equal(fs.existsSync(file), false)
   const failedResume = blocked('open')
   assert.equal(failedResume.status, 1, failedResume.stderr)
   assert.match(failedResume.stderr, /saved.*finish publishing/i)
