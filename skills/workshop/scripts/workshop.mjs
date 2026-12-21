@@ -175,14 +175,18 @@ try {
     if (target && !opening) throw Error('Select the harness when opening the workshop')
     if (cmd === 'close' && listener(dir)) await checkPort(dir)
     if (['close', 'pause'].includes(cmd)) await pause(dir)
-    const live = listener(dir)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
-    if (live && cmd !== 'status' && !supervision) {
-      if (!opening || arg) throw Error('Pause the listener before taking over this session')
-      if (target && Object.keys(target).some((key) => target[key] !== live[key]))
-        throw Error('Pause the current listener before switching routes')
+    function checkedListener() {
+      const live = listener(dir)
+      if (live && cmd !== 'status' && !supervision) {
+        if (!opening || arg) throw Error('Pause the listener before taking over this session')
+        if (target && Object.keys(target).some((key) => target[key] !== live[key]))
+          throw Error('Pause the current listener before switching routes')
+      }
+      if (target && !live) checkHost(target)
+      return live
     }
-    if (opening && target && !live) checkHost(target)
+    const live = checkedListener()
     const result = await run(
       cmd === 'pause' ? 'status' : cmd,
       dir,
@@ -196,7 +200,8 @@ try {
       process.exit(0)
     }
     if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
-    result.listener = live || (opening && target ? await launch(dir, target, result.investigator) : null)
+    result.listener = opening ? checkedListener() : live
+    if (target && !result.listener) result.listener = await launch(dir, target, result.investigator)
     console.log(JSON.stringify(result))
   } else
     throw Error(

@@ -55,6 +55,43 @@ async function checkCollision(url) {
   }
 }
 
+function resumeAfterPoll(cmd, args, replacement) {
+  const lock = dir + '/session.lock'
+  const listener = dir + '/listener.json'
+  const poll = temp + '/poll.mjs'
+  fs.unlinkSync(file)
+  fs.writeFileSync(listener, JSON.stringify({ pid: process.pid, harness: 'grok' }))
+  fs.writeFileSync(lock, String(process.pid))
+  fs.writeFileSync(poll, `
+    import fs from 'node:fs'
+    const read = fs.readFileSync
+    fs.readFileSync = (name, ...args) => {
+      const data = read(name, ...args)
+      if (name === ${JSON.stringify(lock)}) {
+        const listener = ${JSON.stringify(listener)}
+        const replacement = ${JSON.stringify(replacement)}
+        if (replacement) fs.writeFileSync(listener, JSON.stringify(replacement))
+        else fs.unlinkSync(listener)
+        fs.renameSync(name, name + '.released')
+      }
+      return data
+    }
+  `)
+  try {
+    const result = spawnSync(process.execPath, ['--import', poll, launcher, cmd, dir, ...args], {
+      env: { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') },
+      encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(fs.readFileSync(lock + '.released', 'utf8'), String(process.pid))
+    assert.ok(fs.existsSync(file), result.stderr)
+    return result
+  } finally {
+    if (fs.existsSync(lock + '.released')) fs.unlinkSync(lock + '.released')
+    else fs.rmSync(lock, { force: true })
+    if (workshop('status').listener?.pid === process.pid) fs.unlinkSync(listener)
+  }
+}
+
 // de91fa59 could not resume after publication saved state.json but missed site/index.html.
 const first = workshop('open', scripts + '/workshop/example.json')
 try {
@@ -68,6 +105,24 @@ try {
     assert.match(fs.readFileSync(file, 'utf8'), /<title>PStack Workshop<\/title>/)
     assert.equal((await request(first.url)).status, 200)
   }
+  const route = ['--harness', 'grok']
+  const manual = resumeAfterPoll('open', [])
+  assert.equal(manual.status, 0, manual.stderr)
+  assert.equal(JSON.parse(manual.stdout).listener, null)
+  const unavailable = resumeAfterPoll('reopen', route)
+  assert.equal(unavailable.status, 1)
+  assert.match(unavailable.stderr, /needs grok on PATH/)
+  const conflict = resumeAfterPoll('open', route, { pid: process.pid, harness: 'codex' })
+  assert.equal(conflict.status, 1)
+  assert.match(conflict.stderr, /before switching routes/)
+  fs.writeFileSync(temp + '/grok', '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const routed = resumeAfterPoll('reopen', route)
+  assert.equal(routed.status, 0, routed.stderr)
+  const { listener } = JSON.parse(routed.stdout)
+  assert.equal(listener.harness, 'grok')
+  assert.notEqual(listener.pid, process.pid)
+  assert.deepEqual(workshop('status').listener, listener)
+  assert.equal(workshop('pause').listener, null)
 } finally {
   if (!workshop('status').ended) workshop('close')
   fs.rmSync(temp, { recursive: true, force: true })
