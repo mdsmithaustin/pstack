@@ -56,15 +56,16 @@ def status(info):
 
 
 def main():
+    removal_scope = ("Removal checks cover the current checkout and selected state directory. "
+                     "Isolated builds also check PSTACK_GATEKEEPER_HOME. No files are deleted.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
         epilog="Keep the package for recovery even if you remove the optional skill. "
-               "Removal checks cover the current checkout and selected state directory only. No files are deleted.")
+               + removal_scope)
     parser.add_argument("--version", action="store_true", help="Show the verified local build.")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
-    commands.add_parser("check-removal", help="Check the current checkout and selected state directory.",
-                        description="Check the current checkout (if any) and selected state directory without deleting files.")
+    commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
     for action, help_text in (("rollback", "Restore the previous generation or deactivate if none exists."),
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
@@ -87,6 +88,16 @@ def main():
     managed = adapter["managed"]()
     if args.command == "check-removal":
         result = managed.check_removal(adapter["git"], adapter["optional_git"], adapter["repository"])
+        trial = os.environ.get("PSTACK_GATEKEEPER_HOME")
+        if isolated and trial:
+            home = Path(trial)
+            if not home.is_absolute():
+                raise ValueError("Select an absolute trial home before checking removal.")
+            try:
+                if any(entry.name in {"repos", "state.sqlite", "socket", "daemon.pid"} for entry in home.iterdir()):
+                    raise ValueError("Retained trial state. Keep the package for the trial hooks and daemon.")
+            except FileNotFoundError:
+                pass
         print(json.dumps(result, indent=2))
         return
 

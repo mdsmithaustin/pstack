@@ -676,6 +676,16 @@ class OfflineGate(unittest.TestCase):
                     raise RuntimeError((p.args, p.stdout, p.stderr))
                 return p.stdout.strip()
 
+            launcher = pkg / "bin/pstack-gatekeeper"
+
+            def removal_held(folder, trial_settings):
+                refusal = subprocess.run([launcher, "check-removal"], cwd=folder, env=trial_settings,
+                                         capture_output=True, text=True, timeout=15)
+                self.assertEqual(refusal.returncode, 2, refusal.stdout)
+                response = json.loads(refusal.stdout)
+                self.assertEqual(response["route"], "hold")
+                self.assertIn("trial", response["reason"])
+
             origin = root / "origin.git"
             run("git", "init", "--bare", "-b", "main", origin)
             seed = root / "seed"
@@ -723,7 +733,6 @@ class OfflineGate(unittest.TestCase):
                 (home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
                 if name == "isolated":
                     settings["NM_HOME"] = str(root / "pstack-nm-trial")
-                    launcher = pkg / "bin/pstack-gatekeeper"
                     for pilot_offer, isolated_offer, expected in (("false", "true", "prepare"), ("true", "false", None)):
                         run("git", "config", "pstack.noMistakesOffer", pilot_offer, cwd=checkout)
                         run("git", "config", "pstack.gatekeeperOffer", isolated_offer, cwd=checkout)
@@ -820,12 +829,7 @@ class OfflineGate(unittest.TestCase):
                         json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
                     )
                     for folder in (checkout, linked):
-                        refusal = subprocess.run([launcher, "check-removal"], cwd=folder, env=settings,
-                                                 capture_output=True, text=True, timeout=15)
-                        self.assertEqual(refusal.returncode, 2, refusal.stdout)
-                        response = json.loads(refusal.stdout)
-                        self.assertEqual(response["route"], "hold")
-                        self.assertIn("trial", response["reason"])
+                        removal_held(folder, settings)
                     run("git", "worktree", "remove", linked, cwd=checkout)
                     self.assertEqual(
                         json.loads(
@@ -923,11 +927,30 @@ class OfflineGate(unittest.TestCase):
                     self.assertCountEqual(policy_log.read_text().splitlines(), [f"{remote} test", f"{remote} lint"])
                     if index:
                         samples[name].append(elapsed)
-            for name in samples:
+            for name, remote, checkout, settings, home, binary in hooks:
                 events = (root / (name + ".events")).read_text().splitlines()
                 self.assertGreaterEqual(len(events), 6)
                 expected = "absent 1 absent" if name == "isolated" else f"1 absent {root / 'pstack-nm-trial'}"
                 self.assertEqual(set(events), {expected})
+                if name == "isolated":
+                    gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))
+                    retained = [gate / "hooks" / hook for hook in ("pre-receive", "post-receive")]
+                    identities = [hook.stat() for hook in retained]
+                    run("git", "remote", "remove", remote, cwd=checkout)
+                    self.assertNotIn(remote, run("git", "remote", cwd=checkout).splitlines())
+                    self.assertIn("running", run(binary, "daemon", "status", cwd=checkout, settings=settings))
+                    for hook, identity in zip(retained, identities):
+                        self.assertTrue(os.path.samestat(hook.stat(), identity))
+                        self.assertTrue(os.access(hook, os.X_OK))
+                    empty = root / "empty" / home.name
+                    empty.mkdir(parents=True, mode=0o700)
+                    control = settings | {"PSTACK_GATEKEEPER_HOME": str(empty)}
+                    for folder in (checkout, root):
+                        self.assertEqual(json.loads(run(launcher, "check-removal", cwd=folder, settings=control))["status"], "empty")
+                        removal_held(folder, settings)
+                    run(binary, "daemon", "stop", cwd=checkout, settings=settings)
+                    self.assertFalse((home / "socket").exists())
+                    removal_held(checkout, settings)
             self.assertEqual(sentinel.read_bytes(), b"operator edit")
             print(samples)
             old, new = map(statistics.median, samples.values())
