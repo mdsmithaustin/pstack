@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
+import { chromium } from 'playwright'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -178,7 +179,18 @@ try {
   for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*check the conversation.*retry/i)
   assert.equal(workshop('open').url, first.url)
   assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, 'Review updated.')
-  assert.equal(workshop('next', '1').event, 'waiting')
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  try {
+    const page = await browser.newPage()
+    await page.goto(first.url)
+    const conversation = page.locator('#chatLog')
+    await page.locator('#chatInput').waitFor()
+    assert.equal(workshop('next', '1').event, 'waiting')
+    await conversation.getByText('Review updated.', { exact: true }).waitFor()
+    assert.equal((await conversation.innerText()).split('Review updated.').length - 1, 1)
+  } finally {
+    await browser.close()
+  }
   assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, undefined)
   assert.equal(workshop('close').ended, true)
   assert.equal(workshop('close').ended, true)

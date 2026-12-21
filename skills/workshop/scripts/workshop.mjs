@@ -186,6 +186,11 @@ try {
       if (target && !live) checkHost(target)
       return live
     }
+    async function ensureListener({ figma, investigator }) {
+      if (target?.watchFigma && !figma) throw Error('Link a Figma frame before watching')
+      const current = checkedListener()
+      return target && !current ? launch(dir, target, investigator) : current
+    }
     const live = checkedListener()
     const result = await run(
       cmd === 'pause' ? 'status' : cmd,
@@ -193,15 +198,14 @@ try {
       arg,
       figma,
       plan,
-      { resumingListener: live && opening, liveBeforePause },
+      { resumingListener: live && opening, liveBeforePause, ensureListener },
     )
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)
       process.exit(0)
     }
-    if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
-    result.listener = opening ? checkedListener() : live
-    if (target && !result.listener) result.listener = await launch(dir, target, result.investigator)
+    if (!opening) result.listener = live
+    else if (result.listener === undefined) result.listener = await ensureListener(result)
     console.log(JSON.stringify(result))
   } else
     throw Error(

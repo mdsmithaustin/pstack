@@ -55,10 +55,17 @@ async function checkCollision(url) {
   }
 }
 
+function assertPublishedSequence(sequence) {
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence, sequence)
+  const payload = fs.readFileSync(file, 'utf8').match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
+  assert.equal(JSON.parse(payload).sequence, sequence)
+}
+
 function resumeAfterPoll(cmd, args, replacement) {
   const lock = dir + '/session.lock'
   const listener = dir + '/listener.json'
   const poll = temp + '/poll.mjs'
+  const saved = fs.readFileSync(dir + '/state.json')
   fs.unlinkSync(file)
   fs.writeFileSync(listener, JSON.stringify({ pid: process.pid, harness: 'grok' }))
   fs.writeFileSync(lock, String(process.pid))
@@ -84,6 +91,11 @@ function resumeAfterPoll(cmd, args, replacement) {
     })
     assert.equal(fs.readFileSync(lock + '.released', 'utf8'), String(process.pid))
     assert.ok(fs.existsSync(file), result.stderr)
+    if (result.status !== 0) {
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+      assert.deepEqual(workshop('status').listener, replacement ?? null)
+      assertPublishedSequence(JSON.parse(saved).sequence)
+    }
     return result
   } finally {
     if (fs.existsSync(lock + '.released')) fs.unlinkSync(lock + '.released')
@@ -118,9 +130,7 @@ try {
     assert.equal(result.status, 1, result.stderr)
     assert.match(result.stderr, /review ended.*reopen/i)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
-    assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence, sequence)
-    const payload = fs.readFileSync(file, 'utf8').match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
-    assert.equal(JSON.parse(payload).sequence, sequence)
+    assertPublishedSequence(sequence)
   }
   const route = ['--harness', 'grok']
   const live = { pid: process.pid, harness: 'grok' }
@@ -161,6 +171,14 @@ try {
   assert.equal(conflict.status, 1)
   assert.match(conflict.stderr, /before switching routes/)
   fs.writeFileSync(temp + '/grok', '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  fs.mkdirSync(dir + '/pause')
+  try {
+    const failed = resumeAfterPoll('open', route)
+    assert.equal(failed.status, 1)
+    assert.match(failed.stderr, /pause/)
+  } finally {
+    fs.rmdirSync(dir + '/pause')
+  }
   const routed = resumeAfterPoll('reopen', route)
   assert.equal(routed.status, 0, routed.stderr)
   const { listener } = JSON.parse(routed.stdout)

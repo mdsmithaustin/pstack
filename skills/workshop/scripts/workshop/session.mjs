@@ -220,7 +220,8 @@ async function canResume(dir) {
   throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
 }
 
-export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBeforePause } = {}) {
+export async function run(cmd, dir, arg, links, plan, options = {}) {
+  const { resumingListener } = options
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -308,7 +309,7 @@ export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBe
     }
   }
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, liveBeforePause)
+    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, options)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
     const stem = dir + '/exchange-' + request.key
@@ -336,7 +337,7 @@ export async function run(cmd, dir, arg, links, plan, { resumingListener, liveBe
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause, ensureListener } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = fs.existsSync(stateFile)
@@ -663,8 +664,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, liveBeforePause) {
     state.ended = false
     if (existing) {
       if (!restore) prepareSite()
+      const listener = await ensureListener?.(status())
       publish()
-    } else persist()
+      return { ...status(), listener }
+    }
+    persist()
     return status()
   }
   if (cmd === 'export') {
