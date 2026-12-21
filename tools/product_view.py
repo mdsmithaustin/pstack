@@ -213,7 +213,16 @@ def deployment(path, text, root):
             )
         )
     result = {}
+    endpoints = {}
     for name, service in data["services"].items():
+        ports = {
+            str(port).split(":")[-1] for port in service.get("ports", []) + service.get("expose", [])
+        }
+        networks = set(service.get("networks", ["default"]))
+        if "network_mode" in service or "profiles" in service:
+            raise ValueError
+        for port in ports:
+            endpoints[f"{name}:{port}"] = networks
         build = service.get("build")
         if isinstance(build, dict):
             build = build.get("context")
@@ -222,21 +231,18 @@ def deployment(path, text, root):
         if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
             raise ValueError
         repo = str((path.parent / build).resolve().relative_to(root))
-        ports = {
-            str(port).split(":")[-1] for port in service.get("ports", []) + service.get("expose", [])
-        }
         env = service.get("environment", {})
         if isinstance(env, list):
             env = dict(entry.split("=", 1) for entry in env)
         broker = env.get("KAFKA_BOOTSTRAP_SERVERS")
         if broker and (not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker)):
             raise ValueError
-        networks = set(service.get("networks", ["default"]))
-        if "network_mode" in service or "profiles" in service:
-            raise ValueError
         if repo in result:
             raise ValueError
         result[repo] = (name, ports, broker, networks)
+    for repo, (name, ports, broker, networks) in result.items():
+        if broker and not networks.intersection(endpoints.get(broker, ())):
+            result[repo] = (name, ports, None, networks)
     return result
 
 
@@ -332,9 +338,10 @@ def scan(root):
             gaps.append(f"{location}: unsupported or unreadable")
     seen = {}
     duplicates = set()
-    for repo, info in repos.items():
-        if not info:
-            continue
+    bound = {repo for _, services in configs if len(services) > 1 for repo in services}
+    available = [repo for repo, info in repos.items() if info]
+    for repo in sorted(available, key=lambda path: repos[path]["path"] not in bound):
+        info = repos[repo]
         key = info["identity"]
         state = (info["revision"], info["dirty"], copies[repo])
         if key in seen:

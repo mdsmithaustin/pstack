@@ -45,9 +45,7 @@ class ProductView(unittest.TestCase):
         self.assertEqual(data["members"], ["web"])
         self.assertFalse(data["gaps"])
 
-    def test_deployment(self):
-        self.compose.write_text(self.binding)
-        self.assertEqual(self.scan()["checkout"][1]["status"], "candidate")
+    def configure_kafka(self):
         for name in ["orders/api.py", "worker/process.py"]:
             file = self.root / name
             file.write_text(
@@ -63,11 +61,37 @@ class ProductView(unittest.TestCase):
                 )
             )
             git(file.parent, "commit", "-qam", "Configure Kafka")
+
+    def test_bound_copies(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        control = self.scan()
+        self.assertEqual([link["status"] for link in control["checkout"]], ["supported", "supported"])
+        for name in ("web", "orders", "worker"):
+            with self.subTest(name=name):
+                repo = self.root / name
+                git(repo, "remote", "add", "origin", f"https://github.com/fork/{name}")
+                shutil.copytree(repo, self.root / f"another-copy-{name}")
+                data = self.scan()
+                self.assertEqual(data["members"], control["members"])
+                self.assertEqual(data["checkout"], control["checkout"])
+                self.assertEqual(data["links"], control["links"])
+
+    def test_deployment(self):
+        self.compose.write_text(self.binding)
+        self.assertEqual(self.scan()["checkout"][1]["status"], "candidate")
+        self.configure_kafka()
         for config, expected in [
             (self.binding, ["supported", "supported"]),
             (self.binding.replace("build: ./web", "image: nginx"), ["candidate", "supported"]),
             (self.binding.replace("broker:9092", "other:9092", 1), ["supported", "candidate"]),
             (self.binding.replace("KAFKA_BOOTSTRAP_SERVERS", "OTHER"), ["supported", "candidate"]),
+            (
+                self.binding + "    networks: [isolated]\nnetworks:\n  isolated: {}\n",
+                ["supported", "candidate"],
+            ),
+            (self.binding.split("  broker:")[0], ["supported", "candidate"]),
+            (self.binding.replace('expose: ["9092"]', 'expose: ["9093"]'), ["supported", "candidate"]),
             (self.binding.replace("8000", "8001"), ["candidate", "supported"]),
         ]:
             with self.subTest(config=config):
