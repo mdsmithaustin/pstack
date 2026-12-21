@@ -272,10 +272,12 @@ function reclaimSession(lock, ino, pid) {
   fs.linkSync(lock, claim)
   try {
     if (!owns(claim, ino) || Number(read(claim)) !== pid) return
+    const claimName = path.basename(claim)
     for (const name of fs.readdirSync(dir)) {
+      if (name === claimName) continue
       const match = /^session\.lock\.reclaim-(\d+)-[a-f0-9-]{36}$/.exec(name)
       const other = path.join(dir, name)
-      if (!match || other === claim || !owns(other, ino)) continue
+      if (!match || !owns(other, ino)) continue
       try {
         process.kill(Number(match[1]), 0)
         return

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
@@ -607,6 +608,12 @@ try {
     env: { ...env, OUTCOME: 'interrupted-resume' }, timeout: 20000,
   })
   assert.equal(abandoned.status, 17)
+  const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
+  const { sessionOwner } = await import(pathToFileURL(path.join(cache, 'session.mjs')))
+  const stale = path.join(temp, 'session.lock')
+  fs.writeFileSync(stale, String(abandoned.pid), { flag: 'wx' })
+  sessionOwner(temp + '/./session.lock', true)
+  assert.equal(fs.existsSync(stale), false)
   const original = fs.readFileSync(dir + '/state.json')
   const contender = new Promise(resolve => {
     execFile(process.execPath, ['--import', barrier, launcher, 'reopen', dir], {
