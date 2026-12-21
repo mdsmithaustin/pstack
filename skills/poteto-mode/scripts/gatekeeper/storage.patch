@@ -247,3 +247,58 @@ index 0000000..e113b22
 +		t.Fatal("foreign ref changed")
 +	}
 +}
+diff --git a/internal/branchsync/pstack_recovery_test.go b/internal/branchsync/pstack_recovery_test.go
+new file mode 100644
+--- /dev/null
++++ b/internal/branchsync/pstack_recovery_test.go
+@@ -0,0 +1,50 @@
++package branchsync
++
++import (
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++func TestPstackRecoveryRefs(t *testing.T) {
++	expectAnchor := func(repo, suffix, foreign, want string) {
++		t.Helper()
++		legacy := "refs/no-mistakes/" + suffix
++		private := "refs/pstack-gatekeeper/" + suffix
++		mustRun(t, repo, "update-ref", legacy, foreign)
++		t.Cleanup(func() {
++			if got := mustRun(t, repo, "rev-parse", legacy); got != foreign {
++				t.Errorf("foreign %s moved to %s", legacy, got)
++			}
++			if got := mustRun(t, repo, "rev-parse", private); got != want {
++				t.Errorf("%s = %s, want %s", private, got, want)
++			}
++		})
++	}
++
++	f := newRebasedRecoverFixture(t, types.RunCancelled)
++	for _, repo := range []string{f.local, f.gate} {
++		expectAnchor(repo, "recover/"+f.run.ID, f.base, f.preserved)
++	}
++	expectAnchor(f.local, "recover-local/"+f.run.ID, f.base, f.submitted)
++	if state := f.service.Recover(f.ctx, false); !state.Recovered || !state.Changed || !f.custodyReturned() {
++		t.Fatalf("adopt preserved head: %#v", state)
++	}
++	if got := mustRun(t, f.local, "rev-parse", "HEAD"); got != f.preserved {
++		t.Fatalf("recovered HEAD = %s, want %s", got, f.preserved)
++	}
++
++	g := newRecoverFixture(t, types.RunCancelled)
++	moved := mustRun(t, g.gate, "commit-tree", g.preserved+"^{tree}", "-p", g.preserved, "-m", "independent gate work")
++	mustRun(t, g.gate, "update-ref", "refs/heads/feature/recover", moved)
++	expectAnchor(g.gate, "recover-gate/"+g.run.ID, g.base, moved)
++	if state := g.service.Recover(g.ctx, true); !state.Recovered || state.Changed {
++		t.Fatalf("keep local head: %#v", state)
++	}
++
++	r, live := newRemoteRewrittenFixture(t)
++	expectAnchor(r.service.GateDir, "recover-rewritten/"+r.run.ID+"/1", r.base, r.pushed)
++	if state := r.service.Recover(r.ctx, false); !state.Recovered || state.Recovery == nil || state.Recovery.RequiredHead != live {
++		t.Fatalf("recover rewritten remote: %#v", state)
++	}
++}

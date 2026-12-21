@@ -79,6 +79,15 @@ def stage_adapter(source, destination):
         if {node.name for node in selected if isinstance(node, ast.FunctionDef)} != handlers:
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
+        fallback = 'return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")'
+        if text.count(fallback) != 1:
+            raise ValueError("Gate ownership rules changed. Review the isolated package.")
+        text = text.replace(fallback, 'return dict(info, status="conflict", reason="Unregistered gate location.")')
+        text = text.replace('os.environ.get("NM_HOME") or Path.home() / ".no-mistakes"', 'os.environ.get("NM_HOME", "")')
+        text = text.replace('    if info["status"] == "upstream":\n'
+                            '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
+    else:
+        text = text.replace('not in ("upstream", "trial")', '!= "trial"')
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")
     text = text.replace("pstack.noMistakesOffer", "pstack.gatekeeperOffer")
     text = text.replace("pstack-nm", "pstack-gatekeeper").replace("NM_HOME", "PSTACK_GATEKEEPER_HOME")

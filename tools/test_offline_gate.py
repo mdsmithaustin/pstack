@@ -738,6 +738,29 @@ class OfflineGate(unittest.TestCase):
                     key = hashlib.sha256(os.fsencode(checkout / ".git")).hexdigest()[:16]
                     linked = root / "linked"
                     run("git", "worktree", "add", "--detach", linked, cwd=checkout)
+                    unregistered = root / ".pstack-gatekeeper/repos/example.git"
+                    run("git", "init", "--bare", unregistered)
+                    for hook in ("pre-receive", "post-receive"):
+                        path = unregistered / "hooks" / hook
+                        path.write_text("#!/bin/sh\nexit 0\n")
+                        path.chmod(0o700)
+                    run("git", "remote", "add", remote, unregistered, cwd=checkout)
+                    before = (checkout / ".git/config").read_bytes()
+                    for unowned in (env, env | {"PSTACK_GATEKEEPER_HOME": str(unregistered.parent.parent)}):
+                        for folder in (checkout, linked):
+                            for command in ("status", "recover"):
+                                info = json.loads(run(launcher, command, cwd=folder, settings=unowned))
+                                self.assertEqual(info["status"], "conflict")
+                                self.assertIsNone(info["owner"])
+                                if command == "recover":
+                                    self.assertEqual(info["next"], info["reason"])
+                            for command in ("rollback", "deactivate", "check-removal"):
+                                refusal = subprocess.run([launcher, command], cwd=folder, env=unowned,
+                                                         capture_output=True, text=True, timeout=15)
+                                self.assertEqual(refusal.returncode, 2, refusal.stdout)
+                                self.assertEqual(json.loads(refusal.stdout)["route"], "hold")
+                    self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                    run("git", "remote", "remove", remote, cwd=checkout)
                     for owner in ("nm", "gatekeeper"):
                         marker = root / ".local/state/pstack" / owner / key / "registered"
                         marker.parent.mkdir(parents=True)
