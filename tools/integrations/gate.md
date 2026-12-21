@@ -184,12 +184,13 @@ shell only. For example, use this for `pstack-gatekeeper axi status`.
 ```
 
 A nonzero exit means the check failed. Confirm the output describes the
-selected repository. After a private trial, run
+selected repository. Once the trial has no active runs, run
 `NM_HOME="$home" "$binary" daemon stop`.
 A nonzero exit or a remaining `$home/socket` means cleanup is incomplete.
 Keep the executable and trial home intact until shutdown succeeds.
 The trial-only `daemon uninstall` command neither inspects nor removes
-services. It does not stop the private daemon.
+services. It leaves the private daemon running and retains the active-run
+refusal check.
 
 ### Check the upgrade
 
@@ -205,8 +206,8 @@ attempt, the checks require the existing skill directory tree and contents of
 absent. The retained-archive test also checks that profile validation and
 rejected trial commands leave both skill directories absent before initialization.
 
-The candidate omits automatic skill installation and refresh, the `skill`
-command, and the `update` command.
+The candidate omits automatic skill installation and refresh, automatic
+update checks, the `skill` command, and the `update` command.
 
 Use both offline outputs for local staging only. Both commands use temporary
 caches. When the rehearsal exits, its temporary wrapper and disposable
@@ -238,5 +239,10 @@ rejection of profiles in both modes, and verifies private trial initialization
 with `--skip-user-skill`, branch inventory, and preservation of agent skills.
 The trial test checks that `daemon stop` removes the private daemon socket
 before deleting the fixture. If shutdown fails, the test retains the fixture.
+
+The trial guide test runs even without retained archives. It prepares a
+disposable clone and records the documented launch with an inert executable.
+It checks the committed feature branch, clean working tree, nonempty external
+intent file, selected executable, `NM_HOME`, and publication exclusions.
 
 A nonzero exit, zero tests or a skip leaves the rehearsal incomplete.
