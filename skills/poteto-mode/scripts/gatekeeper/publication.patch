@@ -346,9 +346,11 @@ new file mode 100644
 +				if baseBranch {
 +					f.sctx.Config.PR.BaseBranch = "feature"
 +				}
-+				original := "author\n" + tc.marker + "\n" + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + "\nsuffix"
++				prefix, suffix := "author\n" + tc.marker + "\n\n", "\nsuffix"
++				original := prefix + wrapPRAppendix(compliantPipelineBody(t, f.headSHA)) + suffix
 +				if tc.name == "plain" {
 +					original = "author\n\nKeep this paragraph verbatim."
++					prefix, suffix = original+"\n\n", ""
 +				}
 +				for _, name := range []types.StepName{types.StepReview, types.StepTest, types.StepDocument} {
 +					sr, err := f.sctx.DB.InsertStepResult(f.sctx.Run.ID, name)
@@ -436,12 +438,10 @@ new file mode 100644
 +					if path == "pr" && (updated == original || strings.Count(string(calls), "--method PATCH") != 1) {
 +						t.Fatalf("expected one direct PR update, got %s", calls)
 +					}
-+					if tc.name == "plain" {
-+						if !strings.HasPrefix(updated, original+"\n\n<!-- pstack-gatekeeper-pr-appendix:") {
-+							t.Fatal("plain author text changed")
-+						}
-+					} else if !strings.HasPrefix(updated, "author\n\n") || !strings.HasSuffix(updated, "\nsuffix") {
-+						t.Fatal("author text changed")
++					beforeText, appendix, opened := strings.Cut(updated, "<!-- pstack-gatekeeper-pr-appendix:v1 sha256=")
++					_, afterText, closed := strings.Cut(appendix, "<!-- /pstack-gatekeeper-pr-appendix:v1 -->")
++					if !opened || !closed || beforeText != prefix || afterText != suffix {
++						t.Fatalf("author text changed: prefix %q, suffix %q", beforeText, afterText)
 +					}
 +					stock := exec.Command(pythonInterpreterForVerify(t), "../../../stock-verify.py")
 +					stock.Env = append(os.Environ(), "PR_NUMBER=42", "PR_BODY="+updated, "PR_HEAD_SHA="+f.remoteHead(t), "GITHUB_OUTPUT="+filepath.Join(t.TempDir(), "output"))

@@ -193,12 +193,13 @@ new file mode 100644
 index 0000000..e113b22
 --- /dev/null
 +++ b/internal/evidence/pstack_test.go
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,58 @@
 +package evidence
 +
 +import (
 +	"context"
 +	"os"
++	"os/exec"
 +	"path/filepath"
 +	"strings"
 +	"testing"
@@ -220,6 +221,10 @@ index 0000000..e113b22
 +		}
 +		if result.Branch != "pstack-gatekeeper/evidence" || runGit(t, remote, "rev-parse", "refs/heads/pstack-gatekeeper/evidence") != result.CommitSHA {
 +			t.Fatal("missing independent evidence branch")
++		}
++		proof, err := exec.Command("git", "-C", remote, "cat-file", "blob", result.CommitSHA+":.pstack-gatekeeper/evidence/fm/add-login/proof.txt").Output()
++		if err != nil || string(proof) != "first" {
++			t.Fatalf("published proof.txt = %q, error %v", proof, err)
 +		}
 +		marker := runGit(t, remote, "show", result.CommitSHA+":.pstack-gatekeeper-evidence")
 +		if !strings.Contains(marker, "pstack-gatekeeper") {
