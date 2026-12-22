@@ -2153,6 +2153,13 @@ class Worker:
                 self.assertEqual(partial["last_success"], previous and previous["last_success"])
                 self.assertIn("worker: unavailable repository", partial["gaps"])
                 self.assertEqual(len(partial["checkout"]), 1)
+        target = root / "saved-head"
+        target.write_bytes(original)
+        head.symlink_to(target)
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertIn("worker: unavailable repository", partial["gaps"])
+        head.unlink()
         head.write_bytes(original)
         restored = product_view.refresh(root, partial)
         self.assertEqual(restored["status"], "current")

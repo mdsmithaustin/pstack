@@ -26,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 from html import escape
@@ -45,7 +46,7 @@ def repository(root, repo, *, watch=False):
     directory = directory.resolve()
     if not directory.is_relative_to(root):
         raise ValueError("external Git directory")
-    if watch and not (directory / "HEAD").is_file(follow_symlinks=False):
+    if watch and not stat.S_ISREG((directory / "HEAD").lstat().st_mode):
         raise ValueError("missing Git HEAD")
     common = directory / "commondir"
     if common.is_symlink():
