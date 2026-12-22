@@ -23,6 +23,7 @@ PREPARATION_FILES = {
 WORKSHOP_LOCK = "skills/workshop/scripts/workshop/package-lock.json"
 TEST_LOCK = "tests/workshop/package-lock.json"
 TOOLCHAIN = "tools/integrations/toolchain-lock.json"
+PARSER_DIR = "tools/integrations/pyyaml/"
 GATE_META = "skills/poteto-mode/scripts/no-mistakes/build-inputs.json"
 WORKSHOP_META = "skills/workshop/scripts/build-inputs.json"
 
@@ -46,6 +47,7 @@ class InventoryTest(unittest.TestCase):
             raise RuntimeError(result.stderr.decode())
         cls.baseline = json.loads(result.stdout)
         tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+        cls.parser_files = {name for name in tracked if name.startswith(PARSER_DIR)}
         cls.copied = {name for name in tracked if Path(name).parent == Path(WORKSHOP_LOCK).parent
                       and name.endswith((".jsx", ".css", ".mjs", ".json", ".txt"))
                       and Path(name).name not in {"build-inputs.json", "releases.json"}}
@@ -1325,18 +1327,18 @@ class InventoryTest(unittest.TestCase):
     def test_workflow_parser_is_shared_verification_evidence(self):
         """Y-3 "Tools and other scrips should be in tools or other places that are not installed with npx skills" """
         components = self.read()
-        parser = Path("tools/integrations/pyyaml")
-        sources = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-                   for path in (ROOT / parser).glob("*.py")}
-        self.assertTrue(sources)
+        sources = {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                   for name in self.parser_files}
+        self.assertIn(PARSER_DIR + "LICENSE", sources)
+        self.assertTrue(any(name.endswith(".py") for name in sources))
         gap = "Ruby and Psych YAML parser versions and download digests"
         for key, path in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
             for record in (components[key], json.loads((self.root / path).read_bytes())):
                 for target in ("linux-amd64", "darwin-arm64"):
                     self.assertNotIn(gap, record["targets"][target]["unresolved"])
             self.assertTrue(sources.keys().isdisjoint(components[key]["inputs"]["files"]))
-            for path, expected in sources.items():
-                self.assertEqual(components[key]["evidence"]["files"][path], expected)
+            files = components[key]["evidence"]["files"]
+            self.assertEqual({name: value for name, value in files.items() if name.startswith(PARSER_DIR)}, sources)
 
     def test_shared_toolchain_gaps(self):
         for component in self.read().values():
