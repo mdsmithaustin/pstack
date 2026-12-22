@@ -564,12 +564,13 @@ networks:
             ("orders", ["candidate", "candidate"]),
             ("web", ["candidate", "supported"]),
         ]:
-            with self.subTest(name=name):
-                key = f"  {name}:\n"
-                self.compose.write_text(self.binding.replace(key, key + "    network_mode: none\n"))
-                data = self.scan()
-                self.assertEqual([e["status"] for e in data["checkout"]], expected)
-                self.assertNotIn("worker", data["members"])
+            for mode in ("none", "host"):
+                with self.subTest(name=name, mode=mode):
+                    key = f"  {name}:\n"
+                    self.compose.write_text(self.binding.replace(key, key + f"    network_mode: {mode}\n"))
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]], expected)
+                    self.assertNotIn("worker", data["members"])
 
     def test_disabled_services_cannot_support_links(self):
         self.configure_kafka()

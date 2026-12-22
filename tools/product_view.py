@@ -843,7 +843,7 @@ def deployment(path, text, root, gaps):
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
         if "network_mode" in service:
-            if service["network_mode"] != "none" or "networks" in service:
+            if service["network_mode"] not in ("none", "host") or "networks" in service:
                 raise ValueError
             attached = []
         if not isinstance(attached, (list, dict)) or not all(
