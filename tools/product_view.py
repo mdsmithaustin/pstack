@@ -186,7 +186,14 @@ def python_facts(text):
         elif isinstance(callback, (*functions, ast.Lambda)):
             for ref in ast.walk(callback):
                 if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
-                    yield from captured_clients(defining.get(ref.id))
+                    binding = defining.get(ref.id)
+                    if isinstance(binding, dict) or (
+                        isinstance(binding, tuple) and isinstance(binding[0], (*functions, ast.Lambda))
+                    ):
+                        for visible in defining.values():
+                            yield from captured_clients(visible)
+                        return
+                    yield from captured_clients(binding)
 
     def resolve(ref, names):
         if isinstance(ref, ast.Lambda):
@@ -708,7 +715,7 @@ def remote_host(name):
     )
 
 
-def deployment(path, text, root):
+def deployment(path, text, root, gaps):
     with tempfile.TemporaryDirectory() as scratch:
         data = json.loads(
             subprocess.check_output(
@@ -761,30 +768,37 @@ def deployment(path, text, root):
 
     builds = {}
     for name, service in data["services"].items():
-        build = service.get("build")
-        if isinstance(build, dict):
-            build = build.get("context")
-        if build:
-            if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
-                raise ValueError
-            repo = str((path.parent / build).resolve().relative_to(root))
-            builds.setdefault(repo, name)
-        if "profiles" in service:
+        profiled = "profiles" in service
+        if profiled:
             profiles = service["profiles"]
             if not isinstance(profiles, list) or not profiles or not all(
                 isinstance(profile, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", profile)
                 for profile in profiles
             ):
                 raise ValueError
-            continue
-        deploy = service.get("deploy", {})
+        deploy = {} if profiled else service.get("deploy", {})
         if not isinstance(deploy, dict):
             raise ValueError
         counts = {
             str(config[key]) for config, key in ((service, "scale"), (deploy, "replicas"))
             if key in config
         }
-        if counts == {"0"}:
+        inactive = profiled or counts == {"0"}
+        build = service.get("build")
+        if isinstance(build, dict):
+            build = build.get("context")
+        if build:
+            try:
+                if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
+                    raise ValueError
+                repo = str((path.parent / build).resolve().relative_to(root))
+            except (OSError, ValueError):
+                if not inactive:
+                    raise
+                gaps.append(f"{path.relative_to(root)}: unresolved inactive build")
+                continue
+            builds.setdefault(repo, name)
+        if inactive:
             continue
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
@@ -939,7 +953,7 @@ def scan(root):
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
-                services, images, builds = deployment(path, text, root)
+                services, images, builds = deployment(path, text, root, gaps)
                 configs.append((dict(path=location, digest=fingerprint), services, images, builds))
                 continue
             facts = python_facts(text) if path.suffix == ".py" else fetches(text)

@@ -144,6 +144,22 @@ class ProductView(unittest.TestCase):
         self.assertEqual([e["status"] for e in data["checkout"]], ["supported"] * 2)
         self.assertEqual(data["members"], ["orders", "web", "worker"])
 
+    def test_unresolved_inactive_build_preserves_active_links(self):
+        self.configure_kafka()
+        git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
+        shutil.copytree(self.root / "web", self.root / "aaa-web")
+        for setting, build in [
+            ("profiles: [debug]", "${DEBUG_DIR:-./debug}"),
+            ("scale: 0", '{context: "${DEBUG_DIR}"}'),
+            ("deploy: {replicas: 0}", "../outside"),
+        ]:
+            with self.subTest(setting=setting):
+                self.compose.write_text(self.binding + f"  debug:\n    {setting}\n    build: {build}\n")
+                data = self.scan()
+                self.assert_endpoints(data)
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported"] * 2)
+                self.assertTrue(any("unresolved inactive build" in gap for gap in data["gaps"]))
+
     def test_unsupported_destination_settings(self):
         self.configure_kafka()
         for name, host, expected in [
@@ -775,6 +791,8 @@ def dispatch():
             "cleanup = consumer.close\n    cleanup = None",
             "cleanup = consumer.close if stopping else consumer.unsubscribe",
             "def reset(): consumer.unsubscribe()\n    action = reset if enabled else noop",
+            "def reset(): consumer.unsubscribe()\n    def wrapper(): reset()",
+            "def reset(): consumer.close()\n    consumer.poll()\n    apply(lambda: reset())",
             "action = (lambda: consumer.close()) if enabled else noop\n    consumer.poll()\n    action()",
             "cleanup = consumer.close if stopping else consumer.unsubscribe\n    consumer.poll()\n    cleanup()",
             "read = consumer.poll\n    read()\n    read = None\n    consumer.close()",
@@ -997,6 +1015,10 @@ def dispatch():
             "cleanup = lambda: consumer.close()\n    apply(cleanup)",
             "change = consumer.assign\n    apply(lambda: change(parts))",
             "def reset(): consumer.close()\n    apply(reset)",
+            "def reset(): consumer.unsubscribe()\n    def wrapper(): reset()\n    apply(wrapper)",
+            "def reset(): consumer.close()\n    apply(fn=lambda: reset())",
+            "def reset(): consumer.assign(parts)\n    def wrapper(): reset()\n    (enabled and wrapper or noop)()",
+            "def reset(): consumer.subscribe(topics)\n    action = (lambda: reset()) if enabled else noop\n    action()",
             "cleanup = consumer.close\n    cleanup()\n    cleanup = None\n    consumer.poll()",
             "cleanup: Action = consumer.unsubscribe\n    cleanup()\n    cleanup = None",
             "change = consumer.subscribe\n    change(topics)\n    change = other",
