@@ -1586,7 +1586,7 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             data = self.scan()
             self.assertNotIn("worker", data["members"])
             self.assertTrue(any("unresolved send" in gap for gap in data["gaps"]))
-        api.write_text(source.replace("@app.post", "app = other\n@app.post"))
+        api.write_text(source.replace("@app.post", "app = other\n" "@app.post"))
         data = self.scan()
         self.assertNotIn("worker", data["members"])
         self.assertTrue(any("unresolved route" in gap for gap in data["gaps"]))
