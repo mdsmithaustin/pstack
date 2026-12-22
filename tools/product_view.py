@@ -7,6 +7,8 @@ Links backed by Compose configuration evidence are marked supported. Other
 resolved links are candidates.
 Kafka support requires an explicitly advertised broker endpoint and network evidence for both clients.
 Compose overrides leave deployment evidence unresolved.
+The scanner reports unclassified indirect sends in Python files that import kafka
+as unresolved. It can also flag unrelated sends in those files.
 Runtime execution is unverified. Markdown output includes Checkout and a service
 inventory with calls to /health. Use --json for endpoint revisions, dirty states
 and SHA-256 file digests, alongside source locations and link reasons.
