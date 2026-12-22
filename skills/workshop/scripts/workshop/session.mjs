@@ -472,17 +472,7 @@ function finishPublication(dir, staging, assets) {
     if (version === 'new') {
       const saved = parse(path.join(dir, 'state.json'))
       const original = path.join(staging, 'original', 'state.json')
-      const pending = path.join(dir, 'pending.json')
-      const request = path.join(dir, 'request.json')
-      const hasRequest = fs.existsSync(request)
-      if (!saved.pending && (hasRequest || fs.existsSync(pending)) && fs.existsSync(original)) {
-        const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
-        if (accepted && (!hasRequest || matchingPacket(request, accepted))) {
-          if (hasRequest) takeExchange(request, file => matchingPacket(file, accepted))
-          if (matchesDesign(pending, accepted))
-            takeExchange(pending, file => matchesDesign(file, accepted) && !fs.lstatSync(request, { throwIfNoEntry: false }))
-        }
-      }
+      if (!saved.pending && fs.existsSync(original)) clearExchange(dir, original)
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
     }
   }
@@ -634,35 +624,61 @@ function takeExchange(file, matches, install) {
   fs.unlinkSync(claimed)
 }
 
-function matchingPacket(file, pending) {
+function exchangeText(file) {
+  try {
+    const entry = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!entry) return
+    return entry.isFile() ? read(file) : null
+  } catch {
+    return null
+  }
+}
+
+function matchingPacket(text, pending) {
+  if (!text) return
   let saved
   try {
-    saved = parse(file)
-  } catch (error) {
-    if (error instanceof SyntaxError || error.code === 'ENOENT') return
-    throw error
+    saved = JSON.parse(text)
+  } catch {
+    return
   }
   if (saved?.key === pending.key && json(saved.feedback) === json(pending.feedback) &&
       json(saved.design) === json(pending.model)) return saved
 }
 
-function matchesDesign(file, pending) {
-  return fs.existsSync(file) && read(file) === JSON.stringify(pending.model, null, 2)
+function clearExchange(dir, original) {
+  const request = path.join(dir, 'request.json')
+  const pending = path.join(dir, 'pending.json')
+  const packet = exchangeText(request)
+  const design = exchangeText(pending)
+  if (packet === undefined && design === undefined) return
+  const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
+  if (!accepted || (packet !== undefined && !matchingPacket(packet, accepted))) return
+  const expected = JSON.stringify(accepted.model, null, 2)
+  if (design !== undefined && design !== expected) return
+  function removeDesign() {
+    if (design !== undefined)
+      takeExchange(pending, file => exchangeText(file) === expected && !fs.lstatSync(request, { throwIfNoEntry: false }))
+  }
+  if (packet === undefined) removeDesign()
+  else takeExchange(request, file => matchingPacket(exchangeText(file), accepted), removeDesign)
 }
 
 function inspectExchange(dir, pending, mode, listener) {
   const file = dir + '/request.json'
   const design = dir + '/pending.json'
-  const hasPacket = fs.existsSync(file)
-  const packet = hasPacket && matchingPacket(file, pending)
-  let valid = matchesDesign(design, pending)
+  const request = exchangeText(file)
+  const packet = matchingPacket(request, pending)
+  const contents = exchangeText(design)
+  const expected = JSON.stringify(pending.model, null, 2)
+  let valid = contents !== undefined && contents === expected
   let conflict
-  if (!packet && (hasPacket || mode === 'wait')) conflict = new ExchangeConflict('request.json')
+  if (!packet && (request !== undefined || mode === 'wait')) conflict = new ExchangeConflict('request.json')
   else if (!valid) {
-    if (fs.existsSync(design)) conflict = new ExchangeConflict('pending.json')
+    if (contents !== undefined) conflict = new ExchangeConflict('pending.json')
     else if (mode === 'poll') {
       try {
-        installExchange(design, JSON.stringify(pending.model, null, 2))
+        installExchange(design, expected)
       } catch (error) {
         if (!listener || error instanceof ExchangeConflict) throw error
         throw new PublicationBlocked(error.message, { cause: error })
@@ -813,9 +829,11 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         if (listenerCommand) return { event: 'busy' }
         if (!resuming && cmd !== 'close') throw Error('Workshop recovery is unfinished. Run open DIR before retrying.')
         const saved = parse(stateFile)
-        const live = await checkResumePort(dir, saved.port, wasLive)
-        if (cmd === 'close') checkClose(dir, saved)
-        if (cmd === 'close' && live) liveBeforeClose = true
+        if (cmd === 'close') {
+          if (await checkPort(dir, saved.port)) liveBeforeClose = saved
+          else if (wasLive) return await session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected: true })
+          checkClose(dir, saved)
+        } else await checkResumePort(dir, saved.port, wasLive)
       }
       guard = pending.find(item => item.guard)?.staging
       if (options.pauseListener && pending.length) guard ??= pending.find(item => item.empty)?.staging ?? preparePublication(reviewDir)
@@ -836,7 +854,10 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         }
       }
     }
-    if (options.pauseListener) await checkPort(dir)
+    if (options.pauseListener) {
+      const saved = parse(stateFile)
+      if (await checkPort(dir, saved.port)) liveBeforeClose = saved
+    }
     if (cmd !== 'exchange') {
       if (guard && fs.existsSync(path.join(guard, 'originals'))) checkGenerated(dir, parse(stateFile), guard)
       const reused = pendingPublication && await reusableSession(guard)
@@ -882,7 +903,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         takeExchange(stem + '.json', saved => read(saved) === response, saved =>
           fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
         installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2),
-          saved => matchingPacket(saved, pending))
+          saved => matchingPacket(exchangeText(saved), pending))
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
@@ -903,7 +924,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, ensureListener, listener, guard } = {}) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
@@ -1505,20 +1526,23 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     }
   }
   if (cmd === 'close') {
-    const live = await checkPort(dir, state.port)
-    checkClose(dir, state)
-    const wasOpen = live && !state.ended
-    state.ended = true
-    const original = originals.get('state.json')
-    verifyEntry(stateFile, original)
-    const temporary = stateFile + '.new'
-    if (fs.lstatSync(temporary, { throwIfNoEntry: false })) throw new ReviewChanged(temporary)
-    const prepared = persist((file, text) => prepareSave(file, text, temporary + '-' + randomUUID()))
+    const live = !disconnected && await checkPort(dir, state.port)
+    const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port && saved.key === state.key
+    const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
+    let prepared
     try {
+      if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
+      checkClose(dir, state)
+      state.ended = true
+      const original = originals.get('state.json')
+      verifyEntry(stateFile, original)
+      const temporary = stateFile + '.new'
+      if (fs.lstatSync(temporary, { throwIfNoEntry: false })) throw new ReviewChanged(temporary)
+      prepared = persist((file, text) => prepareSave(file, text, temporary + '-' + randomUUID()))
       try {
         const { server } = await editor(['stop', '--port', String(state.port)])
         const occupied = await checkPort(dir, state.port)
-        const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
+        const alreadyFree = !live && server.status === 'not-running'
         if (occupied || (server.status !== 'stopped' && !alreadyFree))
           throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
         prepared.commit(false, original)
@@ -1527,11 +1551,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         prepared.discard()
       }
     } catch (error) {
-      if (prepared.matches(stateFile)) {
+      if (prepared?.matches(stateFile)) {
         warning = 'Review closed. State backup cleanup pending.'
         return status()
       }
-      if (wasOpen && await shutdownComplete(dir, state.port)) {
+      const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
+      if (stopped && sameReview(parse(stateFile))) {
         state.ended = false
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))

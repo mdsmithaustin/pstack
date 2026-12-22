@@ -4,7 +4,6 @@ import { json } from './model.mjs'
 
 export function moduleStore(dir) {
   const root = dir + '/modules'
-  fs.mkdirSync(root, { recursive: true })
   function pack(_, v) {
     if (!Array.isArray(v) || _ !== 'experiments') return v
     return v.map((exp) => {
@@ -12,6 +11,7 @@ export function moduleStore(dir) {
       const key = createHash('sha256').update(body).digest('hex')
       const name = root + '/' + key + '.json'
       if (!fs.existsSync(name)) {
+        fs.mkdirSync(root, { recursive: true })
         const temp = name + '.new-' + randomUUID()
         const fd = fs.openSync(temp, 'wx')
         const { ino } = fs.fstatSync(fd)

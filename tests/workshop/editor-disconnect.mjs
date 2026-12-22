@@ -44,6 +44,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
 
   // On 0de983c2 a disconnected editor could leave a saved review marked ended.
   const saved = fs.readFileSync(dir + '/state.json')
+  fs.rmSync(dir + '/modules', { recursive: true, force: true })
+  assert.equal(workshop('status').key, first.key)
+  assert.equal(fs.existsSync(dir + '/modules'), false)
+  assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
   const endpoint = first.url.replace('/session/', '/api/')
   const reply = new URL(endpoint).pathname + '/agent-reply'
   const requests = []
@@ -65,7 +69,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   let identity = health
   let status = 200
   let disappear = false
-  let holdShutdown
+  let holdPoll, holdShutdown
   let acknowledge = false
   let dropProbe = false
   let probes = 0
@@ -79,6 +83,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (afterReply === 'ended') return res.writeHead(409).end(JSON.stringify({ status: 'ended' }))
       if (afterReply === 'free') server.close()
       if (afterReply === 'busy') identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+      if (holdPoll && route === '/api/poll') return holdPoll(req.socket)
       if (holdShutdown && route === '/shutdown') return holdShutdown(req.socket)
       if (acknowledge && route === '/shutdown') {
         dropProbe = true
@@ -159,6 +164,12 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.rmSync(listener, { force: true })
     if (server.listening) server.close()
   }
+  async function checkRestored() {
+    const page = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+    assert.equal(page.status, 200)
+    assert.equal(page.url, first.url)
+    assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+  }
   for (const withListener of [false, true]) {
     await listen()
     if (withListener) fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
@@ -169,12 +180,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       await refused('close')
       assert.equal(server.listening, false)
       assert.equal(fs.existsSync(listener), withListener)
+      await checkRestored()
     } finally {
       clearInterval(timer)
       fs.rmSync(listener, { force: true })
       fs.rmSync(pause, { force: true })
       if (server.listening) server.close()
     }
+    assert.equal(workshop('close').ended, true)
+    fs.writeFileSync(dir + '/state.json', saved)
   }
   const guidance = /pause DIR.*receipt stays pending.*check the conversation.*retry.*missing.*next DIR.*already visible.*duplicate replies/i
   function checkReply(message, outcome) {
@@ -328,6 +342,43 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     })
     afterReply = undefined
     identity = health
+    for (const publication of [false, true]) {
+      await listen()
+      const held = new Promise(resolve => { holdPoll = resolve })
+      install(polling)
+      const before = fs.readFileSync(stateFile)
+      const socket = await Promise.race([held, delay(3000).then(() => null)])
+      assert.ok(socket)
+      assert.deepEqual(requests.splice(0), [['GET', '/api/poll', true]])
+      let staging
+      if (publication) {
+        staging = fs.mkdtempSync(fs.realpathSync(dir) + '/resume-')
+        const stat = fs.lstatSync(staging, { bigint: true })
+        fs.writeFileSync(staging + '/preparing', JSON.stringify([staging, String(stat.dev), String(stat.ino)]))
+      }
+      disappear = true
+      const closing = refused('close')
+      try {
+        for (let n = 0; n < 60 && server.listening; n++) await delay(50)
+        assert.equal(server.listening, false)
+        assert.equal(fs.existsSync(dir + '/session.lock'), true)
+      } finally {
+        holdPoll = undefined
+        disappear = false
+        socket.destroy()
+        await closing
+      }
+      await checkRestored()
+      await stillListening(before)
+      install(waiting)
+      if (staging) {
+        assert.ok(fs.existsSync(staging + '/preparing'))
+        fs.rmSync(staging, { recursive: true })
+      }
+      execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+        env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
+      })
+    }
     await listen()
     install(polling)
     const before = fs.readFileSync(stateFile)
@@ -349,6 +400,21 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     status = 200
     for (const command of ['open', 'reopen', 'close']) await refused(command, [], /port is free/i)
     await stillListening(before)
+    for (const name of ['request.json', 'pending.json']) {
+      const entry = dir + '/' + name
+      fs.mkdirSync(entry)
+      fs.writeFileSync(entry + '/other', 'Independent entry')
+      install({ ...polling, pending: { key: polling.key, feedback: [{ prompt: 'Saved feedback' }], model: polling.base } })
+      const savedFeedback = fs.readFileSync(stateFile)
+      await stillListening(savedFeedback)
+      const result = workshop('status')
+      assert.ok(result.warning.includes(name))
+      assert.match(result.warning, /exchange conflict.*retry exchange/i)
+      assert.equal(result.pending[0].prompt, 'Saved feedback')
+      assert.equal(fs.readFileSync(entry + '/other', 'utf8'), 'Independent entry')
+      install(waiting)
+      fs.rmSync(entry, { recursive: true })
+    }
     install({ ...waiting, pending: { key: waiting.key, feedback: [] } })
     const feedback = fs.readFileSync(stateFile)
     for (let n = 0; n < 60 && fs.existsSync(dir + '/session.lock'); n++) await delay(50)
@@ -740,6 +806,23 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   workshop('open')
   assert.equal(fs.existsSync(design), false)
   assert.equal(workshop('next', '1').replyPending, undefined)
+  for (const target of [packet, design]) {
+    const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+    fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Check access' }]))
+    const current = workshop('exchange', '1')
+    const sibling = target === packet ? design : packet
+    const bytes = fs.readFileSync(sibling)
+    fs.unlinkSync(target)
+    fs.mkdirSync(target)
+    fs.writeFileSync(target + '/other', 'Independent entry')
+    fs.writeFileSync(response, JSON.stringify({ key: current.key, changes: [], reply: 'Checked access.' }))
+    workshop('reply', response)
+    assert.equal(workshop('status').pending, undefined)
+    assert.equal(fs.readFileSync(target + '/other', 'utf8'), 'Independent entry')
+    assert.deepEqual(fs.readFileSync(sibling), bytes)
+    fs.rmSync(target, { recursive: true })
+    fs.unlinkSync(sibling)
+  }
   for (const recovery of [false, true]) for (const requested of [false, true]) {
     const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
     fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Original feedback' }]))
