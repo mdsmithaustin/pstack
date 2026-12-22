@@ -1,3 +1,4 @@
+import { withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -53,7 +54,7 @@ async function reuse(active) {
     assert.equal(await processId(), editor)
   }
 }
-try {
+await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const edit = temp + '/edit.json'
   const title = 'Workshop draft'
   fs.writeFileSync(edit, JSON.stringify({ key: first.key, changes: [['/title', title]], reply: 'Review this.' }))
@@ -247,7 +248,4 @@ try {
     fs.unlinkSync(listener)
   }
   console.log('Workshop refused the occupied port, preserved both drafts and reopened the same review.')
-} finally {
-  if (!workshop('status').ended) workshop('close')
-  fs.rmSync(temp, { recursive: true, force: true })
-}
+})

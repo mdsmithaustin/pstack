@@ -650,7 +650,7 @@ function matchesDesign(file, pending) {
   return fs.existsSync(file) && read(file) === JSON.stringify(pending.model, null, 2)
 }
 
-function inspectExchange(dir, pending, mode) {
+function inspectExchange(dir, pending, mode, listener) {
   const file = dir + '/request.json'
   const design = dir + '/pending.json'
   const hasPacket = fs.existsSync(file)
@@ -661,7 +661,12 @@ function inspectExchange(dir, pending, mode) {
   else if (!valid) {
     if (fs.existsSync(design)) conflict = new ExchangeConflict('pending.json')
     else if (mode === 'poll') {
-      installExchange(design, JSON.stringify(pending.model, null, 2))
+      try {
+        installExchange(design, JSON.stringify(pending.model, null, 2))
+      } catch (error) {
+        if (!listener || error instanceof ExchangeConflict) throw error
+        throw new PublicationBlocked(error.message, { cause: error })
+      }
       valid = true
     } else conflict = Error('Exchange conflict. Missing pending.json. Retry exchange DIR for the pending feedback.')
   }
@@ -964,7 +969,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   const { pack } = moduleStore(dir)
   let roundCopy
-  function installRound(file, text) {
+  function installRound(file, text, committed) {
     const temp = file + '.new-' + randomUUID()
     const copy = entry => file + '.original-' + entry.dev + '-' + entry.ino
     const stat = { bigint: true, throwIfNoEntry: false }
@@ -974,7 +979,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!identity.isFile() && !identity.isDirectory()) throw new ReviewChanged(file)
       const bytes = fs.readFileSync(file)
       const prior = fs.lstatSync(copy(identity), stat)
-      if (!prior?.isFile() || !fs.readFileSync(copy(identity)).equals(bytes)) throw new ReviewChanged(file)
+      const expected = prior
+        ? prior.isFile() && fs.readFileSync(copy(identity))
+        : committed && Buffer.from(JSON.stringify(committed, pack, 2))
+      if (!expected || !bytes.equals(expected)) throw new ReviewChanged(file)
       original = { identity, bytes, prior }
     }
     save(temp, text)
@@ -986,7 +994,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       verifyEntry(temp, { identity: next, bytes })
       installOutput(temp, file, original)
       roundCopy = { file, identity: next, bytes, backup }
-      if (original) {
+      if (original?.prior) {
         verifyEntry(copy(identity), { identity: original.prior, bytes: original.bytes })
         fs.unlinkSync(copy(identity))
       }
@@ -995,9 +1003,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (fs.lstatSync(file, stat)?.ino !== next.ino) backup?.discard()
     }
   }
-  function saveRound(id, record, replacer = pack) {
+  function saveRound(id, record, replacer = pack, committed) {
     try {
-      installRound(dir + '/' + id + '.json', JSON.stringify(record, replacer, 2))
+      installRound(dir + '/' + id + '.json', JSON.stringify(record, replacer, 2), committed)
     } catch (error) {
       if (!listener) throw error
       throw new PublicationBlocked(error.message, { cause: error })
@@ -1047,7 +1055,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   let warning
   const status = (mode = 'status') => {
     const { design, conflict } = state.pending
-      ? inspectExchange(dir, state.pending, mode) : { design: dir + '/current.json' }
+      ? inspectExchange(dir, state.pending, mode, listener) : { design: dir + '/current.json' }
     return {
       design,
       warning: conflict ? [warning, conflict].filter(Boolean).join(' ') : warning,
@@ -1139,7 +1147,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       throw error
     }
     try {
-      roundCopy?.backup.discard()
+      const repairedCheck = cmd === 'continuation' && state.checkRequest && state.followUp.restored
+      if (!repairedCheck) roundCopy?.backup.discard()
       roundCopy = undefined
       if (options?.stateOnly) fs.rmSync(staging, { recursive: true })
       else finishPublication(dir, staging)
@@ -1540,8 +1549,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       try {
         response = await editorRequest(origin, stateId, origin + route, options, timeout)
         payload = await response.json()
-      } catch (error) {
-        if (listener && !replying && !response && error.cause?.ok !== false) return
+      } catch {
+        if (listener && !replying && !response) return
         payload = null
       }
       if (response?.status === 404 || payload?.status === 'missing') {
@@ -1982,8 +1991,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       )
         t.reviewed = state.followUp.question || state.followUp.kind
     const round = state.rounds.at(-1)
+    const key = state.findings?.at(-1)?.key
+    const committed = key && ['investigating', 'check'].includes(round.followUp?.kind)
+      ? { source: key, key, followUp: round.followUp, model: old } : undefined
+    saveRound(round.id + '-review', { source: arg.key, key: state.key, followUp: state.followUp, model: current() }, pack, committed)
     round.followUp = state.followUp
-    saveRound(round.id + '-review', { source: arg.key, key: state.key, followUp: state.followUp, model: current() })
     const questions = current().questions.filter((q) => state.followUp.questions?.includes(q.id))
     state.receipt = questions.length
       ? roundText(questions)

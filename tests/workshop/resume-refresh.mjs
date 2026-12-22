@@ -1,3 +1,4 @@
+import { withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -9,7 +10,7 @@ const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-refresh-'))
 const run = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [scripts + '/workshop.mjs', cmd, dir, ...args]))
 const first = run('open', scripts + '/workshop/example.json')
-try {
+await withReview(dir, dir, first.url, () => run('close'), async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   try {
     const page = await browser.newPage()
@@ -32,7 +33,4 @@ try {
   } finally {
     await browser.close()
   }
-} finally {
-  run('close')
-  fs.rmSync(dir, { recursive: true, force: true })
-}
+})

@@ -1,3 +1,4 @@
+import { withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -17,7 +18,7 @@ const dir = temp + '/review'
 const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [launcher, cmd, dir, ...args]))
 const first = workshop('open', scripts + '/workshop/example.json')
 const { origin, port } = new URL(first.url)
-try {
+await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   // On e50de193 an active poll looked like an interrupted request.
   const query = new URLSearchParams({ file: dir + '/site/index.html', owner: 'reviewer', timeoutMs: '15000' })
   const controller = new AbortController()
@@ -339,6 +340,13 @@ try {
     for (let n = 0; n < 60 && probes < start + 2; n++) await delay(50)
     assert.ok(probes >= start + 2)
     for (const request of requests.splice(0)) assert.deepEqual(request, ['GET', '/api/poll', true])
+    status = 404
+    const initial = probes
+    for (let n = 0; n < 60 && probes < initial + 2; n++) await delay(50)
+    assert.ok(probes >= initial + 2)
+    await stillListening(before)
+    assert.deepEqual(requests, [])
+    status = 200
     for (const command of ['open', 'reopen', 'close']) await refused(command, [], /port is free/i)
     await stillListening(before)
     install({ ...waiting, pending: { key: waiting.key, feedback: [] } })
@@ -807,7 +815,4 @@ try {
   workshop('reopen')
   assert.equal(workshop('close').ended, true)
   console.log('Workshop kept the review after disconnect and closed it after recovery.')
-} finally {
-  if (!workshop('status').ended) workshop('close')
-  fs.rmSync(temp, { recursive: true, force: true })
-}
+})

@@ -1,3 +1,4 @@
+import { withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -138,7 +139,7 @@ function checkConflictCopies(review, staging, target, original) {
   }
 }
 
-function checkPublicationConflicts() {
+async function checkPublicationConflicts() {
   const intervene = preload('edit-during-copy.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
@@ -199,7 +200,7 @@ function checkPublicationConflicts() {
     assert.equal(result.status, 1, result.stderr)
     return result.stderr
   }
-  try {
+  await withReview(review, review, info.url, () => run('close', review), async () => {
     const state = path.join(review, 'state.json')
     revise('Prepared revision')
     const before = fs.readFileSync(state)
@@ -305,9 +306,7 @@ function checkPublicationConflicts() {
         assert.equal(fs.existsSync(dest + '.new'), false)
       }
     }
-  } finally {
-    run('close', review)
-  }
+  })
 }
 
 function resumeAfterPoll(cmd, args, replacement) {
@@ -360,7 +359,7 @@ fs.writeFileSync(temp + '/invitation.png', Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64'))
 fs.writeFileSync(temp + '/design.json', JSON.stringify(seed))
 const first = workshop('open', temp + '/design.json')
-try {
+await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') workshop('close')
     fs.unlinkSync(file)
@@ -2152,6 +2151,9 @@ try {
       console.log(${JSON.stringify(JSON.stringify(answer))})
     `)
     fs.writeFileSync(deliveries, '')
+    const faults = failure === 'confirmation' && ['generated', 'fallback'].includes(kind)
+      ? kind === 'generated' ? ['write', 'link'] : ['link', 'write'] : []
+    const attempts = round + '.design-failures'
     const delivery = preload(kind + '.mjs', `
       import ${JSON.stringify(fault)}
       import fs from 'node:fs'
@@ -2161,6 +2163,29 @@ try {
       import { syncBuiltinESMExports } from 'node:module'
       const request = http.request
       const marker = ${JSON.stringify(deliveries)}
+      const faults = ${JSON.stringify(faults)}
+      const design = ${JSON.stringify(dir + '/pending.json')}
+      const attempts = ${JSON.stringify(attempts)}
+      function recordFault() {
+        const { pending } = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}))
+        fs.appendFileSync(attempts, faults.shift() + ' ' + pending.key + '\\n')
+      }
+      const open = fs.openSync
+      const link = fs.linkSync
+      fs.openSync = (file, flags, ...args) => {
+        if (file === design + '.new' && faults[0] === 'write') {
+          recordFault()
+          flags = fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_RDONLY
+        }
+        return open(file, flags, ...args)
+      }
+      fs.linkSync = (from, to) => {
+        if (to === design && faults[0] === 'link') {
+          recordFault()
+          return link(from, from + '/pending.json')
+        }
+        return link(from, to)
+      }
       if (${failure === 'round'}) {
         const round = ${JSON.stringify(round)}
         for (const method of ['renameSync', 'linkSync']) {
@@ -2275,6 +2300,12 @@ try {
     const receipt = JSON.parse(pending).receipt
     const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/ }
     assert.match(receipt, expected[kind])
+    if (faults.length) {
+      const entries = fs.readFileSync(attempts, 'utf8').trim().split('\n')
+      const key = entries[0].split(' ')[1]
+      assert.ok(key)
+      assert.deepEqual(entries, faults.map(name => name + ' ' + key))
+    }
     if (failure === 'round') assert.equal(fs.readFileSync(round + '.failed', 'utf8'), 'EISDIR')
     if (failure === 'round') assert.equal(fs.readFileSync(round + '.link-failed', 'utf8'), 'EEXIST')
     assert.equal(fs.readFileSync(leftover, 'utf8'), 'Interrupted round')
@@ -2447,8 +2478,16 @@ try {
     }
   }
   assert.equal(workshop('pause').listener, null)
-  checkPublicationConflicts()
-} finally {
-  if (!workshop('status').ended) workshop('close')
-  fs.rmSync(temp, { recursive: true, force: true })
-}
+  await checkPublicationConflicts()
+  const isolated = path.join(temp, 'cleanup')
+  const fixture = JSON.parse(execFileSync(process.execPath, [launcher, 'open', isolated, scripts + '/workshop/example.json']))
+  const primary = Error('Fixture failed')
+  const close = () => execFileSync(process.execPath, [launcher, 'close', isolated], { stdio: 'pipe' })
+  await assert.rejects(withReview(isolated, isolated, fixture.url, close, async () => {
+    fs.writeFileSync(isolated + '/feedback-1.json', '[]')
+    throw primary
+  }), error => error === primary)
+  assert.equal(fs.existsSync(isolated), false)
+  for (let n = 0; n < 60 && await request(fixture.url).catch(() => null); n++) await delay(50)
+  await assert.rejects(request(fixture.url), error => error.cause?.code === 'ECONNREFUSED')
+})
