@@ -147,8 +147,11 @@ def python_facts(text):
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
     unresolved_app = object()
-    producer_names = object()
-    producer_constructors = object()
+    producer_file = any(
+        isinstance(node, ast.ImportFrom) and not node.level and node.module == "kafka"
+        and any(alias.name == "KafkaProducer" for alias in node.names)
+        for node in ast.walk(tree)
+    )
     subscriptions = {}
     first_use = {}
     active = set()
@@ -263,8 +266,6 @@ def python_facts(text):
             seen = set()
         seen.add(node)
         writes = defaultdict(list)
-        constructors = outer.get(producer_constructors, set()).copy()
-        assignments = []
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
         environment_checks = []
@@ -288,20 +289,11 @@ def python_facts(text):
                 called.add(item.func)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
-                if isinstance(parent, (ast.Assign, ast.AnnAssign)):
-                    call = parent.value
-                    if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-                        assignments.append((call.func.id, item.id))
             if isinstance(item, (ast.Name, ast.Attribute, ast.Subscript, ast.AugAssign)):
                 environment_checks.append((item, parent))
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
                     name = alias.asname or alias.name.split(".")[0]
-                    if (
-                        isinstance(item, ast.ImportFrom) and not item.level
-                        and item.module == "kafka" and alias.name == "KafkaProducer"
-                    ):
-                        constructors.add(name)
                     if (
                         isinstance(item, ast.ImportFrom)
                         and item.module == "os"
@@ -325,10 +317,6 @@ def python_facts(text):
         for statement in body:
             collect(statement, direct=True)
         names = outer.copy()
-        names[producer_constructors] = constructors
-        names[producer_names] = outer.get(producer_names, set()) | {
-            target for constructor, target in assignments if constructor in constructors
-        }
         names["os.environ"] = environments
         defining = outer if isinstance(node, ast.ClassDef) else names
         for name, values in writes.items():
@@ -524,7 +512,9 @@ def python_facts(text):
                         literal(node.args[0]) if node.args else None,
                         dict(bound=producer, owner=owner),
                     )
-                elif node.func.value.id in names[producer_names]:
+                elif producer_file and (
+                    node.func.value.id in names or node.args and literal(node.args[0]) is not None
+                ):
                     yield node.lineno, symbol, "send", None, {}
         for child in ast.iter_child_nodes(node):
             if (
