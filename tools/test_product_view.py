@@ -455,6 +455,7 @@ def set_broker():
             "def cancel(fn=consumer.unsubscribe): fn()\n    cancel()",
             "async def unused(*, client=consumer): client.close()",
             "cancel = lambda *, fn=consumer.unsubscribe: fn()\n    cancel()",
+            "def reset(): consumer.unsubscribe()\n    def cancel(fn=reset): fn()\n    cancel()",
         ):
             with self.subTest(statement=statement):
                 worker.write_text(source.replace("    for message", f"    {statement}\n    for message"))
@@ -462,6 +463,22 @@ def set_broker():
                 self.assertNotIn("worker", data["members"])
                 self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
         worker.write_text(source + "    def unused(value=consumer.unsubscribe()): pass\n")
+        self.assertIn("worker", self.scan()["members"])
+
+    def test_kafka_default_evidence(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        source = api.read_text()
+        for params in ("client=producer", "*, client=KafkaProducer()"):
+            api.write_text(source.replace("create_order()", f"create_order({params})")
+                           .replace("producer.send", "client.send"))
+            data = self.scan()
+            self.assertEqual(data["members"], ["orders", "web"])
+            self.assertTrue(any("unresolved Kafka evidence" in gap for gap in data["gaps"]))
+        api.write_text(source + "\nunused = lambda value=producer: value\n")
+        self.assertNotIn("worker", self.scan()["members"])
+        api.write_text(source + "\nunused = lambda value=None: value\n")
         self.assertIn("worker", self.scan()["members"])
 
     def test_definition_default_changes_bootstrap(self):
