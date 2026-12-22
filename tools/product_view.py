@@ -258,6 +258,7 @@ def python_facts(text):
         seen.add(node)
         writes = defaultdict(list)
         constructors = outer.get(producer_constructors, set()).copy()
+        assignments = []
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
         environment_checks = []
@@ -281,6 +282,10 @@ def python_facts(text):
                 called.add(item.func)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
+                if isinstance(parent, (ast.Assign, ast.AnnAssign)):
+                    call = parent.value
+                    if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+                        assignments.append((call.func.id, item.id))
             if isinstance(item, (ast.Name, ast.Attribute, ast.Subscript, ast.AugAssign)):
                 environment_checks.append((item, parent))
             if isinstance(item, (ast.Import, ast.ImportFrom)):
@@ -315,7 +320,9 @@ def python_facts(text):
             collect(statement, direct=True)
         names = outer.copy()
         names[producer_constructors] = constructors
-        names[producer_names] = outer.get(producer_names, set()).copy()
+        names[producer_names] = outer.get(producer_names, set()) | {
+            target for constructor, target in assignments if constructor in constructors
+        }
         names["os.environ"] = environments
         defining = outer if isinstance(node, ast.ClassDef) else names
         for name, values in writes.items():
@@ -448,6 +455,10 @@ def python_facts(text):
         nonlocal first_use
         if isinstance(node, (*functions, ast.Lambda)):
             for default in defaults(node):
+                invalidate_unread(
+                    client for ref in ast.walk(default) if isinstance(ref, ast.Name)
+                    for client in captured_clients(names.get(ref.id))
+                )
                 active.add(default)
                 yield from walk(default, names, symbol, owner, enclosing, blocked=None)
                 active.remove(default)
@@ -566,8 +577,6 @@ def python_facts(text):
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
                 for target in targets:
-                    if isinstance(target, ast.Name) and call.func.id in names[producer_constructors]:
-                        names[producer_names].add(target.id)
                     if not isinstance(target, ast.Name) or names.get(target.id) is not target:
                         if constructor == "kafka.KafkaConsumer":
                             first_use[call] = "changed"

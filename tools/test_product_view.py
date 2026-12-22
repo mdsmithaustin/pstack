@@ -452,6 +452,9 @@ def set_broker():
             "unused = lambda value=consumer.unsubscribe(): None",
             "cancel = consumer.unsubscribe\n    unused = lambda *, value=cancel(): None",
             "def cancel(): consumer.unsubscribe()\n    def unused(value=cancel()): pass",
+            "def cancel(fn=consumer.unsubscribe): fn()\n    cancel()",
+            "async def unused(*, client=consumer): client.close()",
+            "cancel = lambda *, fn=consumer.unsubscribe: fn()\n    cancel()",
         ):
             with self.subTest(statement=statement):
                 worker.write_text(source.replace("    for message", f"    {statement}\n    for message"))
@@ -1523,7 +1526,12 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             data = self.scan()
             self.assertEqual(data["checkout"][1]["status"], "candidate")
             self.assertNotIn("worker", data["members"])
+        assignment = next(line for line in source.splitlines() if line.startswith("producer ="))
+        late = source.replace(assignment, "") + "\n" + assignment + "\n"
         for changed in [
+            late,
+            late.replace("create_order()", "create_order(producer)"),
+            late.replace("    producer.send", "    producer = get_producer()\n    producer.send"),
             source.replace("create_order()", "create_order(producer)"),
             source.replace("    producer.send", "    producer = get_producer()\n    producer.send"),
             source.replace("    producer.send", "    producer: Client = get_producer()\n    producer.send"),
