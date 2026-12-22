@@ -42,7 +42,7 @@ function linkEntry(from, dest) {
 
 function* displacements(dir) {
   const lock = fs.lstatSync(path.join(dir, 'session.lock'), stat)
-  if (!lock?.isFile()) return
+  if (!lock?.isFile() || lock.nlink === 1n) return
   for (const entry of fs.readdirSync(dir)) {
     const match = /^session\.lock\.displaced-([a-f0-9-]{36})\.(\d+)\.(\d+)\.(.+)$/.exec(entry)
     if (!match) continue
@@ -59,14 +59,19 @@ function* displacements(dir) {
   }
 }
 
+export function hasDisplacement(dir) {
+  return !displacements(dir).next().done
+}
+
 export function recoverOutputs(dir) {
-  for (const { dest, claimed, owner } of displacements(dir)) {
+  const retained = [...displacements(dir)]
+  for (const { dest, claimed } of retained) {
     if (claimed && !fs.lstatSync(dest, stat)) {
       linkEntry(claimed, dest)
       fs.unlinkSync(claimed)
     }
-    fs.unlinkSync(owner)
   }
+  return retained.map(entry => entry.owner)
 }
 
 export function readOutput(file) {
@@ -138,7 +143,7 @@ export function installOutput(from, dest, original) {
     if (error.code === 'EEXIST' || error.code === 'ENOENT') throw new ReviewChanged(dest)
     throw error
   } finally {
-    fs.unlinkSync(owner)
+    if (fs.lstatSync(dest, stat) || !fs.lstatSync(claimed, stat)) fs.unlinkSync(owner)
   }
 }
 

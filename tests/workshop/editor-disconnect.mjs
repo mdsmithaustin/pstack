@@ -404,6 +404,36 @@ try {
     } finally {
       fs.rmdirSync(stateFile + '.blocked')
     }
+    fs.writeFileSync(stateFile + '.new', 'Unrelated save')
+    try {
+      await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),
+        error => error.code === 1 && /state\.json\.new/.test(error.stderr))
+      assert.equal(fs.readFileSync(stateFile + '.new', 'utf8'), 'Unrelated save')
+      await stillListening(openState)
+    } finally {
+      fs.unlinkSync(stateFile + '.new')
+    }
+    const block = new URL('./publication-fault.mjs', import.meta.url)
+    fs.mkdirSync(stateFile + '.rollback-blocked')
+    try {
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', block.href, launcher, 'close', dir],
+        { timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+      assert.equal(fs.readFileSync(stateFile + '.attempts', 'utf8'), 'install restore ')
+      assert.equal(fs.existsSync(stateFile), false)
+      const stamp = fs.statSync(listener).mtimeMs
+      for (let n = 0; n < 60 && fs.statSync(listener).mtimeMs === stamp; n++) await delay(50)
+      assert.ok(fs.statSync(listener).mtimeMs > stamp)
+      assert.deepEqual(workshop('status').listener, active.listener)
+      assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', block.href, launcher, 'open', dir],
+        { timeout: 15000 }), error => error.code === 1 && /cannot install/i.test(error.stderr))
+      assert.deepEqual(workshop('status').listener, active.listener)
+      assert.equal(fs.existsSync(stateFile), false)
+    } finally {
+      fs.rmdirSync(stateFile + '.rollback-blocked')
+    }
+    assert.deepEqual(workshop('open').listener, active.listener)
+    await stillListening(openState)
     const edit = pathToFileURL(path.join(temp, 'edit-on-close.mjs'))
     fs.writeFileSync(edit, `
       import fs from 'node:fs'
@@ -666,6 +696,29 @@ try {
   workshop('open')
   assert.equal(fs.existsSync(design), false)
   assert.equal(workshop('next', '1').replyPending, undefined)
+  const interrupted = pathToFileURL(path.join(temp, 'interrupt-close.mjs'))
+  fs.writeFileSync(interrupted, `
+    import children from 'node:child_process'
+    import { syncBuiltinESMExports } from 'node:module'
+    const execute = children.execFileSync
+    children.execFileSync = (file, args, options) => {
+      if (args[1] !== 'stop') return execute(file, args, options)
+      if (process.env.STEP === 'stopped') execute(file, args, options)
+      process.exit(17)
+    }
+    syncBuiltinESMExports()
+  `)
+  for (const STEP of ['prepared', 'stopped']) {
+    const before = fs.readFileSync(stateFile)
+    await assert.rejects(promisify(execFile)(process.execPath, ['--import', interrupted.href, launcher, 'close', dir],
+      { env: { ...process.env, STEP }, timeout: 15000 }), error => error.code === 17)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    assert.equal(fs.existsSync(stateFile + '.new'), false)
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(workshop('close').ended, true)
+    assert.equal(workshop('close').ended, true)
+    assert.equal(workshop('reopen').url, first.url)
+  }
   const beforeClose = fs.readFileSync(stateFile)
   fs.mkdirSync(stateFile + '.blocked')
   try {

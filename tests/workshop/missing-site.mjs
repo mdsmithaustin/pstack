@@ -839,6 +839,28 @@ try {
     assert.ok(fs.existsSync(dest))
     if (retry === 'close') assert.equal(workshop('reopen').url, first.url)
   }
+  for (const name of ['state.json', 'site/snapshot.json']) {
+    const dest = path.join(dir, name)
+    const original = fs.readFileSync(dest)
+    const before = workshop('status')
+    fs.mkdirSync(dest + '.rollback-blocked')
+    try {
+      const failed = spawnSync(process.execPath, ['--import', denied, '--import', fault, launcher, 'open', dir],
+        { encoding: 'utf8', timeout: 20000 })
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.match(failed.stderr, /review changed.*retry/i)
+      assert.equal(fs.readFileSync(dest + '.attempts', 'utf8'), 'install restore ')
+      assert.equal(fs.existsSync(dest), false)
+      const copy = fs.readdirSync(path.dirname(dest)).find(entry => entry.startsWith(path.basename(dest) + '.displaced-'))
+      assert.deepEqual(fs.readFileSync(path.join(path.dirname(dest), copy)), original)
+      assert.equal(workshop('status').url, before.url)
+      assert.equal(fs.existsSync(dest), false)
+    } finally {
+      fs.rmdirSync(dest + '.rollback-blocked')
+    }
+    assert.equal(workshop('reopen').url, before.url)
+    assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
+  }
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') {
       workshop('close')
@@ -2075,7 +2097,9 @@ try {
     }
     const answer = kind === 'continuation' ? { kind: 'review', summary: 'Review complete.' }
       : kind === 'fallback' ? {} : { changes: [], reply: 'Fixture response' }
+    const currentDesign = dir + '/current.json'
     fs.writeFileSync(main, `
+      if (${kind === 'continuation'}) require('node:fs').renameSync(${JSON.stringify(currentDesign + '.held')}, ${JSON.stringify(currentDesign)})
       require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, 'generate ')
       console.log(${JSON.stringify(JSON.stringify(answer))})
     `)
@@ -2089,6 +2113,15 @@ try {
       import { syncBuiltinESMExports } from 'node:module'
       const request = http.request
       const marker = ${JSON.stringify(deliveries)}
+      if (${kind === 'continuation'}) {
+        const unlink = fs.unlinkSync
+        fs.unlinkSync = file => {
+          unlink(file)
+          if (file !== ${JSON.stringify(dir + '/session.lock')}) return
+          fs.unlinkSync = unlink
+          fs.renameSync(${JSON.stringify(currentDesign)}, ${JSON.stringify(currentDesign + '.held')})
+        }
+      }
       http.request = (url, options, callback) => {
         if (url.includes('/api/poll?')) {
           const prompts = [{ uid: 'item', tag: '${kind === 'direct' ? 'layout-warnings' : 'message'}', prompt: 'Explain this choice.' }]

@@ -11,6 +11,10 @@ children.execFileSync = (file, args, options) => {
 for (const method of ['renameSync', 'linkSync']) {
   const install = fs[method]
   fs[method] = (from, to) => {
+    if (fs.existsSync(to + '.rollback-blocked')) {
+      fs.appendFileSync(to + '.attempts', from.includes('.displaced-') ? 'restore ' : 'install ')
+      throw Error('Cannot install ' + to)
+    }
     if (!from.includes('.displaced-') && fs.existsSync(to + '.blocked')) throw Error('EACCES: cannot rename to ' + to)
     return install(from, to)
   }

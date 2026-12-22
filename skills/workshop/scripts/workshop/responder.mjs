@@ -502,6 +502,7 @@ async function listen(dir, target) {
           illustrations: examples,
           rounds,
           base,
+          draft,
           focused,
           context,
           findings,
@@ -511,7 +512,7 @@ async function listen(dir, target) {
           pending,
         } = JSON.parse(readOutput(dir + '/state.json'), moduleStore(dir).unpack)
         if (request.pending && pending?.key !== request.key) continue
-        const design = request.pending ? pending.model : JSON.parse(fs.readFileSync(request.design))
+        const design = request.pending ? pending.model : draft || base
         const input = {
           brief,
           originalBrief,
@@ -557,7 +558,7 @@ async function listen(dir, target) {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
             const question = design.questions.find(q => q.id === id)
-            const previous = JSON.parse(readOutput(dir + '/state.json')).illustrations?.[id]
+            const previous = examples?.[id]
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)

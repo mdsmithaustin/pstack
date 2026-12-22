@@ -1,7 +1,7 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
-  checkOriginal, hasOutput, installOutput, publicationFiles, publicationVersion, readOutput as read,
+  checkOriginal, hasDisplacement, hasOutput, installOutput, publicationFiles, publicationVersion, readOutput as read,
   recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
@@ -65,8 +65,7 @@ function replyAdvice(retry = 'Run next DIR.') {
 
 const root = import.meta.dirname
 const parse = (file) => JSON.parse(read(file))
-function prepareSave(file, text) {
-  let temp = file + '.new'
+function prepareSave(file, text, temp = file + '.new') {
   const fd = fs.openSync(temp, 'wx')
   const { ino } = fs.fstatSync(fd)
   function discard() {
@@ -86,13 +85,8 @@ function prepareSave(file, text) {
     matches,
     commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
-      if (original) {
-        const ready = temp + '-' + randomUUID()
-        fs.linkSync(temp, ready)
-        discard()
-        temp = ready
-        installOutput(temp, file, original)
-      } else if (exclusive) fs.linkSync(temp, file)
+      if (original) installOutput(temp, file, original)
+      else if (exclusive) fs.linkSync(temp, file)
       else fs.renameSync(temp, file)
     },
   }
@@ -563,10 +557,11 @@ function reclaimSession(lock, ino, pid) {
       }
     }
     if (!owns(lock, ino)) return
-    recoverOutputs(dir)
+    const witnesses = recoverOutputs(dir)
     const owner = resumeLock(lock, pid)
     if (owns(owner, ino)) fs.unlinkSync(owner)
     fs.unlinkSync(lock)
+    for (const witness of witnesses) fs.unlinkSync(witness)
   } finally {
     fs.unlinkSync(claim)
   }
@@ -576,6 +571,10 @@ export function sessionOwner(lock, reclaim = false) {
   try {
     const { ino } = fs.lstatSync(lock)
     const pid = Number(read(lock))
+    if (pid === 0 && hasDisplacement(path.dirname(lock))) {
+      if (reclaim) reclaimSession(lock, ino, pid)
+      return false
+    }
     try {
       if (pid) process.kill(pid, 0)
     } catch (error) {
@@ -745,7 +744,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   if (reuseListener) {
     const interrupted = [...interruptedPublications(fs.realpathSync(dir))]
     pendingPublication = interrupted.some(item => item.guard) ||
-      !hasSiteAssets(dir, parse(stateFile), upgrades) || interrupted.length > 0
+      !hasSiteAssets(dir, parse(stateFile), upgrades) || interrupted.length > 0 || hasDisplacement(dir)
   }
   if (reuseListener && !pendingPublication) {
     const result = await reusableSession()
@@ -763,7 +762,10 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   let fd, ino
   function release(acquired) {
     try {
-      if (acquired && owns(lock, ino)) fs.unlinkSync(lock)
+      if (acquired && owns(lock, ino)) {
+        if (hasDisplacement(dir)) fs.ftruncateSync(fd)
+        else fs.unlinkSync(lock)
+      }
       if (owner && owns(owner, ino)) fs.unlinkSync(owner)
     } finally {
       fs.closeSync(fd)
@@ -780,6 +782,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     } catch (error) {
       if (fd !== undefined) release(!owner)
       if (error.code !== 'EEXIST') throw error
+      if (listenerCommand && hasDisplacement(dir)) return { event: 'busy' }
       if (!sessionOwner(lock, true) && attempt < 2) continue
       if (listenerCommand) return { event: 'busy' }
       if (Date.now() >= deadline) {
@@ -1410,7 +1413,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return result
       } finally {
         try {
-          if (fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
+          if (!hasDisplacement(dir) && fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
         } catch (error) {
           if ((!assets || error instanceof ReviewChanged) && publicationVersion(staging) === 'new')
             throw new UnfinishedPublication(error)
@@ -1453,7 +1456,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     state.ended = true
     const original = originals.get('state.json')
     verifyEntry(stateFile, original)
-    const prepared = persist(prepareSave)
+    const temporary = stateFile + '.new'
+    if (fs.lstatSync(temporary, { throwIfNoEntry: false })) throw new ReviewChanged(temporary)
+    const prepared = persist((file, text) => prepareSave(file, text, temporary + '-' + randomUUID()))
     try {
       try {
         const { server } = await editor(['stop', '--port', String(state.port)])
