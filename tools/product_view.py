@@ -286,7 +286,7 @@ def python_facts(text):
         for statement in body:
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
                 definition = resolve(statement.value, names)
-                if isinstance(definition, (tuple, dict)):
+                if isinstance(definition, (tuple, dict)) and not captured_clients(definition):
                     targets = statement.targets if isinstance(statement, ast.Assign) else [statement.target]
                     for target in targets:
                         if isinstance(target, ast.Name) and names.get(target.id) is target:
@@ -304,19 +304,24 @@ def python_facts(text):
         return names
 
     def consumer_refs(expression, names, escaping=False):
-        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Lambda)):
+        if isinstance(expression, (ast.Compare, ast.UnaryOp)):
             return
         if isinstance(expression, ast.Call):
             if isinstance(expression.func, ast.Name) and names.get(expression.func.id) == "kafka.KafkaConsumer":
                 yield expression
-        elif isinstance(expression, (ast.Name, ast.Attribute)):
-            if isinstance(expression, ast.Attribute) and not escaping:
+        elif isinstance(expression, (ast.Name, ast.Attribute, ast.Lambda)):
+            if not escaping and not isinstance(expression, ast.Name):
                 return
             value = resolve(expression, names)
             if isinstance(value, frozenset):
                 yield from value
             elif escaping and captured_clients(value) and value[0].attr != "poll":
                 yield from value[1]
+            elif escaping and isinstance(value, tuple) and isinstance(value[0], (*functions, ast.Lambda)):
+                callback, defining = value
+                for ref in ast.walk(callback):
+                    if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
+                        yield from captured_clients(defining.get(ref.id))
         elif isinstance(expression, ast.IfExp):
             yield from consumer_refs(expression.body, names, escaping)
             yield from consumer_refs(expression.orelse, names, escaping)
@@ -373,40 +378,6 @@ def python_facts(text):
                 elif isinstance(node, ast.Import) and alias.name == "os":
                     names[name] = "os"
             return
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            call = node.value
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            clients = names.get(call.id) if isinstance(call, ast.Name) else None
-            method = resolve(call, names)
-            definite = blocked is not None and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
-            if call is not None and not isinstance(call, (ast.Name, ast.Constant, ast.Call)):
-                clients = frozenset(consumer_refs(call, names))
-            for target in targets:
-                if not isinstance(target, ast.Name) or call is None:
-                    continue
-                prior = names.get(target.id)
-                if isinstance(method, tuple) and captured_clients(method) and prior is target:
-                    names[target.id] = method
-                elif isinstance(clients, frozenset) and clients:
-                    if not definite and isinstance(prior, frozenset):
-                        names[target.id] = prior | clients
-                    else:
-                        names[target.id] = clients
-                elif definite and isinstance(prior, frozenset):
-                    names[target.id] = None
-            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
-                constructor = names.get(call.func.id)
-                for target in targets:
-                    if not isinstance(target, ast.Name) or names.get(target.id) is not target:
-                        if constructor == "kafka.KafkaConsumer":
-                            first_use[call] = "changed"
-                        continue
-                    if constructor == "fastapi.FastAPI":
-                        names[target.id] = app
-                    elif constructor == "kafka.KafkaProducer":
-                        names[target.id] = binding(call, names)
-                    elif constructor == "kafka.KafkaConsumer":
-                        names[target.id] = frozenset([call])
         if isinstance(node, functions):
             symbol, owner = node.name, node.lineno
             for dec in node.decorator_list:
@@ -462,7 +433,8 @@ def python_facts(text):
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
                 for client in consumer_refs(child, names, escaping=True):
-                    first_use.setdefault(client, "changed")
+                    if first_use.get(client) != "consumed":
+                        first_use[client] = "cancelled"
             straight = blocked is not None and (
                 isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
                                   ast.Call, ast.keyword, ast.Starred))
@@ -475,6 +447,47 @@ def python_facts(text):
                 blocked = after_statement(blocked, child, names)
             if isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter and isinstance(child, ast.Name):
                 record_consumption(names.get(child.id), blocked)
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            call = node.value
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            clients = names.get(call.id) if isinstance(call, ast.Name) else None
+            method = resolve(call, names)
+            definite = blocked is not None and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
+            if call is not None and not isinstance(call, (ast.Name, ast.Constant, ast.Call)):
+                clients = frozenset(consumer_refs(call, names))
+            for target in targets:
+                if not isinstance(target, ast.Name) or call is None:
+                    continue
+                prior = names.get(target.id)
+                if isinstance(method, tuple) and (captured_clients(method) or isinstance(method[0], ast.Lambda)):
+                    if blocked is not None:
+                        names[target.id] = method
+                    else:
+                        for client in consumer_refs(call, names, escaping=True):
+                            first_use.setdefault(client, "changed")
+                elif isinstance(clients, frozenset) and clients:
+                    if not definite and isinstance(prior, frozenset):
+                        names[target.id] = prior | clients
+                    else:
+                        names[target.id] = clients
+                elif definite and isinstance(prior, frozenset):
+                    names[target.id] = None
+                elif isinstance(prior, tuple) and captured_clients(prior):
+                    if blocked is not None or prior[0].attr == "poll":
+                        names[target.id] = None
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
+                constructor = names.get(call.func.id)
+                for target in targets:
+                    if not isinstance(target, ast.Name) or names.get(target.id) is not target:
+                        if constructor == "kafka.KafkaConsumer":
+                            first_use[call] = "changed"
+                        continue
+                    if constructor == "fastapi.FastAPI":
+                        names[target.id] = app
+                    elif constructor == "kafka.KafkaProducer":
+                        names[target.id] = binding(call, names)
+                    elif constructor == "kafka.KafkaConsumer":
+                        names[target.id] = frozenset([call])
         if isinstance(node, ast.Call):
             if isinstance(definition, tuple):
                 helper, defining = definition
