@@ -73,7 +73,7 @@ function* displacements(dir) {
     const claimed = dest + '.displaced-' + id
     const actual = fs.lstatSync(claimed, stat)
     if (actual && (String(actual.dev) !== dev || String(actual.ino) !== ino)) throw new ReviewChanged(dest)
-    yield { dest, claimed: actual && claimed, owner }
+    yield { dest, claimed: actual && claimed, linked: actual?.isSymbolicLink(), owner }
   }
 }
 
@@ -83,11 +83,11 @@ export function hasDisplacement(dir) {
 
 export function recoverOutputs(dir) {
   const retained = [...displacements(dir)]
-  for (const { dest, claimed } of retained) {
-    if (claimed && !fs.lstatSync(dest, stat)) {
-      linkEntry(claimed, dest)
-      fs.unlinkSync(claimed)
-    }
+  for (const { dest, claimed, linked } of retained) {
+    if (!claimed) continue
+    if (!fs.lstatSync(dest, stat)) linkEntry(claimed, dest)
+    else if (!linked) continue
+    fs.unlinkSync(claimed)
   }
   return retained.map(entry => entry.owner)
 }
@@ -161,7 +161,8 @@ export function installOutput(from, dest, original) {
     if (error.code === 'EEXIST' || error.code === 'ENOENT') throw new ReviewChanged(dest)
     throw error
   } finally {
-    if (fs.lstatSync(dest, stat) || !fs.lstatSync(claimed, stat)) fs.unlinkSync(owner)
+    const displaced = fs.lstatSync(claimed, stat)
+    if (!displaced || (!displaced.isSymbolicLink() && fs.lstatSync(dest, stat))) fs.unlinkSync(owner)
   }
 }
 

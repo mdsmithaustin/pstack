@@ -68,20 +68,19 @@ const parse = (file) => JSON.parse(read(file))
 function prepareSave(file, text, temp = file + '.new') {
   const fd = fs.openSync(temp, 'wx')
   const { ino } = fs.fstatSync(fd)
-  function discard() {
-    if (owns(temp, ino)) fs.unlinkSync(temp)
-  }
   try {
     fs.writeFileSync(fd, text)
   } catch (error) {
-    discard()
+    if (owns(temp, ino)) fs.unlinkSync(temp)
     throw error
   } finally {
     fs.closeSync(fd)
   }
   const matches = name => owns(name, ino) && read(name) === text
   return {
-    discard,
+    discard() {
+      if (matches(temp)) fs.unlinkSync(temp)
+    },
     matches,
     commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
@@ -501,7 +500,10 @@ function* interruptedPublications(dir) {
     const preparing = path.join(staging, 'preparing')
     const marker = path.join(staging, 'site-owner')
     const owner = fs.lstatSync(marker, stat)
-    if (owner || fs.lstatSync(path.join(staging, 'current'), stat)?.isSymbolicLink()) verifyPreparation(staging)
+    const current = fs.lstatSync(path.join(staging, 'current'), stat)
+    const portable = current?.isFile() && ['old', 'new', 'original', 'expected'].every(version =>
+      fs.lstatSync(path.join(staging, version, 'state.json'), stat)?.isFile())
+    if (owner || current?.isSymbolicLink() || portable) verifyPreparation(staging)
     else if (!fs.lstatSync(preparing, stat)?.isFile() || read(preparing) !== preparationId(staging)) continue
     const assets = path.join(dir, 'site', entry.name)
     const sites = ['old', 'new'].map(version => fs.lstatSync(path.join(staging, version, 'site'), stat))
@@ -629,6 +631,11 @@ function exchangeText(file) {
   }
 }
 
+function matchesPending(packet, pending) {
+  return pending && packet?.key === pending.key && json(packet.feedback) === json(pending.feedback) &&
+    json(packet.design) === json(pending.model)
+}
+
 function matchingPacket(text, pending) {
   if (!text) return
   let saved
@@ -637,8 +644,7 @@ function matchingPacket(text, pending) {
   } catch {
     return
   }
-  if (saved?.key === pending.key && json(saved.feedback) === json(pending.feedback) &&
-      json(saved.design) === json(pending.model)) return saved
+  if (matchesPending(saved, pending)) return saved
 }
 
 function clearExchange(dir, original) {
@@ -874,10 +880,14 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     if (!request.pending || request.warning) return request
     const stem = dir + '/exchange-' + request.key
     const file = dir + '/request.json'
-    const { pending } = JSON.parse(read(stateFile), moduleStore(dir).unpack)
-    const currentPacket = () => inspectExchange(dir, pending, 'wait').packet
-    const packet = { key: request.key, feedback: request.pending, design: pending.model }
-    if (!inspectExchange(dir, pending, 'exchange').packet) installExchange(file, JSON.stringify(packet, null, 2))
+    const readState = () => JSON.parse(read(stateFile), moduleStore(dir).unpack)
+    const saved = readState()
+    const packet = { key: request.key, feedback: request.pending, design: saved.pending?.model }
+    function currentPacket({ pending } = readState(), mode = 'wait') {
+      if (!matchesPending(packet, pending)) throw new ReviewChanged(stateFile)
+      return inspectExchange(dir, pending, mode).packet
+    }
+    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2))
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
       currentPacket()
@@ -889,7 +899,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       try {
         const value = JSON.parse(response)
         if (typeof value === 'string') throw Error('Expected a reply object')
-        return await session('reply', dir, value, stateFile)
+        return await session('reply', dir, value, stateFile, links, plan, { currentPacket })
       } catch (error) {
         // A receipt can fail after the proposal has been saved. Never reapply it.
         if (error instanceof ReviewChanged || parse(stateFile).pending?.key !== request.key) throw error
@@ -898,7 +908,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         takeExchange(stem + '.json', saved => read(saved) === response, saved =>
           fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
         installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2),
-          saved => matchingPacket(exchangeText(saved), pending))
+          claimed => matchingPacket(exchangeText(claimed), saved.pending))
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
@@ -919,7 +929,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard } = {}) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
@@ -944,6 +954,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   if (existing) {
     const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
     state = JSON.parse(saved, moduleStore(dir).unpack)
+    currentPacket?.(state)
     if (listener && state.receipt) return { event: 'busy' }
     check(state.base)
     if (state.draft) check(state.draft)
@@ -1015,7 +1026,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         fs.unlinkSync(copy(identity))
       }
     } finally {
-      if (fs.lstatSync(temp, stat)?.ino === next.ino) fs.unlinkSync(temp)
+      if (fs.lstatSync(temp, stat)?.ino === next.ino && fs.readFileSync(temp).equals(bytes)) fs.unlinkSync(temp)
       if (fs.lstatSync(file, stat)?.ino !== next.ino) backup?.discard()
     }
   }

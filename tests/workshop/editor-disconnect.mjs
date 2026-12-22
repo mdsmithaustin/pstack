@@ -778,6 +778,39 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.readFileSync(target, 'utf8'), other)
     fs.unlinkSync(target)
   }
+  const preparedWrite = pathToFileURL(path.join(temp, 'prepared-write.mjs'))
+  fs.writeFileSync(preparedWrite, `
+    import fs from 'node:fs'
+    const { openSync, writeFileSync } = fs
+    const { TARGET, MODE } = process.env
+    let output, temporary
+    fs.openSync = (file, ...args) => {
+      const fd = openSync(file, ...args)
+      if (typeof file === 'string' && file.startsWith(TARGET)) {
+        output = fd
+        temporary = file
+      }
+      return fd
+    }
+    fs.writeFileSync = (file, text, ...args) => {
+      if (file !== output) return writeFileSync(file, text, ...args)
+      output = undefined
+      if (MODE === 'partial') {
+        writeFileSync(file, text.slice(0, 4))
+        throw Error('Incomplete write')
+      }
+      writeFileSync(file, text, ...args)
+      writeFileSync(temporary, 'Independent edit')
+    }
+  `)
+  const beforeEdit = fs.readFileSync(stateFile)
+  assert.throws(() => execFileSync(process.execPath, ['--import', preparedWrite.href, launcher, 'close', dir],
+    { env: { ...process.env, TARGET: stateFile + '.new-' }, stdio: 'pipe', timeout: 15000 }), /review changed.*state.json.new/i)
+  const temporaryState = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('state.json.new-')))
+  assert.equal(fs.readFileSync(temporaryState, 'utf8'), 'Independent edit')
+  fs.unlinkSync(temporaryState)
+  assert.deepEqual(fs.readFileSync(stateFile), beforeEdit)
+  assert.equal(workshop('status').ended, false)
   const number = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
   fs.writeFileSync(dir + '/feedback-' + number + '.json', JSON.stringify([{ uid: 'one', tag: 'message', prompt: 'Check delivery' }]))
   function obstruct(target) {
@@ -789,10 +822,63 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   }
   obstruct(design)
   race(design, 'exchange', '1')
+  for (const target of [design, packet]) for (const mode of ['partial', 'edited']) {
+    const temporary = target + '.new'
+    assert.throws(() => execFileSync(process.execPath, ['--import', preparedWrite.href, launcher, 'exchange', dir, '1'],
+      { env: { ...process.env, TARGET: temporary, MODE: mode }, stdio: 'pipe', timeout: 15000 }),
+      mode === 'partial' ? /Incomplete write/ : /review changed.*json.new/i)
+    assert.equal(fs.existsSync(target), false)
+    if (mode === 'partial') assert.equal(fs.existsSync(temporary), false)
+    else {
+      assert.equal(fs.readFileSync(temporary, 'utf8'), 'Independent edit')
+      fs.unlinkSync(temporary)
+    }
+  }
   obstruct(packet)
   race(packet, 'exchange', '1')
   const exchange = workshop('exchange', '1')
   const valid = fs.readFileSync(packet)
+  const staleExchange = pathToFileURL(path.join(temp, 'stale-exchange.mjs'))
+  fs.writeFileSync(staleExchange, `
+    import fs from 'node:fs'
+    const { readFileSync, existsSync } = fs
+    const { RESPONSE, STATE, MODE } = process.env
+    function change() {
+      fs.renameSync(STATE + '.incoming', STATE)
+    }
+    fs.readFileSync = (file, ...args) => {
+      const bytes = readFileSync(file, ...args)
+      if (file === RESPONSE) change()
+      return bytes
+    }
+    fs.existsSync = file => {
+      if (MODE === 'timeout' && file === RESPONSE && existsSync(STATE + '.incoming')) change()
+      return existsSync(file)
+    }
+  `)
+  const pendingBytes = fs.readFileSync(stateFile)
+  const pendingDesign = fs.readFileSync(design)
+  const replyFile = dir + '/exchange-' + exchange.key + '.json'
+  for (const field of ['feedback', 'model']) for (const mode of ['apply', 'reject', 'timeout']) {
+    const changed = JSON.parse(pendingBytes)
+    if (field === 'feedback') changed.pending.feedback[0].prompt = 'Updated feedback'
+    else changed.pending.model.title = 'Updated design'
+    const edited = JSON.stringify(changed)
+    fs.writeFileSync(stateFile + '.incoming', edited)
+    const reply = mode === 'reject' ? '{' : JSON.stringify({ key: exchange.key, changes: [], reply: 'Checked.' })
+    if (mode !== 'timeout') fs.writeFileSync(replyFile, reply)
+    assert.throws(() => execFileSync(process.execPath, ['--import', staleExchange.href, launcher, 'exchange', dir, '1'],
+      { env: { ...process.env, RESPONSE: replyFile, STATE: stateFile, MODE: mode }, stdio: 'pipe', timeout: 15000 }),
+      /review changed.*state.json.*retry/i)
+    assert.equal(fs.readFileSync(stateFile, 'utf8'), edited)
+    assert.deepEqual(fs.readFileSync(packet), valid)
+    assert.deepEqual(fs.readFileSync(design), pendingDesign)
+    if (mode !== 'timeout') {
+      assert.equal(fs.readFileSync(replyFile, 'utf8'), reply)
+      fs.unlinkSync(replyFile)
+    }
+    fs.writeFileSync(stateFile, pendingBytes)
+  }
   fs.writeFileSync(dir + '/exchange-' + exchange.key + '.json', JSON.stringify({ key: exchange.key, changes: [] }))
   obstruct(packet)
   assert.deepEqual(fs.readFileSync(packet), valid)

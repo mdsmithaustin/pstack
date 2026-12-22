@@ -17,6 +17,28 @@ const dir = path.resolve(temp, 'review')
 const file = dir + '/site/index.html'
 const env = { PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') }
 
+function checkPortableReplacement(review) {
+  const staging = path.join(review, fs.readdirSync(review).find(name => name.startsWith('resume-')))
+  const held = path.join(temp, 'held-portable')
+  const output = path.join(review, 'site', 'snapshot.json')
+  const original = fs.readFileSync(output)
+  fs.renameSync(staging, held)
+  fs.cpSync(held, staging, { recursive: true })
+  const expected = path.join(staging, 'expected', 'site', 'snapshot.json')
+  const copy = fs.readFileSync(expected)
+  fs.writeFileSync(output, 'Independent output')
+  for (const command of ['open', 'reopen', 'close']) {
+    const result = spawnSync(process.execPath, [launcher, command, review], { encoding: 'utf8', timeout: 20000 })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /review changed.*resume-.*retry/i)
+    assert.equal(fs.readFileSync(output, 'utf8'), 'Independent output')
+    assert.deepEqual(fs.readFileSync(expected), copy)
+  }
+  fs.writeFileSync(output, original)
+  fs.rmSync(staging, { recursive: true })
+  fs.renameSync(held, staging)
+}
+
 function preload(name, source) {
   const url = pathToFileURL(path.join(temp, name))
   fs.writeFileSync(url, source)
@@ -257,6 +279,7 @@ async function checkPublicationConflicts() {
     assert.match(interrupt('partial', dest), /review was saved.*Interrupted copy/i)
     const staging = path.join(review, fs.readdirSync(review).find(name => name.startsWith('resume-')))
     assert.equal(fs.readFileSync(path.join(staging, 'snapshot.json'), 'utf8'), 'partial')
+    checkPortableReplacement(review)
     info = run('open', review)
     assert.equal(JSON.parse(fs.readFileSync(info.design)).title, 'Prepared revision')
     assert.equal(fs.existsSync(staging), false)
@@ -833,6 +856,38 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  const interruptedCleanup = preload('displaced-link.mjs', `
+    import fs from 'node:fs'
+    const { linkSync, unlinkSync } = fs
+    const { OUTPUT, STEP } = process.env
+    fs.linkSync = (from, to) => {
+      if (STEP === 'rollback' && to === OUTPUT && from.includes('/current/')) throw Error('Install failed')
+      linkSync(from, to)
+    }
+    fs.unlinkSync = file => {
+      if (file.startsWith(OUTPUT + '.displaced-') && fs.lstatSync(file).isSymbolicLink()) {
+        if (STEP === 'error') throw Error('Link cleanup interrupted')
+        process.exit(17)
+      }
+      unlinkSync(file)
+    }
+  `)
+  for (const step of ['installed', 'rollback', 'error']) {
+    const output = step === 'rollback' ? dir + '/state.json' : file
+    const result = spawnSync(process.execPath, ['--import', interruptedCleanup, launcher, 'open', dir], {
+      env: { ...env, OUTPUT: output, STEP: step }, encoding: 'utf8', timeout: 20000,
+    })
+    if (step === 'error') assert.match(result.stderr, /Link cleanup interrupted/)
+    else assert.equal(result.status, 17, result.stderr)
+    const folder = path.dirname(output)
+    const displaced = path.join(folder, fs.readdirSync(folder).find(name => name.startsWith(path.basename(output) + '.displaced-')))
+    assert.ok(fs.lstatSync(displaced).isSymbolicLink())
+    assert.equal(fs.lstatSync(output).isSymbolicLink(), step === 'rollback')
+    assert.equal(workshop('reopen').url, first.url)
+    assert.ok(fs.lstatSync(output).isFile())
+    assert.equal(fs.lstatSync(displaced, { throwIfNoEntry: false }), undefined)
+    assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
+  }
   const displaced = preload('displaced.mjs', `
     import fs from 'node:fs'
     import { execFileSync } from 'node:child_process'
@@ -952,6 +1007,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const unfinished = blocked('open')
   assert.equal(unfinished.status, 1, unfinished.stderr)
   assert.match(unfinished.stderr, /saved.*finish publishing/i)
+  checkPortableReplacement(dir)
   const committedBytes = fs.readFileSync(dir + '/state.json')
   const committedSequence = JSON.parse(committedBytes).sequence
   assert.ok(committedSequence > openedSequence)
