@@ -924,15 +924,22 @@ class OfflineGate(unittest.TestCase):
                         alias.unlink()
 
                     pilot_gate = Path(run("git", "remote", "get-url", "no-mistakes", cwd=root / "pilot"))
-                    for relative in ("objects", "objects/pack", "objects/info"):
-                        directory = gate / relative
-                        saved = directory.rename(home / "saved-objects")
+                    for relative in ("objects", "objects/pack", "objects/info", "refs", "refs/heads", "refs/tags",
+                                     "refs/pstack-gatekeeper", "logs", "reftable", "packed-refs",
+                                     "refs/heads/shared", "refs/tags/shared"):
+                        path = gate / relative
+                        saved = path.rename(home / "saved-storage") if path.exists() else None
                         try:
-                            directory.symlink_to(pilot_gate / relative, target_is_directory=True)
+                            if relative in ("packed-refs", "refs/heads/shared", "refs/tags/shared"):
+                                path.hardlink_to(pilot_gate / "HEAD")
+                            else:
+                                target = "refs" if relative in ("refs/pstack-gatekeeper", "logs", "reftable") else relative
+                                path.symlink_to(pilot_gate / target, target_is_directory=True)
                             trial_conflict(checkout)
                         finally:
-                            directory.unlink(missing_ok=True)
-                            saved.rename(directory)
+                            path.unlink(missing_ok=True)
+                            if saved:
+                                saved.rename(path)
                     alternates = gate / "objects/info/alternates"
                     alternates.write_text(str(pilot_gate / "objects") + "\n")
                     try:
