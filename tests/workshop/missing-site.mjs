@@ -783,6 +783,62 @@ try {
       }
     }
   `)
+  const displaced = preload('displaced.mjs', `
+    import fs from 'node:fs'
+    import { execFileSync } from 'node:child_process'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (from !== process.env.OUTPUT || !to.includes('.displaced-')) return
+      const status = execFileSync(process.execPath, [${JSON.stringify(launcher)}, 'status', ${JSON.stringify(dir)}], { timeout: 15000 })
+      fs.writeFileSync(${JSON.stringify(temp + '/during.json')}, status)
+      if (fs.existsSync(from)) throw Error('Status changed a displaced output')
+      process.exit(17)
+    }
+  `)
+  for (const [command, flags, name, retry] of [
+    ['open', [], 'state.json', 'open'],
+    ['reopen', ['--import', denied], 'state.json', 'reopen'],
+    ['open', [], 'site/snapshot.json', 'open'],
+    ['close', [], 'state.json', 'close'],
+  ]) {
+    const before = workshop('status')
+    const dest = path.join(dir, name)
+    const original = fs.readFileSync(dest)
+    const interrupted = spawnSync(process.execPath, [...flags, '--import', displaced, launcher, command, dir], {
+      env: { ...process.env, OUTPUT: dest }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    assert.deepEqual(JSON.parse(fs.readFileSync(temp + '/during.json')), before)
+    assert.deepEqual(workshop('status'), before)
+    assert.equal(fs.existsSync(dest), false)
+    const folder = path.dirname(dest)
+    const copy = fs.readdirSync(folder).find(file => file.startsWith(path.basename(dest) + '.displaced-'))
+    assert.deepEqual(fs.readFileSync(path.join(folder, copy)), original)
+    if (name === 'state.json') {
+      const owner = path.join(dir, fs.readdirSync(dir).find(file => file.startsWith('session.lock.displaced-')))
+      fs.renameSync(owner, owner + '.saved')
+      fs.writeFileSync(owner, fs.readFileSync(dir + '/session.lock'))
+      try {
+        const refused = spawnSync(process.execPath, [launcher, 'status', dir], { encoding: 'utf8', timeout: 20000 })
+        assert.equal(refused.status, 1, refused.stderr)
+        assert.match(refused.stderr, /open a new workshop/i)
+        assert.equal(fs.existsSync(dest), false)
+      } finally {
+        fs.renameSync(owner + '.saved', owner)
+      }
+    }
+    const unrelated = dest + '.displaced-' + randomUUID()
+    fs.writeFileSync(unrelated, 'Independent copy')
+    const recovered = workshop(retry)
+    assert.equal(recovered.url, first.url)
+    assert.equal(recovered.ended, retry === 'close')
+    assert.equal(fs.readFileSync(unrelated, 'utf8'), 'Independent copy')
+    fs.unlinkSync(unrelated)
+    assert.equal(fs.existsSync(path.join(folder, copy)), false)
+    assert.ok(fs.existsSync(dest))
+    if (retry === 'close') assert.equal(workshop('reopen').url, first.url)
+  }
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') {
       workshop('close')
@@ -1365,6 +1421,14 @@ try {
         assert.equal(fs.readFileSync(dest, 'utf8'), 'Independent edit')
         assert.deepEqual(fs.readFileSync(stateFile), prior)
         assert.deepEqual(workshop('status').listener, restoringListener)
+        const close = spawnSync(process.execPath, [launcher, 'close', dir], { env, encoding: 'utf8', timeout: 20000 })
+        assert.equal(close.status, 1, close.stderr)
+        assert.match(close.stderr, /review changed.*retry/i)
+        assert.deepEqual(workshop('status').listener, restoringListener)
+        assert.deepEqual(fs.readFileSync(original), previous)
+        assert.equal(fs.readFileSync(dest, 'utf8'), 'Independent edit')
+        assert.deepEqual(fs.readFileSync(stateFile), prior)
+        assert.equal((await request(first.url)).status, 200)
         fs.writeFileSync(dest, previous)
         const upgraded = JSON.parse(execFileSync(process.execPath, [...flags, launcher, cmd, dir], { env, timeout: 20000 }))
         assert.equal(upgraded.url, first.url)
@@ -1571,6 +1635,37 @@ try {
   }
   assert.equal(workshop('pause').listener, null)
   assert.equal(workshop('next', '1').event, 'waiting')
+  for (const name of ['app.js', 'mermaid.min.js', 'NOTICE.txt', 'walkthrough.html']) {
+    const dest = dir + '/site/' + name
+    const prior = fs.readFileSync(stateFile)
+    const previous = Buffer.from('Earlier ' + name)
+    fs.writeFileSync(dest, previous)
+    fs.unlinkSync(file)
+    fs.writeFileSync(listenerFile, JSON.stringify(live))
+    try {
+      const failed = spawnSync(process.execPath, ['--import', editBeforeFallback, launcher, 'open', dir], {
+        env: { ...env, ASSET: name, EDIT_FILE: dest }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.match(failed.stderr, /review changed.*retry/i)
+    } finally {
+      fs.unlinkSync(listenerFile)
+    }
+    const guard = fs.readdirSync(dir).find(entry => entry.startsWith('resume-'))
+    const original = path.join(dir, guard, 'originals', 'original-' + name)
+    for (const command of ['close', 'reopen']) {
+      const refused = spawnSync(process.execPath, [launcher, command, dir], { env, encoding: 'utf8', timeout: 20000 })
+      assert.equal(refused.status, 1, refused.stderr)
+      assert.match(refused.stderr, /review changed.*retry/i)
+      assert.equal(workshop('status').listener, null)
+      assert.deepEqual(fs.readFileSync(original), previous)
+      assert.equal(fs.readFileSync(dest, 'utf8'), 'Independent edit')
+      assert.deepEqual(fs.readFileSync(stateFile), prior)
+    }
+    fs.writeFileSync(dest, previous)
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(fs.existsSync(original), false)
+  }
   const replacement = startWaitingListener()
   assert.equal(replacement.listener.harness, 'grok')
   assert.deepEqual(workshop('status').listener, replacement.listener)

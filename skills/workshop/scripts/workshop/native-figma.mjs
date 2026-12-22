@@ -1,3 +1,4 @@
+import { readOutput } from './publication.mjs'
 import { subject } from './subjects.mjs'
 import fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -184,7 +185,7 @@ function outgoing(state, kind, q, link, selected) {
   return body
 }
 function read(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'))
+  return JSON.parse(readOutput(file))
 }
 function store(file, value) {
   const temp = file + '.' + randomUUID()

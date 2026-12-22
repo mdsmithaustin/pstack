@@ -1,7 +1,10 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
-import { checkOriginal, installOutput, verifyEntry, publicationFiles, publicationVersion, ReviewChanged, runtimeFiles, switchPublication } from './publication.mjs'
-import { editorRequest } from './editor-request.mjs'
+import {
+  checkOriginal, hasOutput, installOutput, publicationFiles, publicationVersion, readOutput as read,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry,
+} from './publication.mjs'
+import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -61,10 +64,9 @@ function replyAdvice(retry = 'Run next DIR.') {
 }
 
 const root = import.meta.dirname
-const read = (file) => fs.readFileSync(file, 'utf8')
 const parse = (file) => JSON.parse(read(file))
 function prepareSave(file, text) {
-  const temp = file + '.new'
+  let temp = file + '.new'
   const fd = fs.openSync(temp, 'wx')
   const { ino } = fs.fstatSync(fd)
   function discard() {
@@ -84,8 +86,13 @@ function prepareSave(file, text) {
     matches,
     commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
-      if (original) installOutput(temp, file, original)
-      else if (exclusive) fs.linkSync(temp, file)
+      if (original) {
+        const ready = temp + '-' + randomUUID()
+        fs.linkSync(temp, ready)
+        discard()
+        temp = ready
+        installOutput(temp, file, original)
+      } else if (exclusive) fs.linkSync(temp, file)
       else fs.renameSync(temp, file)
     },
   }
@@ -151,14 +158,19 @@ function editorStateId(dir) {
   return createHash('sha256').update(file).digest('hex').slice(0, 16)
 }
 
-export async function checkPort(dir, saved = parse(dir + '/state.json').port, advice = 'Retry this command when the port is free.') {
-  if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
+async function portFree(saved) {
   try {
     await port(saved)
-    return false
+    return true
   } catch (error) {
     if (error.code !== 'EADDRINUSE') throw error
+    return false
   }
+}
+
+export async function checkPort(dir, saved = parse(dir + '/state.json').port, advice = 'Retry this command when the port is free.') {
+  if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
+  if (await portFree(saved)) return false
   const owned = await fetch(`http://127.0.0.1:${saved}/health`, {
     redirect: 'error',
     signal: AbortSignal.timeout(2000),
@@ -167,6 +179,24 @@ export async function checkPort(dir, saved = parse(dir + '/state.json').port, ad
     .catch(() => false)
   if (owned) return true
   throw Error(`Port ${saved} is in use. ${advice}`)
+}
+
+async function shutdownComplete(dir, saved) {
+  const deadline = Date.now() + 2000
+  const origin = 'http://127.0.0.1:' + saved
+  const stateId = editorStateId(dir)
+  async function stopped() {
+    if (await portFree(saved)) return true
+    const response = await freshHealth(origin).catch(() => null)
+    if (!response && await portFree(saved)) return true
+    if (response && await matchesEditor(response, stateId).catch(() => false)) return false
+    throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
+  }
+  while (Date.now() < deadline) {
+    if (await stopped()) return true
+    await delay(100)
+  }
+  return stopped()
 }
 
 function answerBasis(m) {
@@ -533,6 +563,7 @@ function reclaimSession(lock, ino, pid) {
       }
     }
     if (!owns(lock, ino)) return
+    recoverOutputs(dir)
     const owner = resumeLock(lock, pid)
     if (owns(owner, ino)) fs.unlinkSync(owner)
     fs.unlinkSync(lock)
@@ -643,7 +674,7 @@ class PublicationBlocked extends Error {}
 export async function run(cmd, dir, arg, links, plan, options = {}) {
   const { reuseListener, wasLive } = options
   const stateFile = dir + '/state.json'
-  if (!fs.existsSync(stateFile)) {
+  if (!hasOutput(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
     fs.mkdirSync(dir, { recursive: true })
     if (fs.readdirSync(dir).length) throw Error('Use a new, empty workshop directory')
@@ -679,7 +710,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         returnAcks,
         context,
       } = parse(stateFile)
-      if (!pending && !draft && returnKey && returnKey === key && fs.existsSync(dir + '/poteto.md')) {
+      if (!pending && !draft && returnKey && returnKey === key && hasOutput(dir + '/poteto.md')) {
         const saved = read(dir + '/brief.md')
         if (returnDigest !== briefDigest(saved) || read(dir + '/poteto.md') !== potetoReturn({ n }, saved))
           throw Error('The saved handoff changed. Return the verified revision again.')
@@ -777,7 +808,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         if (cmd === 'close') checkClose(dir, saved)
         if (cmd === 'close' && live) liveBeforeClose = true
       }
-      if (resuming || options.pauseListener) guard = pending.find(item => item.guard)?.staging
+      guard = pending.find(item => item.guard)?.staging
       if (options.pauseListener && pending.length) guard ??= pending.find(item => item.empty)?.staging ?? preparePublication(reviewDir)
       if (!guard && reuseListener) {
         guard = preparePublication(reviewDir)
@@ -786,8 +817,9 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         for (const [name, bytes] of upgrades) fs.writeFileSync(path.join(draft, 'original-' + name), bytes, { flag: 'wx' })
         fs.renameSync(draft, path.join(guard, 'originals'))
       }
-      for (const { staging, assets } of pending) {
+      for (const { staging, assets, guard: generated } of pending) {
         if (staging === guard) continue
+        if (generated) checkGenerated(dir, parse(stateFile), staging)
         try {
           finishPublication(reviewDir, staging, assets)
         } catch (error) {
@@ -797,7 +829,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     }
     if (options.pauseListener) await checkPort(dir)
     if (cmd !== 'exchange') {
-      if (guard && resuming) checkGenerated(dir, parse(stateFile), guard)
+      if (guard && fs.existsSync(path.join(guard, 'originals'))) checkGenerated(dir, parse(stateFile), guard)
       const reused = pendingPublication && await reusableSession(guard)
       const result = reused || await session(cmd, dir, arg, stateFile, links, plan, { ...options, guard, liveBeforeClose, listener: listenerCommand })
       if (cmd === 'close') closed = result
@@ -865,7 +897,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
 async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, ensureListener, listener, guard } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
-  const existing = fs.existsSync(stateFile)
+  const existing = hasOutput(stateFile)
   const publishing = existing && !['status', 'close', 'export'].includes(cmd)
   const originals = new Map()
   function capture(dest) {
@@ -1439,12 +1471,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         warning = 'Review closed. State backup cleanup pending.'
         return status()
       }
-      if (wasOpen) {
-        const deadline = Date.now() + 2000
-        while (await checkPort(dir, state.port)) {
-          if (Date.now() >= deadline) throw error
-          await delay(100)
-        }
+      if (wasOpen && await shutdownComplete(dir, state.port)) {
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })

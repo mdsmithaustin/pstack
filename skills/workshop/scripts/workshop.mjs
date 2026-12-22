@@ -175,7 +175,8 @@ try {
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
     const savedReview = (cmd === 'open' && !arg) || cmd === 'reopen' || cmd === 'close'
-    const wasLive = savedReview && fs.existsSync(dir + '/state.json') && await checkPort(dir)
+    const { hasOutput } = await import(pathToFileURL(path.join(root, 'publication.mjs')))
+    const wasLive = savedReview && hasOutput(dir + '/state.json') && await checkPort(dir)
     const stopping = cmd === 'pause' || cmd === 'close'
     const currentListener = stopping && listener(dir)
     const closingListener = cmd === 'close' && currentListener

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { publicationVersion, switchPublication } from './publication.mjs'
+import { publicationVersion, readOutput, switchPublication } from './publication.mjs'
 import { run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
@@ -443,7 +443,7 @@ async function listen(dir, target) {
     for (;;) {
       if (fs.existsSync(stop(dir))) break
       if (target.illustrate) {
-        const state = JSON.parse(fs.readFileSync(dir + '/state.json'))
+        const state = JSON.parse(readOutput(dir + '/state.json'))
         if (state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
           illustrated = state.key
           illustrate(state).catch(() => {
@@ -466,7 +466,7 @@ async function listen(dir, target) {
       }
       if (request.ended || request.event === 'browser_disconnected' || request.artifact_failures) break
       if (!request.pending && request.checkRequest?.route === 'auto') {
-        const { investigation } = JSON.parse(fs.readFileSync(dir + '/state.json'))
+        const { investigation } = JSON.parse(readOutput(dir + '/state.json'))
         const { id, key } = request.checkRequest
         let result
         try {
@@ -509,7 +509,7 @@ async function listen(dir, target) {
           n,
           polls = [],
           pending,
-        } = JSON.parse(fs.readFileSync(dir + '/state.json'), moduleStore(dir).unpack)
+        } = JSON.parse(readOutput(dir + '/state.json'), moduleStore(dir).unpack)
         if (request.pending && pending?.key !== request.key) continue
         const design = request.pending ? pending.model : JSON.parse(fs.readFileSync(request.design))
         const input = {
@@ -557,7 +557,7 @@ async function listen(dir, target) {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
             const question = design.questions.find(q => q.id === id)
-            const previous = JSON.parse(fs.readFileSync(dir + '/state.json')).illustrations?.[id]
+            const previous = JSON.parse(readOutput(dir + '/state.json')).illustrations?.[id]
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)

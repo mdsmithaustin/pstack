@@ -9,7 +9,8 @@ export function publicationVersion(staging) {
   try {
     const marker = fs.lstatSync(current, { bigint: true })
     if (marker.isSymbolicLink()) return fs.readlinkSync(current)
-    const saved = fs.lstatSync(savedState(staging), { bigint: true })
+    const saved = fs.lstatSync(savedState(staging), stat)
+    if (!saved) return 'old'
     return marker.dev === saved.dev && marker.ino === saved.ino ? 'new' : 'old'
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
@@ -39,32 +40,106 @@ function linkEntry(from, dest) {
   else fs.linkSync(from, dest)
 }
 
+function* displacements(dir) {
+  const lock = fs.lstatSync(path.join(dir, 'session.lock'), stat)
+  if (!lock?.isFile()) return
+  for (const entry of fs.readdirSync(dir)) {
+    const match = /^session\.lock\.displaced-([a-f0-9-]{36})\.(\d+)\.(\d+)\.(.+)$/.exec(entry)
+    if (!match) continue
+    const [, id, dev, ino, base] = match
+    const name = publicationFiles.find(file => path.basename(file) === base)
+    const owner = path.join(dir, entry)
+    const witness = fs.lstatSync(owner, stat)
+    if (!name || witness?.dev !== lock.dev || witness.ino !== lock.ino) continue
+    const dest = path.join(dir, name)
+    const claimed = dest + '.displaced-' + id
+    const actual = fs.lstatSync(claimed, stat)
+    if (actual && (String(actual.dev) !== dev || String(actual.ino) !== ino)) throw new ReviewChanged(dest)
+    yield { dest, claimed: actual && claimed, owner }
+  }
+}
+
+export function recoverOutputs(dir) {
+  for (const { dest, claimed, owner } of displacements(dir)) {
+    if (claimed && !fs.lstatSync(dest, stat)) {
+      linkEntry(claimed, dest)
+      fs.unlinkSync(claimed)
+    }
+    fs.unlinkSync(owner)
+  }
+}
+
+export function readOutput(file) {
+  try {
+    return fs.readFileSync(file, 'utf8')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    const folder = path.dirname(file)
+    const dir = publicationFiles.includes(path.basename(file)) ? folder : path.dirname(folder)
+    if (!publicationFiles.includes(path.relative(dir, file))) throw error
+    for (const { dest, claimed } of displacements(dir)) {
+      if (dest !== path.normalize(file) || !claimed) continue
+      try {
+        return fs.readFileSync(claimed, 'utf8')
+      } catch (moved) {
+        if (moved.code !== 'ENOENT') throw moved
+      }
+    }
+    return fs.readFileSync(file, 'utf8')
+  }
+}
+
+export function hasOutput(file) {
+  if (fs.existsSync(file)) return true
+  try {
+    readOutput(file)
+    return true
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return false
+  }
+}
+
 export function installOutput(from, dest, original) {
-  const claimed = original && dest + '.displaced-' + randomUUID()
-  if (claimed) {
+  if (!original) {
     try {
-      fs.renameSync(dest, claimed)
+      return linkEntry(from, dest)
     } catch (error) {
-      if (error.code === 'ENOENT') throw new ReviewChanged(dest)
+      if (error.code === 'EEXIST') throw new ReviewChanged(dest)
       throw error
     }
   }
+  const base = path.basename(dest)
+  const folder = path.dirname(dest)
+  const dir = publicationFiles.includes(base) ? folder : path.dirname(folder)
+  const id = randomUUID()
+  const claimed = dest + '.displaced-' + id
+  const { dev, ino } = original.identity
+  const lock = path.join(dir, 'session.lock')
+  const owner = lock + `.displaced-${id}.${dev}.${ino}.${base}`
+  fs.linkSync(lock, owner)
   try {
-    if (claimed) verifyEntry(claimed, original)
-    if (from) linkEntry(from, dest)
-  } catch (error) {
-    if (claimed) {
+    fs.renameSync(dest, claimed)
+    try {
+      verifyEntry(claimed, original)
+      if (from) linkEntry(from, dest)
+    } catch (error) {
       try {
         linkEntry(claimed, dest)
       } catch {
         throw new ReviewChanged(dest + ' (preserved ' + claimed + ')')
       }
       fs.unlinkSync(claimed)
+      if (error instanceof ReviewChanged) throw new ReviewChanged(dest)
+      throw error
     }
-    if (error instanceof ReviewChanged || error.code === 'EEXIST') throw new ReviewChanged(dest)
+    fs.unlinkSync(claimed)
+  } catch (error) {
+    if (error.code === 'EEXIST' || error.code === 'ENOENT') throw new ReviewChanged(dest)
     throw error
+  } finally {
+    fs.unlinkSync(owner)
   }
-  if (claimed) fs.unlinkSync(claimed)
 }
 
 export function checkOriginal(staging, name, dest, linked = false) {

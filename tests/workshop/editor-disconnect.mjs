@@ -358,6 +358,28 @@ try {
     assert.match(recovered.replyPending, /pause DIR.*check the conversation.*duplicate/i)
     assert.doesNotMatch(JSON.stringify(recovered), /Unconfirmed fixture reply/)
     const openState = fs.readFileSync(stateFile)
+    const lost = pathToFileURL(path.join(temp, 'lost-confirmation.mjs'))
+    fs.writeFileSync(lost, `
+      import children from 'node:child_process'
+      import http from 'node:http'
+      import { syncBuiltinESMExports } from 'node:module'
+      const execute = children.execFileSync
+      children.execFileSync = (file, args, options) => {
+        if (args[1] === 'stop') options.env.NODE_OPTIONS = '--import=' + import.meta.url
+        return execute(file, args, options)
+      }
+      const request = http.request
+      http.request = (url, options, receive) => request(url, options, response => {
+        if (String(url).endsWith('/shutdown') && response.statusCode === 200) process.exit(74)
+        receive(response)
+      })
+      syncBuiltinESMExports()
+    `)
+    await assert.rejects(promisify(execFile)(process.execPath, ['--import', lost.href, launcher, 'close', dir],
+      { timeout: 15000 }), error => error.code === 1 && /editor disconnected.*retry/i.test(error.stderr))
+    await stillListening(openState)
+    assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+    assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
     fs.mkdirSync(stateFile + '.new')
     try {
       await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),

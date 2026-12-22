@@ -12,6 +12,10 @@ function send(agent, url, options) {
   })
 }
 
+export function freshHealth(origin) {
+  return send(false, origin + '/health', { signal: AbortSignal.timeout(2000) })
+}
+
 export async function editorRequest(origin, stateId, url, options, timeout) {
   if (new URL(url).origin !== origin) throw Error('Unexpected editor origin')
   const agent = new Agent({ keepAlive: true, maxSockets: 1 })
