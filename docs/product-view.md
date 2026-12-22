@@ -43,7 +43,8 @@ unavailable repositories, unsupported or unreadable files, Compose overrides, un
 builds or network modes, and ambiguous configured copies.
 A **current** scan can still have unresolved calls or missing, ambiguous, or disjoint links.
 If the refresh **failed**, restore access to the workspace. The watcher retries.
-A missing repository in either case may still exist.
+A missing repository in either case may still exist. After a workspace outage, the reader
+shows changes since the last current or partial scan, if one was available.
 
 Press Ctrl+C in the watcher terminal to stop refreshing.
 The reader hides the links and shows **expired** 30 seconds after the last scan started.

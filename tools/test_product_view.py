@@ -2140,6 +2140,63 @@ class Worker:
                         runpy.run_path(str(cli), run_name="__main__")
                     self.assertEqual(stopped.exception.code, 0)
 
+    def test_watch_missing_head(self):
+        root = self.root.resolve()
+        head = root / "worker/.git/HEAD"
+        original = head.read_bytes()
+        first = product_view.refresh(root)
+        head.unlink()
+        for previous in (None, first):
+            with self.subTest(initial=previous is None):
+                partial = product_view.refresh(root, previous)
+                self.assertEqual(partial["status"], "partial")
+                self.assertEqual(partial["last_success"], previous and previous["last_success"])
+                self.assertIn("worker: unavailable repository", partial["gaps"])
+                self.assertEqual(len(partial["checkout"]), 1)
+        head.write_bytes(original)
+        restored = product_view.refresh(root, partial)
+        self.assertEqual(restored["status"], "current")
+        self.assertEqual(len(restored["checkout"]), 2)
+
+    def test_watch_recovery(self):
+        root = self.root.resolve()
+        workspace = root / "workspace"
+        workspace.mkdir()
+        for name in ("web", "orders", "worker", "unrelated"):
+            (root / name).rename(workspace / name)
+        views = product_view.watch(workspace)
+        first = next(views)
+        offline = workspace.rename(root / "offline")
+        for _ in range(2):
+            failed = next(views)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["last_success"], first["last_success"])
+            self.assertFalse(failed["changes"])
+            self.assertFalse(failed["checkout"])
+        shutil.copytree(offline / "web", offline / "mobile")
+        (offline / "worker/process.py").unlink()
+        offline.rename(workspace)
+        restored = next(views)
+        self.assertEqual(restored["status"], "current")
+        self.assertIn("Discovered mobile", restored["changes"])
+        self.assertIn("worker/process.py", " ".join(restored["changes"]))
+        self.assertIn(first["as_of"], " ".join(restored["changes"]))
+        self.assertIn("Discovered mobile", "\n".join(product_view.markdown(restored)))
+        self.assertFalse(next(views)["changes"])
+
+        head = workspace / "worker/.git/HEAD"
+        original = head.read_bytes()
+        head.unlink()
+        partial = next(views)
+        self.assertEqual(partial["status"], "partial")
+        workspace.rename(offline)
+        self.assertEqual(next(views)["status"], "failed")
+        offline.rename(workspace)
+        head.write_bytes(original)
+        recovered = next(views)
+        self.assertIn(partial["as_of"], " ".join(recovered["changes"]))
+        self.assertIn("Discovered worker", recovered["changes"])
+
     def test_watch_failure(self):
         first = product_view.refresh(self.root.resolve())
         (self.root / "worker/.git/config").write_text("[invalid")

@@ -35,7 +35,7 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def repository(root, repo):
+def repository(root, repo, *, watch=False):
     marker = repo / ".git"
     directory = marker
     if marker.is_symlink():
@@ -45,6 +45,8 @@ def repository(root, repo):
     directory = directory.resolve()
     if not directory.is_relative_to(root):
         raise ValueError("external Git directory")
+    if watch and not (directory / "HEAD").is_file(follow_symlinks=False):
+        raise ValueError("missing Git HEAD")
     common = directory / "commondir"
     if common.is_symlink():
         raise ValueError("linked Git metadata")
@@ -1024,13 +1026,23 @@ def scan(root, *, watch=False):
     configs = []
     paths = list(files(root))
     for path in sorted(paths, key=lambda p: p.name == ".git"):
-        if path.name == ".git" or (path.name == "HEAD" and path.parent.name == ".git"):
-            repo = path.parent if path.name == ".git" else path.parent.parent
-            try:
-                repos[repo] = repository(root, repo)
-            except (OSError, ValueError, subprocess.SubprocessError):
+        if path.name == ".git":
+            repos[path.parent] = None
+        elif path.name == "HEAD" and path.parent.name == ".git":
+            repos[path.parent.parent] = None
+    if watch:
+        directories = {parent for path in paths for parent in path.relative_to(root).parents}
+        for directory in sorted(directories | {Path(".")}):
+            repo = root / directory
+            if repo in repos or ".git" in directory.parts:
+                continue
+            if (repo / ".git").exists(follow_symlinks=False):
                 repos[repo] = None
-                coverage.incomplete(f"{repo.relative_to(root)}: unavailable repository")
+    for repo in repos:
+        try:
+            repos[repo] = repository(root, repo, watch=watch)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            coverage.incomplete(f"{repo.relative_to(root)}: unavailable repository")
     copies = defaultdict(list)
     override_names = ("compose.override.yaml", "compose.override.yml",
                       "docker-compose.override.yaml", "docker-compose.override.yml")
@@ -1378,6 +1390,22 @@ def refresh(root, previous=None):
     )
 
 
+def watch(root):
+    baseline = None
+    recovering = False
+    while True:
+        view = refresh(root, baseline)
+        if view["status"] == "failed":
+            recovering = True
+        else:
+            if recovering:
+                message = f"Recovered. Changes since {baseline['as_of']}" if baseline else "First scan after outage"
+                view["changes"].insert(0, message)
+            baseline = view
+            recovering = False
+        yield view
+
+
 def save(file, view):
     with tempfile.NamedTemporaryFile(dir=file.parent, delete_on_close=False, mode="w") as out:
         json.dump(view, out)
@@ -1484,10 +1512,8 @@ if __name__ == "__main__":
                 parser.error("choose a new directory outside the workspace")
             directory.mkdir(mode=0o700)
             print(f"Watching {root}. Run with --follow {directory} in another terminal.", flush=True)
-            view = None
             try:
-                while True:
-                    view = refresh(root, view)
+                for view in watch(root):
                     save(directory / "view.json", view)
                     time.sleep(1)
             except KeyboardInterrupt:
