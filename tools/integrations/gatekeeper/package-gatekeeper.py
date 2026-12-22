@@ -88,7 +88,8 @@ def stage_adapter(source, destination, build):
         trial = "        trial_home(gate)\n"
         if text.count(fallback) != 1 or text.count(trial) != 1:
             raise ValueError("Gate ownership rules changed. Review the isolated package.")
-        text = text.replace(trial, f'''        if not managed().registered_trial(trial_home(gate), info, gate, worktrees, git):
+        text = text.replace(trial, f'''        info["origin_verified"] = False
+        if not managed().registered_trial(trial_home(gate), info, gate, worktrees, git):
             return dict(info, status="conflict", reason="Trial registration and checkout disagree.")
         binary = PATCH.parents[1] / {build!r} / "pstack-gatekeeper"
         scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\\0")
@@ -97,6 +98,7 @@ def stage_adapter(source, destination, build):
             effective = git("-C", gate, "rev-parse", "--path-format=absolute", "--git-path", "hooks/" + name)
             if effective != str(hook) or hook.read_bytes() != expected:
                 return dict(info, status="conflict", reason="Trial hooks disagree with the package.")
+        info["origin_verified"] = True
 ''')
         text = text.replace(fallback, 'return dict(info, status="conflict", reason="Unregistered gate location.")')
         text = text.replace('os.environ.get("NM_HOME") or Path.home() / ".no-mistakes"', 'os.environ.get("NM_HOME", "")')
@@ -156,9 +158,7 @@ def registered_trial(home, info, gate, worktrees, git):
                 return False
         if os.path.lexists(gate / "objects/info/alternates"):
             return False
-        info["origin_verified"] = False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
-        info["origin_verified"] = True
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
                               (gate.stem, main)).fetchall()

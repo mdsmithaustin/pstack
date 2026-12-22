@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..cdfa212
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_policy_test.go
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,104 @@
 +package steps
 +
 +import (
@@ -48,6 +48,32 @@ index 0000000..cdfa212
 +	pushed, err := config.LoadRepo(dir)
 +	if err != nil {
 +		t.Fatal(err)
++	}
++	on, off := true, false
++	for _, tc := range []struct {
++		store, attach         *bool
++		wantStore, wantAttach bool
++	}{
++		{nil, nil, false, false},
++		{&off, &off, false, false},
++		{&on, &on, true, true},
++		{&on, &off, true, false},
++		{&off, &on, false, true},
++	} {
++		local := config.DefaultGlobalConfig()
++		local.Test.Evidence.StoreInRepo = tc.store
++		local.Test.Evidence.AttachMedia = tc.attach
++		feature := *pushed
++		store, attach := !tc.wantStore, !tc.wantAttach
++		feature.Test.Evidence.StoreInRepo = &store
++		feature.Test.Evidence.AttachMedia = &attach
++		for _, allow := range []bool{false, true} {
++			effective := config.EffectiveRepoConfig(&feature, policy.Team, allow)
++			ev := config.Merge(local, effective).Test.Evidence
++			if ev.StoreInRepo != tc.wantStore || ev.AttachMedia != tc.wantAttach || ev.GitLabAttachMedia != tc.wantAttach {
++				t.Fatalf("commands allowed=%t: want local storage=%t attachments=%t, got %+v", allow, tc.wantStore, tc.wantAttach, ev)
++			}
++		}
 +	}
 +	enabled := config.EffectiveRepoConfig(pushed, policy.Team, policy.Team.AllowRepoCommands)
 +	if enabled.Commands.Lint != "trusted-lint" || enabled.Commands.Test != "feature-test" {

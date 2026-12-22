@@ -592,6 +592,17 @@ class GatekeeperPolicy(unittest.TestCase):
             gate = Path(run("git", "remote", "get-url", "pstack-gatekeeper"))
             for folder in (checkout, gate):
                 divergent_origin(folder, "conflict")
+            for folder in (checkout, gate):
+                run("git", "remote", "set-url", "origin", hosted, cwd=folder)
+            for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                unresolved_destination(name, "publication routing", state="conflict")
+            for command in ("status", "recover"):
+                self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "conflict")
+            for folder in (checkout, gate):
+                run("git", "remote", "set-url", "origin", origin, cwd=folder)
+            restored = preview()["effective"]
+            self.assertIn("pstack-gatekeeper/evidence", restored["test.evidence.store_in_repo"]["destination"])
+            self.assertIn("attachment service", restored["test.evidence.attach_media"]["destination_reason"])
             local.write_text(original_config)
             for command in ("status", "recover"):
                 self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "trial")
