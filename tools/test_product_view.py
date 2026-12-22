@@ -426,6 +426,41 @@ def set_broker():
         override.unlink()
         self.assertIn("worker", self.scan()["members"])
 
+    def test_ignored_compose_override(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        (self.root / ".gitignore").write_text("*.override.*\n")
+        for name in ("compose.override.yaml", "compose.override.yml",
+                     "docker-compose.override.yaml", "docker-compose.override.yml"):
+            with self.subTest(name=name):
+                override = self.root / name
+                override.write_text("services: {worker: {network_mode: none}}\n")
+                data = self.scan()
+                self.assertNotIn("worker", data["members"])
+                self.assertIn("compose.yaml: unresolved Compose override", data["gaps"])
+                self.assertNotIn(name, json.dumps(data))
+                override.unlink()
+
+    def test_definition_default_changes_subscription(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text()
+        for statement in (
+            "def unused(value=consumer.unsubscribe()): pass",
+            "async def unused(*, value=consumer.close()): pass",
+            "unused = lambda value=consumer.unsubscribe(): None",
+            "cancel = consumer.unsubscribe\n    unused = lambda *, value=cancel(): None",
+            "def cancel(): consumer.unsubscribe()\n    def unused(value=cancel()): pass",
+        ):
+            with self.subTest(statement=statement):
+                worker.write_text(source.replace("    for message", f"    {statement}\n    for message"))
+                data = self.scan()
+                self.assertNotIn("worker", data["members"])
+                self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+        worker.write_text(source + "    def unused(value=consumer.unsubscribe()): pass\n")
+        self.assertIn("worker", self.scan()["members"])
+
     def test_definition_default_changes_bootstrap(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -1490,16 +1525,24 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             self.assertNotIn("worker", data["members"])
         for changed in [
             source.replace("create_order()", "create_order(producer)"),
+            source.replace("    producer.send", "    producer = get_producer()\n    producer.send"),
+            source.replace("    producer.send", "    producer: Client = get_producer()\n    producer.send"),
             source.replace("@app.post", "producer = other\n" "@app.post"),
             source.replace(
                 "producer = KafkaProducer", "KafkaProducer = other\nproducer = KafkaProducer"
             ),
-            source.replace("@app.post", "app = other\n" "@app.post"),
+            source.replace("create_order():", "create_order(KafkaProducer):\n    producer = KafkaProducer()"),
+            source.replace("from kafka import KafkaProducer", "from kafka import KafkaProducer as Factory")
+            .replace("producer = KafkaProducer", "Factory = other\nproducer = Factory"),
         ]:
             api.write_text(changed)
             data = self.scan()
             self.assertNotIn("worker", data["members"])
-            self.assertTrue(data["gaps"] or len(data["checkout"]) < 2)
+            self.assertTrue(any("unresolved send" in gap for gap in data["gaps"]))
+        api.write_text(source.replace("@app.post", "app = other\n@app.post"))
+        data = self.scan()
+        self.assertNotIn("worker", data["members"])
+        self.assertTrue(any("unresolved route" in gap for gap in data["gaps"]))
         api.write_text(source)
         worker = self.root / "worker/process.py"
         original = worker.read_text()

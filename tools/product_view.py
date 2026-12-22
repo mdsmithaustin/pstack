@@ -147,7 +147,8 @@ def python_facts(text):
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
     unresolved_app = object()
-    unresolved_producer = object()
+    producer_names = object()
+    producer_constructors = object()
     subscriptions = {}
     first_use = {}
     active = set()
@@ -248,20 +249,23 @@ def python_facts(text):
         definition = resolve(ref, names)
         return definition.get("__init__") if isinstance(definition, dict) else definition
 
+    def defaults(node):
+        return (arg for arg in node.args.defaults + node.args.kw_defaults if arg is not None)
+
     def scope(node, outer, seen=None, exports=None):
         if seen is None:
             seen = set()
         seen.add(node)
         writes = defaultdict(list)
+        constructors = outer.get(producer_constructors, set()).copy()
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
         environment_checks = []
 
         def collect(item, direct=False, parent=None):
             if isinstance(item, (*functions, ast.Lambda)):
-                for default in item.args.defaults + item.args.kw_defaults:
-                    if default is not None:
-                        collect(default)
+                for default in defaults(item):
+                    collect(default)
             if isinstance(item, (*functions, ast.ClassDef)):
                 writes[item.name].append(item)
                 if isinstance(item, ast.ClassDef):
@@ -282,6 +286,11 @@ def python_facts(text):
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
                     name = alias.asname or alias.name.split(".")[0]
+                    if (
+                        isinstance(item, ast.ImportFrom) and not item.level
+                        and item.module == "kafka" and alias.name == "KafkaProducer"
+                    ):
+                        constructors.add(name)
                     if (
                         isinstance(item, ast.ImportFrom)
                         and item.module == "os"
@@ -305,6 +314,8 @@ def python_facts(text):
         for statement in body:
             collect(statement, direct=True)
         names = outer.copy()
+        names[producer_constructors] = constructors
+        names[producer_names] = outer.get(producer_names, set()).copy()
         names["os.environ"] = environments
         defining = outer if isinstance(node, ast.ClassDef) else names
         for name, values in writes.items():
@@ -322,8 +333,6 @@ def python_facts(text):
                             if "staticmethod" not in decorators and positional:
                                 receivers[positional[0]] = methods
                 value = methods
-            if value is None and isinstance(outer.get(name), bool):
-                value = unresolved_producer
             names[name] = value
         for statement in body:
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
@@ -437,6 +446,11 @@ def python_facts(text):
 
     def walk(node, names, symbol="module", owner=0, enclosing=None, blocked=frozenset()):
         nonlocal first_use
+        if isinstance(node, (*functions, ast.Lambda)):
+            for default in defaults(node):
+                active.add(default)
+                yield from walk(default, names, symbol, owner, enclosing, blocked=None)
+                active.remove(default)
         if isinstance(node, ast.Lambda) or active and isinstance(node, (*functions, ast.ClassDef)):
             return
         if enclosing is None:
@@ -489,9 +503,7 @@ def python_facts(text):
                 and isinstance(node.func.value, ast.Name)
             ):
                 producer = names.get(node.func.value.id)
-                if producer is unresolved_producer:
-                    yield node.lineno, symbol, "send", None, {}
-                elif isinstance(producer, bool):
+                if isinstance(producer, bool):
                     yield (
                         node.lineno,
                         symbol,
@@ -499,6 +511,8 @@ def python_facts(text):
                         literal(node.args[0]) if node.args else None,
                         dict(bound=producer, owner=owner),
                     )
+                elif node.func.value.id in names[producer_names]:
+                    yield node.lineno, symbol, "send", None, {}
         for child in ast.iter_child_nodes(node):
             if (
                 isinstance(node, ast.Call) and child is not node.func and not isinstance(child, ast.keyword)
@@ -552,14 +566,13 @@ def python_facts(text):
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
                 for target in targets:
+                    if isinstance(target, ast.Name) and call.func.id in names[producer_constructors]:
+                        names[producer_names].add(target.id)
                     if not isinstance(target, ast.Name) or names.get(target.id) is not target:
                         if constructor == "kafka.KafkaConsumer":
                             first_use[call] = "changed"
-                        elif isinstance(target, ast.Name):
-                            if constructor == "fastapi.FastAPI":
-                                names[target.id] = unresolved_app
-                            elif constructor == "kafka.KafkaProducer":
-                                names[target.id] = unresolved_producer
+                        elif isinstance(target, ast.Name) and constructor == "fastapi.FastAPI":
+                            names[target.id] = unresolved_app
                         continue
                     if constructor == "fastapi.FastAPI":
                         names[target.id] = app
@@ -1001,11 +1014,9 @@ def scan(root):
                 repos[repo] = None
                 gaps.append(f"{repo.relative_to(root)}: unavailable repository")
     copies = defaultdict(list)
-    overrides = {
-        path.parent: path.name for path in paths
-        if re.fullmatch(r"(?:docker-)?compose\.override\.ya?ml", path.name)
-        and ".git" not in path.relative_to(root).parts
-    }
+    override_names = ("compose.override.yaml", "compose.override.yml",
+                      "docker-compose.override.yaml", "docker-compose.override.yml")
+    overrides = {path.parent: path.name for path in paths if path.name in override_names}
     for path in paths:
         if ".git" in path.relative_to(root).parts:
             continue
@@ -1025,8 +1036,12 @@ def scan(root):
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
-                if path.parent in overrides:
-                    gaps.append(f"{location}: unresolved Compose override {overrides[path.parent]}")
+                override = overrides.get(path.parent)
+                if override or any(
+                    path.with_name(name).exists(follow_symlinks=False) for name in override_names
+                ):
+                    suffix = f" {override}" if override else ""
+                    gaps.append(f"{location}: unresolved Compose override{suffix}")
                     continue
                 services, images, builds = deployment(path, text, root, gaps)
                 configs.append((dict(path=location, digest=fingerprint), services, images, builds))
