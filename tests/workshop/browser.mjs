@@ -212,6 +212,16 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       assert.equal(fs.existsSync(pendingDesign), false)
       assert.equal(fs.readFileSync(packet, 'utf8'), '{')
       fs.unlinkSync(packet)
+      for (const cmd of ['status', 'open', 'reopen']) {
+        const missing = call(cmd)
+        assert.match(missing.warning, /missing pending.json.*retry exchange/i)
+        assert.equal(missing.design, undefined)
+        assert.equal(fs.existsSync(pendingDesign), false)
+      }
+      assert.equal(call('next', '1').design, pendingDesign)
+      assert.equal(call('status').warning, undefined)
+      assert.equal(fs.existsSync(packet), false)
+      fs.unlinkSync(pendingDesign)
       const interruptedExchange = next('exchange')
       await waitUntil(() => fs.existsSync(packet))
       const validPacket = fs.readFileSync(packet)
@@ -366,6 +376,12 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
         }
         syncBuiltinESMExports()
         const listener = !!process.send
+        const open = fs.openSync
+        fs.openSync = (name, ...args) => {
+          if (listener && name === ${JSON.stringify(run + '/listener.json.new')} && fs.existsSync(name))
+            fs.writeFileSync(${JSON.stringify(run + '/warning-attempt')}, 'attempted')
+          return open(name, ...args)
+        }
         const link = fs.linkSync
         fs.linkSync = (from, to) => {
           const block = ${JSON.stringify(block)}
@@ -500,6 +516,19 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       assert.match(stalled.warning, /pause DIR.*could not save polled feedback.*check the conversation.*resend missing feedback/i)
       assert.equal(fs.existsSync(unsaved), false)
       call('pause')
+      env.NODE_OPTIONS = '--import=' + faultListener.href
+      const blockedListener = call('open', '--harness', 'grok', '--model', 'test').listener
+      delete env.NODE_OPTIONS
+      const record = run + '/listener.json'
+      fs.mkdirSync(record + '.new')
+      await send('Feedback while warnings cannot be saved')
+      await waitUntil(() => fs.existsSync(run + '/warning-attempt'))
+      const stamp = fs.statSync(record).mtimeMs
+      await waitUntil(() => fs.statSync(record).mtimeMs > stamp)
+      assert.deepEqual(call('status').listener, blockedListener)
+      assert.equal(fs.existsSync(unsaved), false)
+      assert.equal(call('pause').listener, null)
+      fs.rmdirSync(record + '.new')
       fs.rmdirSync(unsaved + '.new')
       const count = state().rounds.length
       const answers = { key: state().key, command: 'answers', answers: [0], picked: ['Q1'], review: true }

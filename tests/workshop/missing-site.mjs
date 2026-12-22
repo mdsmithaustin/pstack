@@ -182,6 +182,11 @@ function checkPublicationConflicts() {
       const bytes = fs.readFileSync(target)
       const entry = fs.statSync(target, { bigint: true })
       assert.match(interrupt(mode, target), /review changed.*retry/i)
+      const staging = path.join(review, fs.readdirSync(review).find(name => name.startsWith('resume-')))
+      const name = path.relative(review, target)
+      assert.deepEqual(fs.readFileSync(path.join(staging, 'original', name)), bytes)
+      const proposed = JSON.parse(fs.readFileSync(path.join(staging, 'expected', name)))
+      assert.equal(proposed.draft.title, 'Prepared revision')
       if (mode === 'link') {
         assert.notEqual(fs.statSync(target, { bigint: true }).ino, entry.ino)
         assert.deepEqual(fs.readFileSync(target), bytes)
@@ -190,6 +195,9 @@ function checkPublicationConflicts() {
         fs.writeFileSync(target, bytes)
       }
       assert.deepEqual(fs.readFileSync(state), saved)
+      info = run('open', review)
+      assert.equal(fs.existsSync(staging), false)
+      assert.equal(info.proposal, false)
     }
     fs.writeFileSync(dest + '.new', 'Unrelated file')
     assert.match(interrupt('partial', dest), /review was saved.*Interrupted copy/i)

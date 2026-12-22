@@ -340,6 +340,32 @@ try {
     } finally {
       fs.rmdirSync(stateFile + '.new')
     }
+    fs.mkdirSync(stateFile + '.blocked')
+    try {
+      const block = new URL('./publication-fault.mjs', import.meta.url)
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', block.href, launcher, 'close', dir],
+        { timeout: 15000 }), error => error.code === 1 && /cannot rename.*state.json/i.test(error.stderr))
+      const page = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+      assert.equal(page.status, 200)
+      assert.equal(page.url, first.url)
+      await stillListening(openState)
+    } finally {
+      fs.rmdirSync(stateFile + '.blocked')
+    }
+    const edit = pathToFileURL(path.join(temp, 'edit-on-close.mjs'))
+    fs.writeFileSync(edit, `
+      import fs from 'node:fs'
+      const rename = fs.renameSync
+      fs.renameSync = (from, to) => {
+        if (from === ${JSON.stringify(stateFile + '.new')}) fs.appendFileSync(to, ' ')
+        return rename(from, to)
+      }
+    `)
+    await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
+      { timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+    assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+    await stillListening(Buffer.concat([openState, Buffer.from(' ')]))
+    fs.writeFileSync(stateFile, openState)
     assert.deepEqual(workshop('open').listener, active.listener)
     const closed = workshop('close')
     assert.equal(closed.ended, true)
@@ -570,9 +596,12 @@ try {
   try {
     const block = new URL('./publication-fault.mjs', import.meta.url)
     assert.throws(() => execFileSync(process.execPath, ['--import', block.href, launcher, 'close', dir],
-      { stdio: 'pipe', timeout: 15000 }), /editor stopped.*close is incomplete.*retry close DIR/i)
+      { stdio: 'pipe', timeout: 15000 }), /cannot rename.*state.json/i)
     assert.deepEqual(fs.readFileSync(stateFile), beforeClose)
-    await assert.rejects(fetch(origin + '/health'))
+    const page = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+    assert.equal(page.status, 200)
+    assert.equal(page.url, first.url)
+    assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
   } finally {
     fs.rmdirSync(stateFile + '.blocked')
   }

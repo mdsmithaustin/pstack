@@ -454,7 +454,9 @@ async function listen(dir, target) {
       const request = await run('listen', dir, '5')
       if (fs.existsSync(stop(dir))) break
       if (request.event === 'unsaved') {
-        save(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+        try {
+          save(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+        } catch {}
         if (!signal.aborted) await once(signal, 'abort')
         break
       }
