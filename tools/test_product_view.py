@@ -503,13 +503,17 @@ networks:
 
     def test_disabled_services_cannot_support_links(self):
         self.configure_kafka()
+        for name in ("web", "orders", "worker"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
         for name, expected in [
             ("web", ["candidate", "supported"]),
             ("orders", ["candidate", "candidate"]),
             ("worker", ["supported", "candidate"]),
             ("broker", ["supported", "candidate"]),
         ]:
-            for setting in ("scale: 0", "deploy: {replicas: 0}"):
+            for setting in ("scale: 0", "deploy: {replicas: 0}", "profiles: [debug]"):
                 with self.subTest(name=name, setting=setting):
                     key = f"  {name}:\n"
                     self.compose.write_text(self.binding.replace(key, key + f"    {setting}\n"))
@@ -650,6 +654,10 @@ networks:
         self.configure_kafka()
         config = self.binding.replace("./worker", "./worker\n    networks: [back]")
         config += "    networks: [default, back]\nnetworks:\n  back: {}\n"
+        for host, status in [("broker", "candidate"), ("", "supported"), ("0.0.0.0", "supported")]:
+            listener = f"    environment:\n      KAFKA_LISTENERS: PLAINTEXT://{host}:9092\n"
+            self.compose.write_text(config.replace("    networks: [default, back]", listener + "    networks: [default, back]"))
+            self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", status])
         for networks, status in [
             ("default, back", "supported"),
             ("default", "candidate"),
@@ -661,6 +669,19 @@ networks:
             self.assertEqual("worker" in data["members"], status == "supported")
         self.compose.write_text(config.replace("./web", "./web\n    networks: [back]"))
         self.assertEqual(self.scan()["checkout"][0]["status"], "candidate")
+
+    def test_named_broker_resolution(self):
+        self.configure_kafka()
+        config = self.binding + "    environment:\n      KAFKA_LISTENERS: PLAINTEXT://broker:9092\n"
+        for setting, status in [
+            ("extra_hosts: [BROKER=127.0.0.1]", "candidate"),
+            ("extra_hosts: {broker: 127.0.0.1}", "candidate"),
+            ("dns: [127.0.0.1]", "candidate"),
+            ("extra_hosts: {other: 127.0.0.1}", "supported"),
+        ]:
+            with self.subTest(setting=setting):
+                self.compose.write_text(config + f"    {setting}\n")
+                self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", status])
 
     def test_lexical_ownership(self):
         self.configure_kafka()
@@ -753,6 +774,8 @@ def dispatch():
             "consumer.poll()\n    apply(lambda: consumer.close())",
             "cleanup = consumer.close\n    cleanup = None",
             "cleanup = consumer.close if stopping else consumer.unsubscribe",
+            "def reset(): consumer.unsubscribe()\n    action = reset if enabled else noop",
+            "action = (lambda: consumer.close()) if enabled else noop\n    consumer.poll()\n    action()",
             "cleanup = consumer.close if stopping else consumer.unsubscribe\n    consumer.poll()\n    cleanup()",
             "read = consumer.poll\n    read()\n    read = None\n    consumer.close()",
             "action = consumer.close\n    action = consumer.poll\n    action()\n    consumer.close()",
@@ -984,6 +1007,10 @@ def dispatch():
             "stop = consumer.close\n    cleanup = noop if enabled else stop\n    cleanup()",
             "(consumer.unsubscribe if enabled else consumer.close)()",
             "cleanup = enabled and consumer.close or consumer.unsubscribe\n    cleanup()",
+            "def reset(): consumer.unsubscribe()\n    action = reset if enabled else noop\n    action()",
+            "def reset(): consumer.assign(parts)\n    (enabled and reset or noop)()",
+            "action: Action = enabled and (lambda: consumer.close()) or noop\n    action()",
+            "(noop if enabled else (lambda: consumer.subscribe(topics)))()",
             "cleanup = consumer.close\n    apply(fn=cleanup)",
             "apply(consumer.assign)",
             "apply([consumer.subscribe])",

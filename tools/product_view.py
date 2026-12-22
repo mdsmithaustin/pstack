@@ -177,6 +177,17 @@ def python_facts(text):
             )
         return ast.unparse(item) in environments
 
+    def callback_clients(value):
+        if not isinstance(value, tuple):
+            return
+        callback, defining = value
+        if callback == "mutate":
+            yield from defining
+        elif isinstance(callback, (*functions, ast.Lambda)):
+            for ref in ast.walk(callback):
+                if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
+                    yield from captured_clients(defining.get(ref.id))
+
     def resolve(ref, names):
         if isinstance(ref, ast.Lambda):
             return ref, names
@@ -186,8 +197,7 @@ def python_facts(text):
             choices = (ref.body, ref.orelse) if isinstance(ref, ast.IfExp) else ref.values
             clients = frozenset(
                 client for choice in choices
-                if isinstance(method := resolve(choice, names), tuple) and method[0] == "mutate"
-                for client in method[1]
+                for client in callback_clients(resolve(choice, names))
             )
             if clients:
                 return "mutate", clients
@@ -324,13 +334,8 @@ def python_facts(text):
             value = resolve(expression, names)
             if isinstance(value, frozenset):
                 yield from value
-            elif escaping and isinstance(value, tuple) and value[0] == "mutate":
-                yield from value[1]
-            elif escaping and isinstance(value, tuple) and isinstance(value[0], (*functions, ast.Lambda)):
-                callback, defining = value
-                for ref in ast.walk(callback):
-                    if isinstance(ref, ast.Name) and isinstance(ref.ctx, ast.Load):
-                        yield from captured_clients(defining.get(ref.id))
+            elif escaping:
+                yield from callback_clients(value)
         elif isinstance(expression, ast.IfExp):
             yield from consumer_refs(expression.body, names, escaping)
             yield from consumer_refs(expression.orelse, names, escaping)
@@ -734,7 +739,36 @@ def deployment(path, text, root):
     supported = {
         network for network in available if declared.get(network) in (None, {}, {"driver": "bridge"})
     }
+
+    def host_overrides(service):
+        extra = service.get("extra_hosts", [])
+        if not isinstance(extra, (list, dict)):
+            raise ValueError
+        hosts = []
+        if isinstance(extra, list):
+            for entry in extra:
+                match = re.fullmatch(r"([\w.-]+)[:=].+", entry) if isinstance(entry, str) else None
+                hosts.append(match[1] if match else None)
+        else:
+            hosts.extend(extra)
+        if "hostname" in service:
+            hosts.append(service["hostname"])
+        if service.keys() & {"links", "external_links", "dns", "dns_search"} or not all(
+            isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts
+        ):
+            hosts = data["services"]
+        return {host.lower().rstrip(".") for host in hosts}
+
+    builds = {}
     for name, service in data["services"].items():
+        build = service.get("build")
+        if isinstance(build, dict):
+            build = build.get("context")
+        if build:
+            if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
+                raise ValueError
+            repo = str((path.parent / build).resolve().relative_to(root))
+            builds.setdefault(repo, name)
         if "profiles" in service:
             profiles = service["profiles"]
             if not isinstance(profiles, list) or not profiles or not all(
@@ -792,9 +826,6 @@ def deployment(path, text, root):
         startup_override = any(
             service.get(key) is not None for key in ("entrypoint", "command", "extends")
         )
-        build = service.get("build")
-        if isinstance(build, dict):
-            build = build.get("context")
         if not build:
             image = service.get("image", "")
             if image:
@@ -814,11 +845,13 @@ def deployment(path, text, root):
                     continue
                 if [p for p in pairs if p.upper().startswith("PLAINTEXT:")] != ["PLAINTEXT:PLAINTEXT"]:
                     continue
+                listener = env.get("KAFKA_LISTENERS", "PLAINTEXT://:9092")
                 for port in ports:
                     address = f"PLAINTEXT://{name}:{port}"
-                    listeners = (f"PLAINTEXT://:{port}", f"PLAINTEXT://0.0.0.0:{port}", address)
-                    listener = env.get("KAFKA_LISTENERS", "PLAINTEXT://:9092")
-                    if listener not in listeners:
+                    if listener == address:
+                        if len(attached) != 1 or name.lower().rstrip(".") in host_overrides(service):
+                            continue
+                    elif listener not in (f"PLAINTEXT://:{port}", f"PLAINTEXT://0.0.0.0:{port}"):
                         continue
                     if (
                         "KAFKA_ADVERTISED_LISTENERS" in env
@@ -827,33 +860,15 @@ def deployment(path, text, root):
                         continue
                     endpoints[f"{name}:{port}"] = networks
             continue
-        if not isinstance(build, str) or "$" in build or Path(build).is_absolute():
-            raise ValueError
-        repo = str((path.parent / build).resolve().relative_to(root))
+        builds[repo] = name
         broker = env.get("KAFKA_BOOTSTRAP_SERVERS") if literal_keys else None
         if not isinstance(broker, str) or not re.fullmatch(r"[\w.-]+:\d+", broker):
             broker = None
         if repo in result:
             raise ValueError
-        extra = service.get("extra_hosts", [])
-        if not isinstance(extra, (list, dict)):
-            raise ValueError
-        hosts = []
-        if isinstance(extra, list):
-            for entry in extra:
-                match = re.fullmatch(r"([\w.-]+)[:=].+", entry) if isinstance(entry, str) else None
-                hosts.append(match[1] if match else None)
-        else:
-            hosts.extend(extra)
-        if "hostname" in service:
-            hosts.append(service["hostname"])
         if startup_override:
             networks.clear()
-        if service.keys() & {"links", "external_links", "dns", "dns_search"} or not all(
-            isinstance(host, str) and re.fullmatch(r"[\w.-]+", host) for host in hosts
-        ):
-            hosts = data["services"]
-        overrides = {host.lower().rstrip(".") for host in hosts}
+        overrides = host_overrides(service)
         result[repo] = (name, ports, broker, networks, overrides, attached)
     for repo, (name, ports, broker, networks, overrides, attached) in result.items():
         visible = {}
@@ -867,11 +882,11 @@ def deployment(path, text, root):
         ):
             broker = None
         result[repo] = (name, ports, broker, networks, overrides)
-    return result, images
+    return result, images, builds
 
 
 def support(source, target, configs):
-    for evidence, services, _ in configs:
+    for evidence, services, _, _ in configs:
         if source["repo"] not in services or target["repo"] not in services:
             continue
         _, _, broker, networks, overrides = services[source["repo"]]
@@ -924,8 +939,8 @@ def scan(root):
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
-                services, images = deployment(path, text, root)
-                configs.append((dict(path=location, digest=fingerprint), services, images))
+                services, images, builds = deployment(path, text, root)
+                configs.append((dict(path=location, digest=fingerprint), services, images, builds))
                 continue
             facts = python_facts(text) if path.suffix == ".py" else fetches(text)
             for line, symbol, kind, value, extra in facts:
@@ -979,9 +994,9 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if info:
             state = info["revision"], info["dirty"], tuple(copies[repo])
             groups[info["identity"]][state].append(info["path"])
-    built_paths = {repo for _, services, _ in configs for repo in services}
+    built_paths = {repo for _, _, _, builds in configs for repo in builds}
     external_builds = {
-        repo for item, services, _ in configs for repo in services
+        repo for item, _, _, builds in configs for repo in builds
         if not Path(item["path"]).is_relative_to(repo)
     }
     conflicts = []
@@ -1002,7 +1017,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
             targets[fact["type"], fact["value"], fact.get("method")].append(fact)
     options = []
     events = defaultdict(list)
-    evidence = {item["path"]: item for item, _, _ in configs}
+    evidence = {item["path"]: item for item, _, _, _ in configs}
     for source in inventory:
         kind = source["type"]
         if kind not in ("fetch", "send"):
@@ -1013,11 +1028,11 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if kind == "fetch":
             paired = set()
             declared = set()
-            for _, services, _ in configs:
-                for repo, details in services.items():
-                    if details[0] == source["host"]:
+            for _, _, _, builds in configs:
+                for repo, name in builds.items():
+                    if name == source["host"]:
                         declared.add(repo)
-                        if source["repo"] in services:
+                        if source["repo"] in builds:
                             paired.add(repo)
             matches = (
                 [t for t in matches if t["repo"] in paired]
@@ -1039,9 +1054,9 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         for route, paths in choices:
             if Path(route["repo"]).name == entry["host"]:
                 priority.setdefault(route["repo"], (False,))
-            for item, services, images in configs:
-                built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
-                client = entry["repo"] in services
+            for item, _, images, builds in configs:
+                built = builds.get(route["repo"]) == entry["host"]
+                client = entry["repo"] in builds
                 rank = (item["path"] in paths, built, client, entry["host"] in images)
                 if client:
                     priority[entry["repo"]] = max(priority[entry["repo"]], rank)
@@ -1049,7 +1064,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                     route_rank = (*rank, not client and Path(entry["repo"]).name in images)
                     priority[route["repo"]] = max(priority[route["repo"]], route_rank)
                 for target, bindings in events[handler(route)]:
-                    if target["repo"] in services:
+                    if target["repo"] in builds:
                         priority[target["repo"]] = max(
                             priority[target["repo"]], (*rank, item["path"] in bindings)
                         )
