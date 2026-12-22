@@ -81,7 +81,11 @@ def stage_adapter(source, destination, build):
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
         text = text.replace("def repository(brief=False, *, worktrees=None):",
-                            "def repository(brief=False, *, worktrees=None, inspect=False):")
+                            "def repository(brief=False, *, worktrees=None, inspect=False, common=None):")
+        text = text.replace('common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))',
+                            'common = common or Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))')
+        text = text.replace('branch = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")',
+                            'branch = None if inspect else optional_git("symbolic-ref", "--quiet", "--short", "HEAD")')
         text = text.replace("current, trusted = policy_at(head), policy_at(cached)",
                             "current, trusted = (None, None) if inspect else (policy_at(head), policy_at(cached))")
         fallback = 'return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")'

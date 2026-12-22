@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import shutil
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tarfile
@@ -266,6 +267,24 @@ class GatekeeperPolicy(unittest.TestCase):
                             "--output", package], check=True)
             self.inspect_package(root, package)
 
+    def check_cached_inspection(self, run, linked, launcher):
+        """G4 performance budget for cached policy in a linked worktree."""
+        readiness, show = [], []
+        commands = ((readiness, "off", (sys.executable, "-B", WRAPPER.resolve(), "readiness")),
+                    (show, "required", (launcher, "config", "show")))
+        for pair in range(6):
+            for samples, expected, command in commands:
+                start = time.perf_counter()
+                output = run(*command, cwd=linked)
+                elapsed = (time.perf_counter() - start) * 1000
+                self.assertEqual(json.loads(output)["status"], expected)
+                if pair:
+                    samples.append(elapsed)
+        baseline, candidate = statistics.median(readiness), statistics.median(show)
+        limit = max(baseline * 1.2, baseline + 100)
+        print("Cached inspection (ms): readiness", baseline, "show", candidate, "limit", limit)
+        self.assertLessEqual(candidate, limit)
+
     def inspect_package(self, root, package):
         launcher = package / "bin/pstack-gatekeeper"
         build = json.loads((package / "receipt.json").read_bytes())["build"]
@@ -316,6 +335,7 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(fresh["status"], "required")
         self.assertIsNone(fresh["owner"])
         self.assertEqual(fresh["requirements"], [team])
+        self.check_cached_inspection(run, linked, launcher)
         assert_unregistered("required")
         self.assertTrue(fresh["holds"])
         self.assertEqual(fresh["effective"]["pr.appendix"]["value"], "full")

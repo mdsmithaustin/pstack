@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -IB
 """Inspect or recover PStack Gatekeeper offline. No command enrolls a checkout."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -73,11 +74,6 @@ def inspect_policy(info, binary, git, managed, key):
     cached = info.get("policy", {}).get("default_commit")
     remote = git("remote", "get-url", "origin") if info.get("origin") else ""
     verified = info["status"] in ("trial", "managed")
-    if remote and info["status"] == "off":
-        try:
-            verified = managed.publication(info, git)["push"] == remote
-        except (ValueError, subprocess.SubprocessError):
-            verified = False
     home = info.get("environment", {}).get("PSTACK_GATEKEEPER_HOME") or os.getenv("PSTACK_GATEKEEPER_HOME")
     config = ""
     if home:
@@ -87,7 +83,14 @@ def inspect_policy(info, binary, git, managed, key):
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
-    result = read_policy(info, binary, config, remote)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        policy = pool.submit(read_policy, info, binary, config, remote)
+        if remote and info["status"] == "off":
+            try:
+                verified = managed.publication(info, git)["push"] == remote
+            except (ValueError, subprocess.SubprocessError):
+                verified = False
+        result = policy.result()
     local = status(info, result["requirements"])
     if local["status"] not in ("off", "managed"):
         result["holds"].append(local["reason"])
@@ -182,7 +185,7 @@ def main():
 
         def conflict(reason, info=None):
             if info is None and args.command == "config":
-                info = adapter["repository"](worktrees=worktrees, inspect=True)
+                info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
                 if info["root"] != str(root):
                     raise ValueError("Checkout changed during inspection. Check Git metadata.")
             return dict(info or {}, status="conflict", reason=reason, worktrees=worktrees)
@@ -206,7 +209,7 @@ def main():
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
         if isolated and not lifecycle:
-            info = adapter["repository"](worktrees=worktrees, inspect=True)
+            info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
         else:
             info = adapter["repository"](worktrees=worktrees if shared else ())
         if info["root"] != str(root):
