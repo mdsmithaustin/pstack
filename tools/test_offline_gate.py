@@ -191,11 +191,14 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(info["build"], key)
         self.assertTrue(filecmp.cmp(binary, info["binary"], shallow=False))
         inventory = run(info["binary"], "axi", "status", "--branch", "main", **info["environment"])
-        gate = runpy.run_path(str(WRAPPER))
-        self.assertEqual(gate["snapshot"](inventory), {})
+        self.assert_initial_inventory(inventory, Path(info["gate"]))
+
+    def assert_initial_inventory(self, inventory, gate):
+        reader = runpy.run_path(str(WRAPPER))
+        self.assertEqual(reader["snapshot"](inventory), {})
         scope = inventory.split("\ninventory_complete:", 1)[0]
-        self.assertEqual(gate["field"](scope, "  branch"), "main")
-        self.assertEqual(gate["field"](scope, "  repository_id"), Path(info["gate"]).stem)
+        self.assertEqual(reader["field"](scope, "  branch"), "main")
+        self.assertEqual(reader["field"](scope, "  repository_id"), gate.stem)
 
     def test_package_rejects_unsafe_inventory_before_hashing(self):
         inputs = self.root / "inputs"
@@ -997,10 +1000,8 @@ class OfflineGate(unittest.TestCase):
                         )["status"],
                         "outer-run",
                     )
-                    self.assertIn(
-                        "inventory_complete: true",
-                        run(binary, "axi", "status", "--branch", "main", cwd=checkout, settings=settings),
-                    )
+                    inventory = run(binary, "axi", "status", "--branch", "main", cwd=checkout, settings=settings)
+                    self.assert_initial_inventory(inventory, gate)
                     long = root / ("x" * 85) / home.name
                     long.mkdir(parents=True)
                     short = root / "short"
