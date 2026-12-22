@@ -631,6 +631,32 @@ class OfflineGate(unittest.TestCase):
                     self.assertEqual(bool(stock(facts)), prefix == "NM_")
                     self.assertEqual(bool(isolated(facts)), prefix == "PSTACK_GATEKEEPER_")
 
+    @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
+    def test_trial_verifier_guidance(self):
+        source = runpy.run_path(str(WRAPPER))["unpack"](Path(MEDIA) / "no-mistakes.tar.gz", self.root)
+        verifier = ".github/actions/require-no-mistakes/verify.py"
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", "--include=" + verifier,
+                        RECIPE.parent / "gatekeeper/publication.patch"], cwd=source, check=True)
+        signature = "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
+        marker = signature + '\n<!-- pstack-gatekeeper-pipeline-attestation:v1 '
+        for body, reason in (
+            ("", "signature"),
+            (signature, "missing structured"),
+            (marker + '{"head_sha":"old","steps":[]} -->', "does not match"),
+            (marker + '{"head_sha":"current","steps":[]} -->', "review (missing)"),
+        ):
+            with self.subTest(reason=reason):
+                result = subprocess.run(
+                    [sys.executable, "-IB", source / verifier], capture_output=True, text=True,
+                    env={"PR_BODY": body, "PR_HEAD_SHA": "current", "PR_AUTHOR": "fixture"},
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
+                self.assertIn("PStack Gatekeeper", result.stderr)
+                self.assertIn("private trial cannot publish", result.stderr)
+                self.assertIn("operator review", result.stderr)
+                self.assertNotIn("git push", result.stderr)
+
     def test_isolated_delivery(self):
         """
         G3-1 "| CLI and skills | `pstack-gatekeeper`, `/gatekeeper`, `$gatekeeper`. Keep `/setup-pstack` for setup. |"
@@ -774,6 +800,13 @@ class OfflineGate(unittest.TestCase):
                 (home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
                 if name == "isolated":
                     settings["NM_HOME"] = str(root / "pstack-nm-trial")
+                    shell = root / "login-shell"
+                    shell.write_text(
+                        '#!/bin/sh\nexport NM_HOME="$HOME/pstack-nm-trial" NO_MISTAKES_GATE=1\n'
+                        'touch "$HOME/login-read"\nexec /bin/sh "$@"\n'
+                    )
+                    shell.chmod(0o700)
+                    settings["SHELL"] = str(shell)
                     for pilot_offer, isolated_offer, expected in (("false", "true", "prepare"), ("true", "false", None)):
                         run("git", "config", "pstack.noMistakesOffer", pilot_offer, cwd=checkout)
                         run("git", "config", "pstack.gatekeeperOffer", isolated_offer, cwd=checkout)
@@ -1020,6 +1053,8 @@ class OfflineGate(unittest.TestCase):
                 events = (root / (name + ".events")).read_text().splitlines()
                 self.assertGreaterEqual(len(events), 6)
                 expected = "absent 1 absent" if name == "isolated" else f"1 absent {root / 'pstack-nm-trial'}"
+                if name == "isolated":
+                    self.assertTrue((root / "login-read").is_file())
                 self.assertEqual(set(events), {expected})
                 if name == "isolated":
                     gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))

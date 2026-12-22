@@ -128,60 +128,69 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 @@ -73 +67 @@
 -ATTESTATION_PREFIX = "<!-- no-mistakes-pipeline-attestation:v1 "
 +ATTESTATION_PREFIX = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
-@@ -80,4 +73,0 @@
--
+@@ -81,2 +75,4 @@
 -VERSION_FLOOR = "1.46.0"
 -VERSION_FLOOR_PR = "https://github.com/kunchenguid/no-mistakes/pull/670"
--
-@@ -227 +217 @@
++TRIAL_GUIDANCE = (
++    "The PStack Gatekeeper private trial cannot publish or update a PR. "
++    "Request operator review of the current head before merging.\n\n"
++)
+@@ -227 +223 @@
 -    authors = parse_list(os.environ.get("NM_EXEMPT_AUTHORS") or "")
 +    authors = parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_AUTHORS") or "")
-@@ -231 +221 @@
+@@ -231 +227 @@
 -    if parse_bool(os.environ.get("NM_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
 +    if parse_bool(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
-@@ -234 +224 @@
+@@ -234 +230 @@
 -    for pattern in parse_list(os.environ.get("NM_EXEMPT_HEAD_BRANCHES") or ""):
 +    for pattern in parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_HEAD_BRANCHES") or ""):
-@@ -245,2 +235,2 @@
+@@ -245,6 +241,2 @@
 -        "::error::This PR was not raised through no-mistakes.\n\n"
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
-+        "::error::This PR was not raised through PStack Gatekeeper.\n\n"
-+        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
-@@ -258,3 +248 @@
+-        "That pipeline runs the required review/test/lint/CI steps and writes a\n"
+-        "deterministic '## Pipeline' section into the PR body containing:\n\n"
+-        f"    {SIGNATURE_MARKER}\n\n"
+-        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
++        "::error::This PR is missing the pipeline signature.\n\n"
++        f"{TRIAL_GUIDANCE}"
+@@ -258,7 +250,2 @@
 -        f"This repository requires no-mistakes >= {VERSION_FLOOR} "
 -        f"({VERSION_FLOOR_PR}). "
 -        "Older no-mistakes that only writes the signature line is not enough.\n\n"
-+        "The signature alone cannot verify the required steps.\n\n"
-@@ -262,2 +250,2 @@
+-        "The PR body must include a comment of the form:\n"
 -        '    <!-- no-mistakes-pipeline-attestation:v1 {"head_sha":"...","steps":[...]} -->\n\n'
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
-+        '    <!-- pstack-gatekeeper-pipeline-attestation:v1 {"head_sha":"...","steps":[...]} -->\n\n'
-+        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
-@@ -302 +290 @@
+-        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
++        "The signature alone cannot verify the required steps.\n\n"
++        f"{TRIAL_GUIDANCE}"
+@@ -301,3 +288 @@
+-        "A later push must not pass on an older attestation. "
 -        "Re-run 'git push no-mistakes' so the PR body attestation binds to the current head.\n\n"
-+        "Re-run 'git push pstack-gatekeeper' so the PR body attestation binds to the current head.\n\n"
-@@ -333 +321 @@
+-        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
++        f"{TRIAL_GUIDANCE}"
+@@ -333 +318 @@
 -        f"::error::Required no-mistakes pipeline steps are not completed: {listed}.\n\n"
 +        f"::error::Required PStack Gatekeeper pipeline steps are not completed: {listed}.\n\n"
-@@ -337 +325 @@
+@@ -337,2 +322 @@
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
-+        "Contributions to this repository must be submitted via 'git push pstack-gatekeeper'.\n"
-@@ -373 +361 @@
+-        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
++        f"{TRIAL_GUIDANCE}"
+@@ -373 +357 @@
 -        ".no-mistakes.yaml to a non-empty reason if this repository intentionally "
 +        ".pstack-gatekeeper.yaml to a non-empty reason if this repository intentionally "
-@@ -392 +380 @@
+@@ -392 +376 @@
 -        print(f"Skipping no-mistakes enforcement: {reason}.")
 +        print(f"Skipping PStack Gatekeeper enforcement: {reason}.")
-@@ -415 +403 @@
+@@ -415 +399 @@
 -            "require-no-mistakes cannot safely evaluate compliance: falling back to the "
 +            "require-pstack-gatekeeper cannot safely evaluate compliance: falling back to the "
-@@ -420 +408 @@
+@@ -420 +404 @@
 -            "require-no-mistakes can verify against live PR state, or forward explicit "
 +            "require-pstack-gatekeeper can verify against live PR state, or forward explicit "
-@@ -427 +415 @@
+@@ -427 +411 @@
 -    print(f"Found no-mistakes signature in {label} body.")
 +    print(f"Found PStack Gatekeeper signature in {label} body.")
-@@ -437 +425 @@
+@@ -437 +421 @@
 -        "that no-mistakes produced it."
 +        "that PStack Gatekeeper produced it."
 diff --git a/internal/pipeline/steps/prsummary.go b/internal/pipeline/steps/prsummary.go

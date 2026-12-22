@@ -161,3 +161,9 @@ new file mode 100644
 +	}
 +	return nil
 +}
+diff --git a/internal/shellenv/shellenv.go b/internal/shellenv/shellenv.go
+--- a/internal/shellenv/shellenv.go
++++ b/internal/shellenv/shellenv.go
+@@ -156 +156 @@
+-		if key == "" {
++		if key == "" || strings.HasPrefix(key, "NM_") || strings.HasPrefix(key, "NO_MISTAKES_") {
