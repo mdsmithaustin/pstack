@@ -1,6 +1,6 @@
 ---
 name: principle-redesign-from-first-principles
-description: "Apply when integrating a new requirement into an existing design."
+description: "Apply when integrating a new requirement into an existing design. Keep the design when the requirement fits cleanly."
 disable-model-invocation: true
 ---
 
@@ -8,11 +8,6 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Redesign From First Principles
 
-When integrating a change, don't bolt it onto the existing design. Redesign as if the requirement had been a foundational assumption from the start, with no compatibility branch beside the old path.
+Read the affected code and ask what you would build if the new requirement had been there from day one. If the current design handles it cleanly, keep that design.
 
-- Read all affected files and understand the current design
-- Ask: "if we were writing this from scratch with this new requirement, what would we build?"
-- Propagate the change through every reference: types, docs, examples, rationale sections
-- Think about the whole redesign, then deliver it incrementally
-
-This is the method for preserving option value when integrating changes into an existing design.
+When the change would bolt a special case onto the old path, rethink the part that owns the decision. Deliver the change incrementally and update affected callers, types, tests, docs, and examples. Preserve every behavior the requirement leaves unchanged.

@@ -41,14 +41,14 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 - When you refactor, size a diff, or are tempted to add abstractions, layers, or signal threading, $principle-laziness-protocol. Bias to deletion and the smallest change that solves the problem.
 - When you are about to write logic, $principle-foundational-thinking. Core types and data structures, scaffold-vs-feature sequencing, what concurrent actors share.
-- When a new requirement lands in an existing design, $principle-redesign-from-first-principles. Redesign as if it had been foundational from day one.
+- When a new requirement lands in an existing design, $principle-redesign-from-first-principles. Keep the design if the requirement fits cleanly.
 - When two or more fixes that share one premise have failed the same gate, $principle-attack-the-premise. Write the premise down and test it directly before you write another fix that assumes it.
-- When you sequence an addition, refactor, or rewrite, $principle-subtract-before-you-add. Remove dead weight first, then build on the simpler base.
+- When you sequence an addition, refactor, or rewrite, $principle-subtract-before-you-add. Simplify the code you change where it helps the next reader.
 - When you review or shape code that's hard to trace, $principle-minimize-reader-load. Count layers and hidden state, collapse one-caller wrappers, shrink mutable scope.
 - When you plan a rewrite or migration with explicit phase boundaries, $principle-outcome-oriented-execution. Converge on the target architecture, don't preserve throwaway compatibility states.
 - When you face a product, UX, or feature-scope tradeoff, $principle-experience-first. Choose user delight over implementation convenience.
-- When a novel interaction or architectural decision has no precedent, $principle-exhaust-the-design-space. Build 2-3 competing prototypes and compare before committing.
-- When the work is non-trivial, $principle-build-the-lever. Build the tool that does or proves it (codemod, script, generator), not by hand. The tool is the artifact a reviewer reruns.
+- When a novel design has several viable approaches, $principle-exhaust-the-design-space. Compare sketches first.
+- When work repeats or a mistake, rerun, or recovery would be costly, $principle-build-the-lever. Reuse existing tools first.
 
 **Architecture**
 
@@ -74,7 +74,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 **Meta**
 
-- When you catch yourself writing the same instruction a second time, $principle-encode-lessons-in-structure. Encode it as a lint, metadata flag, runtime check, or script instead of more text.
+- When an instruction or correction repeats, $principle-encode-lessons-in-structure. Weigh prevention against the cost and risk of another miss.
 
 ## Autonomy
 

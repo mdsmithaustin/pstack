@@ -1,6 +1,6 @@
 ---
 name: principle-encode-lessons-in-structure
-description: "Apply when you catch yourself writing the same instruction a second time, or notice a recurring correction. Encode the rule as a lint, metadata flag, runtime check, or script instead of more text."
+description: "Apply when you repeat the same instruction or correction. Look for a common cause and weigh the cost of prevention against the risk of another miss."
 disable-model-invocation: true
 ---
 
@@ -8,18 +8,11 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Encode Lessons in Structure
 
-Encode recurring fixes in mechanisms (tools, code, metadata, automation) instead of textual instructions. Every error, human correction, and unexpected outcome is a learning signal. Capture it, route it, and close the loop.
+A demonstrated failure earns a repair. A recurring burden earns consideration for automation. An interesting possibility earns neither.
 
-Textual instructions are easy to miss. Structural mechanisms enforce the rule without cooperation.
+When an instruction or correction repeats, look for a common cause. Two briefs can need the same instruction even when both agents follow it.
 
-**Pattern:**
-When you catch yourself writing the same instruction a second time:
-1. Ask: can this be a lint rule, a metadata flag, a runtime check, or a script?
-2. If yes, encode it. Delete the instruction
-3. If no (requires judgment), make the instruction more prominent and add an example of the failure mode
-
-**Pick the strongest mechanism.** When more than one mechanism would work, choose the strongest the situation allows (an unrepresentable state that cannot compile, then a lint or banned API that fails CI, then a canonical helper, then a runtime check), because agents copy whatever the surrounding code already does and a weaker guard becomes the next template.
-
-**Corollary:** If the fix is structural, only use the structural fix. The instruction is the symptom.
-
-Close the loop: don't just record; apply now or create a concrete todo. **Memory alone is not structure.**
+- Remove the cause first. One source of truth can eliminate both a synchronization mistake and the reminder to check for it.
+- Reuse an existing type, test, or check when it can protect the requirement. Add enforcement only when the cost or risk of another miss justifies maintaining it. A credible risk of serious loss can warrant prevention before the first failure.
+- Choose the simplest mechanism that reliably protects the requirement. Verify it catches the mistake and permits valid work before removing any instruction it replaces.
+- Keep judgment calls with the person or agent making the decision. Give a concrete example when it clarifies the choice.

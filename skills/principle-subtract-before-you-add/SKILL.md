@@ -1,6 +1,6 @@
 ---
 name: principle-subtract-before-you-add
-description: "Apply when sequencing an addition, refactor, or rewrite. Remove dead code, redundant validators, and stub references first, then build on the simpler base."
+description: "Apply when sequencing an addition, refactor, or rewrite. Remove dead weight in the code you change and leave it easier to maintain."
 disable-model-invocation: true
 ---
 
@@ -10,7 +10,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 When evolving a system, remove complexity first, then build. Default to subtraction.
 
-Make simplification a continual investment. Leave the design slightly simpler and more capable behind the same or smaller surface than you found it.
+**Boy Scout Rule.** Leave the code you change easier for the next person or agent to understand and modify. For example, clarify a misleading local name or remove a redundant check. Keep cleanup within scope and verify that it preserves behavior. Leave clean code and unrelated work alone.
 
 - Sequence removal before construction
 - Cut before you polish (get to the minimum before investing in quality)

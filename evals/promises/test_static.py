@@ -16,14 +16,14 @@ PRINCIPLE_RULES = {
     "principle-laziness-protocol": "removes demonstrated complexity, even if the diff grows",
     "principle-explain-the-number": "rule out each one with evidence",
     "principle-foundational-thinking": "choose structures that match the dominant paths",
-    "principle-redesign-from-first-principles": "Redesign as if the requirement had been a foundational assumption from the start",
+    "principle-redesign-from-first-principles": "If the current design handles it cleanly, keep that design.",
     "principle-attack-the-premise": "Find an observation that would come out differently if the premise were false",
-    "principle-subtract-before-you-add": "Sequence removal before construction",
+    "principle-subtract-before-you-add": "Leave the code you change easier for the next person or agent to understand and modify.",
     "principle-minimize-reader-load": "Collapse layers that only forward",
     "principle-outcome-oriented-execution": "Converge on the target architecture",
     "principle-experience-first": "When implementation convenience conflicts with user delight, choose delight.",
-    "principle-exhaust-the-design-space": "build 2-3 competing prototypes or sketches",
-    "principle-build-the-lever": "prove it by rerunning it on that unit",
+    "principle-exhaust-the-design-space": "Reuse existing sketches or an architecture comparison when they answer the same question.",
+    "principle-build-the-lever": "Use an existing command, check, or skill when it does the job.",
     "principle-model-the-domain": "Encode the real domain in a data structure instead of scattering it across conditionals.",
     "principle-boundary-discipline": "Validate, narrow types, and handle errors where data crosses a system boundary",
     "principle-type-system-discipline": "Make the compiler reject impossible states, mismatched primitives, and unhandled variants",
@@ -36,7 +36,7 @@ PRINCIPLE_RULES = {
     "principle-test-behavior-not-implementation": "Keep a test that catches the first edit and survives the second",
     "principle-guard-the-context-window": "Route verbose outputs, screenshots, and large documents to subagents",
     "principle-never-block-on-the-human": "Make reasonable decisions, proceed, and let the human course-correct after the fact",
-    "principle-encode-lessons-in-structure": "Encode recurring fixes in mechanisms (tools, code, metadata, automation)",
+    "principle-encode-lessons-in-structure": "Add enforcement only when the cost or risk of another miss justifies maintaining it.",
 }
 
 GUIDE_SLASH_SKILLS = {

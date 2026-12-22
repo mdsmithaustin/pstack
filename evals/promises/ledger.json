@@ -5677,6 +5677,15 @@
    ],
    "text": "Give `/loop` a predicate that can pass or fail."
   },
+  "22836f0bb0bf": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) asks how the design would look with the requirement from day one. Keep the current design when it fits cleanly."
+  },
   "22a7b7718c33": {
    "class": "context",
    "file": "README.md",
@@ -6371,12 +6380,13 @@
    "text": "Then Shipping lands only the contiguous verified run from the bottom, one PR at a time through GitHub by default or Origin when its CLI is available, and reports the first PR that breaks the chain."
   },
   "32a18330aff9": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "7bcbbba303fa"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Build the Lever](../../skills/principle-build-the-lever/SKILL.md) builds the script that does or proves the work, so a reviewer can rerun it. When an agent keeps doing the same thing by hand, have it write the tool or skill it wishes it had. If a script can do a step the same way every time, use the script, and save agents for the judgment calls."
   },
@@ -6583,11 +6593,12 @@
    "text": "```text\n/technical-writing review the readme changes\n```"
   },
   "362c4ba1d378": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "22836f0bb0bf"
+   ],
    "sources": [
-    "port",
     "upstream"
    ],
    "text": "[Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) integrates a new requirement as if it had been there from day one."
@@ -7594,6 +7605,15 @@
     "port"
    ],
    "text": "Every loop above still waits for you to start it."
+  },
+  "520c33ec1270": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) compares sketches of unfamiliar designs. Prototype the part whose feel or feasibility remains uncertain."
   },
   "5294c8f6d347": {
    "class": "cursor-only",
@@ -9190,12 +9210,13 @@
    "text": "A perf change compares before and after profiles."
   },
   "782aa62db2ec": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "520c33ec1270"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) builds two or three competing prototypes when there's no precedent."
   },
@@ -9313,6 +9334,15 @@
     "port"
    ],
    "text": "A CLI change runs the real command."
+  },
+  "7bcbbba303fa": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Build the Lever](../../skills/principle-build-the-lever/SKILL.md) starts with existing tools. Automate when that saves work or makes a consequential step more reliable. Keep what the next person needs to repeat or recover expensive work."
   },
   "7bf900cf0049": {
    "class": "promise",
@@ -10034,6 +10064,18 @@
    ],
    "text": "It answers, hands you a prompt to send, and links the skill or guide page the answer came from."
   },
+  "8ee41831114b": {
+   "also": [
+    "correct-fixes-mistake-classes-at-highest-level"
+   ],
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) looks for the cause of repeated corrections and weighs the cost of prevention. [`/correct`](../../skills/correct/SKILL.md) tackles recurring mistakes across a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct)."
+  },
   "8ee9678c558e": {
    "class": "context",
    "file": "07-overnight.md",
@@ -10718,6 +10760,15 @@
     "port"
    ],
    "text": "For a small diff you don't fully trust, [`/blast-radius`](../../skills/blast-radius/SKILL.md) finds what it could break elsewhere."
+  },
+  "a31a1aa92ed9": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) applies the Boy Scout Rule. Remove dead weight in the code you change and leave unrelated work alone."
   },
   "a35f14c15c80": {
    "class": "promise",
@@ -11491,12 +11542,13 @@
    "text": "[`/no-comments`](../../skills/no-comments/SKILL.md) spawns [Comment Sicko](../../agents/comment-sicko.md), a read-only reviewer with a short keep list: license headers, doc comments on a public API, links that explain what code can't, behavior forced by an external dependency you can't reshape."
   },
   "b5d1112f1561": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "a31a1aa92ed9"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) removes dead weight before building on top of it."
   },
@@ -13014,15 +13066,13 @@
    "text": "Read every output yourself before accepting the verdict."
   },
   "dd474c0b54e1": {
-   "also": [
-    "correct-fixes-mistake-classes-at-highest-level"
-   ],
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "8ee41831114b"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) turns advice you've repeated twice into a lint, check, or script. [`/correct`](../../skills/correct/SKILL.md) applies it to a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct)."
   },
