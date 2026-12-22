@@ -1239,7 +1239,7 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         api = self.root / "orders/api.py"
         original = api.read_text()
         api.write_text(original.replace(
-            "def create_order():", 'def first(): pass\n@app.post("/api/orders")\ndef create_order():'
+            "def create_order():", 'def first(): pass\n' '@app.post("/api/orders")\ndef create_order():'
         ))
         data = self.scan()
         self.assertFalse(data["checkout"])
@@ -1417,11 +1417,11 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             self.assertNotIn("worker", data["members"])
         for changed in [
             source.replace("create_order()", "create_order(producer)"),
-            source.replace("@app.post", "producer = other\n@app.post"),
+            source.replace("@app.post", "producer = other\n" "@app.post"),
             source.replace(
                 "producer = KafkaProducer", "KafkaProducer = other\nproducer = KafkaProducer"
             ),
-            source.replace("@app.post", "app = other\n@app.post"),
+            source.replace("@app.post", "app = other\n" "@app.post"),
         ]:
             api.write_text(changed)
             data = self.scan()
