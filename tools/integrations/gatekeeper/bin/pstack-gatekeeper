@@ -81,7 +81,8 @@ def inspection_home(info):
 
 def inspect_policy(info, binary, git, managed, key):
     cached = info.get("policy", {}).get("default_commit")
-    remote = git("remote", "get-url", "origin") if info.get("origin") else ""
+    has_origin = info.get("origin")
+    remote = git("remote", "get-url", "origin") if has_origin else ""
     verified = info["status"] in ("trial", "managed")
     root = inspection_home(info)
     config = ""
@@ -91,7 +92,7 @@ def inspect_policy(info, binary, git, managed, key):
             raise ValueError("Check the private configuration path.")
     with ThreadPoolExecutor(max_workers=1) as pool:
         policy = pool.submit(read_policy, info, binary, config, remote)
-        if remote and info["status"] == "off":
+        if has_origin and info["status"] == "off":
             try:
                 verified = managed.publication(info, git)["push"] == remote
             except (ValueError, subprocess.SubprocessError):
@@ -101,7 +102,7 @@ def inspect_policy(info, binary, git, managed, key):
     if local["status"] not in ("off", "managed"):
         result["holds"].append(local["reason"])
     options = result["effective"]
-    if remote and not verified:
+    if has_origin and not verified:
         reason = "Cannot verify origin publication routing"
         result["holds"].append(reason)
         for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):

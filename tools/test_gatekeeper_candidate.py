@@ -551,14 +551,28 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "update-ref", "refs/remotes/origin/inspection", empty)
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/inspection")
         self.assertFalse(preview()["holds"])
+
+        def routing_hold():
+            shown = preview()
+            for result in (shown, preview("explain", "ci.rebase_behind")):
+                self.assertEqual(result["status"], "off")
+                self.assertIsNone(result["owner"])
+                self.assertEqual(result["requirements"], [])
+                self.assertEqual(result["default_commit"], empty)
+                self.assertTrue(any("publication routing" in hold for hold in result["holds"]))
+                self.assertNotIn(divergent, json.dumps(result))
+            for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                self.assertEqual(shown["effective"][name]["destination"], "unknown")
+
         run("git", "config", "--add", "remote.origin.pushurl", divergent)
-        for result in (preview(), preview("explain", "ci.rebase_behind")):
-            self.assertEqual(result["status"], "off")
-            self.assertEqual(result["requirements"], [])
-            self.assertEqual(result["default_commit"], empty)
-            self.assertTrue(any("publication routing" in hold for hold in result["holds"]))
-            self.assertNotIn(divergent, json.dumps(result))
+        routing_hold()
         run("git", "config", "--unset", "remote.origin.pushurl")
+        self.assertFalse(preview()["holds"])
+        run("git", "config", "remote.origin.url", "")
+        routing_hold()
+        run("git", "config", "--unset", "remote.origin.url")
+        routing_hold()
+        run("git", "config", "remote.origin.url", origin)
         self.assertFalse(preview()["holds"])
         broken = subprocess.check_output(
             ["git", "hash-object", "-w", "-t", "commit", "--stdin"], cwd=linked, env=env, text=True,

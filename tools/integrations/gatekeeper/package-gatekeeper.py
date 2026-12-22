@@ -135,14 +135,13 @@ def private_storage(directory):
 
 
 def retained_trial(home, main):
-    gate_id = hashlib.sha256(os.fsencode(main)).hexdigest()[:12]
-    repos = home / "repos"
+    gate = gate_path(home, main)
     try:
-        if not stat.S_ISDIR(repos.lstat().st_mode):
+        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
             raise ValueError("Invalid trial repository directory.")
-        (repos / (gate_id + ".git")).lstat()
+        gate.lstat()
     except FileNotFoundError:
-        return bool(trial_registrations(home, main, gate_id))
+        return bool(trial_registrations(home, main, gate.stem))
     return True
 
 
