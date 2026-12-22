@@ -15,7 +15,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,40 @@
 +package main
 +
 +import (
@@ -23,6 +23,7 @@ index 0000000..f928140
 +	"encoding/json"
 +	"io"
 +	"os"
++	"slices"
 +
 +	"github.com/kunchenguid/no-mistakes/internal/config"
 +)
@@ -34,8 +35,8 @@ index 0000000..f928140
 +		return err
 +	}
 +	policy, err := config.ReadPolicy(context.Background(), ".", sha, head)
-+	holds := []string{}
-+	if err != nil {
++	holds := append([]string{}, policy.TreeErrors...)
++	if err != nil && !slices.Contains(holds, err.Error()) {
 +		holds = append(holds, err.Error())
 +	}
 +	if conflict := policy.PublicationError(); conflict != nil {
@@ -53,7 +54,7 @@ index 0000000..f928140
 +		}
 +	}
 +	options := config.Explain(local, policy.Team, string(remote), invalidLocal, policy.TeamError)
-+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "holds": holds, "effective": options})
++	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "tree_errors": policy.TreeErrors, "holds": holds, "effective": options})
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
 index dffcc16..e743b78 100644
@@ -120,7 +121,7 @@ new file mode 100644
 index 0000000..0250f19
 --- /dev/null
 +++ b/internal/config/policy.go
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,162 @@
 +package config
 +
 +import (
@@ -137,6 +138,7 @@ index 0000000..0250f19
 +
 +type Policy struct {
 +	Requirements []string
++	TreeErrors   []string
 +	Team         *RepoConfig
 +	TeamError    error
 +}
@@ -154,7 +156,6 @@ index 0000000..0250f19
 +func ReadPolicy(ctx context.Context, dir, sha, head string) (Policy, error) {
 +	p := Policy{Requirements: []string{}}
 +
-+	var headErr error
 +	var teamMode string
 +	if sha == "" {
 +		p.TeamError = fmt.Errorf("unknown trusted default branch")
@@ -165,11 +166,12 @@ index 0000000..0250f19
 +		}
 +		entries, err := git.Run(ctx, dir, "ls-tree", "--full-tree", "--end-of-options", rev, "--", PolicyFile, upstreamPolicy)
 +		if err != nil {
++			reason := "unknown HEAD policy tree"
 +			if rev == sha {
-+				p.TeamError = fmt.Errorf("unknown trusted policy tree")
-+			} else {
-+				headErr = fmt.Errorf("unknown HEAD policy tree")
++				reason = "unknown trusted policy tree"
++				p.TeamError = fmt.Errorf("%s", reason)
 +			}
++			p.TreeErrors = append(p.TreeErrors, reason)
 +			continue
 +		}
 +		for _, entry := range strings.Split(entries, "\n") {
@@ -191,7 +193,10 @@ index 0000000..0250f19
 +	if p.TeamError != nil {
 +		return p, p.TeamError
 +	}
-+	return p, headErr
++	if len(p.TreeErrors) != 0 {
++		return p, fmt.Errorf("%s", p.TreeErrors[0])
++	}
++	return p, nil
 +}
 +
 +func readTeam(ctx context.Context, dir, sha, mode string) (*RepoConfig, error) {
@@ -260,7 +265,18 @@ index 0000000..0250f19
 +	add("test.evidence.store_in_repo", ev.StoreInRepo, false, false, global.Test.Evidence.StoreInRepo != nil, "origin "+ev.Branch)
 +	add("test.evidence.attach_media", ev.AttachMedia, false, false, global.Test.Evidence.AttachMedia != nil, "origin hosting service attachments")
 +	store := options["test.evidence.store_in_repo"]
-+	if teamErr != nil {
++	media := options["test.evidence.attach_media"]
++	host, _, _ := strings.Cut(key, "/")
++	missingOrigin := strings.TrimSpace(remote) == ""
++	if missingOrigin {
++		media.Destination, media.DestinationReason = "unknown", "origin is unavailable"
++	} else if remoteErr != nil || (host != "github.com" && host != "gitlab.com") {
++		media.Destination, media.DestinationReason = "unknown", "origin attachment service is unknown"
++	}
++	options["test.evidence.attach_media"] = media
++	if missingOrigin {
++		store.Destination, store.DestinationReason = "unknown", "origin is unavailable"
++	} else if teamErr != nil {
 +		store.Destination, store.DestinationReason = "unknown", teamErr.Error()
 +	} else if invalidLocal && (team.Test.Evidence.Branch == nil || strings.TrimSpace(*team.Test.Evidence.Branch) == "") {
 +		store.Destination, store.DestinationReason = "unknown", "invalid local config.yaml"

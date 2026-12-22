@@ -235,8 +235,10 @@ def main():
         print(json.dumps(inspect_policy(repository(), binary, adapter, getattr(args, "key", None)), indent=2))
         return
     info = repository()
-    requirements = read_policy(info, binary)["requirements"] if isolated and info["status"] == "off" else ()
-    result = status(info, requirements)
+    policy = read_policy(info, binary) if isolated and info["status"] == "off" else None
+    if policy and policy["tree_errors"]:
+        raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
+    result = status(info, policy["requirements"] if policy else ())
     if args.command == "recover":
         result["next"] = {
             "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",

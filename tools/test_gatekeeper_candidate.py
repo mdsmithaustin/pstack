@@ -340,14 +340,14 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(disputed["default_commit"], run("git", "rev-parse", "origin/main"))
         self.assertEqual(disputed["effective"]["pr.appendix"]["value"], "full")
         run("git", "remote", "remove", "no-mistakes")
-        run("git", "remote", "set-url", "origin", "https://github.com/example/project.git")
+        hosted = "https://github.com/example/project.git"
+        run("git", "remote", "set-url", "origin", hosted)
         self.assertEqual(preview()["proposed"]["team"]["protected_paths"],
                          [team, ".github/workflows/**", ".github/rulesets/**"])
         local = home / "config.yaml"
         local.write_text("pr: {appendix: full}\nrepository_overrides:\n"
                          "  https://github.com/example/project:\n    pr: {appendix: minimal}\n")
         self.assertEqual(preview()["effective"]["pr.appendix"]["value"], "minimal")
-        run("git", "remote", "set-url", "origin", origin)
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
         local.write_text("test: {evidence: {store_in_repo: true, attach_media: true}}\n")
         unknown = preview()
@@ -358,9 +358,29 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(storage["destination"], "unknown")
         self.assertIn("default branch", storage["destination_reason"])
         self.assertIn("attachments", unknown["effective"]["test.evidence.attach_media"]["destination"])
+        self.assertNotIn(hosted, json.dumps(unknown))
         self.assertEqual(unknown["effective"]["pr.template"]["value"], "unknown")
         self.assertIn("default branch", unknown["effective"]["pr.template"]["source"])
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+        def unresolved_destination(name, reason):
+            for result in (preview(), preview("explain", name)):
+                option = result["effective"][name]
+                self.assertIs(option["value"], True)
+                self.assertEqual(option["source"], "config.yaml")
+                self.assertEqual(option["scope"], "local")
+                self.assertEqual(option["destination"], "unknown")
+                self.assertIn(reason, option["destination_reason"])
+
+        run("git", "remote", "set-url", "origin", "ssh://git@example.invalid/team/project.git")
+        unresolved_destination("test.evidence.attach_media", "attachment service")
+        run("git", "remote", "set-url", "origin", origin)
+        unresolved_destination("test.evidence.attach_media", "attachment service")
+        self.assertIn("pstack-gatekeeper/evidence", preview()["effective"]["test.evidence.store_in_repo"]["destination"])
+        run("git", "remote", "rename", "origin", "offline")
+        for name in ("test.evidence.attach_media", "test.evidence.store_in_repo"):
+            unresolved_destination(name, "origin is unavailable")
+        run("git", "remote", "rename", "offline", "origin")
 
         def refresh(body):
             commit(origin, body)
@@ -422,6 +442,34 @@ class GatekeeperPolicy(unittest.TestCase):
         assert_unregistered("required")
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
         assert_unregistered("off")
+
+        empty = run("git", "rev-parse", "HEAD", cwd=linked)
+        broken = subprocess.check_output(
+            ["git", "hash-object", "-w", "-t", "commit", "--stdin"], cwd=linked, env=env, text=True,
+            input=f"tree {missing}\nauthor fixture <fixture@example.org> 1 +0000\n"
+                  "committer fixture <fixture@example.org> 1 +0000\n\nmissing tree\n").strip()
+        cached = "refs/remotes/origin/inspection"
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", cached)
+        for trusted_rev, head_rev, reason in ((broken, empty, "unknown trusted policy tree"),
+                                               (empty, broken, "unknown HEAD policy tree"),
+                                               (None, broken, "unknown HEAD policy tree")):
+            if trusted_rev:
+                run("git", "update-ref", cached, trusted_rev)
+            else:
+                run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+            run("git", "update-ref", "--no-deref", "HEAD", head_rev, cwd=linked)
+            for result in (preview(), preview("explain", "pr.template")):
+                self.assertEqual(result["requirements"], [])
+                self.assertIn(reason, result["holds"])
+            for command in ("status", "recover"):
+                held = subprocess.run([launcher, command], cwd=linked, env=env, text=True,
+                                      capture_output=True, timeout=45)
+                self.assertEqual(held.returncode, 2, held.stdout)
+                response = json.loads(held.stdout)
+                self.assertEqual(response["route"], "hold")
+                self.assertIn(reason, response["reason"])
+        run("git", "update-ref", "--no-deref", "HEAD", empty, cwd=linked)
+        run("git", "update-ref", "-d", cached)
         run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
         assert_unregistered("required")
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -437,6 +485,7 @@ class GatekeeperPolicy(unittest.TestCase):
         refresh(trusted)
         run("git", "switch", "-q", "-c", "proposal", "origin/main", cwd=linked)
         commit(linked, "commands: {lint: feature}\npr: {template: feature.md}\nprotected_paths: []\n")
+        run("git", "remote", "set-url", "origin", hosted)
         result = preview()
         options = result["effective"]
         for name, option in options.items():
@@ -485,6 +534,7 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertIn("default branch", storage["destination_reason"])
         self.assertIn("default branch", both[key]["source"])
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        run("git", "remote", "set-url", "origin", origin)
         local.write_text("intent: {publish_intent: true}\nci: {carry_review_on_replay: true}\n")
         self.assertFalse(preview()["effective"]["publish_intent"]["value"])
         settings = refresh("pr: {publish_intent: false, appendix: full}\n")["effective"]
