@@ -252,6 +252,10 @@ class Settings:
     def initialize(cls):
         apply = cls.configure
         apply()
+    def apply(self):
+        self.update()
+    def update(self):
+        os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"
 """
         for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
             path = self.root / filename
@@ -267,6 +271,9 @@ class Settings:
                 ("prepare = Settings.override; prepare(); ", False),
                 ("Settings.prepare(); ", False),
                 ("setup = Settings.initialize; setup(); ", False),
+                ("Settings().update(); ", False),
+                ("settings = Settings(); settings.apply(); ", False),
+                ("setup = Settings().apply; setup(); ", False),
             ]:
                 with self.subTest(filename=filename, invocation=invocation):
                     source = original.replace("import os\n", "import os\n" + helper)
@@ -645,7 +652,7 @@ networks:
         self.compose.write_text(self.binding)
         worker = self.root / "worker/process.py"
         original = worker.read_text()
-        for action in ("subscribe(topics)", "unsubscribe()", "assign(parts)", "subscription()"):
+        for action in ("subscribe(topics)", "unsubscribe()", "assign(parts)", "close()", "subscription()"):
             for invocation in ("", "reset()", "prepare = reset; prepare()"):
                 with self.subTest(action=action, invocation=invocation):
                     source = original.replace("    consumer =", f"    def reset():\n        consumer.{action}\n    consumer =")
@@ -664,7 +671,9 @@ networks:
         worker = self.root / "worker/process.py"
         source = worker.read_text()
         for invocation in ("", "Settings.reset()", "prepare = Settings.reset; prepare()",
-                           "Settings.configure()", "prepare = Settings.configure; prepare()"):
+                           "Settings.configure()", "prepare = Settings.configure; prepare()",
+                           "Settings().stop()", "settings = Settings(); settings.stop()",
+                           "prepare = Settings().stop; prepare()"):
             with self.subTest(invocation=invocation):
                 worker.write_text(source.replace("    for message", f"""    class Settings:
         @classmethod
@@ -673,6 +682,8 @@ networks:
         @classmethod
         def configure(cls):
             cls.reset()
+        def stop(self):
+            consumer.close()
     {invocation}
     for message"""))
                 data = self.scan()
@@ -694,6 +705,7 @@ networks:
             "while True:\n            records = consumer.poll()",
             "while True:\n            for message in consumer:\n                print(message)",
             "while True:\n            read_batch()",
+            "while True:\n            consumer.poll()\n            if stopping: break",
         ):
             for cleanup in ("consumer.close()", "consumer.unsubscribe()", "finish()"):
                 with self.subTest(read=read, cleanup=cleanup):
@@ -779,6 +791,11 @@ networks:
             'consumer.subscribe(["other"])',
             "consumer.subscribe(topics)",
             "consumer.unsubscribe()",
+            "consumer.close()",
+            "alias = consumer\n    alias.close()",
+            "while True:\n        if stopping: break\n        consumer.poll()\n    consumer.unsubscribe()",
+            "while True:\n        if stopping: break\n        for item in consumer: pass\n    consumer.close()",
+            "def read(): return consumer.poll()\n    while True:\n        if stopping: break\n        read()\n    consumer.unsubscribe()",
             "if ready: consumer.poll()\n    consumer.unsubscribe()",
             "while ready: consumer.poll()\n    consumer.unsubscribe()",
             "while True:\n        consumer.unsubscribe()\n        consumer.poll()",

@@ -175,10 +175,18 @@ def python_facts(text):
     def resolve(ref, names):
         if isinstance(ref, ast.Name):
             return names.get(ref.id)
-        if isinstance(ref, ast.Attribute) and isinstance(ref.value, ast.Name):
-            methods = names.get(ref.value.id)
+        if isinstance(ref, ast.Call) and isinstance(ref.func, ast.Name):
+            methods = names.get(ref.func.id)
+            if isinstance(methods, dict):
+                return methods
+        if isinstance(ref, ast.Attribute):
+            methods = resolve(ref.value, names)
             if isinstance(methods, dict):
                 return methods.get(ref.attr)
+
+    def called_helper(ref, names):
+        definition = resolve(ref, names)
+        return definition.get("__init__") if isinstance(definition, dict) else definition
 
     def scope(node, outer, seen=None):
         if seen is None:
@@ -255,10 +263,10 @@ def python_facts(text):
                 for method in value.body:
                     if isinstance(method, functions):
                         decorators = {d.id for d in method.decorator_list if isinstance(d, ast.Name)}
-                        if decorators & {"staticmethod", "classmethod"}:
+                        if not method.decorator_list or decorators & {"staticmethod", "classmethod"}:
                             methods[method.name] = (method, defining)
                             positional = method.args.posonlyargs + method.args.args
-                            if "classmethod" in decorators and positional:
+                            if "staticmethod" not in decorators and positional:
                                 receivers[positional[0]] = methods
                 value = methods
             names[name] = value
@@ -271,7 +279,7 @@ def python_facts(text):
                         if isinstance(target, ast.Name) and names.get(target.id) is target:
                             names[target.id] = definition
         for ref in called:
-            definition = resolve(ref, names)
+            definition = called_helper(ref, names)
             if not isinstance(definition, tuple):
                 continue
             helper, defining = definition
@@ -295,6 +303,24 @@ def python_facts(text):
         else:
             for child in ast.iter_child_nodes(expression):
                 yield from consumer_refs(child, names)
+
+    def may_exit(node, in_nested_loop=False):
+        if isinstance(node, (*functions, ast.ClassDef)):
+            return False
+        if isinstance(node, (ast.Break, ast.Continue)):
+            return not in_nested_loop
+        if isinstance(node, (ast.Return, ast.Raise)):
+            return True
+        nested = in_nested_loop or isinstance(node, (ast.For, ast.AsyncFor, ast.While))
+        return any(
+            may_exit(child, nested) for child in ast.iter_child_nodes(node)
+            if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
+        )
+
+    def walk_body(function, names, direct=True):
+        for statement in function.body:
+            yield from walk(statement, names, function.name, function.lineno, direct=direct)
+            direct = direct and not may_exit(statement)
 
     def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
         if active and isinstance(node, (*functions, ast.ClassDef, ast.Lambda)):
@@ -356,8 +382,7 @@ def python_facts(text):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
             local = scope(node, {k: v for k, v in enclosing.items() if not isinstance(v, frozenset)})
-            for statement in node.body:
-                yield from walk(statement, local, symbol, owner)
+            yield from walk_body(node, local)
             return
         if isinstance(node, ast.ClassDef):
             local = scope(node, enclosing)
@@ -368,7 +393,7 @@ def python_facts(text):
             yield from walk(node.body, scope(node, enclosing), "lambda", None)
             return
         if isinstance(node, ast.Call):
-            definition = resolve(node.func, names)
+            definition = called_helper(node.func, names)
             if not active and definition == "kafka.KafkaConsumer":
                 subscriptions[node] = (symbol, binding(node, names))
             if (
@@ -390,7 +415,7 @@ def python_facts(text):
                 isinstance(node, ast.Call) and child is not node.func and not isinstance(child, ast.keyword)
                 or isinstance(node, (ast.keyword, ast.Return, ast.Yield, ast.YieldFrom, ast.Starred,
                                      ast.List, ast.Tuple, ast.Set, ast.Dict, ast.NamedExpr))
-                or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign"}
+                or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign", "close"}
                 or isinstance(node, ast.Assign) and child is node.value
                 and any(not isinstance(t, ast.Name) for t in node.targets)
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
@@ -405,6 +430,8 @@ def python_facts(text):
                 and node.test.value is True and child in node.body
             )
             yield from walk(child, names, symbol, owner, enclosing, direct=straight)
+            if straight and isinstance(child, ast.stmt) and may_exit(child):
+                direct = False
             if direct and isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter:
                 record_consumption(child, names)
         if isinstance(node, ast.Call):
@@ -413,8 +440,7 @@ def python_facts(text):
                 if helper not in active and (active or any(isinstance(v, frozenset) for v in names.values())):
                     active.add(helper)
                     local = scope(helper, defining)
-                    for statement in helper.body:
-                        yield from walk(statement, local, helper.name, helper.lineno, direct=direct)
+                    yield from walk_body(helper, local, direct)
                     active.remove(helper)
             if direct and isinstance(node.func, ast.Attribute) and node.func.attr == "poll":
                 record_consumption(node.func.value, names)
