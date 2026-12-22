@@ -2140,6 +2140,25 @@ class Worker:
                         runpy.run_path(str(cli), run_name="__main__")
                     self.assertEqual(stopped.exception.code, 0)
 
+    def test_watch_incomplete_nested_repository(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        child = root / "web/child"
+        shutil.copytree(root / "worker", child)
+        objects = child / ".git/objects"
+        objects.rename(child / ".git/pending-objects")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("web/child: unavailable repository", partial["gaps"])
+        self.assertEqual({repo["path"] for repo in partial["repositories"]},
+                         {"web", "orders", "worker", "unrelated"})
+        self.assertFalse(any(fact["path"] == "child/process.py" for fact in partial["inventory"]))
+        (child / ".git/pending-objects").rename(objects)
+        restored = product_view.refresh(root, partial)
+        self.assertEqual(restored["status"], "current")
+        self.assertIn("Discovered web/child", restored["changes"])
+
     def test_watch_missing_head(self):
         root = self.root.resolve()
         head = root / "worker/.git/HEAD"

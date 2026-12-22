@@ -73,6 +73,8 @@ def repository(root, repo, *, watch=False):
         result.check_returncode()
         return os.fsdecode(result.stdout).rstrip("\n")
 
+    if watch and git("rev-parse", "--show-toplevel") != str(repo):
+        raise ValueError("unexpected Git worktree root")
     keys = git("config", "--local", "--no-includes", "--name-only", "--list").lower().splitlines()
     if any(
         key.startswith(
