@@ -1,0 +1,9 @@
+asyncapi: 2.6.0
+info: {title: Orders, version: 1.0.0}
+channels:
+  order.created:
+    publish:
+      message:
+        name: OrderCreated
+        payload:
+          type: string
