@@ -1371,6 +1371,9 @@ def changes(before, after):
             yield f"Updated evidence for {name}"
 
 
+FRESHNESS = timedelta(seconds=30)
+
+
 def refresh(root, previous=None):
     started = datetime.now(UTC)
     success = previous and previous["last_success"]
@@ -1379,9 +1382,9 @@ def refresh(root, previous=None):
         if root.resolve(strict=True) != root:
             raise OSError("workspace moved")
         view = scan(root, watch=True)
-    except OSError:
-        view = dict(workspace=str(root), status="failed", repositories=[], checkout=[],
-                    gaps=["Workspace unavailable"])
+    except OSError as error:
+        reason = "Cannot run ripgrep executable rg" if error.filename == "rg" else "Workspace unavailable"
+        view = dict(workspace=str(root), status="failed", repositories=[], checkout=[], gaps=[reason])
     else:
         if view["status"] == "current":
             success = datetime.now(UTC).isoformat()
@@ -1389,7 +1392,7 @@ def refresh(root, previous=None):
             updates = list(changes(previous, view))
     return dict(
         view, changes=updates, last_success=success,
-        as_of=started.isoformat(), expires=(started + timedelta(seconds=30)).isoformat(),
+        as_of=started.isoformat(), expires=(started + FRESHNESS).isoformat(),
     )
 
 
@@ -1416,14 +1419,31 @@ def save(file, view):
         Path(out.name).replace(file)
 
 
+def saved_markdown(file, *, terminal=False):
+    data = json.loads(file.read_text())
+    try:
+        started = datetime.fromisoformat(data["as_of"])
+        expires = datetime.fromisoformat(data["expires"])
+        now = datetime.now(UTC)
+        if started > now or expires - started != FRESHNESS:
+            raise ValueError("Invalid snapshot interval")
+        if data["last_success"] is not None or data["status"] == "current":
+            success = datetime.fromisoformat(data["last_success"])
+            if success > now or (data["status"] == "current" and success < started):
+                raise ValueError("Invalid last success")
+        output = "\n\n".join(markdown(data, terminal=terminal))
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Invalid Checkout snapshot") from error
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", output)
+
+
 def follow(file):
     last = None
     terminal = sys.stdout.isatty()
     while True:
         try:
-            output = "\n\n".join(markdown(json.loads(file.read_text()), terminal=terminal))
-            output = re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", output)
-        except (OSError, ValueError, KeyError, TypeError):
+            output = saved_markdown(file, terminal=terminal)
+        except (OSError, ValueError):
             output = "Checkout snapshot unavailable"
         if output != last:
             print("\033[2J\033[H" if terminal else "", output, sep="", flush=True)
@@ -1458,7 +1478,7 @@ def markdown(data, *, terminal=False):
             yield "Refresh overdue. The watcher may have stopped."
             return
         if status == "failed":
-            yield "Workspace unavailable. Coverage unknown."
+            yield f"{safe(data['gaps'][0])}. Coverage unknown."
             return
         if status == "partial":
             yield "Coverage incomplete. See unresolved entries below."
@@ -1516,7 +1536,7 @@ if __name__ == "__main__":
                     follow(args.follow / "view.json")
                 except KeyboardInterrupt:
                     sys.exit(0)
-            view = json.loads((args.show / "view.json").read_text())
+            print(saved_markdown(args.show / "view.json"))
         elif not args.workspace:
             parser.error("provide a workspace to scan")
         elif args.watch:
@@ -1534,6 +1554,6 @@ if __name__ == "__main__":
                 sys.exit(0)
         else:
             view = scan(args.workspace)
-        print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
+            print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
     except (OSError, ValueError) as error:
         parser.error(str(error))

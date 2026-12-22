@@ -46,7 +46,9 @@ A **partial** scan leaves the last success time unchanged. Check the unresolved 
 unavailable repositories, unsupported or unreadable files, Compose overrides, unresolved
 builds or network modes, and ambiguous configured copies.
 A **current** scan can still have unresolved calls or missing, ambiguous, or disjoint links.
-If the refresh **failed**, restore access to the workspace. The watcher retries, and the failed snapshot has no links or change list.
+If the refresh **failed**, check the reported cause. Restore workspace access or make ripgrep available as `rg` on the watcher's path.
+The watcher retries, and the failed snapshot has no links or change list.
+Use a watcher session for `--show` and `--follow`. Both reject snapshots with missing or invalid timestamps, including single-scan JSON.
 A `No longer visible` message may indicate a temporarily unavailable repository. After a workspace outage, the reader
 shows changes since the last current or partial scan, if one was available.
 

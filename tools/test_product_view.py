@@ -2252,6 +2252,50 @@ class Worker:
         self.assertIn("expired", output)
         self.assertNotIn("**candidate**", output)
 
+    def follow_once(self):
+        output = StringIO()
+        with patch("sys.stdout", output), patch("time.sleep", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                product_view.follow(self.root / "view.json")
+        return output.getvalue()
+
+    def test_saved_controls(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        (root / "web/note\t1.py").write_text("x = 1")
+        product_view.save(root / "view.json", product_view.refresh(root, first))
+        shown = subprocess.check_output([sys.executable, cli, "--show", root], text=True)
+        self.assertIn("note?1.py", shown)
+        self.assertEqual(shown, self.follow_once())
+
+    def test_saved_timestamps(self):
+        current = product_view.refresh(self.root.resolve())
+        cases = {"one-shot": self.scan()}
+        for key in ("expires", "as_of", "last_success"):
+            cases[key] = {k: v for k, v in current.items() if k != key}
+            for value in (None, "bad", "2026-01-01T00:00:00", "2099-01-01T00:00:00+00:00"):
+                cases[key, value] = dict(current, **{key: value})
+        for case, view in cases.items():
+            product_view.save(self.root / "view.json", view)
+            with self.subTest(case=case, mode="follow"):
+                self.assertEqual(self.follow_once().strip(), "Checkout snapshot unavailable")
+            with self.subTest(case=case, mode="show"):
+                result = subprocess.run([sys.executable, cli, "--show", self.root],
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_watch_missing_ripgrep(self):
+        root = self.root.resolve()
+        with patch.dict(os.environ, PATH=str(root)):
+            failed = product_view.refresh(root)
+            missing = product_view.refresh(root / "missing")
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("ripgrep", " ".join(failed["gaps"]))
+        self.assertIn("ripgrep", "\n".join(product_view.markdown(failed)))
+        self.assertIn("Workspace unavailable", "\n".join(product_view.markdown(missing)))
+
     def test_follow_terminal_summary(self):
         root = self.root.resolve()
         first = product_view.refresh(root)
