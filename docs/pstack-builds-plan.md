@@ -211,7 +211,7 @@ Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://gi
 #### G4. Resolve trusted policy and explain each value
 
 - [ ] **Depends on** G3. **Operator review** before merge.
-- [ ] **Files** `skills/poteto-mode/scripts/`, `tools/test_gate_readiness.py`, `tools/test_managed_gate.py`.
+- [ ] **Files** `tools/integrations/gatekeeper/`, `tools/integrations/gate.py`, `tools/integrations/inventory.py`, the generated inventory, `tests/tools/integrations/gatekeeper/policy-test.patch`, `tools/test_gatekeeper_candidate.py`, `docs/integration-build.md`.
 - [ ] **Change** Give setup and the engine one policy resolver. Separate gate requirements, selected owner, effective settings and proposed edits. Keep the local preview offline. Revalidate the trusted default branch when a run starts.
 - [ ] **Result** Each option reports its value, source and scope. Missing cached facts show as unknown. Invalid or contradictory requirements hold publication. Existing policy takes precedence over suggestions.
 - [ ] **Unit** Cover every row in the configuration table, both policy files, missing registration, unavailable trusted policy, local overrides, explicit false values and a feature branch that tries to loosen controls.

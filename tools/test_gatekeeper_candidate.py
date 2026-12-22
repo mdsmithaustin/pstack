@@ -197,3 +197,216 @@ mkdir -m 700 "$home" || exit 1
                 str(binary), str(intent.parent / "pstack-nm-trial"), "axi", "run",
                 "--intent-file", str(intent), "--skip", "push,pr,ci", "",
             ])
+
+
+@unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
+class GatekeeperPolicy(unittest.TestCase):
+    def test_inspection_and_launch(self):
+        """
+        G4-1 "Keep the local preview offline."
+        G4-2 "Missing cached facts show as unknown."
+        G4-3 "Invalid or contradictory requirements hold publication."
+        G4-4 "If only the other engine's requirement exists, preserve it."
+        G4-5 "Only approved local registration selects an owner."
+        G4-6 "If both files exist, flag contradictory requirements and hold publication until resolved."
+        G4-7 "New settings on a feature branch cannot authorize their own use."
+        G4-8 "Revalidate the trusted default branch when a run starts."
+        G4-10 "Either can prohibit publication."
+        G4-11 "PStack also omits the instructions for the run."
+        G4-12 "Keep both local options off."
+        G4-13 "Show effective overrides and destinations before publication."
+        G4-14 "The trusted team value takes precedence over a local repository preference, then the local default."
+        G4-15 "Preserve existing protections."
+        G4-17 "Discovery must never execute a candidate command."
+        G4-18 "Both start off in a clean installation."
+        G4-19 "Omit both from the starter file and show inherited values."
+        G4-20 "Each option reports its value, source and scope."
+        G4-21 "Existing policy takes precedence over suggestions."
+        RG4-1 "Give setup and the engine one policy resolver."
+        RG4-2 "Separate gate requirements, selected owner, effective settings and proposed edits."
+        RG4-6 "An unknown value must include the reason."
+        RG4-8 "Observe only approved inputs or an explicit hold."
+        RG4-9 "New settings on a feature branch cannot authorize their own use."
+        RG4-11 "Once the team adopts `.pstack-gatekeeper.yaml`, PStack requires a gate even in clones that have no registration."
+        RG4-13 "Key selection by the resolved Git common directory."
+        RG4-14 "Separate clones of the same origin choose independently."
+        RG4-15 "If ownership is unclear, stop publication."
+        RG4-18 "Use only the selected engine's settings."
+        RG4-20 "Never silently merge or synchronize policies."
+        RG4-22 "Require that engine or a team-approved equivalent before publication."
+        RG4-23 "A draft has no effect until accepted at the appropriate scope."
+        RG4-25 "Set both to false when creating their respective configurations."
+        RG4-26 "Retain per-run omission."
+        RG4-27 "Setting one value to `true` cannot override another restriction."
+        RG4-28 "Set both to false locally."
+        RG4-30 "This can happen even with branch storage off."
+        RG4-31 "Suggest `minimal` in the team draft."
+        RG4-32 "Preview `collapsed` and `full`."
+        RG4-33 "This is the fallback when no preference applies."
+        RG4-35 "Include the policy itself."
+        RG4-36 "Suggest `.github/workflows/**` and `.github/rulesets/**` on GitHub."
+        RG4-50 "To require a setting to be off for everyone, set it to `false` in the team file."
+        RG4-51 "This choice cannot trigger a rebase by itself."
+        """
+        with tempfile.TemporaryDirectory(dir="/tmp") as temporary:
+            root = Path(temporary).resolve()
+            media = Path(MEDIA).resolve()
+            with tarfile.open(media / "modules.tar.gz") as modules:
+                modules.extractall(root / "proxy", filter="data")
+            inputs = root / "inputs"
+            subprocess.run([sys.executable, "-IB", RECIPE, "collect", "--archive", media / "no-mistakes.tar.gz",
+                            "--proxy", root / "proxy", "--output", inputs], check=True)
+            digest = hashlib.sha256((inputs / "inventory.json").read_bytes()).hexdigest()
+            package = root / "package"
+            subprocess.run([sys.executable, "-IB", RECIPE.parent / "gatekeeper/package-gatekeeper.py",
+                            "--isolated", "--inputs", inputs, "--inventory-sha256", digest,
+                            "--output", package], check=True)
+            self.inspect_package(root, package)
+
+    def inspect_package(self, root, package):
+        launcher = package / "bin/pstack-gatekeeper"
+        build = json.loads((package / "receipt.json").read_bytes())["build"]
+        binary = package / "libexec" / build / launcher.name
+        home = root / "pstack-gatekeeper-trial"
+        home.mkdir(mode=0o700)
+        env = dict(HOME=str(root), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file",
+                   PSTACK_GATEKEEPER_TELEMETRY="0", PSTACK_GATEKEEPER_HOME=str(home),
+                   PSTACK_GATEKEEPER_TEST_START_DAEMON="1", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull, GIT_AUTHOR_NAME="fixture", GIT_COMMITTER_NAME="fixture",
+                   GIT_AUTHOR_EMAIL="fixture@example.org", GIT_COMMITTER_EMAIL="fixture@example.org")
+        origin, checkout, linked = root / "origin", root / "clone", root / "linked"
+
+        def run(*args, cwd=checkout):
+            return subprocess.check_output(args, cwd=cwd, text=True, env=env, timeout=45).strip()
+
+        def preview(*args, cwd=linked):
+            return json.loads(run(launcher, "config", *(args or ("show",)), cwd=cwd))
+
+        run("git", "init", "-q", "-b", "main", origin, cwd=root)
+        team, upstream = ".pstack-gatekeeper.yaml", ".no-mistakes.yaml"
+
+        def commit(folder, body):
+            (folder / team).write_text(body)
+            run("git", "add", "-A", cwd=folder)
+            run("git", "commit", "-qm", "policy", cwd=folder)
+
+        commit(origin, "{}")
+        run("git", "clone", "-q", origin, checkout, cwd=root)
+        run("git", "worktree", "add", "-q", "-b", "feature", linked)
+        before = (checkout / ".git/config").read_bytes()
+        fresh = preview()
+        self.assertEqual(fresh["status"], "required")
+        self.assertIsNone(fresh["owner"])
+        self.assertEqual(fresh["requirements"], [team])
+        self.assertTrue(fresh["holds"])
+        self.assertEqual(fresh["effective"]["pr.appendix"]["value"], "full")
+        self.assertEqual(fresh["proposed"]["team"], {"pr.appendix": "minimal", "pr.publish_intent": False,
+                                                     "protected_paths": [team]})
+        self.assertEqual(fresh["proposed"]["local"], {"intent.publish_intent": False,
+            "test.evidence.store_in_repo": False, "test.evidence.attach_media": False})
+        for key in ("test.evidence.store_in_repo", "test.evidence.attach_media",
+                    "ci.rebase_behind", "ci.carry_review_on_replay"):
+            self.assertIs(fresh["effective"][key]["value"], False)
+        self.assertEqual(fresh["effective"]["commands.lint"]["value"], "")
+        self.assertEqual((checkout / ".git/config").read_bytes(), before)
+        self.assertFalse(list(home.iterdir()))
+        run("git", "remote", "add", "no-mistakes", root / "unknown")
+        disputed = preview()
+        self.assertEqual(disputed["status"], "conflict")
+        self.assertTrue(disputed["holds"])
+        run("git", "remote", "remove", "no-mistakes")
+        run("git", "remote", "set-url", "origin", "https://github.com/example/project.git")
+        self.assertEqual(preview()["proposed"]["team"]["protected_paths"],
+                         [team, ".github/workflows/**", ".github/rulesets/**"])
+        local = home / "config.yaml"
+        local.write_text("pr: {appendix: full}\nrepository_overrides:\n"
+                         "  https://github.com/example/project:\n    pr: {appendix: minimal}\n")
+        self.assertEqual(preview()["effective"]["pr.appendix"]["value"], "minimal")
+        run("git", "remote", "set-url", "origin", origin)
+        run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        unknown = preview()
+        self.assertEqual(unknown["effective"]["pr.template"]["value"], "unknown")
+        self.assertIn("default branch", unknown["effective"]["pr.template"]["source"])
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+        def refresh(body):
+            commit(origin, body)
+            run("git", "fetch", "-q", "origin")
+            return preview()
+
+        self.assertIn("invalid team policy", refresh("pr: {appendix: invalid}")["holds"])
+        (origin / upstream).write_text("commands: {lint: upstream}")
+        conflict = refresh("commands: {lint: trusted}")
+        self.assertEqual(set(conflict["requirements"]), {team, upstream})
+        self.assertIn("conflicting", conflict["holds"][0])
+        self.assertEqual(conflict["effective"]["commands.lint"]["value"], "trusted")
+        (origin / team).unlink()
+        run("git", "commit", "-qam", "upstream only", cwd=origin)
+        run("git", "fetch", "-q", "origin")
+        run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
+        self.assertEqual(preview()["requirements"], [upstream])
+        self.assertIn("upstream gate", preview()["holds"][0])
+        (origin / upstream).unlink()
+        (origin / "template.md").write_text("# approved")
+        trusted = ("pr: {appendix: collapsed, template: template.md, publish_intent: true}\n"
+                   "protected_paths: ['infra/**']\ncommands: {lint: 'touch sentinel'}\n"
+                   "ci: {carry_review_on_replay: false}\n")
+        local.write_text("pr: {appendix: full}\nintent: {publish_intent: false}\n"
+                         "test: {evidence: {store_in_repo: false, attach_media: true}}\n"
+                         "ci: {rebase_behind: true, carry_review_on_replay: true}\n")
+        refresh(trusted)
+        run("git", "switch", "-q", "-c", "proposal", "origin/main", cwd=linked)
+        commit(linked, "commands: {lint: feature}\npr: {template: feature.md}\nprotected_paths: []\n")
+        result = preview()
+        options = result["effective"]
+        for name, option in options.items():
+            self.assertTrue(option["source"] and option["scope"], name)
+            self.assertIn("value", option)
+        self.assertEqual(options["commands.lint"]["value"], "touch sentinel")
+        self.assertFalse((linked / "sentinel").exists())
+        self.assertEqual(options["pr.template"]["value"], "template.md")
+        self.assertEqual(options["pr.appendix"]["value"], "collapsed")
+        self.assertFalse(options["publish_intent"]["value"])
+        self.assertEqual(options["protected_paths"]["value"], ["infra/**"])
+        self.assertIn("infra/**", result["proposed"]["team"]["protected_paths"])
+        self.assertTrue(options["test.evidence.attach_media"]["value"])
+        self.assertFalse(options["test.evidence.store_in_repo"]["value"])
+        self.assertIn("attachments", options["test.evidence.attach_media"]["destination"])
+        self.assertIn("pstack-gatekeeper/evidence", options["test.evidence.store_in_repo"]["destination"])
+        self.assertEqual(options["ci.carry_review_on_replay"], {"value": False, "scope": "team", "source": team})
+        key = "ci.rebase_behind"
+        self.assertIn("config.yaml", preview("explain", key)["change"])
+        self.assertEqual(preview("explain", key)["effective"],
+                         {key: {"value": True, "scope": "local", "source": "config.yaml"}})
+        local.write_text("intent: {publish_intent: true}\nci: {carry_review_on_replay: true}\n")
+        self.assertFalse(preview()["effective"]["publish_intent"]["value"])
+        settings = refresh("pr: {publish_intent: false, appendix: full}\n")["effective"]
+        self.assertFalse(settings["publish_intent"]["value"])
+        self.assertFalse(settings["ci.rebase_behind"]["value"])
+        self.assertTrue(settings["ci.carry_review_on_replay"]["value"])
+        self.assertEqual(settings["pr.appendix"]["scope"], "team")
+        self.assertEqual(settings["pr.appendix"]["value"], "full")
+        self.assertEqual(run("git", "status", "--porcelain", cwd=linked), "")
+        fake = root / "agent"
+        fake.write_text('#!/bin/sh\ntouch "$HOME/agent-ran"\nexit 1\n')
+        fake.chmod(0o700)
+        local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n")
+        commit(origin, "pr: {appendix: invalid}\n")
+        refs = run("git", "show-ref", cwd=origin)
+        try:
+            run(binary, "init", "--skip-user-skill")
+            self.assertEqual(preview()["status"], "trial")
+            self.assertEqual(preview(cwd=checkout)["status"], "trial")
+            other = root / "other"
+            run("git", "clone", "-q", origin, other)
+            self.assertEqual(preview(cwd=other)["status"], "required")
+            attempt = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
+                                      "pstack-gatekeeper", "HEAD:refs/heads/proposal"], cwd=linked,
+                                     env=env, capture_output=True, text=True, timeout=45)
+            self.assertIn("unparseable", attempt.stderr)
+            self.assertFalse((root / "agent-ran").exists())
+            self.assertEqual(run("git", "show-ref", cwd=origin), refs)
+            self.assertFalse((linked / "sentinel").exists())
+        finally:
+            if (home / "socket").exists():
+                run(binary, "daemon", "stop")

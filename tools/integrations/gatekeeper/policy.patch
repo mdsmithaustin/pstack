@@ -1,0 +1,294 @@
+diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+index 71aea2e..423e92f 100644
+--- a/cmd/no-mistakes/main.go
++++ b/cmd/no-mistakes/main.go
+@@ -44,0 +45,7 @@ func main() {
++	if len(os.Args) == 5 && os.Args[1] == "pstack-policy" {
++		if err := previewPolicy(os.Args[2:]); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
+diff --git a/cmd/no-mistakes/policy.go b/cmd/no-mistakes/policy.go
+new file mode 100644
+index 0000000..f928140
+--- /dev/null
++++ b/cmd/no-mistakes/policy.go
+@@ -0,0 +1,46 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"io"
++	"os"
++
++	"github.com/kunchenguid/no-mistakes/internal/config"
++)
++
++func previewPolicy(args []string) error {
++	sha, head, path := args[0], args[1], args[2]
++	remote, err := io.ReadAll(os.Stdin)
++	if err != nil {
++		return err
++	}
++	policy, err := config.ReadPolicy(context.Background(), ".", sha, head)
++	holds := []string{}
++	if err != nil {
++		holds = append(holds, err.Error())
++	}
++	if conflict := policy.PublicationError(); conflict != nil {
++		holds = append(holds, conflict.Error())
++	}
++	local := config.DefaultGlobalConfig()
++	invalidLocal := false
++	if path != "" {
++		loaded, loadErr := config.LoadGlobal(path)
++		if loadErr != nil {
++			invalidLocal = true
++			holds = append(holds, "invalid local config.yaml")
++		} else {
++			local = loaded
++		}
++	}
++	options := config.Explain(local, policy.Team, string(remote))
++	for name, opt := range options {
++		if invalidLocal {
++			options[name] = config.Option{Value: "unknown", Source: "invalid local config.yaml", Scope: "local"}
++		} else if err != nil && name != "intent.publish_intent" && name != "publish_intent" && opt.Destination == "" {
++			options[name] = config.Option{Value: "unknown", Source: err.Error(), Scope: "team"}
++		}
++	}
++	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "holds": holds, "effective": options})
++}
+diff --git a/internal/config/config.go b/internal/config/config.go
+index dffcc16..e743b78 100644
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -1356,8 +1356 @@ type EvidenceRaw struct {
+-	Compact *bool `yaml:"compact"`
+-	// AttachMedia uploads image and video evidence to GitHub user-attachments
+-	// and images to GitLab project uploads when explicitly enabled. It defaults
+-	// on for GitHub so default-config PRs stop citing local disk paths for
+-	// screenshots; set false to opt out even when
+-	// store_in_repo is true. The orphan-branch store is independent: when both
+-	// are on, the PR body carries both the commit-pinned link and the attachment.
+-	// Like store_in_repo, this is pushed-readable.
++	Compact     *bool   `yaml:"compact"`
+@@ -1430 +1423 @@ type Test struct {
+-// AttachMedia (default true) additionally uploads image and video artifacts to
++// AttachMedia (default false) additionally uploads image and video artifacts to
+@@ -1609,2 +1602 @@ type GlobalIntentRaw struct {
+-	// which then see no intent text at all. Default nil, which publishes when
+-	// the repository permits it.
++	// which then see no intent text at all.
+@@ -1618 +1610 @@ func (g GlobalIntentRaw) PublishesIntentByDefault() bool {
+-	return g.PublishIntent == nil || *g.PublishIntent
++	return g.PublishIntent != nil && *g.PublishIntent
+@@ -2016 +2008 @@ intent:
+-# disk under <PSTACK_GATEKEEPER_HOME>/evidence. attach_media (default true) uploads image and
++# disk under <PSTACK_GATEKEEPER_HOME>/evidence. attach_media (default false) uploads image and
+@@ -2050,2 +2042,2 @@ intent:
+-#     store_in_repo: true
+-#     attach_media: true
++#     store_in_repo: false
++#     attach_media: false
+@@ -3648,0 +3641,2 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
++	effective.Test.Evidence.StoreInRepo = nil
++	effective.Test.Evidence.AttachMedia = nil
+@@ -3705,8 +3698,0 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
+-		// test.evidence.branch names the git ref evidence commits are pushed
+-		// to with the maintainer's credentials. It is trusted-only so a pushed
+-		// branch cannot aim them at another branch of the repository; the rest
+-		// of test.evidence (store_in_repo, attach_media, dir, commit_message) stays
+-		// pushed-readable because it only picks how artifacts are published.
+-		// The publisher independently refuses any branch without its marker
+-		// file, and the upload client refuses Actions/App installation tokens,
+-		// so this is defense in depth.
+@@ -3797,0 +3784,4 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
++	effective.Commands.Lint = ""
++	if trusted != nil {
++		effective.Commands.Lint = trusted.Commands.Lint
++	}
+@@ -3854,2 +3844 @@ func applyIntentOverrides(dst *Intent, src *IntentRaw) {
+-// render time are on by default so remote reviewers can open screenshots
+-// without that branch.
++// render time also require local opt-in.
+@@ -3861 +3850 @@ func testDefaults() Test {
+-			AttachMedia: true,
++			AttachMedia: false,
+diff --git a/internal/config/policy.go b/internal/config/policy.go
+new file mode 100644
+index 0000000..0250f19
+--- /dev/null
++++ b/internal/config/policy.go
+@@ -0,0 +1,117 @@
++package config
++
++import (
++	"context"
++	"fmt"
++	"slices"
++	"strings"
++
++	"github.com/kunchenguid/no-mistakes/internal/git"
++)
++
++const PolicyFile = ".pstack-gatekeeper.yaml"
++const upstreamPolicy = ".no-mistakes.yaml"
++
++type Policy struct {
++	Requirements []string
++	Team         *RepoConfig
++}
++
++func (p Policy) PublicationError() error {
++	if slices.Contains(p.Requirements, upstreamPolicy) {
++		if slices.Contains(p.Requirements, PolicyFile) {
++			return fmt.Errorf("conflicting gate requirements: resolve both policies before publication")
++		}
++		return fmt.Errorf("the upstream gate is required until the team approves an equivalent")
++	}
++	return nil
++}
++
++func ReadPolicy(ctx context.Context, dir, sha, head string) (Policy, error) {
++	p := Policy{Requirements: []string{}}
++
++	for _, rev := range []string{sha, head} {
++		if rev == "" {
++			continue
++		}
++		entries, err := git.Run(ctx, dir, "ls-tree", "--full-tree", "--end-of-options", rev, "--", PolicyFile, upstreamPolicy)
++		if err != nil {
++			return p, fmt.Errorf("unknown policy tree")
++		}
++		for _, entry := range strings.Split(entries, "\n") {
++			if entry == "" {
++				continue
++			}
++			mode, name, _ := strings.Cut(entry, "\t")
++			if !slices.Contains(p.Requirements, name) {
++				p.Requirements = append(p.Requirements, name)
++			}
++			if rev != sha || name != PolicyFile {
++				continue
++			}
++			if !strings.HasPrefix(mode, "100") {
++				return p, fmt.Errorf("invalid team policy file")
++			}
++			data, err := git.RunRaw(ctx, dir, "cat-file", "blob", sha+":"+PolicyFile)
++			if err != nil {
++				return p, fmt.Errorf("unreadable team policy")
++			}
++			p.Team, err = LoadRepoFromBytes(data)
++			if err != nil {
++				return p, fmt.Errorf("invalid team policy")
++			}
++		}
++		if head == sha {
++			break
++		}
++	}
++	if sha == "" {
++		return p, fmt.Errorf("unknown trusted default branch")
++	}
++	return p, nil
++}
++
++type Option struct {
++	Value       any    `json:"value"`
++	Source      string `json:"source"`
++	Scope       string `json:"scope"`
++	Destination string `json:"destination,omitempty"`
++}
++
++func Explain(global *GlobalConfig, team *RepoConfig, remote string) map[string]Option {
++	if team == nil {
++		team = &RepoConfig{}
++	}
++	cfg := MergeForRemote(global, EffectiveRepoConfig(nil, team, false), remote)
++	key, _ := normalizeRepositoryRemote(remote)
++	repo := global.RepositoryOverrides[key]
++	options := map[string]Option{}
++	add := func(name string, value any, trusted, override, local bool, dest string) {
++		opt := Option{value, "built-in default", "default", dest}
++		switch {
++		case trusted:
++			opt.Source = PolicyFile
++			opt.Scope = "team"
++		case override:
++			opt.Source = "config.yaml repository_overrides"
++			opt.Scope = "local repository"
++		case local:
++			opt.Source = "config.yaml"
++			opt.Scope = "local"
++		}
++		options[name] = opt
++	}
++	add("intent.publish_intent", global.Intent.PublishesIntentByDefault(), false, false, global.Intent.PublishIntent != nil, "")
++	add("pr.publish_intent", cfg.PR.PublishesIntent(), team.PR.PublishIntent != nil, false, false, "")
++	options["publish_intent"] = Option{false, "PStack Gatekeeper omits task instructions", "run", ""}
++	add("pr.appendix", cfg.PR.AppendixMode(), team.PR.Appendix != "", repo.PR.Appendix != "", global.PR.Appendix != "", "")
++	add("pr.template", cfg.PR.Template, team.PR.Template != "", repo.PR.Template != "", false, "")
++	add("protected_paths", append([]string{}, cfg.ProtectedPaths...), team.ProtectedPaths != nil, false, false, "")
++	add("commands.lint", cfg.Commands.Lint, team.Commands.Lint != "", false, false, "")
++	add("ci.rebase_behind", cfg.CI.RebaseBehind, team.CI.RebaseBehind != nil, false, global.CI.RebaseBehind != nil, "")
++	add("ci.carry_review_on_replay", cfg.CI.CarryReviewOnReplay, team.CI.CarryReviewOnReplay != nil, false, global.CI.CarryReviewOnReplay != nil, "")
++	ev := cfg.Test.Evidence
++	add("test.evidence.store_in_repo", ev.StoreInRepo, false, false, global.Test.Evidence.StoreInRepo != nil, "origin "+ev.Branch)
++	add("test.evidence.attach_media", ev.AttachMedia, false, false, global.Test.Evidence.AttachMedia != nil, "origin hosting service attachments")
++	return options
++}
+diff --git a/internal/daemon/manager.go b/internal/daemon/manager.go
+index 7aed3ad..1324c51 100644
+--- a/internal/daemon/manager.go
++++ b/internal/daemon/manager.go
+@@ -13,0 +14 @@ import (
++	"slices"
+@@ -323 +324,8 @@ func (m *RunManager) loadRecoveredConfig(ctx context.Context, run *db.Run, repo
+-	trustedRepoCfg := loadTrustedRepoConfig(ctx, workDir, trustedSHA, run.ID)
++	policy, err := config.ReadPolicy(ctx, workDir, trustedSHA, run.HeadSHA)
++	if err == nil {
++		err = policy.PublicationError()
++	}
++	if err != nil {
++		return nil, err
++	}
++	trustedRepoCfg := policy.Team
+@@ -2032,7 +2040,2 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+-	// The caller-side omit decision is the OR of the explicit per-run request
+-	// and the operator's global tighten-only default. It is stamped here, at
+-	// creation, and can only reduce publication: the repository's trusted
+-	// pr.publish_intent is enforced independently by the PR step.
+-	storedOmitIntent := omitIntent || (globalCfg != nil && !globalCfg.Intent.PublishesIntentByDefault())
+-
+-	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, storedOmitIntent, plan, prText, homes, destination, restrictions, pin, reviewer)
++	const omitTaskInstructions = true
++	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, omitTaskInstructions, plan, prText, homes, destination, restrictions, pin, reviewer)
+@@ -2200 +2203,7 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+-	trustedRepoCfg := loadTrustedRepoConfig(ctx, wtDir, trustedSHA, run.ID)
++	policy, err := config.ReadPolicy(ctx, wtDir, trustedSHA, headSHA)
++	if err != nil {
++		m.db.UpdateRunError(run.ID, err.Error())
++		trackStartFailure("trusted_config_unreadable")
++		return "", err
++	}
++	trustedRepoCfg := policy.Team
+@@ -2352,0 +2362,15 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
++	if err := policy.PublicationError(); err != nil {
++		publishes := cfg.Test.Evidence.StoreInRepo
++		for _, step := range execSteps {
++			switch step.Name() {
++			case types.StepPush, types.StepPR, types.StepCI:
++				publishes = publishes || !slices.Contains(skipSteps, step.Name())
++			}
++		}
++		if publishes {
++			m.db.UpdateRunError(run.ID, err.Error())
++			trackStartFailure("gate_requirement")
++			return "", err
++		}
++	}
++

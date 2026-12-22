@@ -80,6 +80,10 @@ def stage_adapter(source, destination, build):
         if {node.name for node in selected if isinstance(node, ast.FunctionDef)} != handlers:
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
+        text = text.replace("def repository(brief=False, *, worktrees=None):",
+                            "def repository(brief=False, *, worktrees=None, inspect=False):")
+        text = text.replace("current, trusted = policy_at(head), policy_at(cached)",
+                            "current, trusted = (None, None) if inspect else (policy_at(head), policy_at(cached))")
         fallback = 'return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")'
         trial = "        trial_home(gate)\n"
         if text.count(fallback) != 1 or text.count(trial) != 1:
@@ -99,6 +103,13 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
+        queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
+                   '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
+                   '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
+        if text.count(queries) != 1:
+            raise ValueError("Checkout checks changed. Review the isolated package.")
+        text = text.replace(queries, 'git("rev-parse", "--show-toplevel", "--absolute-git-dir", '
+                            '"--path-format=absolute", "--git-common-dir") != f"{folder}\\n{directory}\\n{common}"')
         exemption = ('        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):\n'
                      '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
         if text.count(exemption) != 1:

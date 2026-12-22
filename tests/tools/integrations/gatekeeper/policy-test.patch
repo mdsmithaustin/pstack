@@ -1,0 +1,75 @@
+diff --git a/internal/pipeline/steps/pstack_policy_test.go b/internal/pipeline/steps/pstack_policy_test.go
+new file mode 100644
+index 0000000..cdfa212
+--- /dev/null
++++ b/internal/pipeline/steps/pstack_policy_test.go
+@@ -0,0 +1,69 @@
++package steps
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/config"
++	"github.com/kunchenguid/no-mistakes/internal/types"
++)
++
++// G4-9 "The gate pauses the entire automatic commit and names the matching path."
++// RG4-39 "The edits stay available for inspection."
++// G4-16 "The gate uses the trusted default-branch copy."
++func TestPstackPolicy(t *testing.T) {
++	dir, base, _ := setupGitRepo(t)
++
++	write := func(path, body string) {
++		if err := os.WriteFile(filepath.Join(dir, path), []byte(body), 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.MkdirAll(filepath.Join(dir, ".github/workflows"), 0700); err != nil {
++		t.Fatal(err)
++	}
++	write(config.PolicyFile, "protected_paths: ['.github/workflows/**']\npr: {template: template.md}\n")
++	write("template.md", "# Trusted\n")
++	gitCmd(t, dir, "add", ".")
++	gitCmd(t, dir, "commit", "-m", "team policy")
++	trusted := gitCmd(t, dir, "rev-parse", "HEAD")
++	write(config.PolicyFile, "protected_paths: []\npr: {template: feature.md}\n")
++	write("template.md", "# Feature\n")
++	gitCmd(t, dir, "add", ".")
++	gitCmd(t, dir, "commit", "-m", "feature")
++	before := gitCmd(t, dir, "rev-parse", "HEAD")
++	ctx := newTestContextWithDBRecords(t, &mockAgent{}, dir, base, before, config.Commands{})
++	policy, err := config.ReadPolicy(ctx.Ctx, dir, trusted, before)
++	if err != nil {
++		t.Fatal(err)
++	}
++	pushed, err := config.LoadRepo(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ctx.Config = config.Merge(config.DefaultGlobalConfig(), config.EffectiveRepoConfig(pushed, policy.Team, false))
++	template, err := loadPRTemplate(ctx.Ctx, dir, trusted, ctx.Config.PR.Template)
++	if err != nil || template != "# Trusted\n" {
++		t.Fatalf("template %q: %v", template, err)
++	}
++	const workflow = ".github/workflows/test.yml"
++	write(workflow, "protected")
++	write("feature.txt", "ordinary")
++	gitCmd(t, dir, "add", "feature.txt")
++	staged := gitCmd(t, dir, "diff", "--cached")
++	err = commitAgentFixes(ctx, types.StepDocument, "edit", "")
++	if err == nil || !strings.Contains(err.Error(), workflow) {
++		t.Fatalf("expected protected path refusal, got %v", err)
++	}
++	if gitCmd(t, dir, "rev-parse", "HEAD") != before || gitCmd(t, dir, "diff", "--cached") != staged {
++		t.Fatal("partial commit or index change")
++	}
++	for path, want := range map[string]string{workflow: "protected", "feature.txt": "ordinary"} {
++		got, err := os.ReadFile(filepath.Join(dir, path))
++		if err != nil || string(got) != want {
++			t.Fatalf("lost %s: %v", path, err)
++		}
++	}
++}
