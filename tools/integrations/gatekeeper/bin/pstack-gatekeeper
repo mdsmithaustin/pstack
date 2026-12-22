@@ -83,6 +83,8 @@ def inspect_policy(info, binary, git, managed, key):
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
+        if info["status"] == "off" and managed.trial_registrations(root, info["main"]):
+            info = dict(info, status="conflict", reason="Restore the missing trial remote before publication.")
     with ThreadPoolExecutor(max_workers=1) as pool:
         policy = pool.submit(read_policy, info, binary, config, remote)
         if remote and info["status"] == "off":
@@ -96,8 +98,10 @@ def inspect_policy(info, binary, git, managed, key):
         result["holds"].append(local["reason"])
     options = result["effective"]
     if remote and not verified:
+        reason = "Cannot verify origin publication routing"
+        result["holds"].append(reason)
         for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
-            options[name].update(destination="unknown", destination_reason="Cannot verify origin publication routing")
+            options[name].update(destination="unknown", destination_reason=reason)
     paths = options["protected_paths"]["value"]
     proposed = [".pstack-gatekeeper.yaml"]
     if re.match(r"(?i)^(?:(?:https?|ssh|git)://)?(?:git@)?github[.]com[:/]", remote):

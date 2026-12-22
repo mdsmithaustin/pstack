@@ -134,12 +134,26 @@ def private_storage(directory):
     return True
 
 
-def registered_trial(home, info, gate, worktrees, git):
-    main = info["main"]
+def trial_registrations(home, main, gate_id=None):
     database = home / "state.sqlite"
     try:
         entry = database.lstat()
-        if not main or not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid trial registration database.")
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
+                              (gate_id, main)).fetchall()
+    except sqlite3.Error as error:
+        raise ValueError("Cannot read trial registrations.") from error
+
+
+def registered_trial(home, info, gate, worktrees, git):
+    main = info["main"]
+    try:
+        if not main:
             return False
         if (os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
                 or git("-C", gate, "rev-parse", "--path-format=absolute", "--git-common-dir") != str(gate)
@@ -161,11 +175,8 @@ def registered_trial(home, info, gate, worktrees, git):
         if os.path.lexists(gate / "objects/info/alternates"):
             return False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
-                              (gate.stem, main)).fetchall()
-            return rows == [(gate.stem, main, origin)]
-    except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError):
+        return trial_registrations(home, main, gate.stem) == [(gate.stem, main, origin)]
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
 '''
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")

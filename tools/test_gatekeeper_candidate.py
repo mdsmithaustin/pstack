@@ -449,6 +449,7 @@ class GatekeeperPolicy(unittest.TestCase):
                     self.assertEqual(result["status"], state)
                     self.assertIsNone(result["owner"])
                     self.assertTrue(result["holds"])
+                    self.assertTrue(any("publication routing" in hold for hold in result["holds"]))
                     self.assertNotIn(hosted, json.dumps(result))
                     self.assertNotIn(divergent, json.dumps(result))
                 option = result["effective"][name]
@@ -547,6 +548,18 @@ class GatekeeperPolicy(unittest.TestCase):
         assert_unregistered("off")
 
         empty = run("git", "rev-parse", "HEAD", cwd=linked)
+        run("git", "update-ref", "refs/remotes/origin/inspection", empty)
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/inspection")
+        self.assertFalse(preview()["holds"])
+        run("git", "config", "--add", "remote.origin.pushurl", divergent)
+        for result in (preview(), preview("explain", "ci.rebase_behind")):
+            self.assertEqual(result["status"], "off")
+            self.assertEqual(result["requirements"], [])
+            self.assertEqual(result["default_commit"], empty)
+            self.assertTrue(any("publication routing" in hold for hold in result["holds"]))
+            self.assertNotIn(divergent, json.dumps(result))
+        run("git", "config", "--unset", "remote.origin.pushurl")
+        self.assertFalse(preview()["holds"])
         broken = subprocess.check_output(
             ["git", "hash-object", "-w", "-t", "commit", "--stdin"], cwd=linked, env=env, text=True,
             input=f"tree {missing}\nauthor fixture <fixture@example.org> 1 +0000\n"
@@ -707,6 +720,13 @@ class GatekeeperPolicy(unittest.TestCase):
                 missing_hook(name)
             run("git", "remote", "set-url", "origin", hosted, cwd=gate)
             disputed_destinations()
+            run("git", "remote", "remove", "pstack-gatekeeper")
+            try:
+                for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                    unresolved_destination(name, "publication routing", state="conflict")
+                self.assertEqual(preview(cwd=checkout)["status"], "conflict")
+            finally:
+                run("git", "remote", "add", "pstack-gatekeeper", gate)
             for folder in (checkout, gate):
                 run("git", "remote", "set-url", "origin", origin, cwd=folder)
             restored = preview()["effective"]
