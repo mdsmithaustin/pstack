@@ -1464,7 +1464,7 @@ def markdown(data, *, terminal=False):
             yield "Coverage incomplete. See unresolved entries below."
         changes = ["- " + safe(change) for change in data["changes"]]
         if terminal:
-            summary.extend(changes)
+            summary = changes + summary
         else:
             yield from changes
     yield "Runtime execution unverified. Members by configuration and entry point: " + (

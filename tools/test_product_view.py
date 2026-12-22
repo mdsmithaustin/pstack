@@ -2256,6 +2256,11 @@ class Worker:
         root = self.root.resolve()
         first = product_view.refresh(root)
         self.client.write_text(self.client.read_text() + "\n")
+        mobile = root / "mobile"
+        mobile.mkdir()
+        git(mobile, "init", "-q")
+        for index in range(24):
+            (mobile / f"helper{index}.py").write_text("x = 1\n")
         current = product_view.refresh(root, first)
         file = root / "view.json"
         product_view.save(file, current)
@@ -2273,7 +2278,9 @@ class Worker:
             rows.extend(line[i:i + 80] for i in range(0, max(1, len(line)), 80))
         self.assertGreater(len(rows), 24)
         visible = "".join(rows[-23:])
-        for detail in ("**current** · Scope", "Repositories scanned: 4", current["as_of"],
+        self.assertEqual(live.count("Changed scan evidence: mobile/"), 24)
+        self.assertIn("Discovered mobile", visible)
+        for detail in ("**current** · Scope", "Repositories scanned: 5", current["as_of"],
                        current["expires"], current["last_success"], "Changed scan evidence: web/client.ts"):
             self.assertIn(detail, visible)
         self.assertIn("client.ts#L2", live)
