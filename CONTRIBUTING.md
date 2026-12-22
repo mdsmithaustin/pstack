@@ -2,6 +2,8 @@
 
 This page covers the local checks, the git hooks, and how they relate to CI. For what the port changes and how to sync from upstream, see [PORTING.md](./PORTING.md). For the eval suites, see the [evals guide](./evals/README.md).
 
+[Agent instructions are source code](./AGENTS.md). Classify, review and test changes by their effect on agent behavior, regardless of file extension.
+
 ## Contributor checks
 
 CI uses Python 3.12, Bun 1.4.0, and the runner's preinstalled Node. For the git hooks, create the local virtual environment in the main checkout, install the `skill-ci` command, and install the hooks. The gate selects its interpreter separately, as described below.
