@@ -1022,15 +1022,15 @@ def assemble(root, repos, inventory, configs, gaps, copies):
     duplicates = set()
     for states in groups.values():
         paths = {name for names in states.values() for name in names}
-        external = paths & external_builds
-        configured = external or paths & built_paths
-        active = configured & (active_external if external else active_paths)
+        active = paths & active_paths
         if active:
-            duplicates.update(configured - active)
+            duplicates.update((paths & built_paths) - active)
+            external_builds.difference_update(paths - active_external)
         if len(states) < 2:
             continue
         first, *others = states.values()
         conflicts.extend([first[0], other[0]] for other in others)
+        configured = paths & external_builds or active or paths & built_paths
         if configured:
             duplicates.update(paths - configured)
     inventory = [item for item in inventory if item["repo"] not in duplicates]
@@ -1075,7 +1075,8 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if not entrypoint(entry):
             continue
         for route, paths in choices:
-            if Path(route["repo"]).name == entry["host"]:
+            matches_host = Path(route["repo"]).name == entry["host"]
+            if matches_host:
                 priority.setdefault(route["repo"], (False,))
             for item, services, images, _ in configs:
                 built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
@@ -1084,7 +1085,10 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                 if client:
                     priority[entry["repo"]] = max(priority[entry["repo"]], rank)
                 if built:
-                    route_rank = (*rank, not client and Path(entry["repo"]).name in images)
+                    route_rank = (
+                        *rank, not client and Path(entry["repo"]).name in images,
+                        route["repo"] in active_external or matches_host,
+                    )
                     priority[route["repo"]] = max(priority[route["repo"]], route_rank)
                 for target, bindings in events[handler(route)]:
                     if target["repo"] in services:

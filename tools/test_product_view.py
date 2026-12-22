@@ -1113,6 +1113,36 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual([e["status"] for e in data["checkout"]], ["candidate"] * 2)
         self.assertFalse(data["gaps"])
 
+    def test_inactive_external_build_cannot_displace_local_sources(self):
+        self.configure_kafka()
+        for name, source, setting in [
+            ("web", "client.ts", "profiles: [debug]"),
+            ("worker", "process.py", "scale: 0"),
+            ("orders", "api.py", "deploy: {replicas: 0}"),
+        ]:
+            with self.subTest(name=name):
+                repo = self.root / name
+                if name != "orders":
+                    (repo / "compose.yaml").write_text(f"services:\n  {name}: {{build: .}}\n")
+                    git(repo, "add", "compose.yaml")
+                    git(repo, "commit", "-qm", "Local service")
+                git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+                copy = self.root / f"aaa-{name}"
+                shutil.copytree(repo, copy)
+                self.compose.write_text(f"services:\n  debug:\n    build: ./aaa-{name}\n    {setting}\n")
+                data = self.scan()
+                self.assertFalse(any(f["repo"] == copy.name for f in data["inventory"]))
+                if name == "orders":
+                    self.assert_endpoints(data)
+                else:
+                    self.assertTrue(any("Ambiguous configured copies" in gap for gap in data["gaps"]))
+                (copy / source).unlink()
+                data = self.scan()
+                self.assertTrue(data["conflicts"])
+                self.assert_endpoints(data)
+                self.assertEqual([e["status"] for e in data["checkout"]], ["candidate"] * 2)
+                shutil.rmtree(copy)
+
     def test_separate_client_and_subscriber_builds(self):
         self.configure_kafka()
         for name in ("web", "worker"):
