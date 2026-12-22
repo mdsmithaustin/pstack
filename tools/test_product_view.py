@@ -20,6 +20,8 @@ def git(repo, *args):
 
 
 class ProductView(unittest.TestCase):
+    advertisement = "    environment:\n      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://broker:9092\n"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -126,9 +128,10 @@ class ProductView(unittest.TestCase):
 
     def test_unrelated_compose_settings_preserve_links(self):
         self.configure_kafka()
-        config = self.binding.replace("    build:", "    restart: unless-stopped\n    build:")
+        config = self.binding.removesuffix(self.advertisement)
+        config = config.replace("    build:", "    restart: unless-stopped\n    build:")
         config = config.replace("    environment:", "    environment:\n      LOG_LEVEL: info")
-        config += "    restart: unless-stopped\n    environment: [LOG_LEVEL=info]\n"
+        config += "    restart: unless-stopped\n    environment: [LOG_LEVEL=info, KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://broker:9092]\n"
         self.compose.write_text(config)
         data = self.scan()
         self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported"] * 2)
@@ -405,6 +408,54 @@ def set_broker():
                     self.assertEqual("worker" in data["members"], status == "supported")
             path.write_text(original)
 
+    def test_broker_advertisement(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding.removesuffix(self.advertisement))
+        data = self.scan()
+        self.assertEqual([link["status"] for link in data["checkout"]], ["supported", "candidate"])
+        self.assertNotIn("worker", data["members"])
+
+    def test_compose_override(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        override = self.root / "compose.override.yaml"
+        override.write_text("services: {worker: {network_mode: none}}\n")
+        data = self.scan()
+        self.assertNotIn("worker", data["members"])
+        self.assertTrue(any(override.name in gap and "unresolved" in gap for gap in data["gaps"]))
+        override.unlink()
+        self.assertIn("worker", self.scan()["members"])
+
+    def test_definition_default_changes_bootstrap(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        default = 'os.environ.update(KAFKA_BOOTSTRAP_SERVERS="other:9092")'
+        api.write_text(api.read_text().replace("producer =", f"def unused(value={default}): pass\nproducer ="))
+        data = self.scan()
+        self.assertNotIn("worker", data["members"])
+        self.assertTrue(any("unresolved Kafka bootstrap" in gap for gap in data["gaps"]))
+
+    def test_uncertain_python_bindings(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        source = api.read_text()
+        for assignment, kind in [("producer =", "send"), ("app =", "route")]:
+            with self.subTest(assignment=assignment):
+                line = next(line for line in source.splitlines() if line.startswith(assignment))
+                api.write_text(source.replace(line, f"try:\n    {line}\nexcept Exception:\n    raise"))
+                data = self.scan()
+                self.assertNotIn("worker", data["members"])
+                self.assertTrue(any(g.startswith("orders/api.py:") and f"unresolved {kind}" in g for g in data["gaps"]))
+        api.write_text(source.replace("    producer.send", "    snapshots = [producer for producer in ()]\n    producer.send"))
+        data = self.scan()
+        self.assertTrue("worker" in data["members"] or any("unresolved send" in g for g in data["gaps"]))
+
+    def test_help_runtime(self):
+        help_text = subprocess.check_output(["python3", cli, "--help"], text=True)
+        self.assertIn("Python 3.14.7", " ".join(help_text.split()))
+
     def test_explicit_broker_listeners(self):
         self.configure_kafka()
         for environment, status in [
@@ -427,7 +478,13 @@ def set_broker():
             ('{"${SETTING}": "PLAINTEXT://other:9092"}', "candidate"),
         ]:
             with self.subTest(environment=environment):
-                self.compose.write_text(self.binding + f"    environment: {environment}\n")
+                if "KAFKA_ADVERTISED_LISTENERS" not in environment:
+                    if environment.startswith("["):
+                        environment = '["KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://broker:9092", ' + environment[1:]
+                    else:
+                        environment = '{KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://broker:9092", ' + environment[1:]
+                config = self.binding.removesuffix(self.advertisement)
+                self.compose.write_text(config + f"    environment: {environment}\n")
                 data = self.scan()
                 self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
                 self.assertEqual("worker" in data["members"], status == "supported")
@@ -466,14 +523,16 @@ def set_broker():
     def test_nondefault_broker_port_requires_listener(self):
         self.configure_kafka()
         config = self.binding.replace("9092", "9999")
-        for environment, status in [
-            ("", "candidate"),
-            ("KAFKA_ADVERTISED_LISTENERS", "candidate"),
-            ("KAFKA_LISTENERS", "supported"),
+        listener = "      KAFKA_LISTENERS: PLAINTEXT://broker:9999\n"
+        bare = self.binding.removesuffix(self.advertisement).replace("9092", "9999")
+        for deployment, status in [
+            (bare, "candidate"),
+            (config, "candidate"),
+            (bare + "    environment:\n" + listener, "candidate"),
+            (config + listener, "supported"),
         ]:
-            with self.subTest(environment=environment):
-                explicit = f"    environment:\n      {environment}: PLAINTEXT://broker:9999\n"
-                self.compose.write_text(config + (explicit if environment else ""))
+            with self.subTest(deployment=deployment):
+                self.compose.write_text(deployment)
                 data = self.scan()
                 self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported", status])
                 self.assertEqual("worker" in data["members"], status == "supported")
@@ -739,7 +798,7 @@ networks:
         config = self.binding.replace("./worker", "./worker\n    networks: [back]")
         config += "    networks: [default, back]\nnetworks:\n  back: {}\n"
         for host, status in [("broker", "candidate"), ("", "supported"), ("0.0.0.0", "supported")]:
-            listener = f"    environment:\n      KAFKA_LISTENERS: PLAINTEXT://{host}:9092\n"
+            listener = f"      KAFKA_LISTENERS: PLAINTEXT://{host}:9092\n"
             self.compose.write_text(config.replace("    networks: [default, back]", listener + "    networks: [default, back]"))
             self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", status])
         for networks, status in [
@@ -756,7 +815,7 @@ networks:
 
     def test_named_broker_resolution(self):
         self.configure_kafka()
-        config = self.binding + "    environment:\n      KAFKA_LISTENERS: PLAINTEXT://broker:9092\n"
+        config = self.binding + "      KAFKA_LISTENERS: PLAINTEXT://broker:9092\n"
         for setting, status in [
             ("extra_hosts: [BROKER=127.0.0.1]", "candidate"),
             ("extra_hosts: {broker: 127.0.0.1}", "candidate"),

@@ -1,10 +1,12 @@
 """Trace static Checkout links across local Git repositories.
 
-Requires Git, ripgrep and Bun's YAML reader. Checkout follows TypeScript fetch
+Requires Python, Git, ripgrep and Bun's YAML reader. Tested with Python 3.14.7.
+Checkout follows TypeScript fetch
 calls in symbols named checkout to FastAPI routes and Python Kafka subscribers.
 Links backed by Compose configuration evidence are marked supported. Other
 resolved links are candidates.
-Kafka support requires broker endpoint and network evidence for both clients.
+Kafka support requires an explicitly advertised broker endpoint and network evidence for both clients.
+Compose overrides leave deployment evidence unresolved.
 Runtime execution is unverified. Markdown output includes Checkout and a service
 inventory with calls to /health. Use --json for endpoint revisions, dirty states
 and SHA-256 file digests, alongside source locations and link reasons.
@@ -144,6 +146,8 @@ def python_facts(text):
 
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
+    unresolved_app = object()
+    unresolved_producer = object()
     subscriptions = {}
     first_use = {}
     active = set()
@@ -254,6 +258,10 @@ def python_facts(text):
         environment_checks = []
 
         def collect(item, direct=False, parent=None):
+            if isinstance(item, (*functions, ast.Lambda)):
+                for default in item.args.defaults + item.args.kw_defaults:
+                    if default is not None:
+                        collect(default)
             if isinstance(item, (*functions, ast.ClassDef)):
                 writes[item.name].append(item)
                 if isinstance(item, ast.ClassDef):
@@ -314,6 +322,8 @@ def python_facts(text):
                             if "staticmethod" not in decorators and positional:
                                 receivers[positional[0]] = methods
                 value = methods
+            if value is None and isinstance(outer.get(name), bool):
+                value = unresolved_producer
             names[name] = value
         for statement in body:
             if isinstance(statement, (ast.Assign, ast.AnnAssign)):
@@ -448,11 +458,11 @@ def python_facts(text):
                     isinstance(dec, ast.Call)
                     and isinstance(dec.func, ast.Attribute)
                     and isinstance(dec.func.value, ast.Name)
-                    and names.get(dec.func.value.id) is app
+                    and (receiver := names.get(dec.func.value.id)) in (app, unresolved_app)
                 ):
                     method = dec.func.attr.upper()
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
-                        route = literal(dec.args[0]) if dec.args else None
+                        route = literal(dec.args[0]) if receiver is app and dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
             local = scope(node, enclosing)
             captured = {client for value in enclosing.values() for client in captured_clients(value)}
@@ -477,15 +487,18 @@ def python_facts(text):
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
                 and isinstance(node.func.value, ast.Name)
-                and isinstance(producer := names.get(node.func.value.id), bool)
             ):
-                yield (
-                    node.lineno,
-                    symbol,
-                    "send",
-                    literal(node.args[0]) if node.args else None,
-                    dict(bound=producer, owner=owner),
-                )
+                producer = names.get(node.func.value.id)
+                if producer is unresolved_producer:
+                    yield node.lineno, symbol, "send", None, {}
+                elif isinstance(producer, bool):
+                    yield (
+                        node.lineno,
+                        symbol,
+                        "send",
+                        literal(node.args[0]) if node.args else None,
+                        dict(bound=producer, owner=owner),
+                    )
         for child in ast.iter_child_nodes(node):
             if (
                 isinstance(node, ast.Call) and child is not node.func and not isinstance(child, ast.keyword)
@@ -542,6 +555,11 @@ def python_facts(text):
                     if not isinstance(target, ast.Name) or names.get(target.id) is not target:
                         if constructor == "kafka.KafkaConsumer":
                             first_use[call] = "changed"
+                        elif isinstance(target, ast.Name):
+                            if constructor == "fastapi.FastAPI":
+                                names[target.id] = unresolved_app
+                            elif constructor == "kafka.KafkaProducer":
+                                names[target.id] = unresolved_producer
                         continue
                     if constructor == "fastapi.FastAPI":
                         names[target.id] = app
@@ -919,10 +937,7 @@ def deployment(path, text, root, gaps):
                             continue
                     elif listener not in (f"PLAINTEXT://:{port}", f"PLAINTEXT://0.0.0.0:{port}"):
                         continue
-                    if (
-                        "KAFKA_ADVERTISED_LISTENERS" in env
-                        and env["KAFKA_ADVERTISED_LISTENERS"] != address
-                    ):
+                    if env.get("KAFKA_ADVERTISED_LISTENERS") != address:
                         continue
                     endpoints[f"{name}:{port}"] = networks
             continue
@@ -986,6 +1001,11 @@ def scan(root):
                 repos[repo] = None
                 gaps.append(f"{repo.relative_to(root)}: unavailable repository")
     copies = defaultdict(list)
+    overrides = {
+        path.parent: path.name for path in paths
+        if re.fullmatch(r"(?:docker-)?compose\.override\.ya?ml", path.name)
+        and ".git" not in path.relative_to(root).parts
+    }
     for path in paths:
         if ".git" in path.relative_to(root).parts:
             continue
@@ -1005,6 +1025,9 @@ def scan(root):
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
+                if path.parent in overrides:
+                    gaps.append(f"{location}: unresolved Compose override {overrides[path.parent]}")
+                    continue
                 services, images, builds = deployment(path, text, root, gaps)
                 configs.append((dict(path=location, digest=fingerprint), services, images, builds))
                 continue
