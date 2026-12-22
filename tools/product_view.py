@@ -16,6 +16,9 @@ and SHA-256 file digests, alongside source locations and link reasons.
 
 import argparse
 import ast
+from datetime import UTC, datetime, timedelta
+import sys
+import time
 from collections import defaultdict
 from hashlib import sha256
 from ipaddress import ip_address
@@ -23,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 from html import escape
@@ -32,7 +36,7 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def repository(root, repo):
+def repository(root, repo, *, watch=False):
     marker = repo / ".git"
     directory = marker
     if marker.is_symlink():
@@ -42,6 +46,8 @@ def repository(root, repo):
     directory = directory.resolve()
     if not directory.is_relative_to(root):
         raise ValueError("external Git directory")
+    if watch and not stat.S_ISREG((directory / "HEAD").lstat().st_mode):
+        raise ValueError("missing Git HEAD")
     common = directory / "commondir"
     if common.is_symlink():
         raise ValueError("linked Git metadata")
@@ -67,6 +73,8 @@ def repository(root, repo):
         result.check_returncode()
         return os.fsdecode(result.stdout).rstrip("\n")
 
+    if watch and git("rev-parse", "--show-toplevel") != str(repo):
+        raise ValueError("unexpected Git worktree root")
     keys = git("config", "--local", "--no-includes", "--name-only", "--list").lower().splitlines()
     if any(
         key.startswith(
@@ -800,7 +808,17 @@ def remote_host(name):
     )
 
 
-def deployment(path, text, root, gaps):
+class Coverage:
+    def __init__(self):
+        self.gaps = []
+        self.partial = False
+
+    def incomplete(self, reason):
+        self.partial = True
+        self.gaps.append(reason)
+
+
+def deployment(path, text, root, coverage):
     with tempfile.TemporaryDirectory() as scratch:
         data = json.loads(
             subprocess.check_output(
@@ -880,7 +898,7 @@ def deployment(path, text, root, gaps):
             except (OSError, ValueError):
                 if not inactive:
                     raise
-                gaps.append(f"{path.relative_to(root)}: unresolved inactive build")
+                coverage.incomplete(f"{path.relative_to(root)}: unresolved inactive build")
                 continue
             builds.setdefault(repo, name)
         if inactive:
@@ -891,7 +909,7 @@ def deployment(path, text, root, gaps):
             if "networks" in service:
                 raise ValueError
             if service["network_mode"] not in ("none", "host"):
-                gaps.append(f"{path.relative_to(root)}: unresolved network mode")
+                coverage.incomplete(f"{path.relative_to(root)}: unresolved network mode")
             attached = []
         if not isinstance(attached, (list, dict)) or not all(
             network in available and re.fullmatch(r"[\w.-]+", network) for network in attached
@@ -1002,21 +1020,32 @@ def support(source, target, configs):
             yield evidence["path"]
 
 
-def scan(root):
+def scan(root, *, watch=False):
     root = root.resolve(strict=True)
-    gaps = []
+    coverage = Coverage()
+    fingerprints = {}
     repos = {}
     inventory = []
     configs = []
     paths = list(files(root))
     for path in sorted(paths, key=lambda p: p.name == ".git"):
-        if path.name == ".git" or (path.name == "HEAD" and path.parent.name == ".git"):
-            repo = path.parent if path.name == ".git" else path.parent.parent
-            try:
-                repos[repo] = repository(root, repo)
-            except (OSError, ValueError, subprocess.SubprocessError):
+        if path.name == ".git":
+            repos[path.parent] = None
+        elif path.name == "HEAD" and path.parent.name == ".git":
+            repos[path.parent.parent] = None
+    if watch:
+        directories = {parent for path in paths for parent in path.relative_to(root).parents}
+        for directory in sorted(directories | {Path(".")}):
+            repo = root / directory
+            if repo in repos or ".git" in directory.parts:
+                continue
+            if (repo / ".git").exists(follow_symlinks=False):
                 repos[repo] = None
-                gaps.append(f"{repo.relative_to(root)}: unavailable repository")
+    for repo in repos:
+        try:
+            repos[repo] = repository(root, repo, watch=watch)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            coverage.incomplete(f"{repo.relative_to(root)}: unavailable repository")
     copies = defaultdict(list)
     override_names = ("compose.override.yaml", "compose.override.yml",
                       "docker-compose.override.yaml", "docker-compose.override.yml")
@@ -1035,8 +1064,10 @@ def scan(root):
             if path.resolve() != path or not path.is_file() or path.stat().st_size > 1_000_000:
                 raise ValueError
             raw = path.read_bytes()
-            text = raw.decode()
             fingerprint = digest(raw)
+            if watch:
+                fingerprints[location] = fingerprint
+            text = raw.decode()
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
@@ -1045,15 +1076,15 @@ def scan(root):
                     path.with_name(name).exists(follow_symlinks=False) for name in override_names
                 ):
                     suffix = f" {override}" if override else ""
-                    gaps.append(f"{location}: unresolved Compose override{suffix}")
+                    coverage.incomplete(f"{location}: unresolved Compose override{suffix}")
                     continue
-                services, images, builds = deployment(path, text, root, gaps)
+                services, images, builds = deployment(path, text, root, coverage)
                 configs.append((dict(path=location, digest=fingerprint), services, images, builds))
                 continue
             facts = python_facts(text) if path.suffix == ".py" else fetches(text)
             for line, symbol, kind, value, extra in facts:
                 if not value or kind in ("subscribe", "send") and not re.fullmatch(r"[\w.-]+", value):
-                    gaps.append(f"{location}:{line} unresolved {kind}")
+                    coverage.gaps.append(f"{location}:{line} unresolved {kind}")
                     continue
                 info = repos[repo]
                 inventory.append(
@@ -1080,8 +1111,11 @@ def scan(root):
             RecursionError,
             subprocess.SubprocessError,
         ):
-            gaps.append(f"{location}: unsupported or unreadable")
-    return assemble(root, repos, inventory, configs, gaps, copies)
+            coverage.incomplete(f"{location}: unsupported or unreadable")
+    view = assemble(root, repos, inventory, configs, coverage, copies)
+    if watch:
+        view.update(fingerprints=fingerprints, status="partial" if coverage.partial else "current")
+    return view
 
 
 def entrypoint(source):
@@ -1096,7 +1130,7 @@ def handler(fact):
     return fact["repo"], fact["path"], fact["owner"]
 
 
-def assemble(root, repos, inventory, configs, gaps, copies):
+def assemble(root, repos, inventory, configs, coverage, copies):
     groups = defaultdict(lambda: defaultdict(list))
     for repo, info in repos.items():
         if info:
@@ -1200,7 +1234,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         selected = [name for name in names if priority[name] == best]
         selected = [name for name in selected if name in external_builds] or selected
         if best and len(selected) > 1:
-            gaps.append("Ambiguous configured copies: " + ", ".join(selected))
+            coverage.incomplete("Ambiguous configured copies: " + ", ".join(selected))
             duplicates.update(names)
             continue
         chosen = selected[0]
@@ -1217,7 +1251,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if source["type"] == "fetch":
             choices = [(t, paths) for t, paths in choices if paths] or choices
         if not choices or source["type"] == "fetch" and len(choices) > 1:
-            gaps.append(
+            coverage.gaps.append(
                 f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
             )
             continue
@@ -1246,7 +1280,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                 and not common
                 and any(paths & group for _, group in events[handler(target)])
             ):
-                gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
+                coverage.gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
                 paths = set()
             config = evidence[min(common or paths)] if paths else None
             if kind == "fetch":
@@ -1291,7 +1325,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                     event = dict(event, configuration=config)
                     members.add(event["target"]["repo"])
                 else:
-                    gaps.append(f"{send['repo']}/{send['path']}:{send['line']} disjoint deployments")
+                    coverage.gaps.append(f"{send['repo']}/{send['path']}:{send['line']} disjoint deployments")
                     event = dict(
                         event,
                         configuration=None,
@@ -1308,11 +1342,116 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         links=links,
         checkout=checkout,
         members=sorted(members),
-        gaps=gaps,
+        gaps=coverage.gaps,
     )
 
 
-def markdown(data):
+def changes(before, after):
+    def entries(view):
+        result = {repo["path"]: [repo] for repo in view["repositories"]}
+        for fact in view["inventory"]:
+            result[fact["repo"]].append(fact)
+        for link in view["checkout"]:
+            result[link["source"]["repo"]].append(link)
+        return result
+
+    old_files, new_files = before["fingerprints"], after["fingerprints"]
+    for path in sorted(old_files.keys() | new_files.keys()):
+        if old_files.get(path) != new_files.get(path):
+            yield f"Changed scan evidence: {path}"
+    if before["gaps"] != after["gaps"] or before["conflicts"] != after["conflicts"]:
+        yield "Coverage changed"
+    old, new = entries(before), entries(after)
+    for name in sorted(old.keys() | new.keys()):
+        if name not in old:
+            yield f"Discovered {name}"
+        elif name not in new:
+            yield f"No longer visible: {name}"
+        elif old[name] != new[name]:
+            yield f"Updated evidence for {name}"
+
+
+FRESHNESS = timedelta(seconds=30)
+
+
+def refresh(root, previous=None):
+    started = datetime.now(UTC)
+    success = previous and previous["last_success"]
+    updates = []
+    try:
+        if root.resolve(strict=True) != root:
+            raise OSError("workspace moved")
+        view = scan(root, watch=True)
+    except OSError as error:
+        reason = "Cannot run ripgrep executable rg" if error.filename == "rg" else "Workspace unavailable"
+        view = dict(workspace=str(root), status="failed", repositories=[], checkout=[], gaps=[reason])
+    else:
+        if view["status"] == "current":
+            success = datetime.now(UTC).isoformat()
+        if previous and previous["status"] != "failed":
+            updates = list(changes(previous, view))
+    return dict(
+        view, changes=updates, last_success=success,
+        as_of=started.isoformat(), expires=(started + FRESHNESS).isoformat(),
+    )
+
+
+def watch(root):
+    baseline = None
+    recovering = False
+    while True:
+        view = refresh(root, baseline)
+        if view["status"] == "failed":
+            recovering = True
+        else:
+            if recovering:
+                message = f"Recovered. Changes since {baseline['as_of']}" if baseline else "First scan after outage"
+                view["changes"].insert(0, message)
+            baseline = view
+            recovering = False
+        yield view
+
+
+def save(file, view):
+    with tempfile.NamedTemporaryFile(dir=file.parent, delete_on_close=False, mode="w") as out:
+        json.dump(view, out)
+        out.close()
+        Path(out.name).replace(file)
+
+
+def saved_markdown(file, *, terminal=False):
+    data = json.loads(file.read_text())
+    try:
+        started = datetime.fromisoformat(data["as_of"])
+        expires = datetime.fromisoformat(data["expires"])
+        now = datetime.now(UTC)
+        if started > now or expires - started != FRESHNESS:
+            raise ValueError("Invalid snapshot interval")
+        if data["last_success"] is not None or data["status"] == "current":
+            success = datetime.fromisoformat(data["last_success"])
+            if success > now or (data["status"] == "current" and success < started):
+                raise ValueError("Invalid last success")
+        output = "\n\n".join(markdown(data, terminal=terminal))
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError("Invalid Checkout snapshot") from error
+    return re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", output)
+
+
+def follow(file):
+    last = None
+    terminal = sys.stdout.isatty()
+    while True:
+        try:
+            output = saved_markdown(file, terminal=terminal)
+        except (OSError, ValueError):
+            output = "Checkout snapshot unavailable"
+        if output != last:
+            print("\033[2J\033[H" if terminal else "", output, sep="", flush=True)
+            last = output
+        time.sleep(0.25)
+
+
+def markdown(data, *, terminal=False):
     root = Path(data["workspace"])
 
     def safe(value):
@@ -1323,6 +1462,31 @@ def markdown(data):
         return f"[{fact['symbol']} ({safe(str(path.relative_to(root)))}:{fact['line']})]({path.as_uri()}#L{fact['line']})"
 
     yield "# Checkout"
+    summary = []
+    if "expires" in data:
+        expired = datetime.now(UTC) >= datetime.fromisoformat(data["expires"])
+        status = "expired" if expired else data["status"]
+        summary = [
+            f"**{status}** · Scope {safe(str(root))}",
+            f"As of {data['as_of']} · Expires {data['expires']}",
+            f"Last success {data['last_success'] or 'none'}",
+            f"Repositories scanned: {len(data['repositories'])} · Gaps: {len(data['gaps'])}",
+        ]
+        if not terminal or expired or status == "failed":
+            yield from summary
+        if expired:
+            yield "Refresh overdue. The watcher may have stopped."
+            return
+        if status == "failed":
+            yield f"{safe(data['gaps'][0])}. Coverage unknown."
+            return
+        if status == "partial":
+            yield "Coverage incomplete. See unresolved entries below."
+        changes = ["- " + safe(change) for change in data["changes"]]
+        if terminal:
+            summary = changes + summary
+        else:
+            yield from changes
     yield "Runtime execution unverified. Members by configuration and entry point: " + (
         ", ".join(map(safe, data["members"])) or "none"
     )
@@ -1350,12 +1514,46 @@ def markdown(data):
         yield f"- {safe(repo['path'])} at {repo['revision']}" + (" (dirty)" if repo["dirty"] else "")
     for fact in data["inventory"]:
         yield f"- {cite(fact)} {fact['type']} {fact.get('method', '')} {safe(fact['value'])}"
+    if terminal and summary:
+        yield "\n".join(summary)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workspace", type=Path)
-    parser.add_argument("--json", action="store_true")
+    parser.add_argument("workspace", type=Path, nargs="?")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true")
+    mode.add_argument("--watch", type=Path, metavar="DIR", help="save repeated scans in a new directory")
+    mode.add_argument("--follow", type=Path, metavar="DIR", help="keep a saved view open")
+    mode.add_argument("--show", type=Path, metavar="DIR", help="export a saved view as Markdown")
     args = parser.parse_args()
-    view = scan(args.workspace)
-    print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
+    try:
+        if args.follow or args.show:
+            if args.workspace:
+                parser.error("omit workspace when reading a saved view")
+            if args.follow:
+                try:
+                    follow(args.follow / "view.json")
+                except KeyboardInterrupt:
+                    sys.exit(0)
+            print(saved_markdown(args.show / "view.json"))
+        elif not args.workspace:
+            parser.error("provide a workspace to scan")
+        elif args.watch:
+            root = args.workspace.resolve(strict=True)
+            directory = args.watch.resolve()
+            if directory.is_relative_to(root):
+                parser.error("choose a new directory outside the workspace")
+            directory.mkdir(mode=0o700)
+            print(f"Watching {root}. Run with --follow {directory} in another terminal.", flush=True)
+            try:
+                for view in watch(root):
+                    save(directory / "view.json", view)
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                sys.exit(0)
+        else:
+            view = scan(args.workspace)
+            print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))

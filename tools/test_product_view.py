@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import shutil
 import subprocess
@@ -6,8 +7,11 @@ import sys
 import tempfile
 import unittest
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+
+from tools import product_view
 
 fixtures = Path(__file__).resolve().parents[1] / "evals/product-view"
 cli = fixtures.parents[1] / "tools/product_view.py"
@@ -1537,6 +1541,10 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual([link["status"] for link in data["checkout"]], ["supported"])
         self.assertTrue(any("Ambiguous configured copies" in gap for gap in data["gaps"]))
 
+        watched = product_view.refresh(self.root.resolve())
+        self.assertEqual(watched["status"], "partial")
+        self.assertIsNone(watched["last_success"])
+
     def test_health_only_copy(self):
         git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
         shutil.copytree(self.root / "web", self.root / "aaa-web")
@@ -2030,6 +2038,299 @@ class Worker:
         self.assertFalse(flag.exists())
         self.assertTrue(data["gaps"])
         self.assertTrue(next(repo for repo in data["repositories"] if repo["path"] == "orders"))
+
+    def test_reconcile_without_events(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        file = self.root / "worker/process.py"
+        original = file.read_text()
+        stamp = file.stat()
+        first = product_view.refresh(self.root.resolve())
+        current = first
+        for topic in ("order.deleted", "order.updated", "order.created"):
+            file.write_text(original.replace("order.created", topic))
+            os.utime(file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            current = product_view.refresh(self.root.resolve(), current)
+            self.assertIn("worker", " ".join(current["changes"]))
+            self.assertEqual(len(current["checkout"]), 2 if topic == "order.created" else 1)
+        self.assertEqual(current["checkout"], first["checkout"])
+        file.unlink()
+        current = product_view.refresh(self.root.resolve(), current)
+        self.assertEqual(len(current["checkout"]), 1)
+        self.assertNotIn("worker", current["members"])
+
+    def test_watch_files_without_facts(self):
+        root = self.root.resolve()
+        (root / "web/notes.txt").write_text("keep dirty")
+        current = product_view.refresh(root)
+        for name in ("web/helper.py", "web/helper.ts", "compose.yaml"):
+            with self.subTest(name=name):
+                file = root / name
+                original = self.binding if file == root / "compose.yaml" else "x = 1"
+                for content in (original, original + "\n", None, original):
+                    if content is None:
+                        file.unlink()
+                    else:
+                        file.write_text(content)
+                    current = product_view.refresh(root, current)
+                    self.assertIn(name, " ".join(current["changes"]))
+                self.assertFalse(product_view.refresh(root, current)["changes"])
+        self.assertNotIn("fingerprints", self.scan())
+
+    def test_watch_syntax_error_and_recovery(self):
+        root = self.root.resolve()
+        file = root / "web/helper.py"
+        file.write_text("x = 1")
+        first = product_view.refresh(root)
+        file.write_text("x =")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("Coverage changed", partial["changes"])
+        file.write_text("x = 1")
+        current = product_view.refresh(root, partial)
+        self.assertEqual(current["status"], "current")
+        self.assertIn("Coverage changed", current["changes"])
+
+    def test_watch_deployment_coverage(self):
+        root = self.root.resolve()
+        self.compose.write_text(self.binding)
+        first = product_view.refresh(root)
+        override = root / "compose.override.yaml"
+        override.write_text("services: {}")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("Coverage changed", partial["changes"])
+        self.assertIn("Coverage incomplete", "\n".join(product_view.markdown(partial)))
+        override.unlink()
+        for service in ("image: busybox\n    network_mode: service:orders",
+                        "profiles: [debug]\n    build: ${DEBUG_DIR}"):
+            with self.subTest(service=service):
+                self.compose.write_text(self.binding + "  debug:\n    " + service + "\n")
+                partial = product_view.refresh(root, first)
+                self.assertEqual(partial["status"], "partial")
+                self.assertEqual(partial["last_success"], first["last_success"])
+        self.compose.write_text(self.binding)
+        (root / "worker/process.py").unlink()
+        current = product_view.refresh(root, partial)
+        self.assertTrue(any("missing or ambiguous target" in gap for gap in current["gaps"]))
+        self.assertEqual(current["status"], "current")
+        self.assertGreater(current["last_success"], first["last_success"])
+
+    def test_export_interrupts_propagate(self):
+        root = str(self.root)
+        product_view.save(self.root / "view.json", product_view.refresh(self.root.resolve()))
+        for args, boundary in [
+            ([root, "--json"], "subprocess.run"),
+            ([root, "--json"], "builtins.print"),
+            ([root], "builtins.print"),
+            (["--show", root], "pathlib.Path.read_text"),
+            (["--show", root], "builtins.print"),
+        ]:
+            with self.subTest(args=args, boundary=boundary), patch("sys.argv", [str(cli), *args]):
+                with patch(boundary, side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    runpy.run_path(str(cli), run_name="__main__")
+
+    def test_live_interrupts_exit_cleanly(self):
+        session = str(self.root / "session")
+        for args in ([str(self.root / "web"), "--watch", session], ["--follow", session]):
+            with self.subTest(args=args), patch("sys.argv", [str(cli), *args]):
+                with patch("time.sleep", side_effect=KeyboardInterrupt), patch("builtins.print"):
+                    with self.assertRaises(SystemExit) as stopped:
+                        runpy.run_path(str(cli), run_name="__main__")
+                    self.assertEqual(stopped.exception.code, 0)
+
+    def test_watch_incomplete_nested_repository(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        child = root / "web/child"
+        shutil.copytree(root / "worker", child)
+        objects = child / ".git/objects"
+        objects.rename(child / ".git/pending-objects")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("web/child: unavailable repository", partial["gaps"])
+        self.assertEqual({repo["path"] for repo in partial["repositories"]},
+                         {"web", "orders", "worker", "unrelated"})
+        self.assertFalse(any(fact["path"] == "child/process.py" for fact in partial["inventory"]))
+        (child / ".git/pending-objects").rename(objects)
+        restored = product_view.refresh(root, partial)
+        self.assertEqual(restored["status"], "current")
+        self.assertIn("Discovered web/child", restored["changes"])
+
+    def test_watch_missing_head(self):
+        root = self.root.resolve()
+        head = root / "worker/.git/HEAD"
+        original = head.read_bytes()
+        first = product_view.refresh(root)
+        head.unlink()
+        for previous in (None, first):
+            with self.subTest(initial=previous is None):
+                partial = product_view.refresh(root, previous)
+                self.assertEqual(partial["status"], "partial")
+                self.assertEqual(partial["last_success"], previous and previous["last_success"])
+                self.assertIn("worker: unavailable repository", partial["gaps"])
+                self.assertEqual(len(partial["checkout"]), 1)
+        target = root / "saved-head"
+        target.write_bytes(original)
+        head.symlink_to(target)
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertIn("worker: unavailable repository", partial["gaps"])
+        head.unlink()
+        head.write_bytes(original)
+        restored = product_view.refresh(root, partial)
+        self.assertEqual(restored["status"], "current")
+        self.assertEqual(len(restored["checkout"]), 2)
+
+    def test_watch_recovery(self):
+        root = self.root.resolve()
+        workspace = root / "workspace"
+        workspace.mkdir()
+        for name in ("web", "orders", "worker", "unrelated"):
+            (root / name).rename(workspace / name)
+        views = product_view.watch(workspace)
+        first = next(views)
+        offline = workspace.rename(root / "offline")
+        for _ in range(2):
+            failed = next(views)
+            self.assertEqual(failed["status"], "failed")
+            self.assertEqual(failed["last_success"], first["last_success"])
+            self.assertFalse(failed["changes"])
+            self.assertFalse(failed["checkout"])
+        shutil.copytree(offline / "web", offline / "mobile")
+        (offline / "worker/process.py").unlink()
+        offline.rename(workspace)
+        restored = next(views)
+        self.assertEqual(restored["status"], "current")
+        self.assertIn("Discovered mobile", restored["changes"])
+        self.assertIn("worker/process.py", " ".join(restored["changes"]))
+        self.assertIn(first["as_of"], " ".join(restored["changes"]))
+        self.assertIn("Discovered mobile", "\n".join(product_view.markdown(restored)))
+        self.assertFalse(next(views)["changes"])
+
+        head = workspace / "worker/.git/HEAD"
+        original = head.read_bytes()
+        head.unlink()
+        partial = next(views)
+        self.assertEqual(partial["status"], "partial")
+        workspace.rename(offline)
+        self.assertEqual(next(views)["status"], "failed")
+        offline.rename(workspace)
+        head.write_bytes(original)
+        recovered = next(views)
+        self.assertIn(partial["as_of"], " ".join(recovered["changes"]))
+        self.assertIn("Discovered worker", recovered["changes"])
+
+    def test_watch_failure(self):
+        first = product_view.refresh(self.root.resolve())
+        (self.root / "worker/.git/config").write_text("[invalid")
+        partial = product_view.refresh(self.root.resolve(), first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("worker: unavailable repository", partial["gaps"])
+        self.assertEqual(len(partial["checkout"]), 1)
+        self.assertNotIn("removed", str(partial["changes"]))
+        failed = product_view.refresh(self.root / "absent", partial)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["last_success"], first["last_success"])
+        self.assertFalse(failed["checkout"])
+        self.assertFalse(failed["changes"])
+
+    def test_interrupted_save_and_expiry(self):
+        file = self.root / "view.json"
+        first = product_view.refresh(self.root.resolve())
+        product_view.save(file, first)
+        with patch.object(Path, "replace", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                product_view.save(file, {})
+        self.assertEqual(json.loads(file.read_text()), first)
+        first["expires"] = "2000-01-01T00:00:00+00:00"
+        output = "\n".join(product_view.markdown(first))
+        self.assertIn("expired", output)
+        self.assertNotIn("**candidate**", output)
+
+    def follow_once(self):
+        output = StringIO()
+        with patch("sys.stdout", output), patch("time.sleep", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                product_view.follow(self.root / "view.json")
+        return output.getvalue()
+
+    def test_saved_controls(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        (root / "web/note\t1.py").write_text("x = 1")
+        product_view.save(root / "view.json", product_view.refresh(root, first))
+        shown = subprocess.check_output([sys.executable, cli, "--show", root], text=True)
+        self.assertIn("note?1.py", shown)
+        self.assertEqual(shown, self.follow_once())
+
+    def test_saved_timestamps(self):
+        current = product_view.refresh(self.root.resolve())
+        cases = {"one-shot": self.scan()}
+        for key in ("expires", "as_of", "last_success"):
+            cases[key] = {k: v for k, v in current.items() if k != key}
+            for value in (None, "bad", "2026-01-01T00:00:00", "2099-01-01T00:00:00+00:00"):
+                cases[key, value] = dict(current, **{key: value})
+        for case, view in cases.items():
+            product_view.save(self.root / "view.json", view)
+            with self.subTest(case=case, mode="follow"):
+                self.assertEqual(self.follow_once().strip(), "Checkout snapshot unavailable")
+            with self.subTest(case=case, mode="show"):
+                result = subprocess.run([sys.executable, cli, "--show", self.root],
+                                        text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+
+    def test_watch_missing_ripgrep(self):
+        root = self.root.resolve()
+        with patch.dict(os.environ, PATH=str(root)):
+            failed = product_view.refresh(root)
+            missing = product_view.refresh(root / "missing")
+        self.assertEqual(failed["status"], "failed")
+        self.assertIn("ripgrep", " ".join(failed["gaps"]))
+        self.assertIn("ripgrep", "\n".join(product_view.markdown(failed)))
+        self.assertIn("Workspace unavailable", "\n".join(product_view.markdown(missing)))
+
+    def test_follow_terminal_summary(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        self.client.write_text(self.client.read_text() + "\n")
+        mobile = root / "mobile"
+        mobile.mkdir()
+        git(mobile, "init", "-q")
+        for index in range(24):
+            (mobile / f"helper{index}.py").write_text("x = 1\n")
+        current = product_view.refresh(root, first)
+        file = root / "view.json"
+        product_view.save(file, current)
+
+        def render(terminal):
+            output = StringIO()
+            with patch("sys.stdout", output), patch.object(output, "isatty", return_value=terminal):
+                with patch("time.sleep", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    product_view.follow(file)
+            return output.getvalue()
+
+        live = render(True)
+        rows = []
+        for line in live.splitlines():
+            rows.extend(line[i:i + 80] for i in range(0, max(1, len(line)), 80))
+        self.assertGreater(len(rows), 24)
+        visible = "".join(rows[-23:])
+        self.assertEqual(live.count("Changed scan evidence: mobile/"), 24)
+        self.assertIn("Discovered mobile", visible)
+        for detail in ("**current** · Scope", "Repositories scanned: 5", current["as_of"],
+                       current["expires"], current["last_success"], "Changed scan evidence: web/client.ts"):
+            self.assertIn(detail, visible)
+        self.assertIn("client.ts#L2", live)
+        exported = subprocess.check_output([sys.executable, cli, "--show", root], text=True)
+        self.assertEqual(render(False), exported)
+        self.assertLess(exported.index("**current**"), exported.index("## Service inventory"))
 
     def test_markdown(self):
         output = subprocess.check_output([sys.executable, cli, self.root], text=True)
