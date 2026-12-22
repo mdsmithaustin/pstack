@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 
 from check_gate_upgrade import WRAPPER, verify_profiles, verify_skills
@@ -310,6 +311,7 @@ class GatekeeperPolicy(unittest.TestCase):
                     "ci.rebase_behind", "ci.carry_review_on_replay"):
             self.assertIs(fresh["effective"][key]["value"], False)
         self.assertEqual(fresh["effective"]["commands.lint"]["value"], "")
+        self.assertIn("pstack-gatekeeper/evidence", fresh["effective"]["test.evidence.store_in_repo"]["destination"])
         self.assertEqual((checkout / ".git/config").read_bytes(), before)
         self.assertFalse(list(home.iterdir()))
         run("git", "remote", "add", "no-mistakes", root / "unknown")
@@ -347,7 +349,31 @@ class GatekeeperPolicy(unittest.TestCase):
             run("git", "fetch", "-q", "origin")
             return preview()
 
-        self.assertIn("invalid team policy", refresh("pr: {appendix: invalid}")["holds"])
+        (linked / upstream).write_text("{}")
+        run("git", "add", upstream, cwd=linked)
+        run("git", "commit", "-qm", "require upstream", cwd=linked)
+
+        def assert_conflict(result, reason):
+            self.assertEqual(set(result["requirements"]), {team, upstream})
+            self.assertIn(reason, result["holds"])
+            self.assertTrue(any("conflicting gate requirements" in hold for hold in result["holds"]))
+
+        assert_conflict(refresh("pr: {appendix: invalid}"), "invalid team policy")
+        (origin / team).unlink()
+        (origin / team).symlink_to("missing")
+        run("git", "add", team, cwd=origin)
+        run("git", "commit", "-qm", "invalid policy type", cwd=origin)
+        run("git", "fetch", "-q", "origin")
+        assert_conflict(preview("explain", "pr.template"), "invalid team policy file")
+        (origin / team).unlink()
+        missing = "1" * len(run("git", "rev-parse", "HEAD"))
+        tree = subprocess.check_output(["git", "mktree", "--missing"], cwd=linked, env=env, text=True,
+                                       input=f"100644 blob {missing}\t{team}\n").strip()
+        for rev, reason in ((tree, "unreadable team policy"), (missing, "unknown trusted policy tree")):
+            result = json.loads(subprocess.check_output(
+                [binary, "pstack-policy", rev, "HEAD", ""], cwd=linked, env=env, input="", text=True))
+            assert_conflict(result, reason)
+        run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
         (origin / upstream).write_text("commands: {lint: upstream}")
         conflict = refresh("commands: {lint: trusted}")
         self.assertEqual(set(conflict["requirements"]), {team, upstream})
@@ -371,6 +397,7 @@ class GatekeeperPolicy(unittest.TestCase):
         (origin / "template.md").write_text("# approved")
         trusted = ("pr: {appendix: collapsed, template: template.md, publish_intent: true}\n"
                    "protected_paths: ['infra/**']\ncommands: {lint: 'touch sentinel'}\n"
+                   "test: {evidence: {branch: pstack-gatekeeper/evidence-team}}\n"
                    "ci: {carry_review_on_replay: false}\n")
         local.write_text("pr: {appendix: full}\nintent: {publish_intent: false}\n"
                          "test: {evidence: {store_in_repo: false, attach_media: true}}\n"
@@ -393,12 +420,38 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertTrue(options["test.evidence.attach_media"]["value"])
         self.assertFalse(options["test.evidence.store_in_repo"]["value"])
         self.assertIn("attachments", options["test.evidence.attach_media"]["destination"])
-        self.assertIn("pstack-gatekeeper/evidence", options["test.evidence.store_in_repo"]["destination"])
+        self.assertIn("pstack-gatekeeper/evidence-team", options["test.evidence.store_in_repo"]["destination"])
         self.assertEqual(options["ci.carry_review_on_replay"], {"value": False, "scope": "team", "source": team})
         key = "ci.rebase_behind"
         self.assertIn("config.yaml", preview("explain", key)["change"])
         self.assertEqual(preview("explain", key)["effective"],
                          {key: {"value": True, "scope": "local", "source": "config.yaml"}})
+        local.write_text("ci: [")
+        malformed = preview()
+        self.assertIn("invalid local config.yaml", malformed["holds"])
+        self.assertEqual(malformed["proposed"], result["proposed"])
+        for name in ("publish_intent", "pr.publish_intent", "pr.appendix", "pr.template", "protected_paths",
+                     "commands.lint", "ci.carry_review_on_replay"):
+            self.assertEqual(malformed["effective"][name], options[name])
+        for name in ("intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media", key):
+            option = malformed["effective"][name]
+            self.assertEqual(option["value"], "unknown")
+            self.assertEqual(option["source"], "invalid local config.yaml")
+            self.assertEqual(option["scope"], "local")
+            self.assertEqual(option.get("destination"), options[name].get("destination"))
+        self.assertIn("config.yaml", preview("explain", key)["change"])
+        carry = preview("explain", "ci.carry_review_on_replay")
+        self.assertIn("default branch", carry["change"])
+        self.assertEqual(carry["effective"]["ci.carry_review_on_replay"], options["ci.carry_review_on_replay"])
+        run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        both = preview()["effective"]
+        self.assertEqual(both["publish_intent"], options["publish_intent"])
+        storage = both["test.evidence.store_in_repo"]
+        self.assertEqual(storage["source"], "invalid local config.yaml")
+        self.assertEqual(storage["destination"], "unknown")
+        self.assertIn("default branch", storage["destination_reason"])
+        self.assertIn("default branch", both[key]["source"])
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         local.write_text("intent: {publish_intent: true}\nci: {carry_review_on_replay: true}\n")
         self.assertFalse(preview()["effective"]["publish_intent"]["value"])
         settings = refresh("pr: {publish_intent: false, appendix: full}\n")["effective"]
@@ -421,12 +474,19 @@ class GatekeeperPolicy(unittest.TestCase):
             other = root / "other"
             run("git", "clone", "-q", origin, other)
             self.assertEqual(preview(cwd=other)["status"], "required")
-            attempt = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
-                                      "pstack-gatekeeper", "HEAD:refs/heads/proposal"], cwd=linked,
-                                     env=env, capture_output=True, text=True, timeout=45)
-            self.assertIn("unparseable", attempt.stderr)
-            self.assertFalse((root / "agent-ran").exists())
-            self.assertEqual(run("git", "show-ref", cwd=origin), refs)
+
+            def refused(branch, reason):
+                attempt = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
+                                          "pstack-gatekeeper", f"HEAD:refs/heads/{branch}"], cwd=linked,
+                                         env=env, capture_output=True, text=True, timeout=45)
+                self.assertEqual(attempt.returncode, 0, attempt.stderr)
+                self.assertIn("notify-push failed", attempt.stderr)
+                self.assertIn(reason, attempt.stderr)
+                self.assertNotIn("Pipeline started", attempt.stderr)
+                self.assertFalse((root / "agent-ran").exists())
+                self.assertEqual(run("git", "show-ref", cwd=origin), refs)
+
+            refused("proposal", "unparseable")
             self.assertFalse((linked / "sentinel").exists())
 
             local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n"
@@ -441,16 +501,46 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertIs(options["intent.publish_intent"]["value"], True)
             self.assertIs(options["pr.publish_intent"]["value"], True)
             refs = run("git", "show-ref", cwd=origin)
+            refused("publication", "conflicting gate requirements")
+            fake.write_text("""#!/bin/sh
+cat >/dev/null
+echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[{"id":"F1","severity":"warning","file":"fixture.txt","line":1,"description":"Confirm fixture wording","action":"ask-user"}],"summary":"Review fixture","reviewed_paths":["fixture.txt"],"risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external"}}'
+""")
             private = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.skip=push,pr,ci",
                                       "-o", "pstack-gatekeeper.intent=UHJpdmF0ZSBmaXh0dXJl",
                                       "pstack-gatekeeper", "HEAD:refs/heads/private"], cwd=linked,
                                      env=env, capture_output=True, text=True, timeout=45)
             self.assertEqual(private.returncode, 0, private.stderr)
             self.assertIn("Pipeline started", private.stderr)
-            with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
-                rows = db.execute("select intent, omit_intent from runs where head_sha=?",
-                                  (run("git", "rev-parse", "HEAD", cwd=linked),)).fetchall()
-            self.assertEqual(rows, [("Private fixture", 1)])
+            head = run("git", "rev-parse", "HEAD", cwd=linked)
+
+            def parked():
+                with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
+                    for _ in range(150):
+                        rows = db.execute("select id,intent,omit_intent,status,awaiting_agent_since,error "
+                                          "from runs where head_sha=? and branch in ('private','refs/heads/private')",
+                                          (head,)).fetchall()
+                        if rows and (rows[0][4] is not None or rows[0][3] == "failed"):
+                            break
+                        time.sleep(0.1)
+                    self.assertEqual(len(rows), 1, rows)
+                    run_id, intent, omit, status, since, error = rows[0]
+                    self.assertEqual((intent, omit), ("Private fixture", 1))
+                    self.assertEqual(status, "running", error)
+                    self.assertIsNotNone(since, rows)
+                    steps = dict(db.execute("select step_name,status from step_results where run_id=?", (run_id,)))
+                    self.assertEqual(steps["review"], "awaiting_approval")
+                    for step in ("push", "pr", "ci"):
+                        self.assertEqual(steps[step], "skipped")
+                    return run_id
+
+            run_id = parked()
+            run(binary, "daemon", "stop", "--force")
+            run(binary, "daemon", "start")
+            self.assertEqual(parked(), run_id)
+            run(binary, "daemon", "stop", "--force")
+            self.assertTrue(any("recovered run left parked" in line and run_id in line
+                                for line in (home / "logs/daemon.log").read_text().splitlines()))
             self.assertEqual(run("git", "show-ref", cwd=origin), refs)
         finally:
             if (home / "socket").exists():

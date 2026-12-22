@@ -15,7 +15,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,39 @@
 +package main
 +
 +import (
@@ -52,23 +52,7 @@ index 0000000..f928140
 +			local = loaded
 +		}
 +	}
-+	options := config.Explain(local, policy.Team, string(remote))
-+	for name, opt := range options {
-+		if invalidLocal {
-+			options[name] = config.Option{Value: "unknown", Source: "invalid local config.yaml", Scope: "local"}
-+		} else if err != nil {
-+			switch name {
-+			case "test.evidence.store_in_repo":
-+				opt.Destination = "unknown"
-+				opt.DestinationReason = err.Error()
-+				options[name] = opt
-+			case "intent.publish_intent", "publish_intent", "test.evidence.attach_media":
-+				continue
-+			default:
-+				options[name] = config.Option{Value: "unknown", Source: err.Error(), Scope: "team"}
-+			}
-+		}
-+	}
++	options := config.Explain(local, policy.Team, string(remote), invalidLocal, policy.TeamError)
 +	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "holds": holds, "effective": options})
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
@@ -132,7 +116,7 @@ new file mode 100644
 index 0000000..0250f19
 --- /dev/null
 +++ b/internal/config/policy.go
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,147 @@
 +package config
 +
 +import (
@@ -150,6 +134,7 @@ index 0000000..0250f19
 +type Policy struct {
 +	Requirements []string
 +	Team         *RepoConfig
++	TeamError    error
 +}
 +
 +func (p Policy) PublicationError() error {
@@ -165,45 +150,59 @@ index 0000000..0250f19
 +func ReadPolicy(ctx context.Context, dir, sha, head string) (Policy, error) {
 +	p := Policy{Requirements: []string{}}
 +
-+	for _, rev := range []string{sha, head} {
-+		if rev == "" {
++	var headErr error
++	var teamMode string
++	if sha == "" {
++		p.TeamError = fmt.Errorf("unknown trusted default branch")
++	}
++	for i, rev := range []string{sha, head} {
++		if rev == "" || i == 1 && rev == sha {
 +			continue
 +		}
 +		entries, err := git.Run(ctx, dir, "ls-tree", "--full-tree", "--end-of-options", rev, "--", PolicyFile, upstreamPolicy)
 +		if err != nil {
-+			return p, fmt.Errorf("unknown policy tree")
++			if rev == sha {
++				p.TeamError = fmt.Errorf("unknown trusted policy tree")
++			} else {
++				headErr = fmt.Errorf("unknown HEAD policy tree")
++			}
++			continue
 +		}
 +		for _, entry := range strings.Split(entries, "\n") {
-+			if entry == "" {
++			mode, name, ok := strings.Cut(entry, "\t")
++			if !ok {
 +				continue
 +			}
-+			mode, name, _ := strings.Cut(entry, "\t")
 +			if !slices.Contains(p.Requirements, name) {
 +				p.Requirements = append(p.Requirements, name)
 +			}
-+			if rev != sha || name != PolicyFile {
-+				continue
-+			}
-+			if !strings.HasPrefix(mode, "100") {
-+				return p, fmt.Errorf("invalid team policy file")
-+			}
-+			data, err := git.RunRaw(ctx, dir, "cat-file", "blob", sha+":"+PolicyFile)
-+			if err != nil {
-+				return p, fmt.Errorf("unreadable team policy")
-+			}
-+			p.Team, err = LoadRepoFromBytes(data)
-+			if err != nil {
-+				return p, fmt.Errorf("invalid team policy")
++			if rev == sha && name == PolicyFile {
++				teamMode = mode
 +			}
 +		}
-+		if head == sha {
-+			break
-+		}
 +	}
-+	if sha == "" {
-+		return p, fmt.Errorf("unknown trusted default branch")
++	if teamMode != "" {
++		p.Team, p.TeamError = readTeam(ctx, dir, sha, teamMode)
 +	}
-+	return p, nil
++	if p.TeamError != nil {
++		return p, p.TeamError
++	}
++	return p, headErr
++}
++
++func readTeam(ctx context.Context, dir, sha, mode string) (*RepoConfig, error) {
++	if !strings.HasPrefix(mode, "100") {
++		return nil, fmt.Errorf("invalid team policy file")
++	}
++	data, err := git.RunRaw(ctx, dir, "cat-file", "blob", sha+":"+PolicyFile)
++	if err != nil {
++		return nil, fmt.Errorf("unreadable team policy")
++	}
++	team, err := LoadRepoFromBytes(data)
++	if err != nil {
++		return nil, fmt.Errorf("invalid team policy")
++	}
++	return team, nil
 +}
 +
 +type Option struct {
@@ -214,20 +213,27 @@ index 0000000..0250f19
 +	DestinationReason string `json:"destination_reason,omitempty"`
 +}
 +
-+func Explain(global *GlobalConfig, team *RepoConfig, remote string) map[string]Option {
++func Explain(global *GlobalConfig, team *RepoConfig, remote string, invalidLocal bool, teamErr error) map[string]Option {
 +	if team == nil {
 +		team = &RepoConfig{}
 +	}
 +	cfg := MergeForRemote(global, EffectiveRepoConfig(nil, team, false), remote)
-+	key, _ := normalizeRepositoryRemote(remote)
++	key, remoteErr := normalizeRepositoryRemote(remote)
 +	repo := global.RepositoryOverrides[key]
 +	options := map[string]Option{}
 +	add := func(name string, value any, trusted, override, local bool, dest string) {
 +		opt := Option{Value: value, Source: "built-in default", Scope: "default", Destination: dest}
++		localOnly := name == "intent.publish_intent" || name == "test.evidence.store_in_repo" || name == "test.evidence.attach_media"
++		teamOnly := name == "pr.publish_intent" || name == "protected_paths" || name == "commands.lint" ||
++			name == "pr.template" && remoteErr != nil
 +		switch {
++		case teamErr != nil && !localOnly:
++			opt.Value, opt.Source, opt.Scope = "unknown", teamErr.Error(), "team"
 +		case trusted:
 +			opt.Source = PolicyFile
 +			opt.Scope = "team"
++		case invalidLocal && !teamOnly:
++			opt.Value, opt.Source, opt.Scope = "unknown", "invalid local config.yaml", "local"
 +		case override:
 +			opt.Source = "config.yaml repository_overrides"
 +			opt.Scope = "local repository"
@@ -249,6 +255,13 @@ index 0000000..0250f19
 +	ev := cfg.Test.Evidence
 +	add("test.evidence.store_in_repo", ev.StoreInRepo, false, false, global.Test.Evidence.StoreInRepo != nil, "origin "+ev.Branch)
 +	add("test.evidence.attach_media", ev.AttachMedia, false, false, global.Test.Evidence.AttachMedia != nil, "origin hosting service attachments")
++	store := options["test.evidence.store_in_repo"]
++	if teamErr != nil {
++		store.Destination, store.DestinationReason = "unknown", teamErr.Error()
++	} else if invalidLocal && (team.Test.Evidence.Branch == nil || strings.TrimSpace(*team.Test.Evidence.Branch) == "") {
++		store.Destination, store.DestinationReason = "unknown", "invalid local config.yaml"
++	}
++	options["test.evidence.store_in_repo"] = store
 +	return options
 +}
 diff --git a/internal/daemon/manager.go b/internal/daemon/manager.go
