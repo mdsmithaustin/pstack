@@ -2,7 +2,7 @@
 
 One attempt at a hard design locks in the first shape the model thought of. `/architect` settles types and boundaries before implementation. `/arena` runs several attempts at the same brief and merges the best parts. `/interrogate` has reviewers try to break the result. When the job is coverage rather than design synthesis, `/swarm` fans out slices or races and aggregates their results.
 
-The two most common design mistakes are taking the agent's first design and polishing a plan that no code has tested. This page fixes both. You plan through code. Prototypes answer the open questions, a README or tutorial sets the target, and the written plan comes last.
+Two common mistakes are overlooking viable alternatives on a hard design and polishing a plan that no code has tested. This page fixes both. You plan through code. Prototypes answer questions a sketch cannot settle, a README or tutorial sets the target, and the written plan comes last.
 
 ![Three robots draft competing bridge models at their own tables under /architect, /arena, and /interrogate panels, while a judge robot with a clipboard inspects skeptically.](./images/design.jpg)
 
@@ -68,7 +68,7 @@ Read the Dropped list too. You can override the verdict.
 
 ## Prototype instead of debating
 
-Never take the first design. Ask for a few, and pick from evidence you can see:
+When a sketch can't settle how an unfamiliar interaction feels, ask to see the alternatives in action.
 
 ```text
 /poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.

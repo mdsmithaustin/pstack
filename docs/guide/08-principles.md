@@ -37,7 +37,7 @@ The core principles decide how much to build and when to rethink the design:
 - [Outcome-Oriented Execution](../../skills/principle-outcome-oriented-execution/SKILL.md) converges rewrites on the target design instead of preserving throwaway compatibility states.
 - [Experience First](../../skills/principle-experience-first/SKILL.md) chooses the user's result over implementation convenience.
 - [Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) compares sketches of unfamiliar designs. Prototype the part whose feel or feasibility remains uncertain.
-- [Build the Lever](../../skills/principle-build-the-lever/SKILL.md) starts with existing tools. Automate when that saves work or makes a consequential step more reliable. Keep what the next person needs to repeat or recover expensive work.
+- [Build the Lever](../../skills/principle-build-the-lever/SKILL.md) starts with existing tools. Weigh the work saved and risk reduced against the cost of building and maintaining a tool. Keep what the next person needs to repeat or recover expensive work.
 
 The architecture principles decide where state, validation, and compatibility live:
 
