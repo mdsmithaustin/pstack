@@ -276,6 +276,30 @@ class ProductView(unittest.TestCase):
             self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", "candidate"])
             path.write_text(original)
 
+    def test_class_environment_aliases(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        for filename in ("orders/api.py", "worker/process.py"):
+            path = self.root / filename
+            original = path.read_text()
+            for body, use, bound in [
+                ("env = os.environ", 'Settings.env["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"', False),
+                ("from os import environ as env", 'del Settings.env["KAFKA_BOOTSTRAP_SERVERS"]', False),
+                ("system = os", "Settings.system.environ.clear()", False),
+                ("env: dict = os.environ", "alias = Settings.env\nalias.update(KAFKA_BOOTSTRAP_SERVERS='other:9092')", False),
+                ("class Nested:\n        env = os.environ", "Settings.Nested.env.pop('KAFKA_BOOTSTRAP_SERVERS')", False),
+                ("env = os.environ", "Settings.env.update(LOG_LEVEL='info')", True),
+                ("env = os.environ", "def unused(): Settings.env.clear()", True),
+            ]:
+                with self.subTest(filename=filename, body=body, use=use):
+                    settings = f"import os\nclass Settings:\n    {body}\n{use}\n"
+                    path.write_text(original.replace("import os\n", settings))
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]],
+                                     ["supported", "supported" if bound else "candidate"])
+                    self.assertEqual("worker" in data["members"], bound)
+            path.write_text(original)
+
     def test_called_bootstrap_helper(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)

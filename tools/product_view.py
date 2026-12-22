@@ -228,20 +228,20 @@ def python_facts(text):
         definition = resolve(ref, names)
         return definition.get("__init__") if isinstance(definition, dict) else definition
 
-    def scope(node, outer, seen=None):
+    def scope(node, outer, seen=None, exports=None):
         if seen is None:
             seen = set()
         seen.add(node)
         writes = defaultdict(list)
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
-        classes = []
+        environment_checks = []
 
         def collect(item, direct=False, parent=None):
             if isinstance(item, (*functions, ast.ClassDef)):
                 writes[item.name].append(item)
                 if isinstance(item, ast.ClassDef):
-                    classes.append(item)
+                    environment_checks.append((item, parent))
                 return
             if isinstance(item, ast.Lambda):
                 return
@@ -253,24 +253,8 @@ def python_facts(text):
                 called.add(item.func)
             if isinstance(item, ast.Name) and isinstance(item.ctx, (ast.Store, ast.Del)):
                 writes[item.id].append(item if direct else None)
-            if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
-                ref = ast.unparse(item)
-                module = f"{ref}.environ" in environments
-                if module or ref in environments:
-                    if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is item:
-                        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
-                        for target in targets:
-                            if isinstance(target, ast.Name):
-                                environments.add(f"{target.id}.environ" if module else target.id)
-                            else:
-                                writes[bootstrap].append(None)
-                    elif not (
-                        isinstance(parent, ast.Attribute) and parent.value is item
-                        or not module and isinstance(parent, ast.Subscript) and parent.value is item
-                    ):
-                        writes[bootstrap].append(None)
-            if changes_bootstrap(item, parent, environments):
-                writes[bootstrap].append(None)
+            if isinstance(item, (ast.Name, ast.Attribute, ast.Subscript, ast.AugAssign)):
+                environment_checks.append((item, parent))
             if isinstance(item, (ast.Import, ast.ImportFrom)):
                 for alias in item.names:
                     name = alias.asname or alias.name.split(".")[0]
@@ -323,8 +307,33 @@ def python_facts(text):
                     for target in targets:
                         if isinstance(target, ast.Name) and names.get(target.id) is target:
                             names[target.id] = definition
-        if any(bootstrap in scope(cls, names, seen) for cls in classes):
-            names[bootstrap] = None
+        for item, parent in environment_checks:
+            if isinstance(item, ast.ClassDef):
+                if bootstrap in scope(item, names, seen, exports=environments):
+                    names[bootstrap] = None
+                continue
+            if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
+                ref = ast.unparse(item)
+                module = f"{ref}.environ" in environments
+                if module or ref in environments:
+                    if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is item:
+                        targets = parent.targets if isinstance(parent, ast.Assign) else [parent.target]
+                        for target in targets:
+                            if isinstance(target, ast.Name):
+                                environments.add(f"{target.id}.environ" if module else target.id)
+                            else:
+                                names[bootstrap] = None
+                    elif not (
+                        isinstance(parent, ast.Attribute) and parent.value is item
+                        or not module and isinstance(parent, ast.Subscript) and parent.value is item
+                    ):
+                        names[bootstrap] = None
+            if changes_bootstrap(item, parent, environments):
+                names[bootstrap] = None
+        if exports is not None:
+            exports.update(
+                f"{node.name}.{ref}" for ref in environments if ref.partition(".")[0] in writes
+            )
         for ref in called:
             definition = called_helper(ref, names)
             if not isinstance(definition, tuple):
