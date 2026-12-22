@@ -12,6 +12,8 @@ SEMGREP_LOG_FILE=/dev/null semgrep scan --config "$rules" --metrics=off --disabl
 
 If you only know the behavior, search for a route, command name or message that triggers it. Trace the entry point to the implementation. For a known symbol, check each caller against the definition it imports. Report any link you cannot verify.
 
+When the operator explicitly opts in, consult an already available, permissively licensed tool approved for the project, such as [CodeGraph](https://github.com/colbymchenry/codegraph), if an overlooked consumer or check could change an example, scope, or verification. Treat results as leads. Check freshness against the current checkout, including local edits. Confirm leads in current source and consult existing contracts where relevant. Continue with ordinary source search, including when results are stale or unavailable. Use the request and accepted decisions for intent and scope. Use the existing verification checks to prove behavior and report any gaps in coverage.
+
 When delegating, give each delegate a distinct question and any relevant paths. Ask them to verify the entry point and callers in source and cite the files and symbols they followed.
 
 ## Checking a change
