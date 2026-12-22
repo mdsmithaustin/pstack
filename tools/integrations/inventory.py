@@ -10,6 +10,12 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pyyaml import NodeLoader
+from pyyaml.error import YAMLError
+from pyyaml.nodes import MappingNode, ScalarNode, SequenceNode
+sys.path.pop(0)
+
 ROOT = Path(__file__).resolve().parents[2]
 GATE = "pstack-gatekeeper"
 WORKSHOP = "pstack-workshop"
@@ -21,6 +27,11 @@ GATE_CHECKER = "skills/gatekeeper/scripts/check-references.py"
 REBUILD = "tools/rebuild_workshop.py"
 WORKSHOP_PATCH = "tools/workshop.patch"
 REFERENCE = "tools/rebuild_workshop_inputs.json"
+PARSER_DIR = "tools/integrations/pyyaml"
+REQUIRED_PARSER_FILES = (
+    "__init__.py", "composer.py", "error.py", "events.py", "nodes.py", "parser.py",
+    "reader.py", "resolver.py", "scanner.py", "tokens.py", "LICENSE",
+)
 SHA256_PATTERN = r"[0-9a-f]{64}"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
@@ -105,41 +116,45 @@ def match_pin(root, file, pattern):
     return matches[0]
 
 
+class PlainNumber(str):
+    """An unquoted decimal cannot pin a Python minor version."""
+
+
 def decode_workflow(root):
-    decoder = r"""
-document = YAML.parse(STDIN.read)
-plain = {}.compare_by_identity
-document.each do |node|
-  if node.scalar?
-    plain[node.value] = true if node.plain && !node.tag
-    node.tag ||= "tag:yaml.org,2002:str"
-  end
-  next unless node.mapping?
-  keys = node.children.each_slice(2).map do |key, _|
-    abort "Expected a scalar workflow key" unless key.scalar?
-    key.tag = "tag:yaml.org,2002:str"
-    key.value
-  end
-  abort "Expected one pin per workflow key" unless keys.uniq == keys
-end
-loader = Psych::ClassLoader::Restricted.new([], [])
-visitor = Psych::Visitors::ToRuby.new(Psych::ScalarScanner.new(loader), loader)
-workflow = visitor.accept(document)
-workflow.fetch("jobs").each_value do |job|
-  job.each do |field, steps|
-    next unless field.downcase == "steps"
-    steps.each do |step|
-      next unless step["with"].is_a?(Hash)
-      next unless step.any? { |key, ref| key.downcase == "uses" && ref.to_s.downcase.start_with?("actions/setup-python@") }
-      value = step["with"]["python-version"]
-      abort "Expected one pin for python-version" if plain[value] && value.match?(/\A[0-9]+[.][0-9]+\z/)
-    end
-  end
-end
-puts JSON.generate(workflow)
-"""
-    decoded = subprocess.check_output(["ruby", "-ryaml", "-rjson", "-e", decoder], input=(root / CI).read_bytes())
-    return json.loads(decoded)
+    decoded = {}
+
+    def decode(node):
+        if isinstance(node, ScalarNode):
+            if node.tag is None and node.style is None and re.fullmatch(r"[0-9]+[.][0-9]+", node.value):
+                return PlainNumber(node.value)
+            if node.tag not in (None, "tag:yaml.org,2002:str"):
+                raise ValueError(f"Expected text in {CI}: {node.tag}")
+            return node.value
+        if node in decoded:
+            if decoded[node] is None:
+                raise ValueError(f"Recursive alias in {CI}")
+            return decoded[node]
+        decoded[node] = None
+        if isinstance(node, SequenceNode):
+            result = [decode(item) for item in node.value]
+        else:
+            result = {}
+            for key, value in node.value:
+                if not isinstance(key, ScalarNode):
+                    raise ValueError(f"Expected a scalar workflow key in {CI}")
+                if key.value in result:
+                    raise ValueError(f"Expected one pin per workflow key in {CI}: {key.value}")
+                result[key.value] = decode(value)
+        decoded[node] = result
+        return result
+
+    try:
+        document = NodeLoader((root / CI).read_bytes()).get_single_node()
+        if not isinstance(document, MappingNode):
+            raise ValueError(f"Expected a workflow mapping in {CI}")
+        return decode(document)
+    except (YAMLError, RecursionError) as error:
+        raise ValueError(f"Invalid YAML in {CI}: {error}") from error
 
 
 def workflow_pins(root):
@@ -178,7 +193,7 @@ def workflow_pins(root):
             raise ValueError(f"Expected one pin for {key} in {CI}")
         pins = [field for field in inputs if field.lower() in (key, key + "-file")]
         pattern = rf"{NUMBER}\.{NUMBER}(?:\.{NUMBER})?" if tool == "python" else VERSION
-        if pins != [key] or not isinstance(inputs[key], str) or not re.fullmatch(pattern, inputs[key]):
+        if pins != [key] or type(inputs[key]) is not str or not re.fullmatch(pattern, inputs[key]):
             raise ValueError(f"Expected one pin for {key} in {CI}")
         versions[tool] = inputs[key]
     command = r"npm exec --yes --package=(\S+) -- python3 -m unittest -v tests/skills/gatekeeper/test_install\.py"
@@ -416,7 +431,7 @@ def documents_test_prerequisites(root, tracked):
     for block in re.split(r"\n\s*\n", visible):
         paragraph = " ".join(block.split())
         if (re.search(r"\btest tier\b", paragraph, re.IGNORECASE)
-                and {"Ruby", "Psych", "JSON"} <= set(re.findall(r"\w+", paragraph))
+                and {"Git", "Python"} <= set(re.findall(r"\w+", paragraph))
                 and "tools/integrations/README.md" in re.findall(r"\[[^]]+\]\(([^)]+)\)", paragraph)):
             return True
     return False
@@ -465,7 +480,9 @@ def inventory(root):
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
               GATE_SKILL + "/references/subagents/roles.json", GATE_SKILL + "/references/subagents/effort-delegate.md")
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
-    common_dirs = ("skills/anyharness", WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
+    common += tuple(f"{PARSER_DIR}/{name}" for name in REQUIRED_PARSER_FILES)
+    common_dirs = (PARSER_DIR, "skills/anyharness",
+                    WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
         REBUILD, REFERENCE, WORKSHOP_PATCH, "tools/test_rebuild_workshop.py",
         "tools/workshop-pins.js", "tools/workshop-chrome.js", "tools/trial_workshop.py",
