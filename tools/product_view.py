@@ -16,6 +16,9 @@ and SHA-256 file digests, alongside source locations and link reasons.
 
 import argparse
 import ast
+from datetime import UTC, datetime, timedelta
+import sys
+import time
 from collections import defaultdict
 from hashlib import sha256
 from ipaddress import ip_address
@@ -1312,6 +1315,72 @@ def assemble(root, repos, inventory, configs, gaps, copies):
     )
 
 
+def changes(before, after):
+    def entries(view):
+        result = {repo["path"]: [repo] for repo in view["repositories"]}
+        for fact in view["inventory"]:
+            result[fact["repo"]].append(fact)
+        for link in view["checkout"]:
+            result[link["source"]["repo"]].append(link)
+        return result
+
+    old, new = entries(before), entries(after)
+    for name in sorted(old.keys() | new.keys()):
+        if name not in old:
+            yield f"Discovered {name}"
+        elif name not in new:
+            yield f"No longer visible: {name}"
+        elif old[name] != new[name]:
+            yield f"Updated evidence for {name}"
+
+
+def refresh(root, previous=None):
+    started = datetime.now(UTC)
+    success = previous and previous["last_success"]
+    updates = []
+    try:
+        if root.resolve(strict=True) != root:
+            raise OSError("workspace moved")
+        view = scan(root)
+    except OSError:
+        status = "failed"
+        view = dict(workspace=str(root), repositories=[], checkout=[], gaps=["Workspace unavailable"])
+    else:
+        status = "partial" if any(
+            gap.endswith((": unavailable repository", ": unsupported or unreadable"))
+            for gap in view["gaps"]
+        ) else "current"
+        if status == "current":
+            success = datetime.now(UTC).isoformat()
+        if previous and previous["status"] != "failed":
+            updates = list(changes(previous, view))
+    return dict(
+        view, status=status, changes=updates, last_success=success,
+        as_of=started.isoformat(), expires=(started + timedelta(seconds=30)).isoformat(),
+    )
+
+
+def save(file, view):
+    with tempfile.NamedTemporaryFile(dir=file.parent, delete_on_close=False, mode="w") as out:
+        json.dump(view, out)
+        out.close()
+        Path(out.name).replace(file)
+
+
+def follow(file):
+    last = None
+    while True:
+        try:
+            output = "\n\n".join(markdown(json.loads(file.read_text())))
+            output = re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", output)
+        except (OSError, ValueError, KeyError, TypeError):
+            output = "Checkout snapshot unavailable"
+        if output != last:
+            print("\033[2J\033[H" if sys.stdout.isatty() else "", output, sep="", flush=True)
+            last = output
+        time.sleep(0.25)
+
+
 def markdown(data):
     root = Path(data["workspace"])
 
@@ -1323,6 +1392,21 @@ def markdown(data):
         return f"[{fact['symbol']} ({safe(str(path.relative_to(root)))}:{fact['line']})]({path.as_uri()}#L{fact['line']})"
 
     yield "# Checkout"
+    if "expires" in data:
+        expired = datetime.now(UTC) >= datetime.fromisoformat(data["expires"])
+        status = "expired" if expired else data["status"]
+        yield f"**{status}** · Scope {safe(str(root))}"
+        yield f"As of {data['as_of']} · Expires {data['expires']}"
+        yield f"Last success {data['last_success'] or 'none'}"
+        yield f"Repositories scanned: {len(data['repositories'])} · Gaps: {len(data['gaps'])}"
+        if expired:
+            yield "Refresh overdue. The watcher may have stopped."
+            return
+        if status == "failed":
+            yield "Workspace unavailable. Coverage unknown."
+            return
+        for change in data["changes"]:
+            yield "- " + safe(change)
     yield "Runtime execution unverified. Members by configuration and entry point: " + (
         ", ".join(map(safe, data["members"])) or "none"
     )
@@ -1354,8 +1438,38 @@ def markdown(data):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("workspace", type=Path)
-    parser.add_argument("--json", action="store_true")
+    parser.add_argument("workspace", type=Path, nargs="?")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--json", action="store_true")
+    mode.add_argument("--watch", type=Path, metavar="DIR", help="save repeated scans in a new directory")
+    mode.add_argument("--follow", type=Path, metavar="DIR", help="keep a saved view open")
+    mode.add_argument("--show", type=Path, metavar="DIR", help="export a saved view as Markdown")
     args = parser.parse_args()
-    view = scan(args.workspace)
-    print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
+    try:
+        if args.follow or args.show:
+            if args.workspace:
+                parser.error("omit workspace when reading a saved view")
+            if args.follow:
+                follow(args.follow / "view.json")
+            view = json.loads((args.show / "view.json").read_text())
+        elif not args.workspace:
+            parser.error("provide a workspace to scan")
+        elif args.watch:
+            root = args.workspace.resolve(strict=True)
+            directory = args.watch.resolve()
+            if directory.is_relative_to(root):
+                parser.error("choose a new directory outside the workspace")
+            directory.mkdir(mode=0o700)
+            print(f"Watching {root}. Run with --follow {directory} in another terminal.", flush=True)
+            view = None
+            while True:
+                view = refresh(root, view)
+                save(directory / "view.json", view)
+                time.sleep(1)
+        else:
+            view = scan(args.workspace)
+        print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError) as error:
+        parser.error(str(error))

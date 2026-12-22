@@ -1,4 +1,5 @@
 import json
+import os
 import runpy
 import shutil
 import subprocess
@@ -8,6 +9,8 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
+
+from tools import product_view
 
 fixtures = Path(__file__).resolve().parents[1] / "evals/product-view"
 cli = fixtures.parents[1] / "tools/product_view.py"
@@ -2030,6 +2033,54 @@ class Worker:
         self.assertFalse(flag.exists())
         self.assertTrue(data["gaps"])
         self.assertTrue(next(repo for repo in data["repositories"] if repo["path"] == "orders"))
+
+    def test_reconcile_without_events(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        file = self.root / "worker/process.py"
+        original = file.read_text()
+        stamp = file.stat()
+        first = product_view.refresh(self.root.resolve())
+        current = first
+        for topic in ("order.deleted", "order.updated", "order.created"):
+            file.write_text(original.replace("order.created", topic))
+            os.utime(file, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            current = product_view.refresh(self.root.resolve(), current)
+            self.assertIn("worker", " ".join(current["changes"]))
+            self.assertEqual(len(current["checkout"]), 2 if topic == "order.created" else 1)
+        self.assertEqual(current["checkout"], first["checkout"])
+        file.unlink()
+        current = product_view.refresh(self.root.resolve(), current)
+        self.assertEqual(len(current["checkout"]), 1)
+        self.assertNotIn("worker", current["members"])
+
+    def test_watch_failure(self):
+        first = product_view.refresh(self.root.resolve())
+        (self.root / "worker/.git/config").write_text("[invalid")
+        partial = product_view.refresh(self.root.resolve(), first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("worker: unavailable repository", partial["gaps"])
+        self.assertEqual(len(partial["checkout"]), 1)
+        self.assertNotIn("removed", str(partial["changes"]))
+        failed = product_view.refresh(self.root / "absent", partial)
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["last_success"], first["last_success"])
+        self.assertFalse(failed["checkout"])
+        self.assertFalse(failed["changes"])
+
+    def test_interrupted_save_and_expiry(self):
+        file = self.root / "view.json"
+        first = product_view.refresh(self.root.resolve())
+        product_view.save(file, first)
+        with patch.object(Path, "replace", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                product_view.save(file, {})
+        self.assertEqual(json.loads(file.read_text()), first)
+        first["expires"] = "2000-01-01T00:00:00+00:00"
+        output = "\n".join(product_view.markdown(first))
+        self.assertIn("expired", output)
+        self.assertNotIn("**candidate**", output)
 
     def test_markdown(self):
         output = subprocess.check_output([sys.executable, cli, self.root], text=True)
