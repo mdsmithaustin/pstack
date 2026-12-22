@@ -147,9 +147,9 @@ def python_facts(text):
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     app = object()
     unresolved_app = object()
-    producer_file = any(
-        isinstance(node, ast.ImportFrom) and not node.level and node.module == "kafka"
-        and any(alias.name == "KafkaProducer" for alias in node.names)
+    kafka_file = any(
+        isinstance(node, ast.ImportFrom) and node.module == "kafka"
+        or isinstance(node, ast.Import) and any(alias.name == "kafka" for alias in node.names)
         for node in ast.walk(tree)
     )
     subscriptions = {}
@@ -507,7 +507,7 @@ def python_facts(text):
                 topic = literal(node.args[0]) if node.args else None
                 if isinstance(producer, bool):
                     yield node.lineno, symbol, "send", topic, dict(bound=producer, owner=owner)
-                elif producer_file and (receiver in names or topic is not None):
+                elif kafka_file and (receiver is None or receiver in names or topic is not None):
                     yield node.lineno, symbol, "send", None, {}
         for child in ast.iter_child_nodes(node):
             if (
@@ -610,11 +610,7 @@ def python_facts(text):
 
     module_scope = scope(tree, {})
     yield from walk(tree, module_scope)
-    if unsupported_defaults and any(
-        isinstance(node, ast.ImportFrom) and node.module == "kafka"
-        or isinstance(node, ast.Import) and any(alias.name == "kafka" for alias in node.names)
-        for node in ast.walk(tree)
-    ):
+    if unsupported_defaults and kafka_file:
         line = min(node.lineno for node in unsupported_defaults)
         yield line, "", "Kafka evidence (unsupported default)", None, {}
         for client in subscriptions:

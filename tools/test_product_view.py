@@ -1789,6 +1789,29 @@ class Worker:
         self.assertEqual(data["checkout"][0]["source"]["line"], 3)
         self.assertEqual(data["checkout"][0]["status"], "supported")
 
+    def test_indirect_kafka_sends_are_unresolved(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        api = self.root / "orders/api.py"
+        source = api.read_text().replace("producer =", "app.state.producer =")
+        module = source.replace("from kafka import KafkaProducer", "import kafka").replace(
+            "KafkaProducer(", "kafka.KafkaProducer("
+        )
+        for program, arguments in [
+            (source, 'topic="order.created", value=b"42"'),
+            (module, '"order.created", b"42"'),
+            (module, 'topic(), b"42"'),
+            (source, ""),
+        ]:
+            with self.subTest(arguments=arguments):
+                api.write_text(program.replace(
+                    'producer.send("order.created", b"42")', f"app.state.producer.send({arguments})"
+                ))
+                data = self.scan()
+                self.assertIn("orders/api.py:8 unresolved send", data["gaps"])
+                self.assertEqual(data["members"], ["orders", "web"])
+                self.assertFalse(any(f["type"] == "send" for f in data["inventory"]))
+
     def test_only_kafka_sends(self):
         api = self.root / "orders/api.py"
         api.write_text(api.read_text() + "\nsocket.send(payload)\nresponse.send(data)\n")
