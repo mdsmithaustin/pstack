@@ -64,6 +64,7 @@ try {
   let identity = health
   let status = 200
   let disappear = false
+  let holdShutdown
   let acknowledge = false
   let dropProbe = false
   let probes = 0
@@ -77,6 +78,7 @@ try {
       if (afterReply === 'ended') return res.writeHead(409).end(JSON.stringify({ status: 'ended' }))
       if (afterReply === 'free') server.close()
       if (afterReply === 'busy') identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+      if (holdShutdown && route === '/shutdown') return holdShutdown(req.socket)
       if (acknowledge && route === '/shutdown') {
         dropProbe = true
         return res.end(JSON.stringify({ status: 'shutting-down' }))
@@ -321,7 +323,28 @@ try {
     const unconfirmed = fs.readFileSync(stateFile)
     await refused('close', [['POST', '/shutdown', true]], /disconnected/i)
     await stillListening(unconfirmed)
-    await new Promise(resolve => server.close(resolve))
+    const accepted = new Promise(resolve => { holdShutdown = resolve })
+    const closing = refused('close', [['POST', '/shutdown', true]], /disconnected/i)
+    const socket = await Promise.race([accepted, closing])
+    try {
+      assert.equal(workshop('status').ended, false)
+      assert.deepEqual(fs.readFileSync(stateFile), unconfirmed)
+      assert.equal(workshop('watch', '1').event, 'waiting')
+      assert.equal(execFileSync(process.execPath, [launcher, 'signal', dir, '1'], { encoding: 'utf8' }), '')
+    } finally {
+      holdShutdown = undefined
+      server.close()
+      socket.destroy()
+      await closing
+    }
+    const restored = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+    assert.equal(restored.status, 200)
+    assert.equal(restored.url, first.url)
+    assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+    await stillListening(unconfirmed)
+    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+      env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
+    })
     const recovered = workshop('open')
     assert.equal(recovered.url, first.url)
     assert.deepEqual(recovered.listener, active.listener)

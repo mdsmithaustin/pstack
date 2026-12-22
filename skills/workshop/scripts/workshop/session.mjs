@@ -413,7 +413,7 @@ function finishPublication(dir, staging, assets) {
       else fs.unlinkSync(dest)
     }
   }
-  if (version) {
+  if (version || fs.existsSync(path.join(staging, 'original'))) {
     const stat = { throwIfNoEntry: false }
     for (const name of publicationFiles) {
       const dest = path.join(dir, name)
@@ -424,6 +424,10 @@ function finishPublication(dir, staging, assets) {
       const replacement = fs.lstatSync(source, stat)
       const actual = fs.lstatSync(dest, stat)
       if (actual?.isFile() && replacement?.isFile() && fs.readFileSync(dest).equals(fs.readFileSync(source))) continue
+      if (!version) {
+        if (replacement) throw new ReviewChanged(dest)
+        continue
+      }
       if (version === 'old') {
         if (actual) throw new ReviewChanged(dest)
         if (!replacement) continue
@@ -1286,6 +1290,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     publish()
     return status()
   }
+  async function openEditor() {
+    const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
+    if (!session?.url || session.status !== 'opened')
+      throw Error('Review ended. Reopen only at the operator’s request.')
+    if (existing && state.url && state.url !== session.url)
+      throw Error('Workshop session changed. Reopen the directory.')
+    state.url = session.url
+  }
   if (resuming) {
     if (!existing) {
       prepareSite(dir, state)
@@ -1307,12 +1319,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         })
       })
     }
-    const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
-    if (!session?.url || session.status !== 'opened')
-      throw Error('Review ended. Reopen only at the operator’s request.')
-    if (existing && state.url && state.url !== session.url)
-      throw Error('Workshop session changed. Reopen the directory.')
-    state.url = session.url
+    await openEditor()
     state.ended = false
     if (existing) {
       const review = await editorSession(dir, state)
@@ -1376,7 +1383,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return result
       } finally {
         try {
-          finishPublication(dir, staging, assets)
+          if (fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
         } catch (error) {
           if ((!assets || error instanceof ReviewChanged) && publicationVersion(staging) === 'new')
             throw new UnfinishedPublication(error)
@@ -1415,32 +1422,46 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   if (cmd === 'close') {
     const live = await checkPort(dir, state.port)
     checkClose(dir, state)
+    const wasOpen = live && !state.ended
     state.ended = true
     const prepared = persist(prepareSave)
     const original = originals.get('state.json')
+    const originalInode = Number(original.identity.ino)
     const backup = stateFile + '.close-' + randomUUID()
-    let committed = false
+    function unchanged() {
+      if (!owns(stateFile, originalInode) || !owns(backup, originalInode) || !fs.readFileSync(backup).equals(original.bytes))
+        throw new ReviewChanged(stateFile)
+    }
     try {
       fs.linkSync(stateFile, backup)
-      if (!owns(stateFile, Number(original.identity.ino)) || !fs.readFileSync(backup).equals(original.bytes))
-        throw new ReviewChanged(stateFile)
-      prepared.commit()
-      committed = true
-      if (!prepared.matches(stateFile) || !fs.readFileSync(backup).equals(original.bytes)) throw new ReviewChanged(stateFile)
+      unchanged()
       const { server } = await editor(['stop', '--port', String(state.port)])
       const occupied = await checkPort(dir, state.port)
       const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
       if (occupied || (server.status !== 'stopped' && !alreadyFree))
         throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
+      unchanged()
+      prepared.commit()
+      if (!prepared.matches(stateFile) || !fs.readFileSync(backup).equals(original.bytes)) throw new ReviewChanged(stateFile)
     } catch (error) {
-      if (committed && prepared.matches(stateFile)) fs.renameSync(backup, stateFile)
+      try {
+        if (owns(backup, originalInode)) {
+          if (prepared.matches(stateFile)) fs.renameSync(backup, stateFile)
+          else if (owns(stateFile, originalInode)) fs.unlinkSync(backup)
+        }
+      } finally {
+        if (wasOpen && !await checkPort(dir, state.port)) {
+          await openEditor()
+          if (!await confirmReview(await editorSession(dir, state)))
+            throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
+        }
+      }
       throw error
     } finally {
       prepared.discard()
-      if (!committed && owns(backup, Number(original.identity.ino))) fs.unlinkSync(backup)
     }
     try {
-      fs.unlinkSync(backup)
+      if (owns(backup, originalInode)) fs.unlinkSync(backup)
     } catch {
       warning = 'Review closed. State backup cleanup pending.'
     }

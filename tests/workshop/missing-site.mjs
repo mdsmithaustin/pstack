@@ -121,6 +121,23 @@ function assertPublishedSequence(sequence) {
   assert.equal(JSON.parse(payload).sequence, sequence)
 }
 
+function checkConflictCopies(review, staging, target, original) {
+  const name = path.relative(review, target)
+  const before = path.join(staging, 'original', name)
+  const proposal = path.join(staging, 'expected', name)
+  const proposed = fs.readFileSync(proposal)
+  const independent = fs.readFileSync(target)
+  assert.notDeepEqual(independent, original)
+  for (const cmd of ['open', 'reopen', 'close']) {
+    assert.throws(() => execFileSync(process.execPath, [launcher, cmd, review], {
+      stdio: 'pipe', timeout: 20000,
+    }), /review changed.*retry/i)
+    assert.deepEqual(fs.readFileSync(target), independent)
+    assert.deepEqual(fs.readFileSync(before), original)
+    assert.deepEqual(fs.readFileSync(proposal), proposed)
+  }
+}
+
 function checkPublicationConflicts() {
   const intervene = preload('edit-during-copy.mjs', `
     import fs from 'node:fs'
@@ -190,10 +207,12 @@ function checkPublicationConflicts() {
       if (mode === 'link') {
         assert.notEqual(fs.statSync(target, { bigint: true }).ino, entry.ino)
         assert.deepEqual(fs.readFileSync(target), bytes)
+        fs.appendFileSync(target, ' ')
       } else {
         assert.deepEqual(fs.readFileSync(target), Buffer.concat([bytes, Buffer.from(' ')]))
-        fs.writeFileSync(target, bytes)
       }
+      checkConflictCopies(review, staging, target, bytes)
+      fs.writeFileSync(target, bytes)
       assert.deepEqual(fs.readFileSync(state), saved)
       info = run('open', review)
       assert.equal(fs.existsSync(staging), false)
@@ -899,7 +918,10 @@ try {
       assert.match(failed.stderr, /review changed.*retry/i)
       const expected = replace ? saved : Buffer.from(JSON.stringify({ ...JSON.parse(saved), brief: 'Independent draft' }))
       assert.deepEqual(fs.readFileSync(dest), expected)
-      if (!replace) assert.ok(fs.readdirSync(dir).some(name => name.startsWith('resume-')))
+      assert.ok(fs.readdirSync(dir).some(name => name.startsWith('resume-')))
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-')))
+      if (replace) fs.appendFileSync(dest, ' ')
+      checkConflictCopies(dir, staging, dest, saved)
       fs.writeFileSync(dest, saved)
       assert.equal(workshop(cmd).url, first.url)
       for (const folder of folders) assert.ok(!fs.readdirSync(folder).some(name => name.startsWith('resume-')))
@@ -1985,31 +2007,32 @@ try {
     const obstruction = dir + '/site/snapshot.json.blocked'
     if (blocked) fs.mkdirSync(obstruction)
     const viewer = clearing ? await chromium.launch({ executablePath: process.env.CHROME }) : null
-    const chat = await viewer?.newPage()
-    if (chat) {
-      await chat.goto(first.url)
-      await chat.frameLocator('#artifact').locator('h1').waitFor({ timeout: 6500 })
-    }
-    const { listener } = JSON.parse(execFileSync(process.execPath, [launcher, 'open', dir, ...route], {
-      env: { ...env, DELIVERY: delivery }, timeout: 20000,
-    }))
-    if (blocked) {
-      for (let n = 0; n < 100 && !JSON.parse(fs.readFileSync(stateFile)).receipt; n++) await delay(50)
-      const committed = fs.readFileSync(stateFile)
-      const { sequence, receipt } = JSON.parse(committed)
-      assert.ok(receipt)
-      const stamp = fs.statSync(listenerFile).mtimeMs
-      for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
-      assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
-      assert.ok(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence < sequence)
-      assert.deepEqual(workshop('status').listener, listener)
-      fs.rmdirSync(obstruction)
-      const resumed = workshop(kind === 'direct' || kind === 'fallback' ? 'open' : 'reopen')
-      assert.deepEqual(resumed.listener, listener)
-      assertPublishedSequence(sequence)
-      assert.deepEqual(fs.readFileSync(stateFile), committed)
-    } else if (clearing) {
-      try {
+    let listener
+    try {
+      const chat = await viewer?.newPage()
+      if (chat) {
+        await chat.goto(first.url)
+        await chat.frameLocator('#artifact').locator('h1').waitFor({ timeout: 6500 })
+      }
+      listener = JSON.parse(execFileSync(process.execPath, [launcher, 'open', dir, ...route], {
+        env: { ...env, DELIVERY: delivery }, timeout: 20000,
+      })).listener
+      if (blocked) {
+        for (let n = 0; n < 100 && !JSON.parse(fs.readFileSync(stateFile)).receipt; n++) await delay(50)
+        const committed = fs.readFileSync(stateFile)
+        const { sequence, receipt } = JSON.parse(committed)
+        assert.ok(receipt)
+        const stamp = fs.statSync(listenerFile).mtimeMs
+        for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
+        assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
+        assert.ok(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).sequence < sequence)
+        assert.deepEqual(workshop('status').listener, listener)
+        fs.rmdirSync(obstruction)
+        const resumed = workshop(kind === 'direct' || kind === 'fallback' ? 'open' : 'reopen')
+        assert.deepEqual(resumed.listener, listener)
+        assertPublishedSequence(sequence)
+        assert.deepEqual(fs.readFileSync(stateFile), committed)
+      } else if (clearing) {
         for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes('failed'); n++) await delay(50)
         assert.match(fs.readFileSync(deliveries, 'utf8'), /post sent failed$/)
         const reply = JSON.parse(fs.readFileSync(stateFile)).receipt.split('\n')[0]
@@ -2019,10 +2042,10 @@ try {
         const stamp = fs.statSync(listenerFile).mtimeMs
         for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
         assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
-      } finally {
-        await viewer.close()
-      }
-    } else for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes('sent'); n++) await delay(50)
+      } else for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes('sent'); n++) await delay(50)
+    } finally {
+      await viewer?.close()
+    }
     if (!blocked && (kind === 'direct' || kind === 'generated')) {
       const before = JSON.parse(fs.readFileSync(stateFile))
       assert.ok(before.sequence > JSON.parse(earlierSnapshot).sequence)
