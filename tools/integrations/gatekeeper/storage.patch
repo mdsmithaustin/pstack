@@ -1,0 +1,177 @@
+diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+--- a/cmd/no-mistakes/main.go
++++ b/cmd/no-mistakes/main.go
+@@ -16,0 +17 @@
++	"github.com/kunchenguid/no-mistakes/internal/git"
+@@ -29,0 +31,18 @@
++	if _, nested := os.LookupEnv("NO_MISTAKES_GATE"); nested {
++		if err := os.Setenv("PSTACK_GATEKEEPER_GATE", "1"); err != nil {
++			panic(err)
++		}
++	}
++	for _, entry := range os.Environ() {
++		key, _, _ := strings.Cut(entry, "=")
++		if strings.HasPrefix(key, "NM_") || strings.HasPrefix(key, "NO_MISTAKES_") {
++			if err := os.Unsetenv(key); err != nil {
++				panic(err)
++			}
++		}
++	}
++
++	if len(os.Args) == 2 && os.Args[1] == "pstack-hook-scripts" {
++		fmt.Print(git.PreReceiveHookScript(), "\x00", git.PostReceiveHookScript())
++		return
++	}
+diff --git a/internal/paths/paths.go b/internal/paths/paths.go
+--- a/internal/paths/paths.go
++++ b/internal/paths/paths.go
+@@ -6,0 +7 @@
++	"runtime"
+@@ -74,0 +76,16 @@
++	}
++	for _, dir := range []string{root, candidate, resolved} {
++		if err := checkSocketPath(WithRoot(dir).Socket(), runtime.GOOS); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func checkSocketPath(path, system string) error {
++	limit := 108
++	if system == "darwin" {
++		limit = 104
++	}
++	if len(path) >= limit {
++		return fmt.Errorf("PStack Gatekeeper socket path too long")
+diff --git a/internal/cli/init.go b/internal/cli/init.go
+--- a/internal/cli/init.go
++++ b/internal/cli/init.go
+@@ -39 +39,5 @@
+-				if existing, err := git.HasRemote(cmd.Context(), ".", "pstack-gatekeeper"); err != nil {
++				trial, err := paths.New()
++				if err != nil {
++					return err
++				}
++				if err := gate.CheckVacant(cmd.Context(), trial); err != nil {
+@@ -41,2 +44,0 @@
+-				} else if existing {
+-					return fmt.Errorf("pstack trial requires a fresh checkout without an existing gate")
+diff --git a/internal/gate/gate.go b/internal/gate/gate.go
+--- a/internal/gate/gate.go
++++ b/internal/gate/gate.go
+@@ -466,0 +467,3 @@
++	if err := CheckVacant(ctx, p); err != nil {
++		return err
++	}
+diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
+new file mode 100644
+--- /dev/null
++++ b/internal/gate/vacant.go
+@@ -0,0 +1,100 @@
++package gate
++
++import (
++	"context"
++	"crypto/sha256"
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++	"syscall"
++
++	"github.com/kunchenguid/no-mistakes/internal/db"
++	"github.com/kunchenguid/no-mistakes/internal/git"
++	"github.com/kunchenguid/no-mistakes/internal/paths"
++)
++
++func CheckVacant(ctx context.Context, p *paths.Paths) error {
++	common, err := git.RunRaw(ctx, ".", "rev-parse", "--path-format=absolute", "--git-common-dir")
++	if err != nil {
++		return err
++	}
++	state := os.Getenv("XDG_STATE_HOME")
++	if state == "" {
++		home, err := os.UserHomeDir()
++		if err != nil {
++			return err
++		}
++		state = filepath.Join(home, ".local", "state")
++	}
++	if !filepath.IsAbs(state) {
++		return fmt.Errorf("expected an absolute state path")
++	}
++	key := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(string(common), "\n"))))[:16]
++	for _, owner := range []string{"nm", "gatekeeper"} {
++		_, err := os.Lstat(filepath.Join(state, "pstack", owner, key, "registered"))
++		if err == nil {
++			return fmt.Errorf("gate registration already occupied")
++		}
++		if !os.IsNotExist(err) {
++			return err
++		}
++	}
++	rows, err := git.RunRaw(ctx, ".", "worktree", "list", "--porcelain", "-z")
++	if err != nil {
++		return err
++	}
++	seen := false
++	for _, row := range strings.Split(string(rows), "\x00") {
++		path, ok := strings.CutPrefix(row, "worktree ")
++		if !ok {
++			continue
++		}
++		seen = true
++		remotes, err := git.Run(ctx, path, "remote")
++		if err != nil {
++			return err
++		}
++		for _, remote := range strings.Split(remotes, "\n") {
++			if remote == "no-mistakes" || remote == "pstack-gatekeeper" {
++				return fmt.Errorf("gate remote already occupied in a linked checkout")
++			}
++		}
++	}
++	if !seen {
++		return fmt.Errorf("could not inspect linked checkouts")
++	}
++	root, err := git.FindMainRepoRoot(".")
++	if err != nil {
++		return err
++	}
++	if info, err := os.Lstat(p.ReposDir()); !os.IsNotExist(err) && (err != nil || !info.IsDir()) {
++		return fmt.Errorf("expected a private gate repository directory")
++	}
++	id := repoID(root)
++	if _, err := os.Lstat(p.RepoDir(id)); !os.IsNotExist(err) {
++		return fmt.Errorf("gate repository already occupied")
++	}
++	info, err := os.Lstat(p.DB())
++	if os.IsNotExist(err) {
++		return nil
++	}
++	if err != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
++		return fmt.Errorf("expected a private gate database")
++	}
++	d, err := db.OpenReadOnly(p.DB())
++	if err != nil {
++		return fmt.Errorf("cannot verify gate registration")
++	}
++	defer d.Close()
++	repos, err := d.GetRepos()
++	if err != nil {
++		return fmt.Errorf("cannot verify gate registration")
++	}
++	for _, repo := range repos {
++		if repo.ID == id || repo.WorkingPath == root {
++			return fmt.Errorf("gate registration already occupied")
++		}
++	}
++	return nil
++}
+diff --git a/internal/shellenv/shellenv.go b/internal/shellenv/shellenv.go
+--- a/internal/shellenv/shellenv.go
++++ b/internal/shellenv/shellenv.go
+@@ -156 +156 @@
+-		if key == "" {
++		if key == "" || strings.HasPrefix(key, "NM_") || strings.HasPrefix(key, "NO_MISTAKES_") {

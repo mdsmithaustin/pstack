@@ -125,7 +125,7 @@ python3 -IB "$wrapper" activate --accept '<digest>'
 python3 -IB "$wrapper" readiness
 ```
 
-Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and receive hooks. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
+Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and Git receive hooks. The hooks run in that repository. Activation leaves coding agent hooks untouched. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
 
 ### Upgrade or roll back
 
@@ -153,7 +153,7 @@ python3 -IB -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha
 After restoring the collection offline, set `work` to the physical absolute path of the directory holding `inputs`. From the matching PStack checkout, replace the digest placeholder with the value recorded at trusted collection time. The output directory must be new, outside the inputs, with an existing parent and no symbolic links in its path.
 
 ```sh
-python3 -IB skills/poteto-mode/scripts/package-gatekeeper.py \
+python3 -IB tools/integrations/gatekeeper/package-gatekeeper.py \
   --inputs "$work/inputs" \
   --inventory-sha256 '<recorded digest>' \
   --output "$work/package"
@@ -161,7 +161,9 @@ python3 -IB skills/poteto-mode/scripts/package-gatekeeper.py \
 
 Stop on a nonzero exit from either command. Packaging prints the path to the new launcher. Keep the complete package, including `receipt.json` and `libexec/`, for offline recovery. Packaging leaves the existing setup and registration in place.
 
-Use the absolute launcher path to select this build. Keep native `python3` and Git on `PATH` for offline use. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
+The command above packages the current pilot. To package the isolated trial engine, add `--isolated` and choose a separate output directory. Follow the [isolated trial recipe](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) for engine selection and trial initialization. Use the pilot package for existing managed registrations.
+
+Use the absolute launcher path under your chosen output directory to select the build. Keep native `python3` and Git on `PATH` for offline use. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
 
 ```sh
 launcher="$work/package/bin/pstack-gatekeeper"
@@ -183,6 +185,8 @@ Both commands work without the optional Gatekeeper skill. They inspect local fil
 
 The packaged inspection checks the checkout paths and requires readable regular Git configuration files without symbolic or hard links. If worktree-specific configuration or conditional includes are in use, inspection also checks gate routing across the registered worktrees. Resolve disagreements before switching gates. If the managed remote is missing or points to another owner, verify the saved registration and restore its original routing. Clear Git environment overrides if the check reports them.
 
+For the isolated package, set `PSTACK_GATEKEEPER_HOME` to the absolute trial home when running `status` and `recover`. Both commands check routing across linked worktrees. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. Existing pilot routing or disputed ownership results in `conflict` or `hold`. Keep the trial package at its original path after initialization because the hooks refer to its engine.
+
 For a managed registration, follow the [idle and custody checks](#upgrade-or-roll-back) before previewing a rollback or deactivation. For example, to restore the previous generation, run the following.
 
 ```sh
@@ -200,6 +204,8 @@ Keep the package while any managed registrations or retained generations exist. 
 ```
 
 Run the check on the host outside any active gate run. This command checks the current checkout and its linked worktrees, if any, and the selected `XDG_STATE_HOME` (or the default state directory). It refuses active registrations, retained generations, and unresolved managed routing. A nonzero exit with `route` set to `hold` means you should keep the package and investigate. An `empty` status covers only the checked locations. Verify every other state directory and checkout before removing the package. The check deletes no files.
+
+For the isolated package, also run the check with `PSTACK_GATEKEEPER_HOME` set to each absolute trial home. The check refuses a checkout with isolated gate routing or a selected home that contains a retained repository directory, registration database, socket, or daemon PID file. Removing the local remote or stopping the daemon can leave that state in place. Keep the package until all dependent trial state has been disposed of.
 
 ## Plan one review
 

@@ -1,0 +1,37 @@
+diff --git a/no-mistakes.py b/no-mistakes.py
+--- a/no-mistakes.py
++++ b/no-mistakes.py
+@@ -37 +37 @@
+-    return cache / "pstack" / "pstack-gatekeeper" / build
++    return cache / "pstack" / "gatekeeper" / build
+@@ -113 +113,3 @@
+-        dist = work / "dist"
++        import runpy
++        runpy.run_path(str(PATCH.parents[1] / "gatekeeper/isolate.py"))["isolate"](source)
++        dist = work / "dist"
+@@ -143 +145,24 @@
+-        build_id = target.name
++        required = {"TestPstackPublication", "TestPstackRunEvidence"}
++        common = ("mixed", "upstream", "damaged", "incompatible", "later-bound", "later-configured",
++                  "later-padded-bound", "later-padded-configured",
++                  "later-invalid", "required", "classic", "missing-protection", "missing-type",
++                  "missing-name", "missing-reports", "escaped", "accepted")
++        for path in ("push", "repair", "pr"):
++            extra = ("plain",) if path == "pr" else ("base-mixed", "base-required", "base-configured", "base-accepted")
++            required.update(f"TestPstackPublication/{path}/{case}" for case in common + extra)
++        required.update("TestPstackPublicationDuringCI/" + case for case in
++                        ("catch-up", "stale", "before-push", "pending", "repair", "foreign", "read-error"))
++        passed = {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
++                  if event["Action"] == "pass" and event["Package"] == "github.com/kunchenguid/no-mistakes/internal/pipeline/steps"}
++        if missing := required - passed:
++            raise ValueError(f"Required isolated tests did not pass: {sorted(missing)}")
++        objects = subprocess.check_output(["go", "test", "-json", "-mod=readonly", "-count=1",
++                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence", "./internal/paths", "./internal/branchsync"],
++                                   cwd=source, env=env)
++        passed = {event.get("Test") for event in map(json.loads, objects.splitlines()) if event["Action"] == "pass"}
++        if not {"TestPstackPrivateStorage", "TestPstackArchive", "TestPstackEvidence", "TestPstackSocketPath", "TestPstackRecoveryRefs"} <= passed:
++            raise ValueError("Missing archive, evidence, socket path or recovery test")
++        shutil.rmtree(source / "internal/skill")
++        shutil.rmtree(source / "cmd/genskill")
++        shutil.copyfile(source / ".github/actions/require-no-mistakes/verify.py", dist / "verify.py")
++        build_id = target.name

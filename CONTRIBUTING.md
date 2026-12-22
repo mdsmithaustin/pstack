@@ -46,13 +46,13 @@ docker pull python:3.12-slim@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9f
 
 Each command exits nonzero on failure. Each unittest command must report tests, not a zero-test success.
 
-Run the selective Gatekeeper installation tests from the repository root with the same pinned installer as CI. These tests cover copies, symlinks, missing dependency links, and reference compatibility.
+Run the selective Gatekeeper installation tests from the repository root with the same pinned installer as CI. Keep only scripts the skill needs at runtime in its directory. Put Gatekeeper build tools in `tools/integrations/gatekeeper/`. The tests check for build files in copies and symlinks, missing dependency links, and incompatible references.
 
 ```sh
 npm exec --yes --package=skills@1.11.0 -- python3 -m unittest -v tests/skills/gatekeeper/test_install.py
 ```
 
-A nonzero exit or a summary without all four tests means the check failed.
+A nonzero exit or a summary without all five tests means the check failed.
 
 When you change `gated-publish.md` or `usage-limit-recovery.md` under `skills/poteto-mode/references/`, update the corresponding SHA-256 digest in [Gatekeeper’s reference check](skills/gatekeeper/scripts/check-references.py). Run the installation tests to catch stale digests.
 

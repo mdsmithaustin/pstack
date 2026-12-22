@@ -187,7 +187,7 @@ The [probe merged in #699](https://github.com/mdsmithaustin/pstack/pull/699) sta
 Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://github.com/mdsmithaustin/pstack/pull/702) and [offline candidate packaging and upgrade rehearsal (#705)](https://github.com/mdsmithaustin/pstack/pull/705). Reuse their inventory, candidate build identity and packaging work once reviewed and integrated. Agree on ownership of `tools/integrations/gate.py` with #705 before editing it. Retain the launcher acceptance checks below.
 
 - [ ] **Depends on** Trunk. **Operator review** before merge.
-- [ ] **Files** `skills/poteto-mode/scripts/`, `tools/integrations/gate.py`, `tools/test_gate_readiness.py`, `tools/test_offline_gate.py`.
+- [ ] **Files** `skills/poteto-mode/scripts/`, `tools/integrations/gate.py`, `tools/integrations/gatekeeper/`, `tools/test_gate_readiness.py`, `tools/test_offline_gate.py`.
 - [ ] **Change** Package the Python lifecycle launcher beside its verified private engine. Consolidate legacy detection there. Resolve binaries by verified path independently of shell search order or the optional skill.
 - [ ] **Result** Version, status and recovery work before activation and after skill removal. Refuse removal that would strand an active checkout. Keep existing status codes and muted offers.
 - [ ] **Unit** Cover off, required, trial, upstream, older managed, conflicting and nested-run states. Reject changed receipts, mismatched targets and unsafe paths.
@@ -199,7 +199,7 @@ Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://gi
 #### G3. Isolate engine names and storage
 
 - [ ] **Depends on** G2. **Operator review** before merge.
-- [ ] **Files** `skills/poteto-mode/scripts/`, `tools/integrations/gate.py`, `tools/test_managed_gate.py`, `tools/test_offline_gate.py`.
+- [ ] **Files** `skills/poteto-mode/scripts/`, `tools/integrations/gate.py`, `tools/integrations/gatekeeper/`, `tests/tools/integrations/gatekeeper/`, `tools/test_managed_gate.py`, `tools/test_offline_gate.py`.
 - [ ] **Change** Move new engine readers and writers to the [new names](#what-changes-for-an-operator). Cover hooks, the daemon, nested calls, recovery, evidence, generated commits and PR ownership. Remove embedded upstream skill installation and refresh paths.
 - [ ] **Result** A disposable checkout produces only PStack-owned names. An occupied remote, incompatible check or disputed PR marker causes a refusal before any overwrite.
 - [ ] **Unit** Round-trip every generated name. Check hook targets, environment isolation, socket length, marker ownership, attestation consumers and the existing trial installation guard.
@@ -235,7 +235,7 @@ Coordinate with the paused PRs for the [reviewed build inputs (#702)](https://gi
 #### G6. Publish operator help before exposing the choices
 
 - [ ] **Depends on** G5. **Operator review** before merge.
-- [ ] **Files** `docs/pstack-gatekeeper-plan.md`, `docs/guide/01-setup.md`, `docs/integration-build.md`, `README.md`, launcher help and `tests/skills/gatekeeper/`.
+- [ ] **Files** `docs/pstack-gatekeeper-plan.md`, `docs/guide/01-setup.md`, `docs/integration-build.md`, `README.md`, `tools/integrations/gatekeeper/bin/pstack-gatekeeper` and `tests/skills/gatekeeper/`.
 - [ ] **Change** Turn the [operator draft](pstack-gatekeeper-plan.md) into the maintained configuration guide. Ship offline `config show` and `config explain <key>` help with the launcher. Link it from setup, status and each option before approval. Mark trial-only behavior explicitly.
 - [ ] **Result** For every offered option explain the purpose, values, scope, fallback, effective source, reason for the recommendation, side effects, cost, example, how to check the result and how to undo it.
 - [ ] **Unit** Validate example YAML with the real parser. Compare the guide, installed help and preview against the resolver for fresh and customized repos. Fail for an undocumented option, bad link, conflicting default or unsupported example.

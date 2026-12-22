@@ -56,15 +56,16 @@ def status(info):
 
 
 def main():
+    removal_scope = ("Removal checks cover the current checkout and selected state directory. "
+                     "Isolated builds also check PSTACK_GATEKEEPER_HOME. No files are deleted.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
         epilog="Keep the package for recovery even if you remove the optional skill. "
-               "Removal checks cover the current checkout and selected state directory only. No files are deleted.")
+               + removal_scope)
     parser.add_argument("--version", action="store_true", help="Show the verified local build.")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
-    commands.add_parser("check-removal", help="Check the current checkout and selected state directory.",
-                        description="Check the current checkout (if any) and selected state directory without deleting files.")
+    commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
     for action, help_text in (("rollback", "Restore the previous generation or deactivate if none exists."),
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
@@ -76,23 +77,52 @@ def main():
     if args.version:
         print(f"PStack Gatekeeper {receipt['version']} (build {receipt['build']}, upstream {receipt['revision']})")
         return
+    isolated = receipt.get("schema") == 2
+    if isolated:
+        if "NO_MISTAKES_GATE" in os.environ:
+            os.environ["PSTACK_GATEKEEPER_GATE"] = "1"
+        for key in list(os.environ):
+            if key.startswith(("NM_", "NO_MISTAKES_")):
+                del os.environ[key]
     adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
     managed = adapter["managed"]()
     if args.command == "check-removal":
         result = managed.check_removal(adapter["git"], adapter["optional_git"], adapter["repository"])
+        trial = os.environ.get("PSTACK_GATEKEEPER_HOME")
+        if isolated and trial:
+            home = Path(trial)
+            if not home.is_absolute():
+                raise ValueError("Select an absolute trial home before checking removal.")
+            try:
+                if any(entry.name in {"repos", "state.sqlite", "socket", "daemon.pid"} for entry in home.iterdir()):
+                    raise ValueError("Retained trial state. Keep the package for the trial hooks and daemon.")
+            except FileNotFoundError:
+                pass
         print(json.dumps(result, indent=2))
         return
 
     lifecycle = args.command in ("rollback", "deactivate")
 
     def repository():
-        if "NO_MISTAKES_GATE" in os.environ:
+        if ("PSTACK_GATEKEEPER_GATE" if isolated else "NO_MISTAKES_GATE") in os.environ:
             return adapter["repository"]()
         git, optional_git = adapter["git"], adapter["optional_git"]
         root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
-        shared = lifecycle or (
+        if isolated:
+            state = managed.location(dict(main=common.parent))
+            pilot = state.parent.with_name("nm") / state.name
+            try:
+                (pilot / "registered").lstat()
+            except FileNotFoundError:
+                if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+                    return dict(status="conflict", reason="An existing no-mistakes remote requires separate recovery.",
+                                worktrees=worktrees)
+            else:
+                return dict(status="conflict", reason="An existing pilot registration requires separate recovery.",
+                            worktrees=worktrees)
+        shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
@@ -116,7 +146,7 @@ def main():
                 registered = True
             if registered != (info["status"] == "managed"):
                 if registered and (info["status"] in ("upstream", "trial")
-                                   or "no-mistakes" not in adapter["git"]("remote").splitlines()):
+                                   or ("pstack-gatekeeper" if isolated else "no-mistakes") not in adapter["git"]("remote").splitlines()):
                     reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
                               "registration and restore the original routing before retrying. Do not switch gates.")
                     return dict(status="conflict", reason=reason, worktrees=worktrees)

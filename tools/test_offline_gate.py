@@ -11,10 +11,12 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 import zipfile
 
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
+PACKAGER = RECIPE.parent / "gatekeeper/package-gatekeeper.py"
 WRAPPER = RECIPE.parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
 COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
@@ -22,9 +24,14 @@ COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
 
 class OfflineGate(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(dir="/tmp")
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
+        self.root = Path(tempfile.mkdtemp(dir="/tmp"))
+        self.retain_fixture = False
+
+        def cleanup():
+            if not self.retain_fixture:
+                shutil.rmtree(self.root)
+
+        self.addCleanup(cleanup)
         self.output = self.root / "output"
 
     def recipe(self, *args, cwd=None, **env):
@@ -184,11 +191,14 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(info["build"], key)
         self.assertTrue(filecmp.cmp(binary, info["binary"], shallow=False))
         inventory = run(info["binary"], "axi", "status", "--branch", "main", **info["environment"])
-        gate = runpy.run_path(str(WRAPPER))
-        self.assertEqual(gate["snapshot"](inventory), {})
+        self.assert_initial_inventory(inventory, Path(info["gate"]))
+
+    def assert_initial_inventory(self, inventory, gate):
+        reader = runpy.run_path(str(WRAPPER))
+        self.assertEqual(reader["snapshot"](inventory), {})
         scope = inventory.split("\ninventory_complete:", 1)[0]
-        self.assertEqual(gate["field"](scope, "  branch"), "main")
-        self.assertEqual(gate["field"](scope, "  repository_id"), Path(info["gate"]).stem)
+        self.assertEqual(reader["field"](scope, "  branch"), "main")
+        self.assertEqual(reader["field"](scope, "  repository_id"), gate.stem)
 
     def test_package_rejects_unsafe_inventory_before_hashing(self):
         inputs = self.root / "inputs"
@@ -204,7 +214,7 @@ class OfflineGate(unittest.TestCase):
                     inventory.hardlink_to(target)
                 else:
                     os.mkfifo(inventory)
-                result = subprocess.run([sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+                result = subprocess.run([sys.executable, "-IB", PACKAGER,
                                          "--inputs", inputs, "--output", self.output.resolve(),
                                          "--inventory-sha256", "0" * 64], timeout=10, capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2, result.stderr)
@@ -216,7 +226,7 @@ class OfflineGate(unittest.TestCase):
         inputs = self.root / "inputs"
         inputs.mkdir()
         (inputs / "inventory.json").write_bytes(b"{}")
-        script = WRAPPER.with_name("package-gatekeeper.py")
+        script = PACKAGER
         args = [str(script), "--inputs", str(inputs), "--output", str(self.output.resolve()),
                 "--inventory-sha256", hashlib.sha256(b"{}").hexdigest()]
 
@@ -248,7 +258,7 @@ class OfflineGate(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         inputs = self.output.rename(self.root / "inputs")
         package = self.root.resolve() / "package"
-        install = [sys.executable, "-IB", WRAPPER.with_name("package-gatekeeper.py"),
+        install = [sys.executable, "-IB", PACKAGER,
                    "--inputs", inputs, "--output", package, "--inventory-sha256"]
         bad = subprocess.run([*install, "0" * 64], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 2, bad.stderr)
@@ -605,3 +615,536 @@ class OfflineGate(unittest.TestCase):
         (package / "libexec/no-mistakes.py").write_text(f"open({str(marker)!r}, 'w').close()")
         inspect("status", code=2)
         self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
+    def test_verifier_settings(self):
+        """EX-1 "Yes, keep the two products’ settings separate" """
+        source = runpy.run_path(str(WRAPPER))["unpack"](Path(MEDIA) / "no-mistakes.tar.gz", self.root)
+        verifier = ".github/actions/require-no-mistakes/verify.py"
+        stock = runpy.run_path(str(source / verifier))["exemption_reason"]
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", "--include=" + verifier,
+                        RECIPE.parent / "gatekeeper/publication.patch"], cwd=source, check=True)
+        isolated = runpy.run_path(str(source / verifier))["exemption_reason"]
+        for setting, value, author in (("AUTHORS", "alice", "alice"), ("BOT_AUTHORS", "true", "ci[bot]"),
+                                       ("HEAD_BRANCHES", "topic", "bob")):
+            facts = SimpleNamespace(author=author, head_ref="topic")
+            for prefix in ("NM_", "PSTACK_GATEKEEPER_"):
+                key = prefix + "EXEMPT_" + setting
+                with self.subTest(key=key), patch.dict(os.environ, {key: value}, clear=True):
+                    self.assertEqual(bool(stock(facts)), prefix == "NM_")
+                    self.assertEqual(bool(isolated(facts)), prefix == "PSTACK_GATEKEEPER_")
+
+    @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
+    def test_trial_verifier_guidance(self):
+        source = runpy.run_path(str(WRAPPER))["unpack"](Path(MEDIA) / "no-mistakes.tar.gz", self.root)
+        verifier = ".github/actions/require-no-mistakes/verify.py"
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", "--include=" + verifier,
+                        RECIPE.parent / "gatekeeper/publication.patch"], cwd=source, check=True)
+        signature = "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
+        marker = signature + '\n<!-- pstack-gatekeeper-pipeline-attestation:v1 '
+        for body, reason in (
+            ("", "signature"),
+            (signature, "missing structured"),
+            (marker + '{"head_sha":"old","steps":[]} -->', "does not match"),
+            (marker + '{"head_sha":"current","steps":[]} -->', "review (missing)"),
+        ):
+            with self.subTest(reason=reason):
+                result = subprocess.run(
+                    [sys.executable, "-IB", source / verifier], capture_output=True, text=True,
+                    env={"PR_BODY": body, "PR_HEAD_SHA": "current", "PR_AUTHOR": "fixture"},
+                )
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(reason, result.stderr)
+                self.assertIn("PStack Gatekeeper", result.stderr)
+                self.assertIn("private trial cannot publish", result.stderr)
+                self.assertIn("operator review", result.stderr)
+                self.assertNotIn("git push", result.stderr)
+
+    def test_isolated_delivery(self):
+        """
+        G3-1 "| CLI and skills | `pstack-gatekeeper`, `/gatekeeper`, `$gatekeeper`. Keep `/setup-pstack` for setup. |"
+        G3-2 "| Team policy and local remote | `.pstack-gatekeeper.yaml` and `pstack-gatekeeper`. A policy can require a gate. Only approved local registration selects an owner. |"
+        G3-3 "| Git preference and environment | `pstack.gatekeeperOffer` and `PSTACK_GATEKEEPER_*`. Detect nested runs and sandbox restrictions before filtering inherited variables. |"
+        G3-4 "| State and cache | Use `pstack/gatekeeper/` under separate state and cache roots. Key private state by Git common directory and generation. Check socket path limits. |"
+        G3-6 "| Generated records | Give checks, PR ownership markers, attestations and evidence markers distinct identities. Verify readers before enabling writers. Preserve existing PR text and evidence or refuse an ambiguous update. |"
+        G3-7 "- [ ] **Change** Move new engine readers and writers to the [new names](#what-changes-for-an-operator). Cover hooks, the daemon, nested calls, recovery, evidence, generated commits and PR ownership. Remove embedded upstream skill installation and refresh paths."
+        G3-9 "- [ ] **Unit** Round-trip every generated name. Check hook targets, environment isolation, socket length, marker ownership, attestation consumers and the existing trial installation guard."
+        G3-10 "- [ ] **Live** Build the patched engine. Run against a local origin with both products installed. Exercise evidence publication against a local double, recovery and a PR update. Compare refs, tags, comments, logs and upstream files. Preserve author text and foreign evidence."
+        G3-11 "- [ ] **Performance** Time a local hook delivery with simulated providers against the previous engine on identical commits. Apply the shared budget."
+        G3-12 "Retain the original source archive at `91d52d7b96068808cfc2f49c872b81957028a3fc`, its SHA-256, license, patch, prior versions and the unmodified comparison binaries. Include Go 1.25.0, Python, Git and the module proxy verified against `go.sum`. Use fresh caches, `GOTOOLCHAIN=local`, `GOWORK=off`, read-only module files, native target and CGO disabled. Run the [offline recipe](../tools/integrations/gate.md) against local archives. Require a passing `TestPstack` in all eight packages and the expected IPC identifier. Archive the launcher, help, engine, license and full build receipt. Verify the branch inventory on the installed package."
+        """
+        result = self.recipe(*self.media())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        inputs = self.output.rename(self.root / "inputs")
+        result = self.recipe("candidate", "--inputs", inputs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pilot = self.output.resolve()
+        pkg = self.root.resolve() / "package"
+        digest = hashlib.sha256((inputs / "inventory.json").read_bytes()).hexdigest()
+        subprocess.run(
+            [
+                sys.executable,
+                "-IB",
+                PACKAGER,
+                "--isolated",
+                "--inputs",
+                inputs,
+                "--inventory-sha256",
+                digest,
+                "--output",
+                pkg,
+            ],
+            check=True,
+        )
+        pkg = pkg.rename(self.root.resolve() / "installed")
+        receipt = json.loads((pkg / "receipt.json").read_text())
+        self.assertEqual(receipt["schema"], 2)
+        build = json.loads((pkg / "libexec" / receipt["build"] / "build.json").read_bytes())
+        fixtures = RECIPE.parents[2] / "tests/tools/integrations/gatekeeper/fixtures.patch"
+        self.assertEqual(build["isolation"]["fixtures.patch"], hashlib.sha256(fixtures.read_bytes()).hexdigest())
+        self.assertFalse(list(pkg.rglob("*.patch")))
+        version = subprocess.check_output([pkg / "bin/pstack-gatekeeper", "--version"], text=True, cwd=self.root)
+        self.assertIn("PStack Gatekeeper", version)
+        self.assertIn(receipt["build"], version)
+        self.check_delivery(pkg, pilot, receipt)
+
+    def check_delivery(self, pkg, pilot, receipt):
+        import sqlite3
+        import statistics
+        import time
+        from contextlib import ExitStack, closing
+
+        with ExitStack() as cleanup:
+            root = self.root.resolve() / "delivery"
+            root.mkdir(mode=0o700)
+            env = dict(
+                HOME=str(root),
+                PATH=os.environ["PATH"],
+                GIT_ALLOW_PROTOCOL="file",
+                GIT_CONFIG_NOSYSTEM="1",
+                GIT_CONFIG_GLOBAL=os.devnull,
+                NO_MISTAKES_TELEMETRY="0",
+                PSTACK_GATEKEEPER_TELEMETRY="0",
+            )
+
+            def run(*args, cwd=root, settings=env, expect=None):
+                p = subprocess.run(args, cwd=cwd, env=settings, text=True, capture_output=True, timeout=45)
+                if expect:
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn(expect, p.stderr)
+                elif p.returncode:
+                    raise RuntimeError((p.args, p.stdout, p.stderr))
+                return p.stdout.strip()
+
+            launcher = pkg / "bin/pstack-gatekeeper"
+
+            def stop(binary, home, settings, checkout):
+                try:
+                    if os.path.lexists(home / "socket"):
+                        run(binary, "daemon", "stop", cwd=checkout, settings=settings)
+                    self.assertFalse(os.path.lexists(home / "socket"))
+                except BaseException as error:
+                    self.retain_fixture = True
+                    error.add_note(f"Retained daemon fixture at {self.root}")
+                    raise
+
+            def removal_held(folder, trial_settings):
+                refusal = subprocess.run([launcher, "check-removal"], cwd=folder, env=trial_settings,
+                                         capture_output=True, text=True, timeout=15)
+                self.assertEqual(refusal.returncode, 2, refusal.stdout)
+                response = json.loads(refusal.stdout)
+                self.assertEqual(response["route"], "hold")
+                self.assertIn("trial", response["reason"])
+
+            origin = root / "origin.git"
+            run("git", "init", "--bare", "-b", "main", origin)
+            seed = root / "seed"
+            run("git", "clone", origin, seed)
+            policy_log = root / "policy.log"
+            for team in ("no-mistakes", "pstack-gatekeeper"):
+                (seed / ("." + team + ".yaml")).write_text(
+                    "commands:\n"
+                    f"  test: 'test -s fixture.txt && echo {team} test >> {policy_log}'\n"
+                    f"  lint: 'test -s fixture.txt && echo {team} lint >> {policy_log}'\n"
+                )
+            run("git", "add", ".", cwd=seed)
+            run("git", "config", "user.name", "fixture", cwd=seed)
+            run("git", "config", "user.email", "fixture@example.org", cwd=seed)
+            run("git", "commit", "-qm", "base", cwd=seed)
+            run("git", "push", "origin", "main", cwd=seed)
+            sentinel = root / ".agents/skills/no-mistakes/SKILL.md"
+            sentinel.parent.mkdir(parents=True)
+            sentinel.write_bytes(b"operator edit")
+            hooks = []
+            for name, folder, prefix, remote in [
+                ("pilot", pilot, "NM_", "no-mistakes"),
+                ("isolated", pkg / "libexec" / receipt["build"], "PSTACK_GATEKEEPER_", "pstack-gatekeeper"),
+            ]:
+                binary = folder / "pstack-gatekeeper"
+                checkout = root / name
+                run("git", "clone", origin, checkout)
+                run("git", "config", "user.name", "fixture", cwd=checkout)
+                run("git", "config", "user.email", "fixture@example.org", cwd=checkout)
+                home = root / ("pstack-nm-trial" if name == "pilot" else "pstack-gatekeeper-trial")
+                home.mkdir(mode=0o700)
+                settings = env | {prefix + "HOME": str(home), prefix + "TEST_START_DAEMON": "1"}
+                agent = root / (name + "-claude")
+                agent.write_text(
+                    """#!/bin/sh
+    cat >/dev/null
+    test "$(cat fixture.txt)" = "test fixture" || exit 1
+    printf '%s %s %s\\n' "${NO_MISTAKES_GATE:-absent}" "${PSTACK_GATEKEEPER_GATE:-absent}" "${NM_HOME:-absent}" >> """
+                    + str(root / (name + ".events"))
+                    + """
+    echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"summary":"Read fixture.txt","tested":["cat fixture.txt"],"testing_summary":"Read test fixture","artifacts":[{"label":"cat fixture.txt","content":"test fixture"}],"scenarios":[{"name":"read fixture","live":true,"result":"pass","evidence":"cat fixture.txt","reason":""}],"verdict":"go","risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
+    """
+                )
+                agent.chmod(0o700)
+                (home / "config.yaml").write_text(f"agent: claude\nagent_path_override:\n  claude: {agent}\n")
+                if name == "isolated":
+                    settings["NM_HOME"] = str(root / "pstack-nm-trial")
+                    shell = root / "login-shell"
+                    shell.write_text(
+                        '#!/bin/sh\nexport NM_HOME="$HOME/pstack-nm-trial" NO_MISTAKES_GATE=1\n'
+                        'touch "$HOME/login-read"\nexec /bin/sh "$@"\n'
+                    )
+                    shell.chmod(0o700)
+                    settings["SHELL"] = str(shell)
+                    for pilot_offer, isolated_offer, expected in (("false", "true", "prepare"), ("true", "false", None)):
+                        run("git", "config", "pstack.noMistakesOffer", pilot_offer, cwd=checkout)
+                        run("git", "config", "pstack.gatekeeperOffer", isolated_offer, cwd=checkout)
+                        result = run(
+                            sys.executable, "-IB", "-c",
+                            "import json, runpy, sys; offer = runpy.run_path(sys.argv[1])['wrapper_offer']; "
+                            "print(json.dumps(offer(dict(tools=dict(git=True), cached=False), dict(status='off'))))",
+                            pkg / "libexec/no-mistakes.py", cwd=checkout, settings=settings,
+                        )
+                        self.assertEqual(json.loads(result), expected)
+                        self.assertIsNone(json.loads(run(launcher, "status", cwd=checkout, settings=settings))["offer"])
+                    key = hashlib.sha256(os.fsencode(checkout / ".git")).hexdigest()[:16]
+                    linked = root / "linked"
+                    run("git", "worktree", "add", "--detach", linked, cwd=checkout)
+                    unregistered = root / ".pstack-gatekeeper/repos/example.git"
+                    run("git", "init", "--bare", unregistered)
+                    for hook in ("pre-receive", "post-receive"):
+                        path = unregistered / "hooks" / hook
+                        path.write_text("#!/bin/sh\nexit 0\n")
+                        path.chmod(0o700)
+                    run("git", "remote", "add", remote, unregistered, cwd=checkout)
+                    before = (checkout / ".git/config").read_bytes()
+                    for unowned in (env, env | {"PSTACK_GATEKEEPER_HOME": str(unregistered.parent.parent)}):
+                        for folder in (checkout, linked):
+                            for command in ("status", "recover"):
+                                info = json.loads(run(launcher, command, cwd=folder, settings=unowned))
+                                self.assertEqual(info["status"], "conflict")
+                                self.assertIsNone(info["owner"])
+                                if command == "recover":
+                                    self.assertEqual(info["next"], info["reason"])
+                            for command in ("rollback", "deactivate", "check-removal"):
+                                refusal = subprocess.run([launcher, command], cwd=folder, env=unowned,
+                                                         capture_output=True, text=True, timeout=15)
+                                self.assertEqual(refusal.returncode, 2, refusal.stdout)
+                                self.assertEqual(json.loads(refusal.stdout)["route"], "hold")
+                    self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                    run("git", "remote", "remove", remote, cwd=checkout)
+                    for owner in ("nm", "gatekeeper"):
+                        marker = root / ".local/state/pstack" / owner / key / "registered"
+                        marker.parent.mkdir(parents=True, mode=0o700)
+                        marker.write_bytes(b"retained")
+                        before = (checkout / ".git/config").read_bytes()
+                        for folder in (checkout, linked):
+                            for command in ("status", "recover"):
+                                info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                                self.assertEqual(info["status"], "conflict")
+                            run(binary, "init", "--skip-user-skill", cwd=folder, settings=settings,
+                                expect="registration already occupied")
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                        self.assertEqual(marker.read_bytes(), b"retained")
+                        self.assertFalse((home / "state.sqlite").exists())
+                        self.assertFalse((home / "repos").exists())
+                        marker.unlink()
+                    for folder in (checkout, linked):
+                        self.assertEqual(json.loads(run(launcher, "check-removal", cwd=folder, settings=settings))["status"], "empty")
+                    alias = root / ("a" * 85)
+                    alias.symlink_to(root, target_is_directory=True)
+                    run(binary, "init", "--skip-user-skill", cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(alias / home.name)},
+                        expect="socket path too long")
+                    self.assertFalse((home / "state.sqlite").exists())
+                    self.assertFalse((home / "repos").exists())
+                    run(binary, "init", cwd=checkout, settings=settings, expect="requires --skip-user-skill")
+                    for conflict in ("no-mistakes", "pstack-gatekeeper"):
+                        run("git", "remote", "add", conflict, str(origin), cwd=checkout)
+                        before = (checkout / ".git/config").read_bytes()
+                        run(
+                            binary,
+                            "init",
+                            "--skip-user-skill",
+                            cwd=checkout,
+                            settings=settings,
+                            expect="already occupied",
+                        )
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before)
+                        run("git", "remote", "remove", conflict, cwd=checkout)
+
+                cleanup.callback(stop, binary, home, settings, checkout)
+                run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings)
+                self.assertTrue((home / "socket").is_socket())
+                gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))
+                self.assertEqual(gate.parent, home / "repos")
+                self.assertEqual(sentinel.read_bytes(), b"operator edit")
+                for hook in ["pre-receive", "post-receive"]:
+                    self.assertTrue(os.access(gate / "hooks" / hook, os.X_OK))
+                self.assertIn("running", run(binary, "daemon", "status", cwd=checkout, settings=settings))
+                if name == "isolated":
+                    self.assertEqual(
+                        json.loads(run(launcher, "status", cwd=checkout, settings=settings))["status"], "trial"
+                    )
+                    for folder in (checkout, linked):
+                        for command in ("status", "recover"):
+                            info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                            self.assertEqual(info["status"], "trial")
+                        removal_held(folder, settings)
+
+                    def trial_conflict(folder):
+                        config = folder / ".git/config"
+                        before = config.read_bytes()
+                        head = run("git", "rev-parse", "HEAD", cwd=folder)
+                        for command in ("status", "recover"):
+                            info = json.loads(run(launcher, command, cwd=folder, settings=settings))
+                            self.assertEqual(info["status"], "conflict")
+                            self.assertIsNone(info["owner"])
+                            if command == "recover":
+                                self.assertEqual(info["next"], info["reason"])
+                            self.assertEqual(config.read_bytes(), before)
+                            self.assertEqual(run("git", "rev-parse", "HEAD", cwd=folder), head)
+
+                    alias = root / "linked.sqlite"
+                    alias.hardlink_to(home / "state.sqlite")
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        alias.unlink()
+
+                    pilot_gate = Path(run("git", "remote", "get-url", "no-mistakes", cwd=root / "pilot"))
+                    for relative in ("objects", "objects/pack", "objects/info", "refs", "refs/heads", "refs/tags",
+                                     "refs/pstack-gatekeeper", "logs", "reftable", "packed-refs",
+                                     "refs/heads/shared", "refs/tags/shared"):
+                        path = gate / relative
+                        saved = path.rename(home / "saved-storage") if path.exists() else None
+                        try:
+                            if relative in ("packed-refs", "refs/heads/shared", "refs/tags/shared"):
+                                path.hardlink_to(pilot_gate / "HEAD")
+                            else:
+                                target = "refs" if relative in ("refs/pstack-gatekeeper", "logs", "reftable") else relative
+                                path.symlink_to(pilot_gate / target, target_is_directory=True)
+                            trial_conflict(checkout)
+                        finally:
+                            path.unlink(missing_ok=True)
+                            if saved:
+                                saved.rename(path)
+                    alternates = gate / "objects/info/alternates"
+                    alternates.write_text(str(pilot_gate / "objects") + "\n")
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        alternates.unlink()
+                    oid = run("git", "hash-object", "-w", "HEAD", cwd=gate)
+                    shared = root / "linked-object"
+                    shared.hardlink_to(gate / "objects" / oid[:2] / oid[2:])
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        shared.unlink()
+                    for command in ("status", "recover"):
+                        self.assertEqual(json.loads(run(launcher, command, cwd=checkout, settings=settings))["status"], "trial")
+                    for hook_name in ("pre-receive", "post-receive"):
+                        hook = gate / "hooks" / hook_name
+                        original = hook.read_bytes()
+                        replacement = (pilot_gate / "hooks" / hook_name).read_bytes()
+                        hook.write_bytes(replacement)
+                        trial_conflict(checkout)
+                        self.assertEqual(hook.read_bytes(), replacement)
+                        hook.write_bytes(b'#!/bin/sh\ntouch "$HOME/hook-ran"\nexit 0\n' + original)
+                        trial_conflict(checkout)
+                        self.assertFalse((root / "hook-ran").exists())
+                        hook.write_bytes(original)
+                    run("git", "config", "--worktree", "core.hooksPath", pilot_gate / "hooks", cwd=gate)
+                    trial_conflict(checkout)
+                    run("git", "config", "--worktree", "core.hooksPath", gate / "hooks", cwd=gate)
+                    foreign = root / "foreign"
+                    run("git", "clone", origin, foreign)
+                    run("git", "remote", "add", remote, gate, cwd=foreign)
+                    trial_conflict(foreign)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", foreign, cwd=folder)
+                        trial_conflict(checkout)
+                        run("git", "remote", "set-url", "origin", origin, cwd=folder)
+                        run("git", "remote", "set-url", "--push", "origin", foreign, cwd=folder)
+                        trial_conflict(checkout)
+                        run("git", "config", "--unset", "remote.origin.pushurl", cwd=folder)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", foreign, cwd=folder)
+                    trial_conflict(checkout)
+                    for folder in (checkout, gate):
+                        run("git", "remote", "set-url", "origin", origin, cwd=folder)
+                    other_gate = gate.with_name("abcdef012345.git")
+                    shutil.copytree(gate, other_gate)
+                    run("git", "remote", "set-url", remote, other_gate, cwd=checkout)
+                    trial_conflict(checkout)
+                    run("git", "remote", "set-url", remote, gate, cwd=checkout)
+                    run("git", "worktree", "remove", linked, cwd=checkout)
+                    self.assertEqual(
+                        json.loads(
+                            run(launcher, "recover", cwd=checkout, settings=settings | {"NO_MISTAKES_GATE": "1"})
+                        )["status"],
+                        "outer-run",
+                    )
+                    inventory = run(binary, "axi", "status", "--branch", "main", cwd=checkout, settings=settings)
+                    self.assert_initial_inventory(inventory, gate)
+                    long = root / ("x" * 85) / home.name
+                    long.mkdir(parents=True)
+                    short = root / "short"
+                    short.symlink_to(long.parent, target_is_directory=True)
+                    run(binary, "daemon", "status", cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(short / home.name)},
+                        expect="socket path too long")
+                    run(
+                        binary,
+                        "daemon",
+                        "status",
+                        cwd=checkout,
+                        settings=settings | {"PSTACK_GATEKEEPER_HOME": str(long)},
+                        expect="socket path too long",
+                    )
+                    stop(binary, home, settings, checkout)
+                    run(binary, "daemon", "start", cwd=checkout, settings=settings)
+                    self.assertTrue((home / "socket").is_socket())
+
+                hooks.append((name, remote, checkout, settings, home, binary))
+            (seed / "fixture.txt").write_text("test fixture\n")
+            run("git", "add", "fixture.txt", cwd=seed)
+            run("git", "commit", "-qm", "fixture", cwd=seed)
+            head = run("git", "rev-parse", "HEAD", cwd=seed)
+            for _, _, checkout, _, _, _ in hooks:
+                run("git", "fetch", seed, head, cwd=checkout)
+            samples = {name: [] for name, *_ in hooks}
+            for index in range(6):
+                for name, remote, checkout, settings, home, binary in hooks:
+                    branch = f"fixture-{index}"
+                    policy_log.write_text("")
+                    if not index:
+                        real = binary.rename(binary.with_suffix(".real"))
+                        trace = root / (name + ".hooks")
+                        binary.write_text(
+                            '#!/bin/sh\nprintf "%s %s %s\\n" "$0" "$1" "$2" >> "$HOME/' + trace.name
+                            + '"\nexec "$0.real" "$@"\n'
+                        )
+                        binary.chmod(0o700)
+                    start = time.monotonic_ns()
+                    p = subprocess.run(
+                        [
+                            "git",
+                            "push",
+                            "-o",
+                            remote + ".skip=push,pr,ci",
+                            "-o",
+                            remote + ".intent=Rml4dHVyZQ==",
+                            remote,
+                            head + ":refs/heads/" + branch,
+                        ],
+                        cwd=checkout,
+                        env=settings,
+                        text=True,
+                        capture_output=True,
+                        timeout=40,
+                    )
+                    elapsed = (time.monotonic_ns() - start) / 1e6
+
+                    if not index:
+                        real.replace(binary)
+                        self.assertEqual(trace.read_text().splitlines(),
+                                         [f"{binary} daemon admit-push", f"{binary} daemon notify-push"])
+                    self.assertEqual(p.returncode, 0, p.stderr)
+                    self.assertIn("Pipeline started", p.stderr)
+                    with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
+                        for _ in range(100):
+                            row = db.execute(
+                                "select id,head_sha,status,error from runs where branch in (?,?)",
+                                (branch, "refs/heads/" + branch),
+                            ).fetchone()
+                            if row and row[2] not in ("pending", "running"):
+                                break
+                            time.sleep(0.1)
+
+                        if not row or row[2] != "completed":
+                            self.fail(f"{name} run incomplete: {row}")
+                        self.assertEqual(row[1], head)
+                        steps = dict(db.execute("select step_name,status from step_results where run_id=?", (row[0],)))
+                        for step in ("intent", "rebase", "review", "test", "document", "lint"):
+                            self.assertEqual(steps[step], "completed")
+                        for step in ("push", "pr", "ci"):
+                            self.assertEqual(steps[step], "skipped")
+                    self.assertCountEqual(policy_log.read_text().splitlines(), [f"{remote} test", f"{remote} lint"])
+                    if index:
+                        samples[name].append(elapsed)
+            for name, remote, checkout, settings, home, binary in hooks:
+                events = (root / (name + ".events")).read_text().splitlines()
+                self.assertGreaterEqual(len(events), 6)
+                expected = "absent 1 absent" if name == "isolated" else f"1 absent {root / 'pstack-nm-trial'}"
+                if name == "isolated":
+                    self.assertTrue((root / "login-read").is_file())
+                self.assertEqual(set(events), {expected})
+                if name == "isolated":
+                    gate = Path(run("git", "remote", "get-url", remote, cwd=checkout))
+                    retained = [gate / "hooks" / hook for hook in ("pre-receive", "post-receive")]
+                    identities = [hook.stat() for hook in retained]
+                    run("git", "remote", "remove", remote, cwd=checkout)
+                    self.assertNotIn(remote, run("git", "remote", cwd=checkout).splitlines())
+                    self.assertIn("running", run(binary, "daemon", "status", cwd=checkout, settings=settings))
+                    for hook, identity in zip(retained, identities):
+                        self.assertTrue(os.path.samestat(hook.stat(), identity))
+                        self.assertTrue(os.access(hook, os.X_OK))
+                    empty = root / "empty" / home.name
+                    empty.mkdir(parents=True, mode=0o700)
+                    control = settings | {"PSTACK_GATEKEEPER_HOME": str(empty)}
+                    for folder in (checkout, root):
+                        self.assertEqual(json.loads(run(launcher, "check-removal", cwd=folder, settings=control))["status"], "empty")
+                        removal_held(folder, settings)
+                    stop(binary, home, settings, checkout)
+                    removal_held(checkout, settings)
+                    database = home / "state.sqlite"
+                    files = [checkout / ".git/config", gate / "config", gate / "config.worktree", *retained]
+                    before = [path.read_bytes() for path in files]
+                    saved = database.rename(home / "saved.sqlite")
+                    try:
+                        run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings,
+                            expect="repository already occupied")
+                        self.assertFalse(database.exists())
+                        self.assertEqual([path.read_bytes() for path in files], before)
+                        for hook, identity in zip(retained, identities):
+                            self.assertTrue(os.path.samestat(hook.stat(), identity))
+                    finally:
+                        saved.rename(database)
+
+                    def registration():
+                        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                            return db.execute("SELECT * FROM repos WHERE id = ?", (gate.stem,)).fetchall()
+
+                    registered = registration()
+                    self.assertEqual(len(registered), 1)
+                    saved_gate = gate.rename(home / "saved.git")
+                    try:
+                        run(binary, "init", "--skip-user-skill", cwd=checkout, settings=settings,
+                            expect="registration already occupied")
+                        self.assertFalse(os.path.lexists(gate))
+                        self.assertEqual((checkout / ".git/config").read_bytes(), before[0])
+                        self.assertTrue(registration() == registered, "Trial registration changed")
+                    finally:
+                        saved_gate.rename(gate)
+            self.assertEqual(sentinel.read_bytes(), b"operator edit")
+            print(samples)
+            old, new = map(statistics.median, samples.values())
+            limit = max(old * 1.2, old + 100)
+            print(head, "medians", old, new, "limit", limit)
+            self.assertLessEqual(new, limit)

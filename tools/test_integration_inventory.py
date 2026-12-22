@@ -707,7 +707,7 @@ class InventoryTest(unittest.TestCase):
         for name, old, new in (("package-gatekeeper.py", "0.0.0-local", "0.0.1-local"),
                                ("bin/pstack-gatekeeper", "Choose one command", "Select one command")):
             with self.subTest(name=name):
-                path = f"skills/poteto-mode/scripts/{name}"
+                path = f"tools/integrations/gatekeeper/{name}"
                 self.mutate(path, old, new)
                 try:
                     self.assert_recipe_changes(GATE)
@@ -730,6 +730,23 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(current[WORKSHOP]["targets"], before[WORKSHOP]["targets"])
                 path.unlink()
                 self.assert_rejected(name.encode())
+                path.write_bytes(contents)
+
+    def test_gatekeeper_build_inputs_are_required(self):
+        """L-2 "Tools and other scrips should be in tools or other places that are not installed with npx skills"
+        """
+        build = Path("tools/integrations/gatekeeper")
+        isolation = [build / name for name in ("isolate.py", "publication.patch", "storage.patch", "wrapper.patch")]
+        isolation.append("tests" / build / "fixtures.patch")
+        for name in (*isolation, build / "package-gatekeeper.py", build / "bin/pstack-gatekeeper"):
+            with self.subTest(name=name):
+                path = self.root / name
+                contents = path.read_bytes()
+                if name in isolation:
+                    path.write_bytes(contents + b"\n")
+                    self.assert_recipe_changes(GATE)
+                path.unlink()
+                self.assert_rejected(bytes(name))
                 path.write_bytes(contents)
 
     def test_missing_candidate_patches_block_all_modes(self):

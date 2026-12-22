@@ -24,7 +24,7 @@ replacement inventory.
 
 ## Rebuild the legacy gate offline
 
-Before either offline build, disconnect external networking. Allow local
+Before an offline build, disconnect external networking. Allow local
 sockets for the wrapper tests. Set `work` to the absolute path of the
 directory that contains the restored `inputs` if you changed hosts.
 
@@ -210,11 +210,94 @@ rejected trial commands leave both skill directories absent before initializatio
 The candidate omits automatic skill installation and refresh, automatic
 update checks, the `skill` command, and the `update` command.
 
-Use both offline outputs for local staging only. Both commands use temporary
-caches. When the rehearsal exits, its temporary wrapper and disposable
-registration are removed. For live repositories, the installed wrapper
-selects the legacy gate. Follow the
+Use the legacy and upgrade rehearsal outputs for local staging only. Both
+commands use temporary caches. When the rehearsal exits, its temporary
+wrapper and disposable registration are removed. For live repositories,
+the installed wrapper selects the legacy gate. Follow the
 [existing setup procedure](../../docs/integration-build.md).
+
+## Build the isolated engine for disposable trials
+
+Use the same retained inputs with external networking disconnected. Build
+the isolated engine in a new output directory named something other than
+`pstack-nm` or `pstack-gatekeeper`.
+
+```sh
+python3 -IB tools/integrations/gate.py isolated --inputs "$work/inputs" --output "$work/isolated" || exit 1
+"$work/isolated/pstack-gatekeeper" --version
+```
+
+Stop on a nonzero exit. The output includes the engine, `LICENSE`,
+`build.json`, `build-id`, and the isolated `verify.py`. Check that the version
+output agrees with `version`, `build`, and `revision` in `build.json`.
+The schema 2 receipt records the isolation scripts, patches, and test
+fixture digests. The build requires the
+publication, CI update, evidence, archive, recovery ref, and socket path
+checks in addition to the candidate's eight-package test requirement.
+For a launcher alongside this engine, follow the
+[local package instructions](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
+with `--isolated`.
+
+Use a fresh disposable clone of a local bare origin. The isolated engine
+uses the PStack names in the [naming contract](../../docs/pstack-builds-plan.md#what-changes-for-an-operator).
+Select a private absolute `PSTACK_GATEKEEPER_HOME` ending in
+`pstack-gatekeeper-trial`. Keep the socket path shorter than 104 bytes on
+macOS or 108 bytes on Linux, including the path through any parent symlink.
+The corresponding legacy trial continues to use its own `NM_HOME`.
+The isolated engine discards inherited `NM_*` and `NO_MISTAKES_*` settings
+after recognizing the upstream nested-run marker.
+
+Select the engine that will remain available to the receive hooks. For the
+standalone build, use `binary="$work/isolated/pstack-gatekeeper"`. For an
+isolated package, use `libexec/<build>/pstack-gatekeeper` within the package,
+where `<build>` is the `build` field from `receipt.json`. Use its absolute
+path for `binary`.
+
+From the disposable clone, initialize the trial as follows.
+
+```sh
+trial=$(mktemp -d /tmp/gate.XXXXXXXX) || exit 1
+home=$(cd "$trial" && pwd -P) || exit 1
+home="$home/pstack-gatekeeper-trial"
+mkdir -m 700 "$home" || exit 1
+PSTACK_GATEKEEPER_HOME="$home" "$binary" init --skip-user-skill
+```
+
+Stop on a nonzero exit. Confirm that `git remote get-url pstack-gatekeeper`
+points to a bare repository inside `$home/repos/`. Initialization refuses
+existing gate routing across worktrees, managed registration markers,
+or a retained gate repository or database registration for the checkout. The
+Git pre-receive and post-receive hooks belong to the disposable bare
+repository.
+
+Keep Push, PR, and CI skipped. Use the [retained-archive tests](#test-with-retained-archives)
+to exercise delivery through both engines' real receive hooks with local
+simulated providers. For packaged inspection and recovery, follow the
+[launcher instructions](../../docs/integration-build.md#inspect-and-recover-a-checkout-offline).
+Once runs complete, use `PSTACK_GATEKEEPER_HOME="$home" "$binary" daemon stop`.
+Retain the engine and trial home if shutdown exits nonzero or the socket
+remains.
+
+### Publication checks in the isolated build
+
+Exercise publication through the local double in the build's test suite.
+The isolated verifier uses `PSTACK_GATEKEEPER_EXEMPT_AUTHORS`,
+`PSTACK_GATEKEEPER_EXEMPT_BOT_AUTHORS`, and
+`PSTACK_GATEKEEPER_EXEMPT_HEAD_BRANCHES`. The upstream verifier uses its
+own `NM_EXEMPT_*` settings. The isolated PR records use
+`pstack-gatekeeper-pr-appendix` and `pstack-gatekeeper-pipeline-attestation`
+markers. Published evidence uses `.pstack-gatekeeper/evidence/` on the
+PStack evidence branch, with a `.pstack-gatekeeper-evidence` ownership marker.
+
+Publication checks the configured PR base and the existing PR's base,
+including every page of required status check rules. It refuses reported
+or required checks with a blank name or a name containing `no-mistakes`,
+unreadable check data, and disputed PR ownership before changing remote
+branches or PR text. A PR update can wait for the forge to report a head
+already published by the run. With empty standard error, the CLI's exit 8 with a matching pending
+report or exit 1 with a matching failed report supplies check data.
+Managed appendix updates preserve the author text.
+Repair of an unmanaged PR leaves its body intact.
 
 ## Test with retained archives
 
@@ -238,8 +321,17 @@ the upgrade rehearsal for each build and checks attribution, the packaged
 license and file hashes, and the removed commands. It checks acceptance and
 rejection of profiles in both modes, and verifies private trial initialization
 with `--skip-user-skill`, branch inventory, and preservation of agent skills.
-The trial test checks that `daemon stop` removes the private daemon socket
-before deleting the fixture. If shutdown fails, the test retains the fixture.
+
+The offline Gatekeeper suite also checks independent verifier settings and
+builds the isolated package. Its paired trial fixture initializes the pilot
+and isolated engine in separate homes with a local origin, delivers identical
+commits through both Git receive hooks, and checks completed validation runs
+with publication skipped. It compares five timed delivery pairs against the
+[shared performance budget](../../docs/pstack-builds-plan.md#rules-for-every-pr).
+The fixture also checks registration and hook ownership, refusal to overwrite
+retained trial state, and package removal checks. The trial tests check that
+`daemon stop` removes private daemon sockets before deleting their fixtures.
+If shutdown fails, the tests retain the affected fixture.
 
 The trial guide test runs even without retained archives. It prepares a
 disposable clone and records the documented launch with an inert executable.

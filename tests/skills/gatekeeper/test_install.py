@@ -95,6 +95,36 @@ class Gatekeeper(unittest.TestCase):
                 self.assertEqual(json.loads(result)["status"], "upstream")
                 self.assertFalse(fixture.marker.exists())
 
+    def test_selective_install_contains_only_runtime_scripts(self):
+        """L-1 "And you are correct skill directories should only include scripts the skill uses at run time."
+        L-3 "I don’t want to use coding agent hooks"
+        """
+        build_files = {"package-gatekeeper.py", "pstack-gatekeeper", "isolate.py", "fixtures.patch",
+                       "publication.patch", "storage.patch", "wrapper.patch"}
+        for options in ((), ("--copy",)):
+            for shortcut in ((), ("gatekeeper",)):
+                with self.subTest(options=options, shortcut=shortcut):
+                    fixture = test_gate_readiness.Readiness()
+                    self.addCleanup(fixture.doCleanups)
+                    fixture.setUp()
+                    env = dict(fixture.env, DISABLE_TELEMETRY="1", CI="1")
+                    skills = ("poteto-mode", "anyharness", *shortcut)
+                    subprocess.run(["skills", "add", str(ROOT), "--skill", *skills, "--agent",
+                                    "codex", "claude-code", "--yes", *options],
+                                   check=True, cwd=fixture.repo, env=env, timeout=90)
+                    installed = fixture.repo / ".claude/skills"
+                    mode = installed / "poteto-mode"
+                    self.assertEqual(mode.is_symlink(), "--copy" not in options)
+                    self.assertEqual((installed / "gatekeeper").exists(), bool(shortcut))
+                    for name in skills:
+                        self.assertTrue((installed / name / "SKILL.md").is_file())
+                        self.assertFalse(build_files.intersection(p.name for p in (installed / name).rglob("*")))
+                    result = subprocess.check_output([sys.executable, "-IB", mode / "scripts/no-mistakes.py",
+                                                      "readiness"], cwd=fixture.repo, env=env)
+                    self.assertEqual(json.loads(result)["status"], "off")
+                    for path in (".claude/settings.json", ".claude/settings.local.json", ".codex/hooks.json"):
+                        self.assertFalse((fixture.repo / path).exists())
+
     def test_symlink(self):
         # GK-1 "Make `/gatekeeper` an explicit entry point for checking, running and recovering a gate."
         fixture = test_gate_readiness.Readiness()
