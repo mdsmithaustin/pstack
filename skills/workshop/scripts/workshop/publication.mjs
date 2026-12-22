@@ -30,12 +30,16 @@ export class ReviewChanged extends Error {
 const stat = { bigint: true, throwIfNoEntry: false }
 const roundFile = /^r\d+(?:-review)?\.json$/
 
-export function preparationId(folder) {
+export function preparationId(folder, destination = folder) {
   const entry = fs.lstatSync(folder, stat)
-  if (entry?.isDirectory()) return JSON.stringify([folder, String(entry.dev), String(entry.ino)])
+  if (entry?.isDirectory()) return JSON.stringify([destination, String(entry.dev), String(entry.ino)])
 }
 
-export function verifySiteOwner(staging, assets, allowMissing = false) {
+export function verifyPreparation(staging, assets, allowMissing = false) {
+  const preparing = path.join(staging, 'preparing')
+  if (!fs.lstatSync(preparing, stat)?.isFile() || fs.readFileSync(preparing, 'utf8') !== preparationId(staging))
+    throw new ReviewChanged(staging)
+  if (!assets) return
   if (allowMissing && !fs.lstatSync(assets, stat)) return false
   const marker = path.join(staging, 'site-owner')
   if (!fs.lstatSync(marker, stat)?.isFile() || fs.readFileSync(marker, 'utf8') !== preparationId(assets))
@@ -176,7 +180,7 @@ export function checkOriginal(staging, name, dest, linked = false) {
 
 export function switchPublication(staging, from = path.join(staging, 'publish')) {
   const linked = fs.lstatSync(from).isSymbolicLink()
-  if (linked) verifySiteOwner(staging, path.join(path.dirname(staging), 'site', path.basename(staging)))
+  verifyPreparation(staging, linked && path.join(path.dirname(staging), 'site', path.basename(staging)))
   let state
   for (const name of publicationFiles) {
     if (!fs.existsSync(path.join(staging, 'original', name)) && !fs.existsSync(path.join(staging, 'expected', name))) continue

@@ -2,7 +2,7 @@ import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
   checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifySiteOwner,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyPreparation,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -355,7 +355,7 @@ function restoreSite(dir, state, guard, restore) {
     if (guard) checkGenerated(dir, state, guard, install)
     restore?.(install)
   } finally {
-    fs.rmSync(staging, { recursive: true })
+    removePreparation(staging)
   }
 }
 
@@ -415,7 +415,7 @@ class UnfinishedPublication extends Error {
 }
 
 function finishPublication(dir, staging, assets) {
-  if (assets) verifySiteOwner(staging, assets, true)
+  verifyPreparation(staging, assets, true)
   const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
   if (portable) fs.rmSync(path.join(staging, 'publish'), { force: true })
   const version = publicationVersion(staging)
@@ -425,7 +425,7 @@ function finishPublication(dir, staging, assets) {
       if (!entry.isSymbolicLink()) continue
       const dest = path.join(folder, entry.name)
       const name = path.relative(dir, dest)
-      if (assets && folder !== dir) verifySiteOwner(staging, assets, true)
+      verifyPreparation(staging, assets, true)
       const source = path.join(staging, 'current', name)
       const identity = fs.lstatSync(dest, { bigint: true })
       const target = path.resolve(folder, fs.readlinkSync(dest))
@@ -478,8 +478,13 @@ function finishPublication(dir, staging, assets) {
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
     }
   }
-  if (assets && verifySiteOwner(staging, assets, true)) fs.rmSync(assets, { recursive: true, force: true })
-  fs.rmSync(staging, { recursive: true, force: true })
+  if (assets && verifyPreparation(staging, assets, true)) fs.rmSync(assets, { recursive: true, force: true })
+  removePreparation(staging)
+}
+
+function removePreparation(staging) {
+  verifyPreparation(staging)
+  fs.rmSync(staging, { recursive: true })
 }
 
 function preparePublication(dir) {
@@ -492,30 +497,22 @@ function* interruptedPublications(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
     const staging = path.join(dir, entry.name)
+    const stat = { throwIfNoEntry: false }
     const preparing = path.join(staging, 'preparing')
-    if (fs.lstatSync(preparing, { throwIfNoEntry: false })?.isFile() && read(preparing) === preparationId(staging)) {
-      const assets = path.join(dir, 'site', entry.name)
-      const marker = path.join(staging, 'site-owner')
-      const staged = fs.lstatSync(marker, { throwIfNoEntry: false }) ||
-        ['old', 'new'].some(version => fs.lstatSync(path.join(staging, version, 'site'), { throwIfNoEntry: false })?.isSymbolicLink())
-      const guard = fs.lstatSync(path.join(staging, 'originals'), { throwIfNoEntry: false })?.isDirectory()
-      yield { staging, assets: staged ? assets : undefined, guard, empty: fs.readdirSync(staging).length === 1 }
-      continue
+    const marker = path.join(staging, 'site-owner')
+    const owner = fs.lstatSync(marker, stat)
+    if (owner || fs.lstatSync(path.join(staging, 'current'), stat)?.isSymbolicLink()) verifyPreparation(staging)
+    else if (!fs.lstatSync(preparing, stat)?.isFile() || read(preparing) !== preparationId(staging)) continue
+    const assets = path.join(dir, 'site', entry.name)
+    const sites = ['old', 'new'].map(version => fs.lstatSync(path.join(staging, version, 'site'), stat))
+    let staged = owner || sites.some(site => site?.isSymbolicLink())
+    if (owner?.isFile() && sites.every(site => site?.isDirectory())) {
+      const recorded = read(marker)
+      const identity = preparationId(assets)
+      if (identity?.startsWith(recorded) && recorded !== identity) staged = false
     }
-    const current = path.join(staging, 'current')
-    const site = path.join(staging, 'new', 'site')
-    if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
-        !['old', 'new'].includes(fs.readlinkSync(current)) ||
-        !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
-        !fs.lstatSync(path.join(staging, 'old'), { throwIfNoEntry: false })?.isDirectory() ||
-        !fs.lstatSync(site, { throwIfNoEntry: false })?.isSymbolicLink()) continue
-    const newSite = path.normalize(fs.readlinkSync(site))
-    const assets = path.dirname(newSite)
-    if (path.dirname(assets) !== path.join(dir, 'site') || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
-    const oldSite = path.join(staging, 'old', 'site')
-    if (newSite !== path.join(assets, 'new') || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
-        path.normalize(fs.readlinkSync(oldSite)) !== path.join(assets, 'old')) continue
-    yield { staging, assets }
+    const guard = fs.lstatSync(path.join(staging, 'originals'), stat)?.isDirectory()
+    yield { staging, assets: staged ? assets : undefined, guard, empty: fs.readdirSync(staging).length === 1 }
   }
 }
 
@@ -862,7 +859,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       const result = reused || await session(cmd, dir, arg, stateFile, links, plan, { ...options, guard, liveBeforeClose, listener: listenerCommand })
       if (cmd === 'close') closed = result
       try {
-        if (guard) fs.rmSync(guard, { recursive: true })
+        if (guard) removePreparation(guard)
       } catch (error) {
         cleanupFailed('Recovery guard', error)
       }
@@ -1160,7 +1157,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       originals.set('state.json', { identity, bytes })
     } catch (error) {
       if (error instanceof ReviewChanged) throw error
-      if (staging && publicationVersion(staging) !== 'new') fs.rmSync(staging, { recursive: true })
+      if (staging && publicationVersion(staging) !== 'new') removePreparation(staging)
       if (listener && (committing || error.syscall))
         throw new PublicationBlocked(error.message, { cause: error })
       throw error
@@ -1169,7 +1166,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const repairedCheck = cmd === 'continuation' && state.checkRequest && state.followUp.restored
       if (!repairedCheck) roundCopy?.backup.discard()
       roundCopy = undefined
-      if (options?.stateOnly) fs.rmSync(staging, { recursive: true })
+      if (options?.stateOnly) removePreparation(staging)
       else finishPublication(dir, staging)
     } catch (error) {
       if (!options?.stateOnly) throw new UnfinishedPublication(error)
@@ -1434,9 +1431,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const current = path.join(staging, 'current')
       const changes = []
       async function commit(claimListener, verifyListener) {
+        if (claimListener) verifyPreparation(staging, assets)
         const activate = await claimListener?.(staging)
         function checkChanges() {
-          if (assets) verifySiteOwner(staging, assets)
+          verifyPreparation(staging, assets)
           for (const { dest, link, name } of changes) {
             const original = checkOriginal(staging, name, dest)
             if (assets) installOutput(link, dest, original)
@@ -1454,7 +1452,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
       }
       try {
-        const preparing = path.join(staging, 'preparing')
         const stage = prepareOutputs(staging, changes)
         render({ stage })
         for (const name of runtimeFiles) stage(path.join(site, name), fs.readFileSync(root + '/assets/' + name))
@@ -1463,15 +1460,19 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
           for (const { name, link } of changes) fs.symlinkSync(path.join(current, name), link)
           const folder = path.join(reviewDir, 'site', path.basename(staging))
-          fs.mkdirSync(folder, { mode: 0o700 })
+          const empty = path.join(staging, 'assets')
+          fs.mkdirSync(empty, { mode: 0o700 })
+          save(path.join(staging, 'site-owner'), preparationId(empty, folder), true)
+          verifyPreparation(staging)
+          if (fs.lstatSync(folder, { throwIfNoEntry: false })) throw new ReviewChanged(folder)
+          fs.renameSync(empty, folder)
           assets = folder
-          fs.writeFileSync(path.join(staging, 'site-owner'), preparationId(assets), { flag: 'wx' })
           for (const version of ['old', 'new'])
             fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
         } catch (error) {
           if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code) || error.syscall !== 'symlink') throw error
           if (assets) {
-            verifySiteOwner(staging, assets)
+            verifyPreparation(staging, assets)
             fs.rmdirSync(assets)
           }
           assets = undefined
@@ -1481,11 +1482,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
         if (assets) for (const version of ['old', 'new']) {
           const site = path.join(staging, version, 'site')
-          verifySiteOwner(staging, assets)
+          verifyPreparation(staging, assets)
           fs.renameSync(site, path.join(assets, version))
           fs.renameSync(path.join(staging, version, 'assets'), site)
         }
-        if (assets) fs.unlinkSync(preparing)
         const result = status()
         if (ensureListener) result.listener = await ensureListener(result, commit)
         else await commit()
