@@ -705,8 +705,6 @@ class GatekeeperPolicy(unittest.TestCase):
         fake.write_text('#!/bin/sh\ntouch "$HOME/agent-ran"\nexit 1\n')
         fake.chmod(0o700)
         local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n")
-        commit(origin, "pr: {appendix: invalid}\n")
-        refs = run("git", "show-ref", cwd=origin)
         try:
             run(binary, "init", "--skip-user-skill")
             self.assertEqual(preview()["status"], "trial")
@@ -785,8 +783,10 @@ class GatekeeperPolicy(unittest.TestCase):
             for command in (("config", "show"), ("config", "explain", "ci.rebase_behind"), ("status",), ("recover",)):
                 self.assertEqual(json.loads(run(launcher, *command, cwd=other))["status"], "required")
 
-            def refused(branch, reason):
-                attempt = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
+            skip_publication = ("-o", "pstack-gatekeeper.skip=push,pr,ci")
+
+            def refused(branch, reason, *options):
+                attempt = subprocess.run(["git", "push", *options, "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
                                           "pstack-gatekeeper", f"HEAD:refs/heads/{branch}"], cwd=linked,
                                          env=env, capture_output=True, text=True, timeout=45)
                 self.assertEqual(attempt.returncode, 0, attempt.stderr)
@@ -796,11 +796,20 @@ class GatekeeperPolicy(unittest.TestCase):
                 self.assertFalse((root / "agent-ran").exists())
                 self.assertEqual(run("git", "show-ref", cwd=origin), refs)
 
+            trusted = preview()
+            self.assertEqual(trusted["status"], "trial")
+            self.assertEqual(trusted["default_commit"], run("git", "rev-parse", "HEAD", cwd=origin))
+            self.assertEqual(trusted["effective"]["pr.appendix"]["value"], "full")
+            commit(origin, "pr: {appendix: invalid}\n")
+            refs = run("git", "show-ref", cwd=origin)
+            self.assertNotEqual(run("git", "rev-parse", "HEAD", cwd=origin), trusted["default_commit"])
+            self.assertEqual(run("git", "rev-parse", "origin/main"), trusted["default_commit"])
             refused("proposal", "unparseable")
             self.assertFalse((linked / "sentinel").exists())
 
-            local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n"
-                             "intent: {publish_intent: true}\n")
+            private_config = (f"agent: claude\nagent_path_override:\n  claude: {fake}\n"
+                              "intent: {publish_intent: true}\n")
+            local.write_text(private_config)
             (origin / upstream).write_text("{}")
             validation = root / "validation"
             allowed = ("pr: {publish_intent: true}\ncommands:\n"
@@ -815,11 +824,14 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertIs(options["pr.publish_intent"]["value"], True)
             refs = run("git", "show-ref", cwd=origin)
             refused("publication", "conflicting gate requirements")
+            local.write_text(private_config + "test: {evidence: {store_in_repo: true}}\n")
+            refused("evidence", "conflicting gate requirements", *skip_publication)
+            local.write_text(private_config)
             fake.write_text("""#!/bin/sh
 cat >/dev/null
 echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[{"id":"F1","severity":"warning","file":"fixture.txt","line":1,"description":"Confirm fixture wording","action":"ask-user"}],"summary":"Review fixture","reviewed_paths":["fixture.txt"],"risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external"}}'
 """)
-            private = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.skip=push,pr,ci",
+            private = subprocess.run(["git", "push", *skip_publication,
                                       "-o", "pstack-gatekeeper.intent=UHJpdmF0ZSBmaXh0dXJl",
                                       "pstack-gatekeeper", "HEAD:refs/heads/private"], cwd=linked,
                                      env=env, capture_output=True, text=True, timeout=45)
