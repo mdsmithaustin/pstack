@@ -924,6 +924,30 @@ class OfflineGate(unittest.TestCase):
                         alias.unlink()
 
                     pilot_gate = Path(run("git", "remote", "get-url", "no-mistakes", cwd=root / "pilot"))
+                    for relative in ("objects", "objects/pack", "objects/info"):
+                        directory = gate / relative
+                        saved = directory.rename(home / "saved-objects")
+                        try:
+                            directory.symlink_to(pilot_gate / relative, target_is_directory=True)
+                            trial_conflict(checkout)
+                        finally:
+                            directory.unlink(missing_ok=True)
+                            saved.rename(directory)
+                    alternates = gate / "objects/info/alternates"
+                    alternates.write_text(str(pilot_gate / "objects") + "\n")
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        alternates.unlink()
+                    oid = run("git", "hash-object", "-w", "HEAD", cwd=gate)
+                    shared = root / "linked-object"
+                    shared.hardlink_to(gate / "objects" / oid[:2] / oid[2:])
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        shared.unlink()
+                    for command in ("status", "recover"):
+                        self.assertEqual(json.loads(run(launcher, command, cwd=checkout, settings=settings))["status"], "trial")
                     for hook_name in ("pre-receive", "post-receive"):
                         hook = gate / "hooks" / hook_name
                         original = hook.read_bytes()

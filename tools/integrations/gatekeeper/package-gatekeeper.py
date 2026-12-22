@@ -107,12 +107,29 @@ def stage_adapter(source, destination, build):
                             '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
         text += '''
 
+def private_objects(directory):
+    with os.scandir(directory) as entries:
+        for item in entries:
+            entry = item.stat(follow_symlinks=False)
+            if stat.S_ISDIR(entry.st_mode):
+                if not private_objects(item.path):
+                    return False
+            elif not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+                return False
+    return True
+
+
 def registered_trial(home, info, gate, worktrees, git):
     main = info["main"]
     database = home / "state.sqlite"
     try:
         entry = database.lstat()
         if not main or not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+            return False
+        objects = gate / "objects"
+        if (not stat.S_ISDIR(objects.lstat().st_mode) or os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+                or git("-C", gate, "rev-parse", "--path-format=absolute", "--git-path", "objects") != str(objects)
+                or os.path.lexists(objects / "info/alternates") or not private_objects(objects)):
             return False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
