@@ -1008,20 +1008,29 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if info:
             state = info["revision"], info["dirty"], tuple(copies[repo])
             groups[info["identity"]][state].append(info["path"])
-    built_paths = {repo for _, _, _, builds in configs for repo in builds}
-    external_builds = {
-        repo for item, _, _, builds in configs for repo in builds
-        if not Path(item["path"]).is_relative_to(repo)
-    }
+    built_paths = set()
+    active_paths = set()
+    external_builds = set()
+    active_external = set()
+    for item, services, _, builds in configs:
+        built_paths.update(builds)
+        active_paths.update(services)
+        external = {repo for repo in builds if not Path(item["path"]).is_relative_to(repo)}
+        external_builds.update(external)
+        active_external.update(external.intersection(services))
     conflicts = []
     duplicates = set()
     for states in groups.values():
+        paths = {name for names in states.values() for name in names}
+        external = paths & external_builds
+        configured = external or paths & built_paths
+        active = configured & (active_external if external else active_paths)
+        if active:
+            duplicates.update(configured - active)
         if len(states) < 2:
             continue
         first, *others = states.values()
         conflicts.extend([first[0], other[0]] for other in others)
-        paths = {name for names in states.values() for name in names}
-        configured = paths & external_builds or paths & built_paths
         if configured:
             duplicates.update(paths - configured)
     inventory = [item for item in inventory if item["repo"] not in duplicates]

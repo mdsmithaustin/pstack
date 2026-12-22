@@ -1153,6 +1153,34 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
                 self.assertFalse(data["members"])
                 self.assertTrue(data["gaps"])
 
+    def test_active_builds_precede_inactive_copies(self):
+        self.configure_kafka()
+        for name in ("worker", "web", "orders"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
+        partial = self.binding.split("  broker:")[0]
+        self.compose.write_text(partial + "  debug:\n    profiles: [debug]\n    build: ./aaa-worker\n")
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+        self.assertEqual(data["members"], ["orders", "web"])
+
+        self.compose.write_text(partial.replace("8000", "8001"))
+        (self.root / "compose.yml").write_text("""services:
+  web: {build: ./aaa-web, scale: 0}
+  orders: {build: {context: ./aaa-orders}, deploy: {replicas: 0}}
+  worker: {build: ./aaa-worker, profiles: [debug]}
+""")
+        for changed in (False, True):
+            if changed:
+                (self.root / "aaa-worker/extra.py").write_text("pass\n")
+            data = self.scan()
+            self.assert_endpoints(data)
+            self.assertEqual([e["status"] for e in data["checkout"]], ["candidate"] * 2)
+            self.assertEqual(data["members"], ["web"])
+            self.assertEqual(bool(data["conflicts"]), changed)
+
     def test_partial_build_copies(self):
         self.configure_kafka()
         for name in ("orders", "worker", "web"):
