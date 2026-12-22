@@ -524,14 +524,17 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         (origin / upstream).unlink()
         (origin / "template.md").write_text("# approved")
-        trusted = ("pr: {appendix: collapsed, template: template.md, publish_intent: true}\n"
-                   "protected_paths: ['infra/**']\ncommands: {lint: 'touch sentinel'}\n"
-                   "test: {evidence: {branch: pstack-gatekeeper/evidence-team}}\n"
-                   "ci: {carry_review_on_replay: false}\n")
+        trusted = {
+            "pr": {"appendix": "collapsed", "template": "template.md", "publish_intent": True},
+            "protected_paths": ["infra/**"],
+            "commands": {"lint": "touch sentinel"},
+            "test": {"evidence": {"branch": "pstack-gatekeeper/evidence-team"}},
+            "ci": {"carry_review_on_replay": False},
+        }
         local.write_text("pr: {appendix: full}\nintent: {publish_intent: false}\n"
                          "test: {evidence: {store_in_repo: false, attach_media: true}}\n"
                          "ci: {rebase_behind: true, carry_review_on_replay: true}\n")
-        refresh(trusted)
+        refresh(json.dumps(trusted))
         run("git", "switch", "-q", "-c", "proposal", "origin/main", cwd=linked)
         commit(linked, "commands: {lint: feature}\npr: {template: feature.md}\nprotected_paths: []\n")
         run("git", "remote", "set-url", "origin", hosted)
