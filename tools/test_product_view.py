@@ -252,6 +252,30 @@ class ProductView(unittest.TestCase):
             self.assertIn("worker", self.scan()["members"])
             file.write_text(original)
 
+    def test_class_body_bootstrap_mutation(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        override = 'os.environ["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"'
+        for filename, statement in [("orders/api.py", "producer ="), ("worker/process.py", "consumer =")]:
+            path = self.root / filename
+            original = path.read_text()
+            for body, bound in [
+                (override, False),
+                ("class Nested:\n        env = os.environ\n        env.clear()", False),
+                ("os.environ.update(LOG_LEVEL='info')", True),
+                (f"def unused(self):\n        {override}", True),
+            ]:
+                with self.subTest(filename=filename, body=body):
+                    path.write_text(original.replace("import os\n", f"import os\nclass Settings:\n    {body}\n"))
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]],
+                                     ["supported", "supported" if bound else "candidate"])
+                    self.assertEqual("worker" in data["members"], bound)
+            helper = f"def configure():\n    class Settings:\n        {override}\n"
+            path.write_text(helper + original.replace(statement, "configure(); " + statement))
+            self.assertEqual([e["status"] for e in self.scan()["checkout"]], ["supported", "candidate"])
+            path.write_text(original)
+
     def test_called_bootstrap_helper(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -887,6 +911,28 @@ def dispatch():
                     data = self.scan()
                     self.assertEqual("worker" in data["members"], not before)
                     self.assertEqual(len(data["checkout"]), 1 if before else 2)
+
+    def test_deferred_reads_do_not_precede_cancellation(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text().split("    for message")[0]
+        for helper, action in [
+            ("def records():\n        for record in consumer: yield record", "list(stream)"),
+            ("def records():\n        consumer.poll()\n        yield from items", "next(stream)"),
+            ("async def records(): return consumer.poll()", "run(stream)"),
+            ("async def records(): yield consumer.poll()", "consume(stream)"),
+        ]:
+            with self.subTest(helper=helper):
+                worker.write_text(source + f"""    {helper}
+    stream = records()
+    consumer.unsubscribe()
+    {action}
+""")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported"])
+                self.assertNotIn("worker", data["members"])
+                self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
 
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()

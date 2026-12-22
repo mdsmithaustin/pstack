@@ -137,6 +137,7 @@ def python_facts(text):
     subscriptions = {}
     first_use = {}
     active = set()
+    deferred = set()
     receivers = {}
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
@@ -234,13 +235,18 @@ def python_facts(text):
         writes = defaultdict(list)
         environments = outer.get("os.environ", {"os.environ"}).copy()
         called = set()
+        classes = []
 
         def collect(item, direct=False, parent=None):
             if isinstance(item, (*functions, ast.ClassDef)):
                 writes[item.name].append(item)
+                if isinstance(item, ast.ClassDef):
+                    classes.append(item)
                 return
             if isinstance(item, ast.Lambda):
                 return
+            if isinstance(item, (ast.Yield, ast.YieldFrom)):
+                deferred.add(node)
             if isinstance(item, ast.arg):
                 writes[item.arg].append(receivers.get(item))
             if isinstance(item, ast.Call):
@@ -317,6 +323,8 @@ def python_facts(text):
                     for target in targets:
                         if isinstance(target, ast.Name) and names.get(target.id) is target:
                             names[target.id] = definition
+        if any(bootstrap in scope(cls, names, seen) for cls in classes):
+            names[bootstrap] = None
         for ref in called:
             definition = called_helper(ref, names)
             if not isinstance(definition, tuple):
@@ -453,9 +461,7 @@ def python_facts(text):
                 and any(not isinstance(t, ast.Name) for t in node.targets)
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
-                for client in consumer_refs(child, names, escaping=True):
-                    if first_use.get(client) != "consumed":
-                        first_use[client] = "cancelled"
+                invalidate_unread(consumer_refs(child, names, escaping=True))
             straight = blocked is not None and (
                 isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
                                   ast.Call, ast.keyword, ast.Starred))
@@ -519,10 +525,18 @@ def python_facts(text):
                         for client in defining:
                             first_use.setdefault(client, "changed")
                 elif helper not in active and (active or any(map(captured_clients, names.values()))):
-                    active.add(helper)
                     local = scope(helper, defining)
+                    if isinstance(helper, ast.AsyncFunctionDef) or helper in deferred:
+                        invalidate_unread(callback_clients(definition))
+                        return
+                    active.add(helper)
                     yield from walk_body(helper, local, blocked)
                     active.remove(helper)
+
+    def invalidate_unread(clients):
+        for client in clients:
+            if first_use.get(client) != "consumed":
+                first_use[client] = "cancelled"
 
     def record_consumption(clients, blocked):
         if not isinstance(clients, frozenset):
