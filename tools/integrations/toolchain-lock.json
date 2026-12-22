@@ -6,7 +6,7 @@
   },
   "node_abi": {"26.13.1": "147"},
   "unresolved": {
-    "common": ["environment image and OS libraries", "Git version and download digest", "curl version and download digest", "jq version and download digest", "Node target download digests", "npm version and download digest", "Python patch version and download digest", "Ruby and Psych YAML parser versions and download digests", "skills installer transitive lock and archive digests"],
+    "common": ["environment image and OS libraries", "Git version and download digest", "curl version and download digest", "jq version and download digest", "Node target download digests", "npm version and download digest", "Python patch version and download digest", "skills installer transitive lock and archive digests"],
     "pstack-gatekeeper": ["Go target download digests", "patched source Go module inventory"],
     "pstack-workshop": ["mise version and download digest when using mise exec -- npm", "Java patch version and download digest", "Playwright Chromium and native library digests", "Lavish target-specific pnpm store and reference inventory digests"]
   }

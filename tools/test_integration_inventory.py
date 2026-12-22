@@ -790,31 +790,43 @@ class InventoryTest(unittest.TestCase):
                         self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
 
     def test_inventory_test_prerequisites(self):
-        '''I8-3 "Include Ruby with Psych and JSON in the test prerequisites in CONTRIBUTING.md so contributors can run the full test tier."'''
         for name in (GATE, WORKSHOP):
             self.assertIs(self.baseline["components"][name]["evidence"]["test_prerequisites_documented"], True,
-                          "The test tier must name Ruby, Psych and JSON and link to the inventory prerequisites")
+                          "The test tier must name Git and Python and link to the inventory prerequisites")
         link = "[inventory prerequisites](tools/integrations/README.md)"
         for text, expected in (
-                (f"The test tier needs Ruby with Psych and JSON. See {link}.", True),
-                (f"<!-- The test tier --> needs Ruby with Psych and JSON. See {link}.", False),
-                (f"The test tier needs <!-- Ruby with Psych and JSON. --> See {link}.", False),
-                (f"The test tier needs Ruby with Psych and JSON. <!-- See {link}. -->", False),
-                (f"The test tier needs Git. <!-- Install Ruby with Psych and JSON.\nSee {link}. -->", False)):
+                (f"The test tier needs Git and Python. See {link}.", True),
+                (f"<!-- The test tier --> needs Git and Python. See {link}.", False),
+                (f"The test tier needs <!-- Git and Python. --> See {link}.", False),
+                (f"The test tier needs Git and Python. <!-- See {link}. -->", False),
+                (f"The test tier needs Python. <!-- Install Git.\nSee {link}. -->", False)):
             with self.subTest(text=text):
                 (self.root / "CONTRIBUTING.md").write_text(text)
                 components = self.read()
                 for name in (GATE, WORKSHOP):
                     self.assertIs(components[name]["evidence"]["test_prerequisites_documented"], expected)
-        subprocess.run(["ruby", "-ryaml", "-rjson", "-e", "Psych::VERSION; JSON::VERSION"], check=True)
+
+    def test_inventory_needs_only_git_and_python(self):
+        '''Y-1 "My recommendation is to remove Ruby and use a pinned Python YAML library with explicit duplicate-key rejection and scalar handling."'''
+        with tempfile.TemporaryDirectory() as tools:
+            (Path(tools) / "git").symlink_to(shutil.which("git"))
+            for args in ((), ("--write",), ("--check",)):
+                with self.subTest(args=args):
+                    result = subprocess.run([sys.executable, "-IBS", str(self.root / SCRIPT), *args],
+                                            env={"PATH": tools}, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr.decode())
+                    if not args:
+                        self.assertEqual(json.loads(result.stdout), self.baseline)
+                    for record in (GATE_META, WORKSHOP_META):
+                        self.assertEqual((self.root / record).read_bytes(), (self.template / record).read_bytes())
 
     def test_contributor_prerequisites_only_change_shared_evidence(self):
         """At 669abb6d removing a test prerequisite or its link left both evidence maps unchanged."""
         guide = self.root / "CONTRIBUTING.md"
-        paragraph = "For the test\ntier install Ruby, Psych and JSON.\nSee [setup](tools/integrations/README.md)."
+        paragraph = "For the test\ntier install Git and Python.\nSee [setup](tools/integrations/README.md)."
         guide.write_text(paragraph)
         self.assertEqual(self.read(), self.baseline["components"])
-        for missing in ("Ruby", "Psych", "JSON", "tools/integrations/README.md", "test\ntier"):
+        for missing in ("Git", "Python", "tools/integrations/README.md", "test\ntier"):
             with self.subTest(missing=missing):
                 guide.write_text(paragraph.replace(missing, "other"))
                 components = self.read()
@@ -1310,13 +1322,21 @@ class InventoryTest(unittest.TestCase):
         (self.root / "skills/workshop/scripts/workshop/untracked.mjs").write_text("unexpected cache file")
         self.assertEqual(self.read(), self.baseline["components"])
 
-    def test_workflow_parser_gap_is_shared_by_all_targets(self):
+    def test_workflow_parser_is_shared_verification_evidence(self):
+        """Y-3 "Tools and other scrips should be in tools or other places that are not installed with npx skills" """
         components = self.read()
+        parser = Path("tools/integrations/pyyaml")
+        sources = {str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
+                   for path in (ROOT / parser).glob("*.py")}
+        self.assertTrue(sources)
         gap = "Ruby and Psych YAML parser versions and download digests"
         for key, path in ((GATE, GATE_META), (WORKSHOP, WORKSHOP_META)):
             for record in (components[key], json.loads((self.root / path).read_bytes())):
                 for target in ("linux-amd64", "darwin-arm64"):
-                    self.assertEqual(record["targets"][target]["unresolved"].count(gap), 1)
+                    self.assertNotIn(gap, record["targets"][target]["unresolved"])
+            self.assertTrue(sources.keys().isdisjoint(components[key]["inputs"]["files"]))
+            for path, expected in sources.items():
+                self.assertEqual(components[key]["evidence"]["files"][path], expected)
 
     def test_shared_toolchain_gaps(self):
         for component in self.read().values():
