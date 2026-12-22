@@ -1340,6 +1340,19 @@ class InventoryTest(unittest.TestCase):
             files = components[key]["evidence"]["files"]
             self.assertEqual({name: value for name, value in files.items() if name.startswith(PARSER_DIR)}, sources)
 
+    def test_workflow_parser_requires_tracked_files(self):
+        for name in ("scanner.py", "__init__.py", "LICENSE"):
+            path = PARSER_DIR + name
+            subprocess.run(["git", "rm", "--cached", "-q", path], cwd=self.root, check=True)
+            self.assertTrue((self.root / path).is_file())
+            for args in ((), ("--check",), ("--write",)):
+                with self.subTest(path=path, args=args):
+                    result = cli(self.root, *args)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn(b"Missing tracked inputs", result.stderr)
+                    self.assertIn(path.encode(), result.stderr)
+            subprocess.run(["git", "add", path], cwd=self.root, check=True)
+
     def test_shared_toolchain_gaps(self):
         for component in self.read().values():
             for record in component["targets"].values():

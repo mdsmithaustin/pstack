@@ -27,6 +27,11 @@ GATE_CHECKER = "skills/gatekeeper/scripts/check-references.py"
 REBUILD = "tools/rebuild_workshop.py"
 WORKSHOP_PATCH = "tools/workshop.patch"
 REFERENCE = "tools/rebuild_workshop_inputs.json"
+PARSER_DIR = "tools/integrations/pyyaml"
+REQUIRED_PARSER_FILES = (
+    "__init__.py", "composer.py", "error.py", "events.py", "nodes.py", "parser.py",
+    "reader.py", "resolver.py", "scanner.py", "tokens.py", "LICENSE",
+)
 SHA256_PATTERN = r"[0-9a-f]{64}"
 WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
 WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
@@ -475,7 +480,8 @@ def inventory(root):
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
               GATE_SKILL + "/references/subagents/roles.json", GATE_SKILL + "/references/subagents/effort-delegate.md")
     common += tuple(path for path in tracked if re.fullmatch(r"skills/[^/]+/SKILL\.md", path))
-    common_dirs = ("tools/integrations/pyyaml", "skills/anyharness",
+    common += tuple(f"{PARSER_DIR}/{name}" for name in REQUIRED_PARSER_FILES)
+    common_dirs = (PARSER_DIR, "skills/anyharness",
                     WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
     workshop_evidence = file_hashes(root, tracked, common + (
         REBUILD, REFERENCE, WORKSHOP_PATCH, "tools/test_rebuild_workshop.py",
