@@ -1165,6 +1165,13 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assert_endpoints(data)
         self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
         self.assertEqual(data["members"], ["orders", "web"])
+        standalone = self.root / "docker-compose.yaml"
+        standalone.write_text("services:\n  standalone: {build: ./aaa-worker}\n")
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "candidate"])
+        self.assertEqual(data["members"], ["orders", "web"])
+        standalone.unlink()
 
         self.compose.write_text(partial.replace("8000", "8001"))
         (self.root / "compose.yml").write_text("""services:
@@ -1172,6 +1179,12 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
   orders: {build: {context: ./aaa-orders}, deploy: {replicas: 0}}
   worker: {build: ./aaa-worker, profiles: [debug]}
 """)
+        for name in ("web", "orders"):
+            standalone.write_text(f"services:\n  {name}: {{build: ./aaa-{name}}}\n")
+            data = self.scan()
+            self.assert_endpoints(data)
+            self.assertEqual([e["status"] for e in data["checkout"]], ["candidate"] * 2)
+        standalone.unlink()
         for changed in (False, True):
             if changed:
                 (self.root / "aaa-worker/extra.py").write_text("pass\n")

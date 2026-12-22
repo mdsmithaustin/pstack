@@ -1051,11 +1051,11 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if kind == "fetch":
             paired = set()
             declared = set()
-            for _, _, _, builds in configs:
+            for _, services, _, builds in configs:
                 for repo, name in builds.items():
                     if name == source["host"]:
                         declared.add(repo)
-                        if source["repo"] in builds:
+                        if repo in services and source["repo"] in services:
                             paired.add(repo)
             matches = (
                 [t for t in matches if t["repo"] in paired]
@@ -1077,9 +1077,9 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         for route, paths in choices:
             if Path(route["repo"]).name == entry["host"]:
                 priority.setdefault(route["repo"], (False,))
-            for item, _, images, builds in configs:
-                built = builds.get(route["repo"]) == entry["host"]
-                client = entry["repo"] in builds
+            for item, services, images, _ in configs:
+                built = route["repo"] in services and services[route["repo"]][0] == entry["host"]
+                client = entry["repo"] in services
                 rank = (item["path"] in paths, built, client, entry["host"] in images)
                 if client:
                     priority[entry["repo"]] = max(priority[entry["repo"]], rank)
@@ -1087,7 +1087,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                     route_rank = (*rank, not client and Path(entry["repo"]).name in images)
                     priority[route["repo"]] = max(priority[route["repo"]], route_rank)
                 for target, bindings in events[handler(route)]:
-                    if target["repo"] in builds:
+                    if target["repo"] in services:
                         priority[target["repo"]] = max(
                             priority[target["repo"]], (*rank, item["path"] in bindings)
                         )
