@@ -1,5 +1,7 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
-import { hostPath } from './host.mjs'
+import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
+import { checkOriginal, publicationFiles, publicationVersion, ReviewChanged, runtimeFiles, switchPublication } from './publication.mjs'
+import { editorRequest } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -27,9 +29,9 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
-import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
@@ -51,6 +53,12 @@ function roundText(questions) {
     : count + ' decisions are ready. Start with ' + questions[0].id + ' or switch to Text to see them together.'
 }
 
+const reopenReply = 'Run reopen DIR only at the operator’s request, then run next DIR.'
+
+function replyAdvice(retry = 'Run next DIR.') {
+  return `Active listener? Run pause DIR. Receipt stays pending. Check the conversation before retrying. Missing? ${retry} Already visible? Stay paused to avoid duplicate replies.`
+}
+
 const root = import.meta.dirname
 const read = (file) => fs.readFileSync(file, 'utf8')
 const parse = (file) => JSON.parse(read(file))
@@ -59,6 +67,7 @@ const save = (file, text) => {
   fs.renameSync(file + '.new', file)
 }
 const inline = (data) => json(data).replaceAll('<', '\\u003c')
+const payloadScript = snapshot => '<script type="application/json" id="payload">' + snapshot + '</script>'
 const chartLabel = z.string().trim().min(1).max(45)
 const answer = z.strictObject({
   view: z.enum(['Both','Preview','States','Trace','Plain text','Markdown','Code']).optional(),
@@ -94,12 +103,37 @@ function changed(a, b) {
     if (json(e) !== json(a.experiments.find((v) => v.id === e.id))) ids.push(e.id.toLowerCase())
   return ids
 }
-async function port() {
+async function port(requested = 0) {
   const socket = createServer()
-  await new Promise((ok, fail) => socket.once('error', fail).listen(0, '127.0.0.1', ok))
+  await new Promise((ok, fail) => socket.once('error', fail).listen(requested, '127.0.0.1', ok))
   const result = socket.address().port
   await new Promise((ok) => socket.close(ok))
   return result
+}
+
+function editorStateId(dir) {
+  const runtime = dir + '/runtime'
+  const folder = fs.existsSync(runtime) ? fs.realpathSync(runtime) : path.join(fs.realpathSync(dir), 'runtime')
+  const file = path.join(folder, 'state.json')
+  return createHash('sha256').update(file).digest('hex').slice(0, 16)
+}
+
+export async function checkPort(dir, saved = parse(dir + '/state.json').port, advice = 'Retry this command when the port is free.') {
+  if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
+  try {
+    await port(saved)
+    return false
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error
+  }
+  const owned = await fetch(`http://127.0.0.1:${saved}/health`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(2000),
+  })
+    .then(response => fs.existsSync(dir + '/runtime') && matchesEditor(response, editorStateId(dir)))
+    .catch(() => false)
+  if (owned) return true
+  throw Error(`Port ${saved} is in use. ${advice}`)
 }
 
 function answerBasis(m) {
@@ -168,7 +202,372 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg, links, plan) {
+async function editorSession(dir, state) {
+  if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
+  const client = await import('./editor/dist/client.mjs')
+  const absolute = await client.canonicalFile(dir + '/site/index.html')
+  const origin = 'http://127.0.0.1:' + state.port
+  const key = client.sessionKey(absolute)
+  if (state.url !== origin + '/session/' + key)
+    throw Error('Workshop session changed. Reopen the directory.')
+  return { client, origin, absolute, key, dir, port: state.port, stateId: editorStateId(dir) }
+}
+
+function siteBytes(dir, name) {
+  const file = path.join(dir, 'site', name)
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!entry?.isFile()) return
+  return fs.readFileSync(file)
+}
+
+const generatedFiles = [...runtimeFiles, 'walkthrough.html']
+
+function generatedBytes(dir, state, name) {
+  return name === 'walkthrough.html' ? Buffer.from(walkthrough(dir, state)) : fs.readFileSync(root + '/assets/' + name)
+}
+
+function hasSiteAssets(dir, state, upgrades) {
+  let complete = true
+  for (const name of generatedFiles) {
+    const bytes = siteBytes(dir, name)
+    if (bytes?.equals(generatedBytes(dir, state, name))) continue
+    if (!upgrades) return false
+    if (bytes) upgrades.set(name, bytes)
+    complete = false
+  }
+  return complete && hasCaptures(dir, state)
+}
+
+function captureHashes(state) {
+  const captures = [state.base, state.draft].flatMap(subjects).map(item => item.reference?.snapshot)
+  return new Set([...(state.walkthrough || []), ...captures].map(item => item?.sha256).filter(Boolean))
+}
+
+function hasCaptures(dir, state) {
+  for (const sha256 of captureHashes(state)) {
+    if (!/^[a-f0-9]{64}$/.test(sha256)) return false
+    const bytes = siteBytes(dir, 'references/' + sha256 + '.png')
+    if (!bytes || createHash('sha256').update(bytes).digest('hex') !== sha256) return false
+  }
+  return true
+}
+
+function prepareSite(dir, state, install) {
+  fs.cpSync(root + '/assets', dir + '/site', {
+    recursive: true,
+    filter(src, dest) {
+      if (!install || fs.statSync(src).isDirectory()) return true
+      if (!fs.existsSync(dest)) install(dest, fs.readFileSync(src))
+      return false
+    },
+  })
+  if (!install && state.base.returnsLab) palette(dir)
+}
+
+function generatedUpgrade(dir, state, guard, name, actual) {
+  const bytes = generatedBytes(dir, state, name)
+  if (actual.equals(bytes)) return
+  const original = path.join(guard, 'originals', 'original-' + name)
+  if (!fs.existsSync(original) || !fs.readFileSync(original).equals(actual))
+    throw new ReviewChanged(path.join(dir, 'site', name))
+  return bytes
+}
+
+function checkGenerated(dir, state, guard, install) {
+  for (const name of generatedFiles) {
+    const actual = siteBytes(dir, name)
+    if (!actual) continue
+    const bytes = generatedUpgrade(dir, state, guard, name, actual)
+    if (bytes) install?.(path.join(dir, 'site', name), bytes, actual)
+  }
+}
+
+function restoreSite(dir, state, guard, restore) {
+  const staging = preparePublication(fs.realpathSync(dir))
+  function install(dest, bytes, original) {
+    const temp = path.join(staging, path.basename(dest))
+    fs.writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 })
+    const identity = fs.statSync(temp, { bigint: true })
+    if (original) {
+      if (!siteBytes(dir, path.basename(dest))?.equals(original)) throw new ReviewChanged(dest)
+      fs.renameSync(temp, dest)
+    } else fs.linkSync(temp, dest)
+    return identity
+  }
+  try {
+    if (!restore) {
+      publishSnapshots(dir, dir + '/site', state.walkthrough, install, state.base, state.draft)
+      const file = dir + '/site/walkthrough.html'
+      if (!fs.existsSync(file)) install(file, walkthrough(dir, state))
+    }
+    prepareSite(dir, state, install)
+    if (guard) checkGenerated(dir, state, guard, install)
+    restore?.(install)
+  } finally {
+    fs.rmSync(staging, { recursive: true })
+  }
+}
+
+async function checkResumePort(dir, port, wasLive) {
+  const live = await checkPort(dir, port)
+  if (wasLive && !live) throw Error(`Could not confirm the review on port ${port}. Retry this command.`)
+  return live
+}
+
+async function canResume(dir, guard, wasLive) {
+  const state = parse(dir + '/state.json')
+  const file = dir + '/site/index.html'
+  if (!await checkResumePort(dir, state.port, wasLive) || state.ended || !state.url || !fs.existsSync(file)) return false
+  if (!fs.lstatSync(file).isFile()) return false
+  const review = await editorSession(dir, state)
+  if (!(await confirmReview(review))?.active) return false
+  const snapshot = dir + '/site/snapshot.json'
+  if (!fs.lstatSync(snapshot, { throwIfNoEntry: false })?.isFile()) return false
+  const data = read(snapshot)
+  try {
+    if (JSON.parse(data)?.sequence !== state.sequence) return false
+  } catch (error) {
+    if (error instanceof SyntaxError) return false
+    throw error
+  }
+  const page = siteBytes(dir, 'index.html')
+  if (!Number.isSafeInteger(state.sequence) || !page?.includes(payloadScript(data)) ||
+      !page.toString().endsWith('</body></html>')) return false
+  if (!hasSiteAssets(dir, state)) {
+    if (!guard) return false
+    const saved = JSON.parse(read(dir + '/state.json'), moduleStore(dir).unpack)
+    restoreSite(dir, saved, guard)
+    if (!hasSiteAssets(dir, saved)) throw new ReviewChanged(dir + '/site')
+    if (!(await confirmReview(review))?.active)
+      throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
+    if (!siteBytes(dir, 'index.html')?.equals(page) || siteBytes(dir, 'snapshot.json')?.toString() !== data ||
+        !hasSiteAssets(dir, saved)) throw new ReviewChanged(dir + '/site')
+  }
+  return parse(dir + '/state.json').sequence === state.sequence
+}
+
+async function confirmReview({ dir, port, origin, key, stateId }) {
+  const options = { method: 'POST', headers: { origin } }
+  const response = await editorRequest(origin, stateId, origin + '/api/' + key + '/listener', options, 3000)
+    .catch(() => null)
+  if (response?.status === 409) return null
+  const listener = response?.ok && await response.json().catch(() => null)
+  if (typeof listener?.active === 'boolean') return listener
+  await checkPort(dir, port)
+  throw Error(`Could not confirm the review on port ${port}. Retry this command.`)
+}
+
+class UnfinishedPublication extends Error {
+  constructor(cause) {
+    super(`The review was saved. Open the review again to finish publishing. ${cause.message}`, { cause })
+  }
+}
+
+function finishPublication(dir, staging, assets) {
+  const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
+  if (portable) fs.rmSync(path.join(staging, 'publish'), { force: true })
+  const version = publicationVersion(staging)
+  for (const folder of [dir, path.join(dir, 'site')]) {
+    if (folder !== dir && !fs.lstatSync(folder, { throwIfNoEntry: false })) continue
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isSymbolicLink()) continue
+      const dest = path.join(folder, entry.name)
+      const name = path.relative(dir, dest)
+      const source = path.join(staging, 'current', name)
+      const target = path.resolve(folder, fs.readlinkSync(dest))
+      if (target !== source) {
+        if (target.startsWith(staging + path.sep) || (assets && target.startsWith(assets + path.sep)) ||
+            fs.lstatSync(path.join(staging, 'old', name), { throwIfNoEntry: false }) ||
+            fs.lstatSync(path.join(staging, 'new', name), { throwIfNoEntry: false }))
+          throw Error('Review link changed at ' + dest)
+        continue
+      }
+      if (fs.statSync(source, { throwIfNoEntry: false })) fs.renameSync(source, dest)
+      else fs.unlinkSync(dest)
+    }
+  }
+  if (version) {
+    const stat = { throwIfNoEntry: false }
+    for (const name of publicationFiles) {
+      const dest = path.join(dir, name)
+      const original = path.join(staging, 'original', name)
+      const expected = path.join(staging, 'expected', name)
+      if (!fs.existsSync(original) && !fs.existsSync(expected)) continue
+      const source = version === 'new' ? expected : original
+      const replacement = fs.lstatSync(source, stat)
+      const actual = fs.lstatSync(dest, stat)
+      if (actual?.isFile() && replacement?.isFile() && fs.readFileSync(dest).equals(fs.readFileSync(source))) continue
+      if (version === 'old') {
+        if (actual) throw new ReviewChanged(dest)
+        if (!replacement) continue
+      } else if (actual) checkOriginal(staging, name, dest)
+      if (replacement?.isFile()) {
+        const install = path.join(staging, path.basename(name))
+        fs.rmSync(install, { force: true })
+        fs.copyFileSync(source, install, fs.constants.COPYFILE_EXCL)
+        try {
+          if (!actual) fs.mkdirSync(path.dirname(dest), { recursive: true })
+          if (publicationVersion(staging) !== version) throw new ReviewChanged(dest)
+          if (actual) {
+            checkOriginal(staging, name, dest)
+            fs.renameSync(install, dest)
+          } else fs.linkSync(install, dest)
+        } catch (error) {
+          fs.rmSync(install, { force: true })
+          if (error.code === 'EEXIST') throw new ReviewChanged(dest)
+          throw error
+        }
+        if (!actual) fs.unlinkSync(install)
+      } else if (!replacement && (name === 'poteto.md' || name === 'proposal.md')) {
+        if (actual) fs.unlinkSync(dest)
+      } else throw Error('Missing staged file for ' + dest)
+    }
+    if (version === 'new') {
+      const saved = parse(path.join(dir, 'state.json'))
+      const original = path.join(staging, 'original', 'state.json')
+      const pending = path.join(dir, 'pending.json')
+      const request = path.join(dir, 'request.json')
+      const hasRequest = fs.existsSync(request)
+      if (!saved.pending && (hasRequest || fs.existsSync(pending)) && fs.existsSync(original)) {
+        const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
+        if (accepted && (!hasRequest || matchingPacket(request, accepted))) {
+          if (matchesDesign(pending, accepted)) fs.unlinkSync(pending)
+          if (hasRequest) fs.unlinkSync(request)
+        }
+      }
+      pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
+    }
+  }
+  if (assets) fs.rmSync(assets, { recursive: true, force: true })
+  fs.rmSync(staging, { recursive: true, force: true })
+}
+
+function preparationId(folder) {
+  const stat = fs.lstatSync(folder, { bigint: true, throwIfNoEntry: false })
+  if (stat?.isDirectory()) return JSON.stringify([folder, String(stat.dev), String(stat.ino)])
+}
+
+function preparePublication(dir) {
+  const staging = fs.mkdtempSync(path.join(dir, 'resume-'))
+  fs.writeFileSync(path.join(staging, 'preparing'), preparationId(staging), { flag: 'wx' })
+  return staging
+}
+
+function* interruptedPublications(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
+    const staging = path.join(dir, entry.name)
+    const preparing = path.join(staging, 'preparing')
+    if (fs.lstatSync(preparing, { throwIfNoEntry: false })?.isFile() && read(preparing) === preparationId(staging)) {
+      const assets = path.join(dir, 'site', entry.name)
+      const marker = path.join(staging, 'site-owner')
+      const owned = fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile() && read(marker) === preparationId(assets)
+      const guard = fs.lstatSync(path.join(staging, 'originals'), { throwIfNoEntry: false })?.isDirectory()
+      yield { staging, assets: owned ? assets : undefined, guard, empty: fs.readdirSync(staging).length === 1 }
+      continue
+    }
+    const current = path.join(staging, 'current')
+    const site = path.join(staging, 'new', 'site')
+    if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        !['old', 'new'].includes(fs.readlinkSync(current)) ||
+        !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(path.join(staging, 'old'), { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(site, { throwIfNoEntry: false })?.isSymbolicLink()) continue
+    const newSite = path.normalize(fs.readlinkSync(site))
+    const assets = path.dirname(newSite)
+    if (path.dirname(assets) !== path.join(dir, 'site') || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
+    const oldSite = path.join(staging, 'old', 'site')
+    if (newSite !== path.join(assets, 'new') || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        path.normalize(fs.readlinkSync(oldSite)) !== path.join(assets, 'old')) continue
+    yield { staging, assets }
+  }
+}
+
+const resumeLock = (lock, pid) => lock + '.resume-' + pid
+
+function owns(file, ino) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.ino === ino
+}
+
+function reclaimSession(lock, ino, pid) {
+  const dir = path.dirname(lock)
+  const claim = lock + '.reclaim-' + process.pid + '-' + randomUUID()
+  fs.linkSync(lock, claim)
+  try {
+    if (!owns(claim, ino) || Number(read(claim)) !== pid) return
+    const claimName = path.basename(claim)
+    for (const name of fs.readdirSync(dir)) {
+      if (name === claimName) continue
+      const match = /^session\.lock\.reclaim-(\d+)-[a-f0-9-]{36}$/.exec(name)
+      const other = path.join(dir, name)
+      if (!match || !owns(other, ino)) continue
+      try {
+        process.kill(Number(match[1]), 0)
+        return
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error
+        fs.rmSync(other, { force: true })
+      }
+    }
+    if (!owns(lock, ino)) return
+    const owner = resumeLock(lock, pid)
+    if (owns(owner, ino)) fs.unlinkSync(owner)
+    fs.unlinkSync(lock)
+  } finally {
+    fs.unlinkSync(claim)
+  }
+}
+
+export function sessionOwner(lock, reclaim = false) {
+  try {
+    const { ino } = fs.lstatSync(lock)
+    const pid = Number(read(lock))
+    try {
+      if (pid) process.kill(pid, 0)
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+      if (reclaim) reclaimSession(lock, ino, pid)
+      return false
+    }
+    return owns(resumeLock(lock, pid), ino) ? 'resume' : 'other'
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+const nextFeedback = (dir, state) => dir + '/feedback-' + (state.rounds.length + 1) + '.json'
+
+function checkClose(dir, state) {
+  if (state.pending || fs.existsSync(nextFeedback(dir, state))) throw Error('Pending feedback. Reply before closing.')
+}
+
+class ExchangeConflict extends Error {
+  constructor(file) {
+    super('Exchange conflict. Move the unrelated ' + file + ' aside and retry exchange DIR for the pending feedback.')
+  }
+}
+
+function matchingPacket(file, pending) {
+  let saved
+  try {
+    saved = parse(file)
+  } catch (error) {
+    if (error instanceof SyntaxError || error.code === 'ENOENT') return
+    throw error
+  }
+  if (saved?.key === pending.key && json(saved.feedback) === json(pending.feedback) &&
+      json(saved.design) === json(pending.model)) return saved
+}
+
+function matchesDesign(file, pending) {
+  return fs.existsSync(file) && read(file) === JSON.stringify(pending.model, null, 2)
+}
+
+class PublicationBlocked extends Error {}
+
+export async function run(cmd, dir, arg, links, plan, options = {}) {
+  const { reuseListener, wasLive } = options
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -227,44 +626,139 @@ export async function run(cmd, dir, arg, links, plan) {
       await delay(250)
     }
   }
-  if (cmd === 'status') return session(cmd, dir, arg, stateFile)
+  if (cmd === 'status') return session('status', dir, arg, stateFile)
+  const resuming = cmd === 'reopen' || (cmd === 'open' && !arg)
+  let liveBeforeClose = cmd === 'close' && wasLive
+  async function reusableSession(guard) {
+    if (!await canResume(dir, guard, wasLive)) return
+    const result = await session('status', dir, arg, stateFile)
+    const listener = reuseListener(result)
+    if (listener) return { ...result, listener }
+  }
+  const upgrades = new Map()
+  let pendingPublication = false
+  if (reuseListener) {
+    const interrupted = [...interruptedPublications(fs.realpathSync(dir))]
+    pendingPublication = interrupted.some(item => item.guard) ||
+      !hasSiteAssets(dir, parse(stateFile), upgrades) || interrupted.length > 0
+  }
+  if (reuseListener && !pendingPublication) {
+    const result = await reusableSession()
+    if (result) return result
+  }
   const lock = dir + '/session.lock'
+  const owner = resuming && resumeLock(lock, process.pid)
+  const listenerCommand = options.listener || cmd === 'listen' || cmd === 'watch-figma'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (reuseListener || options.pauseListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
-  for (;;) {
+  let fd, ino
+  function release(acquired) {
     try {
-      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      if (acquired && owns(lock, ino)) fs.unlinkSync(lock)
+      if (owner && owns(owner, ino)) fs.unlinkSync(owner)
+    } finally {
+      fs.closeSync(fd)
+      fd = undefined
+    }
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fd = fs.openSync(owner || lock, 'wx')
+      ino = fs.fstatSync(fd).ino
+      fs.writeFileSync(fd, String(process.pid))
+      if (owner) fs.linkSync(owner, lock)
       break
     } catch (error) {
+      if (fd !== undefined) release(!owner)
       if (error.code !== 'EEXIST') throw error
-      try {
-        const pid = Number(read(lock))
-        if (pid) process.kill(pid, 0)
-      } catch (owner) {
-        if (owner.code === 'ENOENT') continue
-        if (owner.code !== 'ESRCH') throw owner
-        fs.rmSync(lock, { force: true })
-        continue
+      if (!sessionOwner(lock, true) && attempt < 2) continue
+      if (listenerCommand) return { event: 'busy' }
+      if (Date.now() >= deadline) {
+        if (cmd === 'close' || resuming) await checkPort(dir)
+        throw Error('Another workshop command is active')
       }
-      if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
-      if (Date.now() >= deadline) throw Error('Another workshop command is active')
       await delay(25)
     }
   }
+  let closed
+  function cleanupFailed(name, error) {
+    if (!closed) throw error
+    closed.warning = (closed.warning || 'Review closed.') + ` ${name} cleanup pending.`
+  }
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan)
+    if (listenerCommand && !fs.existsSync(dir + '/site/index.html')) return { event: 'busy' }
+    let guard
+    if (fs.existsSync(stateFile)) {
+      const reviewDir = fs.realpathSync(dir)
+      const pending = [...interruptedPublications(reviewDir)]
+      if (pending.length || pendingPublication) {
+        if (listenerCommand) return { event: 'busy' }
+        if (!resuming && cmd !== 'close') throw Error('Workshop recovery is unfinished. Run open DIR before retrying.')
+        const saved = parse(stateFile)
+        const live = await checkResumePort(dir, saved.port, wasLive)
+        if (cmd === 'close') checkClose(dir, saved)
+        if (cmd === 'close' && live) liveBeforeClose = true
+      }
+      if (resuming || options.pauseListener) guard = pending.find(item => item.guard)?.staging
+      if (options.pauseListener && pending.length) guard ??= pending.find(item => item.empty)?.staging ?? preparePublication(reviewDir)
+      if (!guard && reuseListener) {
+        guard = preparePublication(reviewDir)
+        const draft = path.join(guard, 'draft')
+        fs.mkdirSync(draft, { mode: 0o700 })
+        for (const [name, bytes] of upgrades) fs.writeFileSync(path.join(draft, 'original-' + name), bytes, { flag: 'wx' })
+        fs.renameSync(draft, path.join(guard, 'originals'))
+      }
+      for (const { staging, assets } of pending) {
+        if (staging === guard) continue
+        try {
+          finishPublication(reviewDir, staging, assets)
+        } catch (error) {
+          throw Error(`Workshop publication is unfinished. Resolve the file error and retry this command. ${error.message}`, { cause: error })
+        }
+      }
+    }
+    if (options.pauseListener) await checkPort(dir)
+    if (cmd !== 'exchange') {
+      if (guard && resuming) checkGenerated(dir, parse(stateFile), guard)
+      const reused = pendingPublication && await reusableSession(guard)
+      const result = reused || await session(cmd, dir, arg, stateFile, links, plan, { ...options, guard, liveBeforeClose, listener: listenerCommand })
+      if (cmd === 'close') closed = result
+      try {
+        if (guard) fs.rmSync(guard, { recursive: true })
+      } catch (error) {
+        cleanupFailed('Recovery guard', error)
+      }
+      try {
+        if (options.pauseListener) await options.pauseListener()
+      } catch (error) {
+        cleanupFailed('Listener', error)
+      }
+      return result
+    }
     const request = await session('next', dir, arg, stateFile)
-    if (!request.pending) return request
+    if (!request.pending || request.warning) return request
     const stem = dir + '/exchange-' + request.key
-    const packet = { key: request.key, feedback: request.pending, design: parse(request.design) }
     const file = dir + '/request.json'
-    if (!fs.existsSync(file)) save(file, JSON.stringify(packet, null, 2))
+    const { pending } = JSON.parse(read(stateFile), moduleStore(dir).unpack)
+    function currentPacket() {
+      const saved = matchingPacket(file, pending)
+      if (!saved) throw new ExchangeConflict('request.json')
+      if (!matchesDesign(request.design, pending)) throw new ExchangeConflict('pending.json')
+      return saved
+    }
+    const packet = { key: request.key, feedback: request.pending, design: pending.model }
+    if (fs.existsSync(file)) currentPacket()
+    else {
+      if (!matchesDesign(request.design, pending)) throw new ExchangeConflict('pending.json')
+      save(file, JSON.stringify(packet, null, 2))
+    }
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
+      currentPacket()
       if (!fs.existsSync(stem + '.json')) {
         await delay(250)
         continue
@@ -274,22 +768,55 @@ export async function run(cmd, dir, arg, links, plan) {
       } catch (error) {
         // A receipt can fail after the proposal has been saved. Never reapply it.
         if (parse(stateFile).pending?.key !== request.key) throw error
+        currentPacket()
         fs.renameSync(stem + '.json', stem + '.rejected.json')
         save(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2))
       }
     }
-    return { ...request, event: 'awaiting file reply', error: parse(file).error }
+    return { ...request, event: 'awaiting file reply', error: currentPacket().error }
+  } catch (error) {
+    if (listenerCommand && (error instanceof PublicationBlocked || error instanceof ReviewChanged || error instanceof ExchangeConflict))
+      return { event: 'busy' }
+    if (listenerCommand && error instanceof UnfinishedPublication) return { event: 'waiting' }
+    if (listenerCommand && error.code === 'ENOENT' && error.path &&
+        path.resolve(error.path) === path.resolve(dir, 'site/index.html')) return { event: 'busy' }
+    throw error
   } finally {
-    fs.unlinkSync(lock)
+    try {
+      release(true)
+    } catch (error) {
+      cleanupFailed('Session lock', error)
+    }
+    if (closed?.warning) closed.warning += ' Check status DIR before retrying close DIR.'
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, ensureListener, listener, guard } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
+  const existing = fs.existsSync(stateFile)
+  const publishing = existing && !['status', 'close', 'export'].includes(cmd)
+  const originals = new Map()
+  function capture(dest) {
+    const fd = fs.openSync(dest, 'r')
+    try {
+      const identity = fs.fstatSync(fd, { bigint: true })
+      if (!identity.isFile()) throw new ReviewChanged(dest)
+      const bytes = fs.readFileSync(fd)
+      const name = path.basename(dest)
+      if (guard && path.dirname(dest) === path.join(dir, 'site') && generatedFiles.includes(name))
+        generatedUpgrade(dir, state, guard, name, bytes)
+      originals.set(path.relative(dir, dest), { identity, bytes })
+      return bytes
+    } finally {
+      fs.closeSync(fd)
+    }
+  }
   let state
-  if (fs.existsSync(stateFile)) {
-    state = JSON.parse(read(stateFile), moduleStore(dir).unpack)
+  if (existing) {
+    const saved = publishing ? capture(stateFile) : read(stateFile)
+    state = JSON.parse(saved, moduleStore(dir).unpack)
+    if (listener && state.receipt) return { event: 'busy' }
     check(state.base)
     if (state.draft) check(state.draft)
   } else {
@@ -326,13 +853,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
     if (!links) copySnapshots(path.dirname(arg), dir, state.base)
     if (captures !== undefined) state.base = attach(state.base, captures, path.dirname(arg), dir).design
-  }
-  if (!fs.existsSync(stateFile)) {
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
-  const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
-  function editor(args, input = '') {
+  const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
+  async function editor(args) {
     const env = {
       PATH: hostPath,
       CODEX_HOME: process.env.CODEX_HOME,
@@ -346,13 +871,21 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_PORT: String(state.port),
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
-    const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
-      input,
-      env,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    })
-    return decode(output)
+    const entry = existing ? '/editor-transport.mjs' : '/editor/dist/cli.mjs'
+    if (existing) env.WORKSHOP_STATE_ID = editorStateId(dir)
+    try {
+      const output = execFileSync(process.execPath, [root + entry, ...args], {
+        stdio: 'pipe',
+        env,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      })
+      return decode(output)
+    } catch (error) {
+      if (existing) await checkPort(dir, state.port)
+      if (error.status === editorDisconnected) throw Error(`Editor disconnected on port ${state.port}. Retry this command.`)
+      throw error
+    }
   }
   const current = () => state.draft || state.base
   function exampleAt(model, focus) {
@@ -364,13 +897,30 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     const chart = state.rounds.findLast(r => r.chart && r.revision === state.key && r.question === q.id)
     return chart && chartExample(q.id, chart.chart)
   }
+  let warning
+  const design = dir + '/pending.json'
+  const requestFile = dir + '/request.json'
+  function designStatus() {
+    if (!state.pending) return { warning, design: dir + '/current.json' }
+    const validDesign = matchesDesign(design, state.pending)
+    let conflict
+    if (fs.existsSync(requestFile) && !matchingPacket(requestFile, state.pending))
+      conflict = new ExchangeConflict('request.json').message
+    else if (!validDesign)
+      conflict = fs.existsSync(design) ? new ExchangeConflict('pending.json').message
+        : 'Exchange conflict. Missing pending.json. Retry exchange DIR for the pending feedback.'
+    return {
+      warning: conflict ? [warning, conflict].filter(Boolean).join(' ') : warning,
+      design: validDesign ? design : undefined,
+    }
+  }
   const status = () => ({
+    ...designStatus(),
     key: state.pending?.key ?? state.key,
     url: state.url,
     version: state.n,
     proposal: !!state.draft,
     figma: state.figma && { checked: state.checked, message: state.figmaMessage, error: state.figmaError },
-    design: dir + (state.pending ? '/pending.json' : '/current.json'),
     spec: dir + '/handoff.md',
     finalBrief: dir + '/brief.md',
     walkthrough: site + '/walkthrough.html',
@@ -379,7 +929,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     potetoReturn:
       state.returnKey === state.key && !state.draft && !state.pending ? dir + '/poteto.md' : undefined,
     pending: state.pending?.feedback,
-    followUp: state.followUp,
+    replyPending: state.receipt ? 'Reply unconfirmed. ' + replyAdvice(state.ended ? 'Review ended. ' + reopenReply : undefined) : undefined,
+    followUp: state.receipt && state.followUp?.summary === state.receipt
+      ? { ...state.followUp, summary: undefined } : state.followUp,
     checkRequest: state.checkRequest,
     investigator: state.investigation?.target,
     grill: state.grill,
@@ -391,23 +943,81 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       responses: t.stale ? [] : tally(t),
     })),
   })
-  function publish(preview, step = 0) {
+  function prepareOutputs(staging, changes) {
+    for (const version of ['old', 'new', 'original', 'expected'])
+      fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
+    return function stage(dest, text) {
+      const name = path.relative(dir, dest)
+      const previous = path.join(staging, 'old', name)
+      const next = path.join(staging, 'new', name)
+      const original = originals.get(name)
+      if (original) {
+        fs.writeFileSync(path.join(staging, 'original', name), original.bytes)
+        fs.linkSync(dest, previous)
+        const linked = fs.lstatSync(previous, { bigint: true })
+        if (linked.dev !== original.identity.dev || linked.ino !== original.identity.ino) throw new ReviewChanged(dest)
+      } else if (text === undefined) return
+      if (text !== undefined) {
+        fs.writeFileSync(next, text)
+        fs.writeFileSync(path.join(staging, 'expected', name), text)
+      }
+      if (changes) changes.push({ dest, name, link: path.join(staging, 'link-' + changes.length) })
+    }
+  }
+  const feedbackFile = nextFeedback(dir, state)
+  const polling = cmd === 'next' || cmd === 'listen'
+  function publish(options) {
+    if (!existing) return render()
+    let staging, committing = false
+    try {
+      staging = preparePublication(fs.realpathSync(dir))
+      const stage = prepareOutputs(staging)
+      if (options?.stateOnly) {
+        persist(stage)
+        if (state.pending && polling) {
+          for (const [name, original] of originals)
+            if (name !== 'state.json') stage(path.join(dir, name), original.bytes)
+        }
+      } else render({ ...options, stage })
+      const next = path.join(staging, 'new', 'state.json')
+      committing = true
+      fs.linkSync(next, path.join(staging, 'current'))
+      const identity = fs.lstatSync(next, { bigint: true })
+      const bytes = fs.readFileSync(next)
+      switchPublication(staging, next)
+      originals.set('state.json', { identity, bytes })
+    } catch (error) {
+      if (error instanceof ReviewChanged && (listener || (polling && fs.existsSync(feedbackFile)))) throw error
+      if (staging && publicationVersion(staging) !== 'new') fs.rmSync(staging, { recursive: true })
+      if (listener && (committing || error.syscall))
+        throw new PublicationBlocked(error.message, { cause: error })
+      throw error
+    }
+    try {
+      if (options?.stateOnly) fs.rmSync(staging, { recursive: true })
+      else finishPublication(dir, staging)
+    } catch (error) {
+      if (!options?.stateOnly) throw new UnfinishedPublication(error)
+      warning = options.stateOnly + ' Cleanup pending. Run open DIR to finish cleanup. ' + error.message
+    }
+  }
+  function render({ preview, step = 0, restore, stage } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
-    const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
+    if (!restore) state.sequence = Math.max(Date.now(), state.sequence + 1)
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
     const markdownBrief = finalBrief(state)
     if (
-      !preview &&
+      !preview && !restore &&
       state.returnKey &&
       (state.returnKey !== key || state.returnDigest !== briefDigest(markdownBrief))
     ) {
       delete state.returnKey
       delete state.returnDigest
       delete state.returnAcks
-      fs.rmSync(dir + '/poteto.md', { force: true })
+      stage(dir + '/poteto.md')
     }
     const data = {
       figma: (state.figma || state.nextFigma) && {
@@ -448,7 +1058,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       log,
       last,
       rounds,
-      sequence,
+      sequence: state.sequence,
       label,
       followUp: state.followUp,
       grill: state.grill,
@@ -461,21 +1071,22 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
-    publishSnapshots(dir, site, state.walkthrough, base, draft)
+    const write = stage ?? save
+    publishSnapshots(dir, site, state.walkthrough, restore, base, draft)
     if (!preview) {
-      save(site + '/walkthrough.html', walkthrough(dir, state))
-      save(dir + '/brief.md', data.finalBrief)
-      if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
+      write(site + '/walkthrough.html', walkthrough(dir, state))
+      write(dir + '/brief.md', data.finalBrief)
+      if (data.returnReady) write(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    persist()
+    if (!restore) persist(stage)
     if (!preview) {
-      save(dir + '/current.json', JSON.stringify(m, null, 2))
-      save(
+      write(dir + '/current.json', JSON.stringify(m, null, 2))
+      write(
         dir + '/handoff.md',
         markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
       )
       if (draft)
-        save(
+        write(
           dir + '/proposal.md',
           markdown(
             draft,
@@ -487,12 +1098,14 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             state.polls,
           ),
         )
+      else if (stage) stage(dir + '/proposal.md')
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
-    save(site + '/snapshot.json', inline(data))
-    save(
+    const snapshot = inline(data)
+    write(site + '/snapshot.json', snapshot)
+    write(
       file,
-      '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
+      '<!doctype html><html lang="en" data-lavish-annotate="off" data-lavish-live-reload-root><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
         read(root + '/style.css') +
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +
@@ -502,12 +1115,32 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
         inline(rounds.slice(-6)) +
         '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
         diagram(m) +
-        '</pre></div><script type="application/json" id="payload">' +
-        inline(data) +
-        '</script><script src="app.js"></script><script src="mermaid.min.js"></script><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",fontFamily:"-apple-system, sans-serif",flowchart:{htmlLabels:false,curve:"basis",nodeSpacing:25,rankSpacing:35,padding:10}})</script></body></html>',
+        '</pre></div>' +
+        payloadScript(snapshot) +
+        '<script src="app.js"></script><script src="mermaid.min.js"></script><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",fontFamily:"-apple-system, sans-serif",flowchart:{htmlLabels:false,curve:"basis",nodeSpacing:25,rankSpacing:35,padding:10}})</script></body></html>',
     )
   }
   if (cmd === 'status') return status()
+  const resuming = cmd === 'open' || cmd === 'reopen'
+  if (resuming) {
+    if (existing) await checkPort(dir, state.port)
+    if (state.ended && cmd !== 'reopen')
+      throw Error('Review ended. Use reopen only at the operator’s request.')
+  }
+  if (publishing && !resuming && !polling && !state.pending && fs.existsSync(feedbackFile)) {
+    if (listener) return { event: 'busy' }
+    throw Error('Pending feedback. Run next DIR before retrying.')
+  }
+  if (publishing) {
+    for (const name of publicationFiles) {
+      if (name === 'state.json' || (!resuming && runtimeFiles.includes(path.basename(name)))) continue
+      const dest = path.join(dir, name)
+      const entry = fs.lstatSync(dest, { throwIfNoEntry: false })
+      if (!entry) continue
+      if (!entry.isFile()) throw new ReviewChanged(dest)
+      capture(dest)
+    }
+  }
   if (cmd === 'illustrate') {
     if (state.ended || status().key !== arg.key) return status()
     const id = arg.id
@@ -584,17 +1217,104 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     publish()
     return status()
   }
-  if (cmd === 'open' || cmd === 'reopen') {
-    if (state.ended && cmd !== 'reopen')
-      throw Error('Review ended. Use reopen only at the operator’s request.')
-    fs.cpSync(root + '/assets', site, { recursive: true })
-    if (state.base.returnsLab) palette(dir)
-    publish()
-    const { session } = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
-    if (!session?.url || session.status === 'ended')
+  if (resuming) {
+    if (!existing) {
+      prepareSite(dir, state)
+      publish()
+    } else if (!originals.has(path.relative(dir, file)) || !hasSiteAssets(dir, state)) {
+      restoreSite(dir, state, null, install => {
+        for (const name of runtimeFiles) {
+          const dest = path.join(site, name)
+          if (!originals.has(path.relative(dir, dest))) capture(dest)
+        }
+        render({
+          restore: install,
+          stage(dest, text) {
+            const name = path.relative(dir, dest)
+            if (!dest.startsWith(site + '/') || originals.has(name)) return
+            const bytes = Buffer.from(text)
+            originals.set(name, { identity: install(dest, bytes), bytes })
+          },
+        })
+      })
+    }
+    const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
+    if (!session?.url || session.status !== 'opened')
       throw Error('Review ended. Reopen only at the operator’s request.')
+    if (existing && state.url && state.url !== session.url)
+      throw Error('Workshop session changed. Reopen the directory.')
     state.url = session.url
     state.ended = false
+    if (existing) {
+      const review = await editorSession(dir, state)
+      if (state.base.returnsLab) palette(dir)
+      const reviewDir = fs.realpathSync(dir)
+      const staging = preparePublication(reviewDir)
+      let assets
+      const current = path.join(staging, 'current')
+      const changes = []
+      async function commit(claimListener, verifyListener) {
+        const activate = await claimListener?.(staging)
+        function checkChanges() {
+          for (const { dest, link, name } of changes) {
+            checkOriginal(staging, name, dest)
+            if (assets) fs.renameSync(link, dest)
+          }
+        }
+        if (assets) checkChanges()
+        if (!await confirmReview(review))
+          throw Error('Review ended. Reopen only at the operator’s request.')
+        if (!hasCaptures(dir, state)) throw new ReviewChanged(site + '/references')
+        if (!assets) checkChanges()
+        if (activate) await activate()
+        else {
+          verifyListener?.()
+          switchPublication(staging)
+        }
+      }
+      try {
+        const preparing = path.join(staging, 'preparing')
+        const stage = prepareOutputs(staging, changes)
+        render({ stage })
+        for (const name of runtimeFiles) stage(path.join(site, name), fs.readFileSync(root + '/assets/' + name))
+        try {
+          fs.symlinkSync('old', current, 'dir')
+          fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
+          for (const { name, link } of changes) fs.symlinkSync(path.join(current, name), link)
+          const folder = path.join(reviewDir, 'site', path.basename(staging))
+          fs.mkdirSync(folder, { mode: 0o700 })
+          assets = folder
+          fs.writeFileSync(path.join(staging, 'site-owner'), preparationId(assets), { flag: 'wx' })
+          for (const version of ['old', 'new'])
+            fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
+        } catch (error) {
+          if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code) || error.syscall !== 'symlink') throw error
+          if (assets) fs.rmdirSync(assets)
+          assets = undefined
+          for (const name of ['current', 'publish']) fs.rmSync(path.join(staging, name), { force: true })
+          fs.linkSync(path.join(staging, 'new', 'state.json'), current)
+          fs.linkSync(current, path.join(staging, 'publish'))
+        }
+        if (assets) for (const version of ['old', 'new']) {
+          const site = path.join(staging, version, 'site')
+          fs.renameSync(site, path.join(assets, version))
+          fs.renameSync(path.join(staging, version, 'assets'), site)
+        }
+        if (assets) fs.unlinkSync(preparing)
+        const result = status()
+        if (ensureListener) result.listener = await ensureListener(result, commit)
+        else await commit()
+        return result
+      } finally {
+        try {
+          finishPublication(dir, staging, assets)
+        } catch (error) {
+          if ((!assets || error instanceof ReviewChanged) && publicationVersion(staging) === 'new')
+            throw new UnfinishedPublication(error)
+          console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
+        }
+      }
+    }
     persist()
     return status()
   }
@@ -624,31 +1344,74 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
   }
   if (cmd === 'close') {
-    if (state.pending) throw Error('Pending feedback. Reply before closing.')
-    editor(['stop', '--port', String(state.port)])
+    const live = await checkPort(dir, state.port)
+    checkClose(dir, state)
+    const { server } = await editor(['stop', '--port', String(state.port)])
+    const occupied = await checkPort(dir, state.port)
+    const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
+    if (occupied || (server.status !== 'stopped' && !alreadyFree))
+      throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
     state.ended = true
     persist()
     return status()
   }
   async function connection() {
-    if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
-    const client = await import('./editor/dist/client.mjs')
-    const absolute = await client.canonicalFile(file)
-    const origin = 'http://127.0.0.1:' + state.port
-    const key = client.sessionKey(absolute)
-    if (state.url !== origin + '/session/' + key)
-      throw Error('Workshop session changed. Reopen the directory.')
-    return { client, origin, absolute, key }
+    const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
+    async function request(route, options, timeout) {
+      const replying = options.method === 'POST'
+      let response, payload
+      try {
+        response = await editorRequest(origin, stateId, origin + route, options, timeout)
+        payload = await response.json()
+      } catch (error) {
+        if (listener && !replying && !response && error.cause?.ok !== false) return
+        payload = null
+      }
+      if (response?.status === 404 || payload?.status === 'missing') {
+        const advice = replying ? replyAdvice('Run open DIR to resume, then next DIR.') : 'Run open DIR to resume.'
+        throw Error('No active Workshop session for this file. ' + advice)
+      }
+      if (response?.status === 409 && payload?.code === 'LISTENER_ACTIVE') {
+        const label = payload.holder?.label
+        const holder = typeof label === 'string' ? ' ' + JSON.stringify(label) : ''
+        throw Error(`This review already has an active poll listener${holder}. Wait for it to finish.`)
+      }
+      if (response?.status === 409 && payload?.status === 'ended')
+        throw Error('Review ended. ' + (replying ? replyAdvice(reopenReply) : 'Reopen only at the operator’s request.'))
+      if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
+      if (replying && listener) return
+      const advice = replying
+        ? replyAdvice() +
+          (cmd === 'writeBrief' ? '' : ' Manual polling, revise DIR and browser brief edits can resend it. Use status DIR or read the saved files without editing.')
+        : 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
+      const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
+      const resume = live ? '' : ' Run open DIR to resume.'
+      throw Error(`Editor request unconfirmed on port ${state.port}.${resume} ${advice}`)
+    }
+    return { client, request, absolute, key }
   }
   async function receipt() {
     if (!state.receipt || state.ended) return
-    const { client, origin, absolute, key } = await connection()
+    const { client, request, key } = await connection()
     const text = await client.readAgentReplyStream(Readable.from([state.receipt]))
-    await client.postAgentReply(origin + '/api/' + key + '/agent-reply', text, absolute)
+    const confirmation = await request('/api/' + key + '/agent-reply', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    }, 10000)
+    if (!confirmation) return
+    const pending = state.receipt
     delete state.receipt
-    persist()
+    try {
+      publish({ stateOnly: 'Reply confirmation saved.' })
+    } catch (error) {
+      state.receipt = pending
+      if (!listener) throw Error(`Could not save reply confirmation. ${replyAdvice()} ${error.message}`, { cause: error })
+    }
   }
   await receipt()
+  if (warning && polling) return status()
+  if (warning) throw Error(warning + ' This command did not proceed.')
   if (cmd === 'investigated') {
     const t = state.checkRequest
     if (
@@ -835,9 +1598,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
           .map((o) => '#' + o.uid + ' · ' + o.verdict + ' — ' + o.reason),
       ].join('\n')
     publish()
-    fs.rmSync(dir + '/pending.json', { force: true })
-    fs.rmSync(dir + '/request.json', { force: true })
     await receipt()
+    if (cmd === 'listen' && state.receipt) return { event: 'busy' }
     return { ...status(), reply }
   }
   function passage(text) {
@@ -1066,7 +1828,13 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     await receipt()
     return status()
   }
-  if (cmd === 'next' || cmd === 'listen') {
+  if (polling) {
+    function pendingStatus() {
+      if (fs.existsSync(requestFile) && !matchingPacket(requestFile, state.pending)) throw new ExchangeConflict('request.json')
+      if (!fs.existsSync(design)) save(design, JSON.stringify(state.pending.model, null, 2))
+      else if (!matchesDesign(design, state.pending)) throw new ExchangeConflict('pending.json')
+      return status()
+    }
     if (
       cmd === 'listen' &&
       !state.ended &&
@@ -1074,31 +1842,37 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       (state.followUp?.kind === 'pending' || state.checkRequest?.route === 'auto')
     )
       return status()
-    if (state.pending || state.ended) return status()
-    const seconds = z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(3600)
-      .parse(arg || 90)
-    const { client, absolute, origin } = await connection()
-    const query = new URLSearchParams({ file: absolute, timeoutMs: String(seconds * 1000) })
-    const response = await client.fetchJson(origin + '/api/poll?' + query, { retries: 0 })
-    if (response.code === 'LISTENER_REPLACED') throw Error('Workshop listener replaced')
-    const { session, prompts, artifact_failures } = client.createPollOutput({ file: absolute, response })
-    if (session.session_ended || session.status === 'ended') {
-      state.ended = true
-      persist()
+    if (state.pending) return pendingStatus()
+    if (state.ended) return status()
+    let feedback
+    if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
+    else {
+      const seconds = z.coerce
+        .number()
+        .int()
+        .min(1)
+        .max(3600)
+        .parse(arg || 90)
+      const { client, absolute, request } = await connection()
+      const query = new URLSearchParams({ file: absolute, timeoutMs: String(seconds * 1000) })
+      const response = await request('/api/poll?' + query, {}, seconds * 1000 + 2000)
+      if (!response) return { event: 'busy' }
+      if (response.code === 'LISTENER_REPLACED') throw Error('Workshop listener replaced')
+      const { session, prompts, artifact_failures } = client.createPollOutput({ file: absolute, response })
+      if (session.session_ended || session.status === 'ended') state.ended = true
+      if (!prompts?.length) {
+        if (state.ended) publish({ stateOnly: 'Review end saved.' })
+        return { ...status(), event: session.status, artifact_failures }
+      }
+      const seen = new Set()
+      feedback = prompts.map((item, i) => {
+        let uid = String(item.uid || 'item-' + i)
+        while (seen.has(uid)) uid += '-'
+        seen.add(uid)
+        return { ...item, uid }
+      })
+      save(feedbackFile, JSON.stringify(feedback, null, 2))
     }
-    if (!prompts?.length) return { ...status(), event: session.status, artifact_failures }
-    const seen = new Set()
-    const feedback = prompts.map((item, i) => {
-      let uid = String(item.uid || 'item-' + i)
-      while (seen.has(uid)) uid += '-'
-      seen.add(uid)
-      return { ...item, uid }
-    })
-    save(dir + '/feedback-' + (state.rounds.length + 1) + '.json', JSON.stringify(feedback, null, 2))
     const reviews = [],
       outcomes = []
     let model = structuredClone(current()),
@@ -1282,9 +2056,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     if (!reviews.length)
       return finish(model, outcomes.map((o) => o.reason).join(' '), outcomes, decision, submission)
     state.pending = { key: randomUUID(), model, feedback: reviews, outcomes }
-    save(dir + '/pending.json', JSON.stringify(model, null, 2))
-    persist()
-    return status()
+    publish({ stateOnly: 'Pending feedback saved.' })
+    return pendingStatus()
   }
   if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
   const response = answer.parse(typeof arg === 'string' ? parse(arg) : arg)
@@ -1343,7 +2116,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (response.changes.length) model = apply(model, response.changes)
   if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
   if (cmd === 'preview') {
-    publish(model, response.changes.length)
+    publish({ preview: model, step: response.changes.length })
     return status()
   }
   if (response.briefEdit) {

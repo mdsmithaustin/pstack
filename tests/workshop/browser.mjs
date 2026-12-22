@@ -4,7 +4,9 @@ import { promisify } from 'node:util'
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import os from 'node:os'
+const fault = new URL('./publication-fault.mjs', import.meta.url).href
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
 for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/orders.json']) {
@@ -15,7 +17,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       execFileSync(process.execPath, [launcher, cmd, run, ...args], { encoding: 'utf8', env, stdio: 'pipe' }),
     )
   const next = async (cmd = 'next') =>
-    JSON.parse((await promisify(execFile)(process.execPath, [launcher, cmd, run, '12'])).stdout)
+    JSON.parse((await promisify(execFile)(process.execPath, ['--import', fault, launcher, cmd, run, '12'])).stdout)
   const seedData = JSON.parse(fs.readFileSync(seed))
   seedData.brief += ' Additional design context.'.repeat(90)
   const input = run + '.json'
@@ -150,13 +152,18 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
         item.pending?.map((v) => v.prompt),
       )
       assert.equal(item.pending.length, 1)
+      const packet = run + '/request.json'
+      const pendingDesign = run + '/pending.json'
+      const newer = JSON.stringify({ key: 'another-request', feedback: [], design: { title: 'Another design' } })
+      fs.writeFileSync(packet, newer)
+      fs.writeFileSync(pendingDesign, JSON.stringify(JSON.parse(newer).design))
       const explained = respond('reply', item.key, [], 'Failure is unresolved.')
+      assert.equal(fs.readFileSync(packet, 'utf8'), newer)
+      assert.deepEqual(JSON.parse(fs.readFileSync(pendingDesign)), JSON.parse(newer).design)
+      const pendingBytes = fs.readFileSync(pendingDesign)
       assert.equal(explained.key, kept.key)
       await p.locator('#chatLog').getByText('Failure is unresolved.', { exact: false }).first().waitFor()
       await p.getByText(/No active listener/).waitFor()
-      const exchange = next('exchange')
-      await send('Please rename Retry to Resend')
-      const packet = run + '/request.json'
       const waitUntil = async (ok) => {
         for (let i = 0; i < 120; i++) {
           if (ok()) return
@@ -164,8 +171,95 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
         }
         throw Error('No exchange update')
       }
+      const blocked = run + '/site/snapshot.json.blocked'
+      const conflict = assert.rejects(next('exchange'), /conflict.*request.json.*retry exchange/i)
+      await send('Which action retries delivery?')
+      await conflict
+      assert.equal(fs.readFileSync(packet, 'utf8'), newer)
+      const pending = call('status')
+      assert.equal(pending.pending[0].prompt, 'Which action retries delivery?')
+      assert.deepEqual(fs.readFileSync(pendingDesign), pendingBytes)
+      assert.throws(() => call('exchange', '1'), /conflict.*request.json.*retry exchange/i)
+      assert.equal(fs.readFileSync(packet, 'utf8'), newer)
+      assert.deepEqual(fs.readFileSync(pendingDesign), pendingBytes)
+      fs.unlinkSync(packet)
+      assert.throws(() => call('exchange', '1'), /conflict.*pending.json.*retry exchange/i)
+      assert.deepEqual(fs.readFileSync(pendingDesign), pendingBytes)
+      assert.equal(fs.existsSync(packet), false)
+      const conflicted = (cmd) => {
+        const result = call(cmd)
+        assert.equal(result.key, pending.key)
+        assert.deepEqual(result.pending, pending.pending)
+        assert.equal(result.design, undefined)
+        assert.match(result.warning, /exchange conflict.*retry exchange/i)
+      }
+      for (const cmd of ['status', 'open', 'reopen']) conflicted(cmd)
+      for (const invalid of ['{', 'not JSON', 'null']) {
+        fs.writeFileSync(packet, invalid)
+        fs.writeFileSync(pendingDesign, invalid)
+        const saved = fs.readFileSync(run + '/state.json')
+        conflicted('status')
+        assert.deepEqual(fs.readFileSync(run + '/state.json'), saved)
+        assert.throws(() => call('exchange', '1'), /conflict.*request.json.*retry exchange/i)
+        assert.equal(fs.readFileSync(packet, 'utf8'), invalid)
+        fs.unlinkSync(packet)
+        assert.throws(() => call('exchange', '1'), /conflict.*pending.json.*retry exchange/i)
+        assert.equal(fs.readFileSync(pendingDesign, 'utf8'), invalid)
+      }
+      fs.unlinkSync(pendingDesign)
+      fs.writeFileSync(packet, '{')
+      for (const cmd of ['status', 'open', 'reopen']) conflicted(cmd)
+      assert.equal(fs.existsSync(pendingDesign), false)
+      assert.equal(fs.readFileSync(packet, 'utf8'), '{')
+      fs.unlinkSync(packet)
+      const interruptedExchange = next('exchange')
       await waitUntil(() => fs.existsSync(packet))
-      const { key } = JSON.parse(fs.readFileSync(packet))
+      const validPacket = fs.readFileSync(packet)
+      fs.writeFileSync(packet, '{')
+      await assert.rejects(interruptedExchange, /conflict.*request.json.*retry exchange/i)
+      assert.equal(fs.readFileSync(packet, 'utf8'), '{')
+      const validDesign = fs.readFileSync(pendingDesign)
+      for (const other of ['{', newer]) {
+        fs.writeFileSync(packet, other)
+        const saved = fs.readFileSync(run + '/state.json')
+        for (const cmd of ['status', 'open', 'reopen']) {
+          const result = call(cmd)
+          assert.equal(result.key, pending.key)
+          assert.deepEqual(result.pending, pending.pending)
+          assert.equal(result.design, pendingDesign)
+          assert.match(result.warning, /exchange conflict.*request.json.*retry exchange/i)
+          if (cmd === 'status') assert.deepEqual(fs.readFileSync(run + '/state.json'), saved)
+          assert.equal(fs.readFileSync(packet, 'utf8'), other)
+          assert.deepEqual(fs.readFileSync(pendingDesign), validDesign)
+        }
+      }
+      fs.writeFileSync(packet, validPacket)
+      const firstExchange = next('exchange')
+      await waitUntil(() => fs.existsSync(run + '/session.lock'))
+      const firstPacket = JSON.parse(fs.readFileSync(packet))
+      assert.equal(firstPacket.key, pending.key)
+      assert.equal(call('status').design, pendingDesign)
+      assert.equal(call('status').warning, undefined)
+      assert.equal(firstPacket.feedback[0].prompt, 'Which action retries delivery?')
+      fs.mkdirSync(blocked)
+      try {
+        const stem = run + '/exchange-' + firstPacket.key
+        fs.writeFileSync(stem + '.tmp', JSON.stringify({ key: firstPacket.key, changes: [], reply: 'Use Retry.' }))
+        fs.renameSync(stem + '.tmp', stem + '.json')
+        await assert.rejects(firstExchange, /review was saved.*finish publishing/i)
+      } finally {
+        fs.rmdirSync(blocked)
+      }
+      assert.ok(call('status').replyPending)
+      call('reopen')
+      for (const name of [packet, pendingDesign]) assert.equal(fs.existsSync(name), false)
+      const exchange = next('exchange')
+      await p.locator('#chatLog').getByText('Use Retry.', { exact: false }).first().waitFor()
+      await send('Please rename Retry to Resend')
+      await waitUntil(() => fs.existsSync(packet))
+      const { key, feedback } = JSON.parse(fs.readFileSync(packet))
+      assert.notEqual(key, firstPacket.key)
+      assert.equal(feedback[0].prompt, 'Please rename Retry to Resend')
       assert.notEqual(key, item.key)
       const path = run + '/exchange-' + key
       const submit = (changes) => {
@@ -175,6 +269,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       submit([['/bogus', 1]])
       await waitUntil(() => JSON.parse(fs.readFileSync(packet)).error)
       assert.ok(fs.existsSync(path + '.rejected.json'))
+      assert.ok(fs.existsSync(pendingDesign))
       submit([
         ['/edges/0/action', 'Resend'],
         ['/edges/1/action', 'Resend'],
@@ -183,6 +278,8 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
       assert.equal((await exchange).proposal, true)
       await f.locator('.graph svg').getByText('Resend').first().waitFor()
       assert.equal(fs.existsSync(packet), false)
+      assert.equal(fs.existsSync(pendingDesign), false)
+      assert.ok(fs.existsSync(path + '.rejected.json'))
       const calls = run + '/calls'
       fs.writeFileSync(
         run + '/codex',
@@ -246,24 +343,184 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       env.GROK_HOME = run + '/grok-profile'
       env.XAI_API_KEY = 'grok-only'
       env.TEST_API_KEY = 'selected-provider'
+      const deliveries = run + '/deliveries'
+      const block = run + '/block'
+      const attempts = run + '/attempts'
+      const posts = run + '/posts'
+      const tried = () => fs.readFileSync(attempts, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+      const faultListener = pathToFileURL(run + '/listener-fault.mjs')
+      fs.writeFileSync(faultListener, `
+        import fs from 'node:fs'
+        import path from 'node:path'
+        import children from 'node:child_process'
+        import http from 'node:http'
+        import { syncBuiltinESMExports } from 'node:module'
+        const fork = children.fork
+        children.fork = (file, args, options) => fork(file, args, {
+          ...options, execArgv: [...options.execArgv, '--import', import.meta.url],
+        })
+        const request = http.request
+        http.request = (url, ...args) => {
+          if (String(url).endsWith('/agent-reply')) fs.appendFileSync(${JSON.stringify(posts)}, 'P')
+          return request(url, ...args)
+        }
+        syncBuiltinESMExports()
+        const listener = !!process.send
+        const link = fs.linkSync
+        fs.linkSync = (from, to) => {
+          const block = ${JSON.stringify(block)}
+          if (listener && path.basename(to) === 'current' && fs.existsSync(block)) {
+            const { receipt, followUp } = JSON.parse(fs.readFileSync(from))
+            const mode = fs.readFileSync(block, 'utf8')
+            if (mode === 'continuation' ? followUp?.kind === 'review' : receipt || mode === 'all') {
+              fs.appendFileSync(${JSON.stringify(attempts)}, JSON.stringify(receipt || 'pending') + '\\n')
+              fs.mkdirSync(to)
+            }
+          }
+          return link(from, to)
+        }
+      `)
       for (const harness of ['hermes', 'grok']) {
         call('pause')
         const multi = harness === 'hermes'
         fs.writeFileSync(run + '/' + harness, `#!/usr/bin/env node
 const assert = require('node:assert/strict')
 const input = require('node:fs').readFileSync(0, 'utf8')
-assert.ok(input.includes('Private feedback for ${harness}'))
+const messages = JSON.parse(input.trim().split('\\n').at(-1)).feedback.map(item => item.prompt.split('\\n\\nCanvas focus:')[0])
+assert.equal(messages.length, 1)
+const [message] = messages
+require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(messages) + '\\n')
+const privateMessage = message === 'Private feedback for ${harness}'
+if (!privateMessage) assert.match(message, /^(First submission|Second submission [0-9]+)$/)
 assert.ok(!process.argv.join(' ').includes('Private feedback'))
 assert.equal(process.env.UNRELATED_SECRET, undefined)
 assert.equal(process.env.GROK_HOME, ${multi ? 'undefined' : JSON.stringify(env.GROK_HOME)})
 assert.equal(process.env.XAI_API_KEY, ${multi ? 'undefined' : "'grok-only'"})
 assert.equal(process.env.TEST_API_KEY, ${multi ? "'selected-provider'" : 'undefined'})
-console.log(JSON.stringify({changes: [], reply: 'Private transport checked for ${harness}'}))
+console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transport checked for ${harness}' : 'Received ' + message}))
 `, { mode: 0o700 })
+        if (!multi) env.NODE_OPTIONS = '--import=' + faultListener.href
         call('open', '--harness', harness, '--model', 'test', ...(multi ? ['--provider', 'test'] : []))
+        delete env.NODE_OPTIONS
         await send('Private feedback for ' + harness)
         await p.locator('#chatLog').getByText('Private transport checked for ' + harness).first().waitFor()
       }
+      const stateFile = run + '/state.json'
+      const state = () => JSON.parse(fs.readFileSync(stateFile))
+      const live = call('status').listener
+      const expected = [['Private feedback for hermes'], ['Private feedback for grok']]
+      for (const direct of [false, true]) {
+        if (direct) {
+          if (!await button('Queue keep proposal').isVisible()) await button('Review proposal').click()
+          await button('Queue keep proposal').click()
+        }
+        const health = new URL('/health', info.url)
+        const signal = AbortSignal.timeout(6500)
+        while (!(await (await fetch(health, { signal })).json()).listeners.length) await p.waitForTimeout(50)
+        const count = state().rounds.length
+        const target = direct ? run + '/site/snapshot.json' : stateFile
+        const original = fs.readFileSync(target)
+        fs.appendFileSync(target, ' ')
+        if (direct) await p.locator('#send').click()
+        else await send('First submission')
+        const feedback = run + '/feedback-' + (count + 1) + '.json'
+        await waitUntil(() => fs.existsSync(feedback) && !fs.existsSync(run + '/session.lock'))
+        const firstBatch = fs.readFileSync(feedback)
+        const message = bytes => JSON.parse(bytes)[0].prompt.split('\n\nCanvas focus:')[0]
+        const second = 'Second submission ' + count
+        await send(second)
+        await p.locator('#chatLog').getByText(second, { exact: false }).first().waitFor()
+        assert.throws(() => call('close'), /pending feedback/i)
+        assert.throws(() => call('open'), /review changed/i)
+        assert.deepEqual(fs.readFileSync(target), Buffer.concat([original, Buffer.from(' ')]))
+        assert.deepEqual(fs.readFileSync(feedback), firstBatch)
+        assert.equal(state().rounds.length, count)
+        assert.deepEqual(call('status').listener, live)
+        fs.writeFileSync(target, original)
+        fs.writeFileSync(attempts, '')
+        fs.writeFileSync(block, 'all')
+        assert.deepEqual(call('open').listener, live)
+        await waitUntil(() => tried().length >= 2)
+        assert.equal(state().rounds.length, count)
+        assert.deepEqual(call('status').listener, live)
+        assert.deepEqual(fs.readFileSync(feedback), firstBatch)
+        if (!direct) {
+          assert.ok(tried().every(value => value === 'pending'))
+          fs.writeFileSync(packet, '{')
+          fs.writeFileSync(block, 'reply')
+          await waitUntil(() => state().pending)
+          const stamp = fs.statSync(run + '/listener.json').mtimeMs
+          await waitUntil(() => fs.statSync(run + '/listener.json').mtimeMs > stamp)
+          assert.deepEqual(call('status').listener, live)
+          assert.match(call('status').warning, /conflict.*request.json/i)
+          assert.equal(fs.readFileSync(packet, 'utf8'), '{')
+          fs.writeFileSync(pendingDesign, JSON.stringify(state().pending.model, null, 2))
+          for (const cmd of ['status', 'open', 'reopen']) {
+            const stalled = call(cmd)
+            assert.deepEqual(stalled.listener, live)
+            assert.equal(stalled.design, pendingDesign)
+            assert.match(stalled.warning, /conflict.*request.json.*retry exchange/i)
+          }
+          fs.unlinkSync(packet)
+          await waitUntil(() => tried().filter(value => value !== 'pending').length >= 2)
+          assert.ok(tried().filter(value => value !== 'pending').every(value => value.startsWith('Received First submission')))
+          fs.writeFileSync(packet, 'null')
+          fs.writeFileSync(pendingDesign, '{')
+        }
+        fs.unlinkSync(block)
+        if (!direct) {
+          await waitUntil(() => state().rounds.length === count + 1 && !state().receipt)
+          assert.equal(state().rounds[count].summary, 'Received First submission')
+          assert.equal(fs.readFileSync(packet, 'utf8'), 'null')
+          assert.equal(fs.readFileSync(pendingDesign, 'utf8'), '{')
+          assert.deepEqual(call('status').listener, live)
+          fs.unlinkSync(pendingDesign)
+          fs.unlinkSync(packet)
+        }
+        await waitUntil(() => state().rounds.length === count + 2 && !state().receipt)
+        assert.deepEqual(fs.readFileSync(feedback), firstBatch)
+        assert.equal(message(fs.readFileSync(run + '/feedback-' + (count + 2) + '.json')), second)
+        assert.deepEqual(call('status').listener, live)
+        if (direct) assert.equal(state().rounds[count].decision, 'keep')
+        else assert.equal(message(firstBatch), 'First submission')
+        const submitted = direct ? [second] : ['First submission', second]
+        for (const text of submitted) {
+          expected.push([text])
+          await p.locator('#chatLog').getByText('Received ' + text, { exact: false }).first().waitFor()
+        }
+        assert.deepEqual(state().rounds.slice(-submitted.length).map(r => r.summary), submitted.map(text => 'Received ' + text))
+        assert.deepEqual(fs.readFileSync(deliveries, 'utf8').trim().split('\n').map(line => JSON.parse(line)), expected)
+      }
+      call('pause')
+      const count = state().rounds.length
+      const answers = { key: state().key, command: 'answers', answers: [0], picked: ['Q1'], review: true }
+      const batch = run + '/feedback-' + (count + 1) + '.json'
+      const prompt = 'Workshop / Answers\n\nContext data:\n' + JSON.stringify(answers)
+      fs.writeFileSync(batch, JSON.stringify([{ uid: 'answer', tag: 'button', prompt }]))
+      fs.writeFileSync(run + '/grok', `#!/usr/bin/env node
+require('node:fs').readFileSync(0)
+require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, 'review')
+console.log(JSON.stringify({kind:'review', summary:'Review complete.'}))
+`)
+      for (const file of [deliveries, posts, attempts]) fs.writeFileSync(file, '')
+      fs.writeFileSync(block, 'continuation')
+      env.NODE_OPTIONS = '--import=' + faultListener.href
+      const reviewing = call('open', '--harness', 'grok', '--model', 'test').listener
+      delete env.NODE_OPTIONS
+      await waitUntil(() => tried().length >= 2)
+      assert.ok(tried().every(text => text === 'Review complete.'))
+      assert.equal(state().followUp.kind, 'pending')
+      assert.equal(state().rounds.length, count + 1)
+      assert.equal(JSON.parse(fs.readFileSync(batch))[0].prompt, prompt)
+      assert.equal(fs.existsSync(run + '/feedback-' + (count + 2) + '.json'), false)
+      assert.deepEqual(call('status').listener, reviewing)
+      assert.equal(fs.readFileSync(posts, 'utf8'), 'P')
+      fs.unlinkSync(block)
+      await waitUntil(() => state().followUp.kind === 'review' && !state().receipt)
+      assert.equal(state().rounds.at(-1).followUp.summary, 'Review complete.')
+      assert.equal(fs.readFileSync(deliveries, 'utf8'), 'review')
+      assert.equal(fs.readFileSync(posts, 'utf8'), 'PP')
+      assert.deepEqual(call('status').listener, reviewing)
       console.log('Hermes and Grok received private feedback over stdin with separate credentials.')
       console.log('Long brief, listener status, stable design key, rejected and corrected exchange passed.')
     }

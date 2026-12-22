@@ -1,0 +1,509 @@
+import assert from 'node:assert/strict'
+import { execFile, execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import { createServer } from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { chromium } from 'playwright'
+import { pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
+const launcher = scripts + '/workshop.mjs'
+const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-disconnect-'))
+const dir = temp + '/review'
+const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [launcher, cmd, dir, ...args]))
+const first = workshop('open', scripts + '/workshop/example.json')
+const { origin, port } = new URL(first.url)
+try {
+  // On e50de193 an active poll looked like an interrupted request.
+  const query = new URLSearchParams({ file: dir + '/site/index.html', owner: 'reviewer', timeoutMs: '15000' })
+  const controller = new AbortController()
+  const held = fetch(origin + '/api/poll?' + query, { signal: controller.signal }).catch(() => null)
+  try {
+    const signal = AbortSignal.timeout(5000)
+    for (;;) {
+      const response = await fetch(origin + '/health', { signal })
+      const { listeners } = await response.json()
+      if (listeners.some(holder => holder.label === 'reviewer')) break
+      await delay(50)
+    }
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'next', dir, '1']),
+      error => error.code === 1 && /active poll listener.*reviewer/i.test(error.stderr))
+  } finally {
+    controller.abort()
+    await held
+  }
+  const health = await (await fetch(origin + '/health', { headers: { connection: 'close' } })).text()
+  execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+    env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
+  })
+
+  // On 0de983c2 a disconnected editor could leave a saved review marked ended.
+  const saved = fs.readFileSync(dir + '/state.json')
+  const endpoint = first.url.replace('/session/', '/api/')
+  const reply = new URL(endpoint).pathname + '/agent-reply'
+  const requests = []
+  const listener = dir + '/listener.json'
+  const pause = dir + '/pause'
+  async function refused(command, expected = [], guidance = /retry/i) {
+    const before = fs.readFileSync(dir + '/state.json')
+    const args = ['next', 'exchange'].includes(command) ? ['1'] : []
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir, ...args], { timeout: 15000 }),
+      error => error.code === 1 && error.stderr.includes(port) && /retry/i.test(error.stderr) && guidance.test(error.stderr))
+    if (command === 'close') assert.equal(fs.existsSync(pause), false)
+    assert.deepEqual(requests.splice(0), expected)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+  }
+  const pending = Buffer.from(JSON.stringify({ ...JSON.parse(saved), receipt: 'Review updated.' }))
+  const verified = new WeakSet()
+  let partial = false
+  let stall = false
+  let identity = health
+  let status = 200
+  let disappear = false
+  let acknowledge = false
+  let dropProbe = false
+  let probes = 0
+  let afterReply
+  const server = createServer((req, res) => {
+    const route = req.url.split('?')[0]
+    if (route !== '/health' || req.method !== 'GET') {
+      requests.push([req.method, route, verified.has(req.socket)])
+      if (afterReply === 'missing') return res.writeHead(404).end(JSON.stringify({ error: 'session not found' }))
+      if (afterReply === 'absent') return res.end(JSON.stringify({ status: 'missing' }))
+      if (afterReply === 'ended') return res.writeHead(409).end(JSON.stringify({ status: 'ended' }))
+      if (afterReply === 'free') server.close()
+      if (afterReply === 'busy') identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+      if (acknowledge && route === '/shutdown') {
+        dropProbe = true
+        return res.end(JSON.stringify({ status: 'shutting-down' }))
+      }
+      if (!partial) return req.socket.destroy()
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.write('{"status":')
+      if (!stall) setTimeout(() => req.socket.resetAndDestroy(), 50)
+      return
+    }
+    probes++
+    if (dropProbe) {
+      dropProbe = false
+      return req.socket.destroy()
+    }
+    if (disappear) server.close()
+    verified.add(req.socket)
+    res.writeHead(status, { 'Content-Type': 'application/json', Connection: partial ? 'keep-alive' : 'close' })
+    if (stall && !partial) return res.write('{"app":')
+    res.end(identity)
+  })
+  const listen = () => new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
+  await listen()
+  try {
+    for (const command of ['close', 'reopen']) await refused(command)
+    stall = true
+    await refused('next')
+    stall = false
+    partial = true
+    for (const command of ['open', 'reopen', 'close']) {
+      const endpoint = command === 'close' ? '/shutdown' : '/api/sessions'
+      await refused(command, [['POST', endpoint, true]])
+    }
+    acknowledge = true
+    await refused('close', [['POST', '/shutdown', true]], /shutdown/i)
+    assert.equal(dropProbe, false)
+    assert.equal(server.listening, true)
+    acknowledge = false
+    const poll = [['GET', '/api/poll', true]]
+    await refused('next', poll)
+    await refused('next', poll, /feedback.*resend/i)
+    stall = true
+    await refused('next', poll)
+    stall = false
+    identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+    await refused('next', [], /port is free.*open DIR/i)
+    fs.writeFileSync(dir + '/state.json', pending)
+    await refused('next', [], /port is free.*open DIR.*check the conversation/i)
+    identity = health
+    await refused('next', [['POST', reply, true]], /check the conversation/i)
+    fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+    await refused('resolve', [['POST', reply, true]], /pause DIR.*check the conversation.*retry/i)
+    fs.rmSync(listener)
+    await refused('next', [['POST', reply, true]], /already visible.*duplicate/i)
+    await refused('next', [['POST', reply, true]], /pause DIR.*receipt stays pending.*revise.*browser brief edits.*status DIR/i)
+    partial = false
+    await refused('next')
+    fs.writeFileSync(dir + '/state.json', saved)
+    status = 503
+    fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+    for (const command of ['open', 'reopen']) await refused(command)
+  } finally {
+    fs.rmSync(listener, { force: true })
+    await new Promise(resolve => server.close(resolve))
+  }
+  status = 200
+  disappear = true
+  // On e50de193 a listener could resume a disconnected review from disk alone.
+  fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+  try {
+    for (const command of ['open', 'reopen']) {
+      await listen()
+      await refused(command)
+      assert.equal(server.listening, false)
+    }
+  } finally {
+    fs.rmSync(listener, { force: true })
+    if (server.listening) server.close()
+  }
+  for (const withListener of [false, true]) {
+    await listen()
+    if (withListener) fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+    const timer = setInterval(() => {
+      if (fs.existsSync(pause)) fs.rmSync(listener, { force: true })
+    }, 20)
+    try {
+      await refused('close')
+      assert.equal(server.listening, false)
+      assert.equal(fs.existsSync(listener), withListener)
+    } finally {
+      clearInterval(timer)
+      fs.rmSync(listener, { force: true })
+      fs.rmSync(pause, { force: true })
+      if (server.listening) server.close()
+    }
+  }
+  const guidance = /pause DIR.*receipt stays pending.*check the conversation.*retry.*missing.*next DIR.*already visible.*duplicate replies/i
+  function checkReply(message, outcome) {
+    assert.match(message, guidance)
+    assert.doesNotMatch(message, /Review updated\./)
+    if (outcome === 'ended')
+      assert.match(message, /review ended.*pause DIR.*reopen DIR only at the operator.s request.*next DIR/i)
+    else if (outcome === 'missing' || outcome === 'absent')
+      assert.match(message, /no active .*session.*pause DIR.*open DIR to resume.*next DIR/i)
+  }
+  disappear = false
+  partial = true
+  await listen()
+  try {
+    for (afterReply of ['missing', 'absent', 'ended']) {
+      for (const state of [saved, pending]) {
+        fs.writeFileSync(dir + '/state.json', state)
+        for (const command of state === pending ? ['next', 'resolve'] : ['next']) {
+          if (command === 'resolve') fs.writeFileSync(listener, JSON.stringify({ pid: process.pid }))
+          const args = command === 'next' ? ['1'] : []
+          await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir, ...args]), error => {
+            assert.equal(error.code, 1)
+            assert.match(error.stderr, afterReply === 'ended' ? /review ended.*reopen/i : /no active .*session.*open DIR/i)
+            if (state === pending) checkReply(error.stderr, afterReply)
+            else assert.doesNotMatch(error.stderr, /receipt|pause DIR|duplicate/i)
+            return true
+          })
+          assert.deepEqual(requests.splice(0), [state === pending
+            ? ['POST', reply, true]
+            : ['GET', '/api/poll', true]])
+          assert.deepEqual(fs.readFileSync(dir + '/state.json'), state)
+          if (command === 'resolve') fs.unlinkSync(listener)
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(listener, { force: true })
+    await new Promise(resolve => server.close(resolve))
+    fs.writeFileSync(dir + '/state.json', saved)
+  }
+  for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*retry/i)
+  fs.writeFileSync(dir + '/state.json', pending)
+  for (const command of ['next', 'exchange']) await refused(command, [], /open DIR.*check the conversation.*retry/i)
+  assert.equal(workshop('open').url, first.url)
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, 'Review updated.')
+  const resumed = fs.readFileSync(dir + '/state.json')
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  try {
+    const page = await browser.newPage()
+    await page.goto(first.url)
+    const frame = page.frameLocator('#artifact')
+    await frame.getByRole('button', { name: 'Edit brief', exact: true }).first().click()
+    await frame.locator('.ProseMirror').press('End')
+    await page.keyboard.insertText(' Unsaved change.')
+    try {
+      for (afterReply of ['missing', 'absent', 'ended', 'live', 'busy', 'free']) {
+        identity = health
+        if (!server.listening) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+        const editorPort = server.address().port
+        const redirected = Buffer.from(JSON.stringify({
+          ...JSON.parse(resumed), port: editorPort, url: first.url.replace(':' + port + '/', ':' + editorPort + '/'),
+        }))
+        fs.writeFileSync(dir + '/state.json', redirected)
+        const saving = page.waitForResponse(response => response.url() === endpoint + '/brief', { timeout: 15000 })
+        await frame.getByRole('button', { name: 'Save draft', exact: true }).click()
+        const response = await saving
+        assert.equal(response.status(), 409)
+        const { error } = await response.json()
+        const prefix = { live: /unconfirmed.*pause DIR/i, busy: /port is free.*open DIR/i, free: /open DIR to resume/i }[afterReply]
+        if (prefix) assert.match(error, prefix)
+        checkReply(error, afterReply)
+        assert.ok(error.endsWith('duplicate replies.'))
+        await frame.getByRole('alert').filter({ hasText: error }).waitFor()
+        assert.deepEqual(requests.splice(0), [['POST', reply, true]])
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), redirected)
+      }
+    } finally {
+      fs.writeFileSync(dir + '/state.json', resumed)
+      if (server.listening) await new Promise(resolve => server.close(resolve))
+    }
+    const conversation = page.locator('#chatLog')
+    await page.locator('#chatInput').waitFor()
+    assert.equal(workshop('next', '1').event, 'waiting')
+    await conversation.getByText('Review updated.', { exact: true }).waitFor()
+    assert.equal((await conversation.innerText()).split('Review updated.').length - 1, 1)
+  } finally {
+    await browser.close()
+  }
+  assert.equal(JSON.parse(fs.readFileSync(dir + '/state.json')).receipt, undefined)
+  assert.equal(workshop('close').ended, true)
+  assert.equal(workshop('close').ended, true)
+  assert.equal(fs.existsSync(pause), false)
+
+  fs.copyFileSync(process.execPath, path.join(temp, process.platform === 'win32' ? 'grok.exe' : 'grok'))
+  const stateFile = dir + '/state.json'
+  function install(state) {
+    fs.writeFileSync(stateFile + '.fixture', JSON.stringify(state))
+    fs.renameSync(stateFile + '.fixture', stateFile)
+  }
+  install({ ...JSON.parse(fs.readFileSync(stateFile)), receipt: 'Unconfirmed fixture reply' })
+  const cacheRoot = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache')
+  const startListener = () => JSON.parse(execFileSync(process.execPath, [launcher, 'reopen', dir, '--harness', 'grok'], {
+    env: { ...process.env, PATH: temp, HOME: temp, XDG_CACHE_HOME: cacheRoot }, timeout: 20000,
+  }))
+  const active = startListener()
+  assert.equal(active.url, first.url)
+  const waiting = JSON.parse(fs.readFileSync(stateFile))
+  const polling = { ...waiting, receipt: undefined }
+  async function stillListening(before) {
+    const stamp = fs.statSync(listener).mtimeMs
+    for (let n = 0; n < 60 && fs.statSync(listener).mtimeMs === stamp; n++) await delay(50)
+    assert.ok(fs.statSync(listener).mtimeMs > stamp)
+    assert.deepEqual(workshop('status').listener, active.listener)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    assert.equal(fs.existsSync(pause), false)
+  }
+  try {
+    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+      env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
+    })
+    afterReply = undefined
+    identity = health
+    await listen()
+    install(polling)
+    const before = fs.readFileSync(stateFile)
+    for (let n = 0; n < 60 && requests.length < 2; n++) await delay(50)
+    assert.ok(requests.length >= 2)
+    await stillListening(before)
+    identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
+    const start = probes
+    await stillListening(before)
+    for (let n = 0; n < 60 && probes < start + 2; n++) await delay(50)
+    assert.ok(probes >= start + 2)
+    for (const request of requests.splice(0)) assert.deepEqual(request, ['GET', '/api/poll', true])
+    for (const command of ['open', 'reopen', 'close']) await refused(command, [], /port is free/i)
+    await stillListening(before)
+    install({ ...waiting, pending: { key: waiting.key, feedback: [] } })
+    const feedback = fs.readFileSync(stateFile)
+    for (let n = 0; n < 60 && fs.existsSync(dir + '/session.lock'); n++) await delay(50)
+    assert.equal(fs.existsSync(dir + '/session.lock'), false)
+    assert.deepEqual(requests, [])
+    identity = health
+    await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),
+      error => error.code === 1 && /Pending feedback. Reply before closing./.test(error.stderr))
+    await stillListening(feedback)
+    install(waiting)
+    const unconfirmed = fs.readFileSync(stateFile)
+    await refused('close', [['POST', '/shutdown', true]], /disconnected/i)
+    await stillListening(unconfirmed)
+    await new Promise(resolve => server.close(resolve))
+    const recovered = workshop('open')
+    assert.equal(recovered.url, first.url)
+    assert.deepEqual(recovered.listener, active.listener)
+    assert.match(recovered.replyPending, /pause DIR.*check the conversation.*duplicate/i)
+    assert.doesNotMatch(JSON.stringify(recovered), /Unconfirmed fixture reply/)
+    const openState = fs.readFileSync(stateFile)
+    fs.mkdirSync(stateFile + '.new')
+    try {
+      await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),
+        error => error.code === 1 && /state\.json\.new/.test(error.stderr))
+      await stillListening(openState)
+    } finally {
+      fs.rmdirSync(stateFile + '.new')
+    }
+    assert.deepEqual(workshop('open').listener, active.listener)
+    const closed = workshop('close')
+    assert.equal(closed.ended, true)
+    assert.equal('warning' in closed, false)
+    assert.equal(closed.listener, null)
+    assert.equal(fs.existsSync(pause), true)
+    assert.equal(fs.readFileSync(pause, 'utf8'), String(active.listener.pid))
+    assert.equal(JSON.parse(fs.readFileSync(stateFile)).receipt, waiting.receipt)
+  } finally {
+    if (server.listening) await new Promise(resolve => server.close(resolve))
+    if (fs.existsSync(listener)) workshop('pause')
+  }
+  const fault = pathToFileURL(path.join(temp, 'cleanup.mjs'))
+  fs.writeFileSync(fault, `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { writeFileSync, rmSync, unlinkSync } = fs
+    fs.writeFileSync = (file, ...args) => {
+      writeFileSync(file, ...args)
+      if (typeof file === 'string' && path.basename(file) === 'preparing') throw Error('Interrupted preparation')
+    }
+    fs.rmSync = (file, ...args) => {
+      if (path.basename(file).startsWith('resume-')) throw Error('Guard removal failed')
+      return rmSync(file, ...args)
+    }
+    fs.unlinkSync = (file, ...args) => {
+      if (process.env.BLOCK_LOCK && path.basename(file) === 'session.lock') throw Error('Lock removal failed')
+      return unlinkSync(file, ...args)
+    }
+  `)
+  const stalled = { pid: process.pid }
+  for (const stallListener of [false, true]) {
+    fs.unlinkSync(pause)
+    const review = stallListener ? workshop('reopen') : startListener()
+    assert.equal(review.url, first.url)
+    if (stallListener) fs.writeFileSync(listener, JSON.stringify(stalled))
+    const current = stallListener ? stalled : review.listener
+    const before = fs.readFileSync(stateFile)
+    const command = ['--import', fault.href, launcher]
+    try {
+      fs.unlinkSync(dir + '/site/index.html')
+      await assert.rejects(promisify(execFile)(process.execPath, [...command, 'open', dir], { timeout: 20000 }),
+        error => error.code === 1 && /Interrupted preparation/.test(error.stderr))
+      const guard = fs.readdirSync(dir).find(name => name.startsWith('resume-'))
+      assert.ok(guard)
+      assert.equal(fs.existsSync(pause), false)
+      assert.deepEqual(workshop('status').listener, current)
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+      const closed = JSON.parse(execFileSync(process.execPath, [...command, 'close', dir], {
+        env: { ...process.env, BLOCK_LOCK: stallListener ? '1' : '' }, timeout: 20000,
+      }))
+      assert.equal(closed.ended, true)
+      assert.match(closed.warning, /review closed.*recovery guard cleanup pending.*status DIR.*close DIR/i)
+      assert.equal(fs.existsSync(path.join(dir, guard)), true)
+      assert.equal(fs.readFileSync(pause, 'utf8'), String(current.pid))
+      assert.deepEqual(closed.listener, stallListener ? stalled : null)
+      assert.equal(fs.existsSync(dir + '/session.lock'), stallListener)
+      if (stallListener) {
+        assert.match(closed.warning, /listener cleanup pending.*session lock cleanup pending/i)
+        fs.unlinkSync(listener)
+      } else assert.doesNotMatch(closed.warning, /listener|session lock/i)
+      const committed = fs.readFileSync(stateFile)
+      assert.equal(JSON.parse(committed).ended, true)
+      assert.equal(JSON.parse(committed).receipt, waiting.receipt)
+      await assert.rejects(fetch(origin + '/health'))
+      const retried = workshop('close')
+      assert.equal(retried.ended, true)
+      assert.equal(retried.listener, null)
+      assert.equal('warning' in retried, false)
+      assert.equal(fs.existsSync(path.join(dir, guard)), false)
+      assert.equal(fs.existsSync(dir + '/session.lock'), false)
+      assert.deepEqual(fs.readFileSync(stateFile), committed)
+      assert.equal(fs.readFileSync(pause, 'utf8'), String(current.pid))
+    } finally {
+      if (stallListener) fs.rmSync(listener, { force: true })
+      else if (fs.existsSync(listener)) workshop('pause')
+    }
+  }
+  fs.unlinkSync(pause)
+  assert.equal(workshop('reopen').url, first.url)
+  fs.writeFileSync(listener, JSON.stringify(stalled))
+  try {
+    const closed = workshop('close')
+    assert.equal(closed.ended, true)
+    assert.deepEqual(closed.listener, stalled)
+    assert.match(closed.warning, /review closed.*listener cleanup pending.*status DIR/i)
+    assert.doesNotMatch(JSON.stringify(closed), /Unconfirmed fixture reply/)
+    assert.equal(fs.readFileSync(pause, 'utf8'), String(stalled.pid))
+    const committed = fs.readFileSync(stateFile)
+    assert.equal(JSON.parse(committed).ended, true)
+    assert.equal(JSON.parse(committed).receipt, waiting.receipt)
+    await assert.rejects(fetch(origin + '/health'))
+    assert.deepEqual(workshop('close'), closed)
+    assert.deepEqual(fs.readFileSync(stateFile), committed)
+    assert.equal(fs.readFileSync(pause, 'utf8'), String(stalled.pid))
+  } finally {
+    fs.rmSync(listener, { force: true })
+  }
+  const cleaned = workshop('close')
+  assert.equal(cleaned.ended, true)
+  assert.equal(cleaned.listener, null)
+  assert.equal('warning' in cleaned, false)
+  const cleanup = pathToFileURL(path.join(temp, 'committed.mjs'))
+  fs.writeFileSync(cleanup, `
+    import fs from 'node:fs'
+    import http from 'node:http'
+    import path from 'node:path'
+    import { Readable } from 'node:stream'
+    import { syncBuiltinESMExports } from 'node:module'
+    const link = fs.linkSync
+    fs.linkSync = (from, to) => {
+      if (!process.env.FAIL_CLEANUP && path.basename(to) === 'current') throw Error('EISDIR: cannot link staged state')
+      return link(from, to)
+    }
+    const remove = fs.rmSync
+    fs.rmSync = (file, ...args) => {
+      if (process.env.FAIL_CLEANUP && path.basename(file).startsWith('resume-') && fs.existsSync(path.join(file, 'current')))
+        throw Error('Cleanup unavailable')
+      return remove(file, ...args)
+    }
+    const request = http.request
+    http.request = (url, ...args) => {
+      if (!url.includes('/api/poll?')) return request(url, ...args)
+      const prompts = process.env.POLL === 'pending' ? [{ uid: 'first', tag: 'message', prompt: 'Pending question' }] : []
+      const data = JSON.stringify({ status: prompts.length ? 'feedback' : 'ended', prompts })
+      const response = Object.assign(Readable.from([Buffer.from(data)]), { statusCode: 200 })
+      response.end = () => args.at(-1)(response)
+      return response
+    }
+    syncBuiltinESMExports()
+  `)
+  for (const outcome of ['confirmation', 'pending', 'ended']) {
+    workshop('reopen')
+    if (outcome === 'confirmation') install({ ...JSON.parse(fs.readFileSync(stateFile)), receipt: 'Confirmed reply' })
+    const before = fs.readFileSync(stateFile)
+    const poll = fail => JSON.parse(execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+      env: { ...process.env, POLL: outcome, FAIL_CLEANUP: fail ? '1' : '' }, stdio: 'pipe', timeout: 15000,
+    }))
+    assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    if (outcome === 'pending') {
+      const batch = path.join(dir, 'feedback-' + (JSON.parse(before).rounds.length + 1) + '.json')
+      const saved = fs.readFileSync(batch)
+      assert.throws(() => workshop('close'), /pending feedback/i)
+      assert.deepEqual(fs.readFileSync(batch), saved)
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+    }
+    const result = poll(true)
+    const status = workshop('status')
+    assert.match(result.warning, /saved.*cleanup pending.*open DIR.*Cleanup unavailable/i)
+    assert.doesNotMatch(result.warning, /pause DIR|receipt stays pending/i)
+    assert.equal(result.replyPending, undefined)
+    assert.equal(status.replyPending, undefined)
+    assert.equal(result.ended, outcome === 'ended')
+    assert.equal(status.ended, result.ended)
+    assert.deepEqual(result.pending, status.pending)
+    if (outcome === 'pending') {
+      assert.equal(result.pending[0].prompt, 'Pending question')
+      const answer = path.join(temp, 'answer.json')
+      fs.writeFileSync(answer, JSON.stringify({ key: result.key, changes: [], reply: 'Answered.' }))
+      workshop('open')
+      workshop('reply', answer)
+    }
+  }
+  workshop('reopen')
+  assert.equal(workshop('close').ended, true)
+  console.log('Workshop kept the review after disconnect and closed it after recovery.')
+} finally {
+  if (!workshop('status').ended) workshop('close')
+  fs.rmSync(temp, { recursive: true, force: true })
+}

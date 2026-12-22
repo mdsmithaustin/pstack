@@ -5,8 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright'
 
+const fault = new URL('./publication-fault.mjs', import.meta.url).href
 const cli = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
-const call = (...args) => execFileSync(process.execPath, [cli, ...args], { encoding: 'utf8', stdio: 'pipe' })
+const call = (...args) => execFileSync(process.execPath, ['--import', fault, cli, ...args], { encoding: 'utf8', stdio: 'pipe' })
 const run = (...args) => JSON.parse(call(...args))
 const root = call('prepare').trim()
 const { attach } = await import(root + '/snapshots.mjs')
@@ -98,6 +99,57 @@ try {
   assert.equal(transfer.design.sources[1].reference.url, second)
   for (const { reference } of transfer.design.sources)
     assert.ok(fs.existsSync(temp + '/transfer/references/' + reference.snapshot.sha256 + '.png'))
+
+  fs.copyFileSync(process.execPath, path.join(temp, process.platform === 'win32' ? 'grok.exe' : 'grok'))
+  const images = brief + '/site/references'
+  const stateFile = brief + '/state.json'
+  for (const keep of [false, true]) {
+    const proposal = capture({ ...a, revision: 'r2', png: 'c.png' })
+    const active = JSON.parse(execFileSync(process.execPath, [cli, 'open', brief, '--harness', 'grok'], {
+      env: { ...process.env, PATH: temp }, timeout: 20000,
+    }))
+    assert.ok(active.listener)
+    const previous = captured.reference.snapshot.sha256
+    const proposed = read(proposal.design).sources[0].reference.snapshot.sha256
+    assert.notEqual(proposed, previous)
+    const saved = fs.readFileSync(stateFile)
+    const pageBytes = fs.readFileSync(brief + '/site/index.html')
+    const names = fs.readdirSync(images).sort()
+    assert.equal(names.length, 3)
+    for (const accepted of [false, true]) {
+      await page.goto(info.url)
+      await button('Review proposal').click()
+      const blocked = accepted ? brief + '/site/snapshot.json.blocked' : stateFile + '.blocked'
+      fs.mkdirSync(blocked)
+      try {
+        const result = page.waitForResponse(r => r.url().endsWith('/brief') && r.request().method() === 'POST')
+        await button(keep ? 'Keep in draft' : 'Reject proposal').click()
+        const response = await result
+        assert.equal(response.status(), 409)
+        const { error } = await response.json()
+        if (accepted) {
+          assert.match(error, /review was saved.*Open the review again to finish publishing\. E[A-Z]+:/)
+          await frame.getByRole('alert').filter({ hasText: error }).waitFor()
+          assert.equal(read(stateFile).draft, null)
+        } else {
+          assert.doesNotMatch(error, /review was saved/i)
+          assert.deepEqual(fs.readFileSync(stateFile), saved)
+        }
+        assert.deepEqual(fs.readFileSync(brief + '/site/index.html'), pageBytes)
+        assert.deepEqual(fs.readdirSync(images).sort(), names)
+        for (const name of names)
+          assert.deepEqual(fs.readFileSync(images + '/' + name), fs.readFileSync(brief + '/references/' + name))
+        assert.deepEqual(status().listener, active.listener)
+      } finally {
+        fs.rmdirSync(blocked)
+      }
+    }
+    const recovered = run(keep ? 'reopen' : 'open', brief)
+    assert.deepEqual(recovered.listener, active.listener)
+    assert.equal(read(recovered.design).sources[0].reference.snapshot.sha256, keep ? proposed : previous)
+    assert.deepEqual(fs.readdirSync(images).sort(), names.filter(name => name !== (keep ? previous : proposed) + '.png'))
+    assert.equal(run('pause', brief).listener, null)
+  }
 
   const session = run('open', dir, write('seed', seed))
   const current = read(session.design)

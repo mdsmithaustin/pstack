@@ -81,7 +81,7 @@ function verifyNode(details, link) {
   if (details.frame.id !== id) throw Error('Evidence belongs to another Figma node')
 }
 
-function store(dir, assets, records = new Map()) {
+function store(dir, assets, records, install) {
   for (const [hash, bytes] of records) {
     const dest = path.join(folder(dir, true), hash + '.json')
     if (!fs.existsSync(dest)) fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
@@ -91,6 +91,7 @@ function store(dir, assets, records = new Map()) {
   for (const [hash, bytes] of assets) {
     const dest = path.join(folder(dir, true), hash + '.png')
     if (fs.existsSync(dest)) png(dest, hash)
+    else if (install) install(dest, bytes)
     else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
   }
 }
@@ -136,7 +137,7 @@ export function frameLinks(dir, reference) {
   return [...targets]
 }
 
-function copy(from, to, models, includeRecords, screens) {
+function copy(from, to, models, includeRecords, screens, install) {
   const records = new Map()
   const assets = new Map()
   for (const { sha256: hash } of screens || [])
@@ -150,16 +151,18 @@ function copy(from, to, models, includeRecords, screens) {
       if (!assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
     }
   }
-  store(to, assets, records)
-  return new Set(assets.keys())
+  store(to, assets, records, install)
 }
 
 export function copySnapshots(from, to, model, screens) {
   copy(from, to, [model], true, screens)
 }
 
-export function publishSnapshots(dir, site, screens, ...models) {
-  const visible = copy(dir, site, models, false, screens)
+export function publishSnapshots(dir, site, screens, restore, ...models) {
+  copy(dir, site, models, false, screens, restore)
+}
+
+export function pruneSnapshots(site, visible) {
   if (!fs.existsSync(path.join(site, 'references'))) return
   const sub = folder(site)
   for (const name of fs.readdirSync(sub)) {
