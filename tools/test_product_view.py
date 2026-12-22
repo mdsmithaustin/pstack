@@ -704,6 +704,8 @@ def dispatch():
             "consumer.poll()\n    apply(consumer.close)",
             "consumer.poll()\n    apply(lambda: consumer.close())",
             "cleanup = consumer.close\n    cleanup = None",
+            "cleanup = consumer.close if stopping else consumer.unsubscribe",
+            "cleanup = consumer.close if stopping else consumer.unsubscribe\n    consumer.poll()\n    cleanup()",
             "read = consumer.poll\n    read()\n    read = None\n    consumer.close()",
             "action = consumer.close\n    action = consumer.poll\n    action()\n    consumer.close()",
             "self.state = [consumer.assignment()]",
@@ -929,6 +931,11 @@ def dispatch():
             "change = consumer.subscribe\n    change(topics)\n    change = other",
             "change = consumer.assign\n    change = change(parts)",
             "action = consumer.poll\n    action = consumer.close\n    action()",
+            "cleanup = consumer.close if stopping else consumer.unsubscribe\n    cleanup()\n    consumer.poll()",
+            "change: Action = consumer.assign if enabled else consumer.subscribe\n    change(parts)",
+            "stop = consumer.close\n    cleanup = noop if enabled else stop\n    cleanup()",
+            "(consumer.unsubscribe if enabled else consumer.close)()",
+            "cleanup = enabled and consumer.close or consumer.unsubscribe\n    cleanup()",
             "cleanup = consumer.close\n    apply(fn=cleanup)",
             "apply(consumer.assign)",
             "apply([consumer.subscribe])",
@@ -1251,6 +1258,7 @@ class Worker:
         self.compose.write_text(self.binding)
         call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
         for header in ("for (const fetch of clients)", "for (let fetch in clients)",
+                       "for (let send = stub, fetch: typeof globalThis.fetch = send; ready; step())",
                        "for (const [fetch] of clients)", "try {} catch (fetch)"):
             with self.subTest(header=header):
                 self.client.write_text(f"""function checkout() {{
@@ -1280,6 +1288,28 @@ class Worker:
         self.assertFalse(self.scan()["checkout"])
         self.client.write_text(f"function helper() {{ var fetch = stub; }} const checkout = () => {call};")
         self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
+        self.client.write_text(f"const send: typeof globalThis.fetch = stub; const checkout = () => {call};")
+        self.assertEqual(self.scan()["checkout"][0]["status"], "supported")
+
+    def test_subsequent_fetch_declarations(self):
+        self.compose.write_text(self.binding)
+        call = 'fetch("http://orders:8000/api/orders", {method: "POST"})'
+        for kind in ("const", "let", "var"):
+            for initializer in ("stub", "make(a, b)", "() => cached"):
+                with self.subTest(kind=kind, initializer=initializer):
+                    self.client.write_text(f"""function checkout() {{
+  if (enabled) {{
+    {kind} send = {initializer}, other = stub,
+      fetch: typeof globalThis.fetch = send;
+    {call};
+  }}
+  return {call};
+}}""")
+                    data = self.scan()
+                    self.assertTrue(any("unresolved fetch" in gap for gap in data["gaps"]))
+                    self.assertEqual([f["line"] for f in data["inventory"] if f["type"] == "fetch"],
+                                     [] if kind == "var" else [7])
+                    self.assertEqual(len(data["checkout"]), 0 if kind == "var" else 2)
 
     def test_fetch_member_access(self):
         self.compose.write_text(self.binding)
@@ -1324,6 +1354,8 @@ class Worker:
             f"const checkout = async (fetch: LocalStub) => {{ return {call}; }}",
             f"const checkout = fetch => {call};",
             f"function checkout() {{ const fetch = stub; return {call}; }}",
+            f"function checkout() {{ const send = stub, fetch: typeof globalThis.fetch = send; return {call}; }}",
+            f"let send = stub, fetch: RequestFn = send; const checkout = () => {call};",
             f"function checkout() {{ const [fetch] = [stub]; return {call}; }}",
             f"function checkout() {{ const {{ transport: {{ fetch }} }} = client; return {call}; }}",
             f"function checkout() {{ ({{ transport: {{ request: fetch }} }} = client); return {call}; }}",

@@ -182,6 +182,15 @@ def python_facts(text):
             return ref, names
         if isinstance(ref, ast.Name):
             return names.get(ref.id)
+        if isinstance(ref, (ast.IfExp, ast.BoolOp)):
+            choices = (ref.body, ref.orelse) if isinstance(ref, ast.IfExp) else ref.values
+            clients = frozenset(
+                client for choice in choices
+                if isinstance(method := resolve(choice, names), tuple) and method[0] == "mutate"
+                for client in method[1]
+            )
+            if clients:
+                return "mutate", clients
         if isinstance(ref, ast.Call) and isinstance(ref.func, ast.Name):
             methods = names.get(ref.func.id)
             if isinstance(methods, dict):
@@ -191,11 +200,11 @@ def python_facts(text):
             if isinstance(methods, dict):
                 return methods.get(ref.attr)
             if ref.attr == "poll" and isinstance(methods, frozenset):
-                return ref, methods
+                return "poll", methods
             if ref.attr in {"subscribe", "unsubscribe", "assign", "close"}:
                 clients = frozenset(consumer_refs(ref.value, names))
                 if clients:
-                    return ref, clients
+                    return "mutate", clients
 
     def called_helper(ref, names):
         definition = resolve(ref, names)
@@ -296,7 +305,7 @@ def python_facts(text):
             if not isinstance(definition, tuple):
                 continue
             helper, defining = definition
-            if isinstance(helper, ast.Attribute):
+            if isinstance(helper, str):
                 continue
             if helper not in seen and bootstrap in scope(helper, defining, seen):
                 names[bootstrap] = None
@@ -315,7 +324,7 @@ def python_facts(text):
             value = resolve(expression, names)
             if isinstance(value, frozenset):
                 yield from value
-            elif escaping and captured_clients(value) and value[0].attr != "poll":
+            elif escaping and isinstance(value, tuple) and value[0] == "mutate":
                 yield from value[1]
             elif escaping and isinstance(value, tuple) and isinstance(value[0], (*functions, ast.Lambda)):
                 callback, defining = value
@@ -345,7 +354,7 @@ def python_facts(text):
     def captured_clients(value):
         if isinstance(value, frozenset):
             return value
-        if isinstance(value, tuple) and isinstance(value[0], ast.Attribute):
+        if isinstance(value, tuple) and isinstance(value[0], str):
             return value[1]
         return ()
 
@@ -473,7 +482,7 @@ def python_facts(text):
                 elif definite and isinstance(prior, frozenset):
                     names[target.id] = None
                 elif isinstance(prior, tuple) and captured_clients(prior):
-                    if blocked is not None or prior[0].attr == "poll":
+                    if blocked is not None or prior[0] == "poll":
                         names[target.id] = None
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Name):
                 constructor = names.get(call.func.id)
@@ -491,8 +500,8 @@ def python_facts(text):
         if isinstance(node, ast.Call):
             if isinstance(definition, tuple):
                 helper, defining = definition
-                if isinstance(helper, ast.Attribute):
-                    if helper.attr == "poll":
+                if isinstance(helper, str):
+                    if helper == "poll":
                         record_consumption(defining, blocked)
                     else:
                         for client in defining:
@@ -527,6 +536,8 @@ def fetches(text):
     space = r"(?:\s|/\*.*?\*/|//[^\n]*\n)*"
     write = rf"{space}(?:\?\?|\|\||&&)?=(?!=|>)"
     target = r"(?:\{[^{}]*\bfetch\b[^{}]*\}|\[[^\]]*\bfetch\b[^\]]*\]|fetch\b)"
+    next_binding = re.compile(rf"{space}({target})", re.S)
+    type_query = re.compile(rf"\btypeof{space}$", re.S)
     callback = r"\([^()]*\)\s*=>"
     params = rf"\((?:[^()]|{callback})*\)"
     result_type = r"(?:(?<=\))\s*:[^=;{}()]*)?"
@@ -539,6 +550,7 @@ def fetches(text):
         r"|(?P<local>\bimport\s+(?:[\w$]+\s*,\s*)?(?:\{[^}]*\}|\*\s+as\s+[\w$]+|[\w$]+)"
         rf"|\b(?:const|let|var|class)\s+{target}"
         rf"|(?P<assignment>(?<![\w.$]){target}{write}))"
+        r"|(?P<declaration>\b(?:const|let|var)\b)"
         rf"|(?P<global_write>\b(?:globalThis|window|self|global){space}"
         rf"""(?:\.{space}fetch|\[\s*["']fetch["']\s*\]){write})"""
         rf"|(?P<header>{binding_header.pattern})"
@@ -564,14 +576,27 @@ def fetches(text):
         r"(?:^|[;{}]|\b(?:else|try|finally|do|catch)|\b(?:if|for(?:\s+await)?|while|switch|catch)\s*\([^{}]*\))\s*$"
     )
     scopes = [("", False, -1, -1)]
+    declarations = {}
     shadowed = set()
     calls = []
     line, offset = 1, 0
     for token in tokens.finditer(text):
         value = token[0]
+        if token["declaration"] or token["arrow"] or token["local"] and not token["assignment"]:
+            kind = value.split()[0]
+            if kind in ("const", "let", "var"):
+                _, _, block, function = scopes[-1]
+                declarations[block] = function if kind == "var" else block
         if value in (",", ";", ")", "]", "}", "\n"):
             while scopes[-1][1]:
                 scopes.pop()
+            _, _, block, function = scopes[-1]
+            if value == ",":
+                if block in declarations and (binding := next_binding.match(text, token.end())):
+                    if binds_fetch(binding[1]):
+                        shadowed.add(declarations[block])
+            else:
+                declarations.pop(block, None)
             if value in ")]}" and len(scopes) > 1:
                 _, _, opening, function = scopes.pop()
                 if value == ")" and (header := binding_header.match(text, opening)):
@@ -580,14 +605,15 @@ def fetches(text):
                     if not local:
                         binding = re.split(r"\s+(?:of|in)\s+|[;=]", binding, maxsplit=1)[0]
                         local = bool(re.match(r"(?:let|const)\b", binding))
-                    if binds_fetch(binding):
+                    if opening in shadowed or binds_fetch(binding):
                         body = block_start.match(text, token.end()) if local else None
                         shadowed.add(body.start(1) if body else function)
                 elif value in "]}" and assignment.match(text, token.end()):
                     if binds_fetch(text[opening:token.end()]):
                         shadowed.add(function)
         elif token["global_write"]:
-            shadowed.add(-1)
+            if not type_query.search(text, 0, token.start()):
+                shadowed.add(-1)
         elif token["local"] or token["params"] is not None or token["boundary"]:
             symbol = token["fn"] or token["arrow"] or ""
             if symbol == "fetch" or (token["local"] and binds_fetch(value)):
