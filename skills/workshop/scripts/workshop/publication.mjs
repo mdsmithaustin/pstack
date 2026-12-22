@@ -30,6 +30,19 @@ export class ReviewChanged extends Error {
 const stat = { bigint: true, throwIfNoEntry: false }
 const roundFile = /^r\d+(?:-review)?\.json$/
 
+export function preparationId(folder) {
+  const entry = fs.lstatSync(folder, stat)
+  if (entry?.isDirectory()) return JSON.stringify([folder, String(entry.dev), String(entry.ino)])
+}
+
+export function verifySiteOwner(staging, assets, allowMissing = false) {
+  if (allowMissing && !fs.lstatSync(assets, stat)) return false
+  const marker = path.join(staging, 'site-owner')
+  if (!fs.lstatSync(marker, stat)?.isFile() || fs.readFileSync(marker, 'utf8') !== preparationId(assets))
+    throw new ReviewChanged(assets)
+  return true
+}
+
 export function verifyEntry(file, original) {
   const entry = fs.lstatSync(file, stat)
   if (!entry || entry.dev !== original.identity.dev || entry.ino !== original.identity.ino ||
@@ -163,6 +176,7 @@ export function checkOriginal(staging, name, dest, linked = false) {
 
 export function switchPublication(staging, from = path.join(staging, 'publish')) {
   const linked = fs.lstatSync(from).isSymbolicLink()
+  if (linked) verifySiteOwner(staging, path.join(path.dirname(staging), 'site', path.basename(staging)))
   let state
   for (const name of publicationFiles) {
     if (!fs.existsSync(path.join(staging, 'original', name)) && !fs.existsSync(path.join(staging, 'expected', name))) continue

@@ -1,8 +1,8 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
-  checkOriginal, hasDisplacement, hasOutput, installOutput, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry,
+  checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifySiteOwner,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -415,6 +415,7 @@ class UnfinishedPublication extends Error {
 }
 
 function finishPublication(dir, staging, assets) {
+  if (assets) verifySiteOwner(staging, assets, true)
   const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
   if (portable) fs.rmSync(path.join(staging, 'publish'), { force: true })
   const version = publicationVersion(staging)
@@ -424,6 +425,7 @@ function finishPublication(dir, staging, assets) {
       if (!entry.isSymbolicLink()) continue
       const dest = path.join(folder, entry.name)
       const name = path.relative(dir, dest)
+      if (assets && folder !== dir) verifySiteOwner(staging, assets, true)
       const source = path.join(staging, 'current', name)
       const identity = fs.lstatSync(dest, { bigint: true })
       const target = path.resolve(folder, fs.readlinkSync(dest))
@@ -476,13 +478,8 @@ function finishPublication(dir, staging, assets) {
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
     }
   }
-  if (assets) fs.rmSync(assets, { recursive: true, force: true })
+  if (assets && verifySiteOwner(staging, assets, true)) fs.rmSync(assets, { recursive: true, force: true })
   fs.rmSync(staging, { recursive: true, force: true })
-}
-
-function preparationId(folder) {
-  const stat = fs.lstatSync(folder, { bigint: true, throwIfNoEntry: false })
-  if (stat?.isDirectory()) return JSON.stringify([folder, String(stat.dev), String(stat.ino)])
 }
 
 function preparePublication(dir) {
@@ -499,9 +496,10 @@ function* interruptedPublications(dir) {
     if (fs.lstatSync(preparing, { throwIfNoEntry: false })?.isFile() && read(preparing) === preparationId(staging)) {
       const assets = path.join(dir, 'site', entry.name)
       const marker = path.join(staging, 'site-owner')
-      const owned = fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile() && read(marker) === preparationId(assets)
+      const staged = fs.lstatSync(marker, { throwIfNoEntry: false }) ||
+        ['old', 'new'].some(version => fs.lstatSync(path.join(staging, version, 'site'), { throwIfNoEntry: false })?.isSymbolicLink())
       const guard = fs.lstatSync(path.join(staging, 'originals'), { throwIfNoEntry: false })?.isDirectory()
-      yield { staging, assets: owned ? assets : undefined, guard, empty: fs.readdirSync(staging).length === 1 }
+      yield { staging, assets: staged ? assets : undefined, guard, empty: fs.readdirSync(staging).length === 1 }
       continue
     }
     const current = path.join(staging, 'current')
@@ -1438,6 +1436,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       async function commit(claimListener, verifyListener) {
         const activate = await claimListener?.(staging)
         function checkChanges() {
+          if (assets) verifySiteOwner(staging, assets)
           for (const { dest, link, name } of changes) {
             const original = checkOriginal(staging, name, dest)
             if (assets) installOutput(link, dest, original)
@@ -1471,7 +1470,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
         } catch (error) {
           if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code) || error.syscall !== 'symlink') throw error
-          if (assets) fs.rmdirSync(assets)
+          if (assets) {
+            verifySiteOwner(staging, assets)
+            fs.rmdirSync(assets)
+          }
           assets = undefined
           for (const name of ['current', 'publish']) fs.rmSync(path.join(staging, name), { force: true })
           fs.linkSync(path.join(staging, 'new', 'state.json'), current)
@@ -1479,6 +1481,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
         if (assets) for (const version of ['old', 'new']) {
           const site = path.join(staging, version, 'site')
+          verifySiteOwner(staging, assets)
           fs.renameSync(site, path.join(assets, version))
           fs.renameSync(path.join(staging, version, 'assets'), site)
         }

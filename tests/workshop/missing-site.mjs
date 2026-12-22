@@ -971,6 +971,69 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  const replaceSite = preload('replace-site.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { renameSync, linkSync } = fs
+    const { STEP, HELD } = process.env
+    let assets
+    function replace() {
+      renameSync(assets, HELD)
+      fs.cpSync(HELD, assets, { recursive: true })
+      fs.writeFileSync(path.join(assets, 'independent'), 'Independent site')
+    }
+    fs.renameSync = (from, to) => {
+      if (path.basename(from) !== 'publish') return renameSync(from, to)
+      const staging = path.dirname(from)
+      assets = path.join(path.dirname(staging), 'site', path.basename(staging))
+      if (STEP !== 'old') renameSync(from, to)
+      if (STEP !== 'cleanup') {
+        replace()
+        process.exit(17)
+      }
+    }
+    fs.linkSync = (from, to) => {
+      linkSync(from, to)
+      if (assets && to === ${JSON.stringify(file)}) replace()
+    }
+  `)
+  for (const step of ['old', 'new', 'cleanup']) {
+    const held = path.join(temp, 'held-site')
+    const result = spawnSync(process.execPath, ['--import', replaceSite, launcher, 'open', dir], {
+      env: { ...env, STEP: step, HELD: held }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, step === 'cleanup' ? 1 : 17, result.stderr)
+    if (step === 'cleanup') assert.match(result.stderr, /review changed.*retry/i)
+    const name = fs.readdirSync(dir + '/site').find(entry => entry.startsWith('resume-'))
+    const assets = path.join(dir, 'site', name)
+    const staging = path.join(dir, name)
+    const saved = fs.readFileSync(dir + '/state.json')
+    const copies = ['original', 'expected'].map(version => path.join(staging, version, 'site', 'snapshot.json'))
+    const bytes = copies.map(copy => fs.readFileSync(copy))
+    fs.writeFileSync(listenerFile, JSON.stringify(live))
+    try {
+      for (const cmd of ['open', 'reopen', 'close']) {
+        const conflict = spawnSync(process.execPath, [launcher, cmd, dir], { encoding: 'utf8', timeout: 20000 })
+        assert.equal(conflict.status, 1, conflict.stderr)
+        assert.match(conflict.stderr, /review changed.*retry/i)
+        assert.equal(fs.readFileSync(assets + '/independent', 'utf8'), 'Independent site')
+        assert.deepEqual(copies.map(copy => fs.readFileSync(copy)), bytes)
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+        assert.deepEqual(workshop('status').listener, live)
+        if (step !== 'cleanup') assert.ok(fs.lstatSync(file).isSymbolicLink())
+      }
+      fs.renameSync(assets, held + '-independent-' + step)
+      fs.renameSync(held, assets)
+      const resumed = workshop('open', ...route)
+      assert.equal(resumed.url, first.url)
+      assert.deepEqual(resumed.listener, live)
+      assert.equal(fs.existsSync(staging), false)
+      assert.equal(fs.existsSync(assets), false)
+      assertPublishedSequence(JSON.parse(saved).sequence)
+    } finally {
+      fs.unlinkSync(listenerFile)
+    }
+  }
   for (const [name, missing, linked] of [
     ['state.json', false], ['snapshot.json', false], ['state.json', true], ['snapshot.json', true],
     ['state.json', true, true], ['state.json', false, true],
