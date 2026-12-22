@@ -1,6 +1,6 @@
 # Choosing PStack Gatekeeper settings
 
-**Operator help draft for [G6 in the Builds plan](pstack-builds-plan.md#g6-publish-operator-help-before-exposing-the-choices).** These are the proposed choices and examples for the new package. The [current setup guide](integration-build.md#manage-a-private-gate) describes what you can use today. The proposed policy filename and help commands are not yet available.
+**Operator help draft for [G6 in the Builds plan](pstack-builds-plan.md#g6-publish-operator-help-before-exposing-the-choices).** These are the proposed choices and examples for the new package. The [current setup guide](integration-build.md#manage-a-private-gate) describes what you can use today. The [isolated trial package](integration-build.md#inspect-and-recover-a-checkout-offline) supports `.pstack-gatekeeper.yaml` and offline policy inspection. The installed pilot still uses `.no-mistakes.yaml` and does not offer these inspection commands.
 
 ## What happens when you turn it on
 
@@ -24,7 +24,7 @@ For example, a team might want its reviewers to see more detail than the starter
 
 An offline preview uses cached information. If the default branch is unknown, the preview must say so. At run time the gate checks the trusted default branch again. A feature branch cannot make its own new lint command or template trusted. If the source changes, check the revised preview before you approve it.
 
-The proposed CLI offers `pstack-gatekeeper config show` for effective settings and `pstack-gatekeeper config explain <key>` for one choice. Both should work offline before activation. For example, `pstack-gatekeeper config explain ci.rebase_behind` should tell you whether your branch can be rewritten, where that decision came from and how to change it. A nonzero exit, missing source or attempted write fails this help check. An unknown value must include the reason.
+The isolated trial launcher offers `pstack-gatekeeper config show` for effective settings and `pstack-gatekeeper config explain <key>` for one choice. Both work offline before activation. For example, `pstack-gatekeeper config explain ci.rebase_behind` tells you whether your branch can be rewritten, where that decision came from and how to change it. A nonzero exit, missing source or attempted write fails this help check. An unknown value must include the reason.
 
 ## A starter policy for GitHub
 

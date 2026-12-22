@@ -203,6 +203,65 @@ mkdir -m 700 "$home" || exit 1
             ])
 
 
+class PolicyFixture:
+    def __enter__(self):
+        self.root = Path(tempfile.mkdtemp(dir="/tmp")).resolve()
+        self.home = self.root / "pstack-gatekeeper-trial"
+        self.stop_failed = False
+        return self
+
+    def stop(self, run, binary):
+        try:
+            run(binary, "daemon", "stop", "--force")
+            if os.path.lexists(self.home / "socket"):
+                raise AssertionError("Private daemon socket remained after stop")
+        except BaseException:
+            self.stop_failed = True
+            raise
+
+    def __exit__(self, exc_type, error, traceback):
+        if self.stop_failed or os.path.lexists(self.home / "socket"):
+            note = f"Retained daemon fixture at {self.root}"
+            if error is None:
+                raise AssertionError(note)
+            error.add_note(note)
+        else:
+            shutil.rmtree(self.root)
+
+
+class PolicyFixtureCleanup(unittest.TestCase):
+    def test_successful_stop_removes_fixture(self):
+        with PolicyFixture() as trial:
+            trial.home.mkdir()
+            socket = trial.home / "socket"
+            socket.touch()
+            trial.stop(lambda *args: socket.unlink(), "gatekeeper")
+        self.assertFalse(trial.root.exists())
+
+    def test_failure_before_start_removes_fixture(self):
+        with self.assertRaises(RuntimeError):
+            with PolicyFixture() as trial:
+                raise RuntimeError("inspection failed")
+        self.assertFalse(trial.root.exists())
+
+    def test_failed_stop_retains_fixture(self):
+        def failed_stop(*args):
+            raise subprocess.CalledProcessError(17, args)
+
+        for run, expected in ((failed_stop, subprocess.CalledProcessError), (lambda *args: None, AssertionError)):
+            with self.subTest(expected=expected):
+                with self.assertRaises(expected) as caught:
+                    with PolicyFixture() as trial:
+                        trial.home.mkdir()
+                        (trial.home / "state.sqlite").touch()
+                        if expected is AssertionError:
+                            (trial.home / "socket").touch()
+                        trial.stop(run, "gatekeeper")
+                self.assertTrue((trial.home / "state.sqlite").exists())
+                self.addCleanup(shutil.rmtree, trial.root)
+                self.assertIn(str(trial.root), str(caught.exception.__notes__))
+
+
 @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
 class GatekeeperPolicy(unittest.TestCase):
     def test_inspection_and_launch(self):
@@ -252,8 +311,8 @@ class GatekeeperPolicy(unittest.TestCase):
         RG4-50 "To require a setting to be off for everyone, set it to `false` in the team file."
         RG4-51 "This choice cannot trigger a rebase by itself."
         """
-        with tempfile.TemporaryDirectory(dir="/tmp") as temporary:
-            root = Path(temporary).resolve()
+        with PolicyFixture() as trial:
+            root = trial.root
             media = Path(MEDIA).resolve()
             with tarfile.open(media / "modules.tar.gz") as modules:
                 modules.extractall(root / "proxy", filter="data")
@@ -265,7 +324,7 @@ class GatekeeperPolicy(unittest.TestCase):
             subprocess.run([sys.executable, "-IB", RECIPE.parent / "gatekeeper/package-gatekeeper.py",
                             "--isolated", "--inputs", inputs, "--inventory-sha256", digest,
                             "--output", package], check=True)
-            self.inspect_package(root, package)
+            self.inspect_package(trial, package)
 
     def check_cached_inspection(self, run, linked, launcher):
         """G4 performance budget for cached policy in a linked worktree."""
@@ -285,11 +344,12 @@ class GatekeeperPolicy(unittest.TestCase):
         print("Cached inspection (ms): readiness", baseline, "show", candidate, "limit", limit)
         self.assertLessEqual(candidate, limit)
 
-    def inspect_package(self, root, package):
+    def inspect_package(self, trial, package):
+        root = trial.root
         launcher = package / "bin/pstack-gatekeeper"
         build = json.loads((package / "receipt.json").read_bytes())["build"]
         binary = package / "libexec" / build / launcher.name
-        home = root / "pstack-gatekeeper-trial"
+        home = trial.home
         home.mkdir(mode=0o700)
         env = dict(HOME=str(root), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file",
                    PSTACK_GATEKEEPER_TELEMETRY="0", PSTACK_GATEKEEPER_HOME=str(home),
@@ -727,10 +787,10 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
                     return run_id
 
             run_id = private_run()
-            run(binary, "daemon", "stop", "--force")
+            trial.stop(run, binary)
             run(binary, "daemon", "start")
             self.assertEqual(private_run(), run_id)
-            run(binary, "daemon", "stop", "--force")
+            trial.stop(run, binary)
             self.assertTrue(any("recovered run left parked" in line and run_id in line
                                 for line in (home / "logs/daemon.log").read_text().splitlines()))
             self.assertEqual(run("git", "show-ref", cwd=origin), refs)
@@ -747,5 +807,5 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(validation.read_text().splitlines(), ["test", "lint"])
             self.assertEqual(run("git", "show-ref", cwd=origin), refs)
         finally:
-            if (home / "socket").exists():
-                run(binary, "daemon", "stop", "--force")
+            if os.path.lexists(home / "socket"):
+                trial.stop(run, binary)
