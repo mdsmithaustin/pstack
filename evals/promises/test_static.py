@@ -38,6 +38,8 @@ PRINCIPLE_RULES = {
     "principle-build-the-lever": (
         "Use an existing command, check, or skill when it does the job.",
         "Build a small tool when the work it saves or the risk it removes justifies the cost of building and maintaining it.",
+        "Verify a new script on one known example before applying it widely.",
+        "Run it again to check that repeating it is safe.",
         "Preserve expensive work where the next person or agent can find it.",
     ),
     "principle-model-the-domain": ("Encode the real domain in a data structure instead of scattering it across conditionals.",),
