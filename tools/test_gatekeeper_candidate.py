@@ -363,8 +363,14 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertIn("default branch", unknown["effective"]["pr.template"]["source"])
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
 
-        def unresolved_destination(name, reason):
+        def unresolved_destination(name, reason, *, state=None):
             for result in (preview(), preview("explain", name)):
+                if state:
+                    self.assertEqual(result["status"], state)
+                    self.assertIsNone(result["owner"])
+                    self.assertTrue(result["holds"])
+                    self.assertNotIn(hosted, json.dumps(result))
+                    self.assertNotIn(divergent, json.dumps(result))
                 option = result["effective"][name]
                 self.assertIs(option["value"], True)
                 self.assertEqual(option["source"], "config.yaml")
@@ -372,6 +378,23 @@ class GatekeeperPolicy(unittest.TestCase):
                 self.assertEqual(option["destination"], "unknown")
                 self.assertIn(reason, option["destination_reason"])
 
+        divergent = "https://example.invalid/other/destination.git"
+
+        def divergent_origin(folder, state, setting="pushurl"):
+            run("git", "config", "--add", "remote.origin." + setting, divergent, cwd=folder)
+            for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                unresolved_destination(name, "publication routing", state=state)
+            if state == "conflict":
+                for command in ("status", "recover"):
+                    self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "conflict")
+            else:
+                self.assertEqual(preview()["effective"]["pr.appendix"]["value"], "minimal")
+            run("git", "config", "--fixed-value", "--unset", "remote.origin." + setting, divergent, cwd=folder)
+
+        local.write_text(local.read_text() + "repository_overrides:\n"
+                         "  https://github.com/example/project:\n    pr: {appendix: minimal}\n")
+        divergent_origin(checkout, "required")
+        divergent_origin(checkout, "required", "url")
         run("git", "remote", "set-url", "origin", "ssh://git@example.invalid/team/project.git")
         unresolved_destination("test.evidence.attach_media", "attachment service")
         run("git", "remote", "set-url", "origin", origin)
@@ -448,28 +471,34 @@ class GatekeeperPolicy(unittest.TestCase):
             ["git", "hash-object", "-w", "-t", "commit", "--stdin"], cwd=linked, env=env, text=True,
             input=f"tree {missing}\nauthor fixture <fixture@example.org> 1 +0000\n"
                   "committer fixture <fixture@example.org> 1 +0000\n\nmissing tree\n").strip()
-        cached = "refs/remotes/origin/inspection"
-        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", cached)
-        for trusted_rev, head_rev, reason in ((broken, empty, "unknown trusted policy tree"),
-                                               (empty, broken, "unknown HEAD policy tree"),
-                                               (None, broken, "unknown HEAD policy tree")):
-            if trusted_rev:
-                run("git", "update-ref", cached, trusted_rev)
-            else:
-                run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
-            run("git", "update-ref", "--no-deref", "HEAD", head_rev, cwd=linked)
-            for result in (preview(), preview("explain", "pr.template")):
-                self.assertEqual(result["requirements"], [])
-                self.assertIn(reason, result["holds"])
-            for command in ("status", "recover"):
-                held = subprocess.run([launcher, command], cwd=linked, env=env, text=True,
-                                      capture_output=True, timeout=45)
-                self.assertEqual(held.returncode, 2, held.stdout)
-                response = json.loads(held.stdout)
-                self.assertEqual(response["route"], "hold")
-                self.assertIn(reason, response["reason"])
-        run("git", "update-ref", "--no-deref", "HEAD", empty, cwd=linked)
-        run("git", "update-ref", "-d", cached)
+
+        def unreadable_trees(state):
+            original = run("git", "rev-parse", "HEAD", cwd=linked)
+            cached = "refs/remotes/origin/inspection"
+            run("git", "symbolic-ref", "refs/remotes/origin/HEAD", cached)
+            for trusted_rev, head_rev, reason in ((broken, empty, "unknown trusted policy tree"),
+                                                   (empty, broken, "unknown HEAD policy tree"),
+                                                   (None, broken, "unknown HEAD policy tree")):
+                if trusted_rev:
+                    run("git", "update-ref", cached, trusted_rev)
+                else:
+                    run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+                run("git", "update-ref", "--no-deref", "HEAD", head_rev, cwd=linked)
+                for result in (preview(), preview("explain", "pr.template")):
+                    self.assertEqual(result["status"], state)
+                    self.assertEqual(result["requirements"], [])
+                    self.assertIn(reason, result["holds"])
+                for command in ("status", "recover"):
+                    held = subprocess.run([launcher, command], cwd=linked, env=env, text=True,
+                                          capture_output=True, timeout=45)
+                    self.assertEqual(held.returncode, 2, held.stdout)
+                    response = json.loads(held.stdout)
+                    self.assertEqual(response["route"], "hold")
+                    self.assertIn(reason, response["reason"])
+            run("git", "update-ref", "--no-deref", "HEAD", original, cwd=linked)
+            run("git", "update-ref", "-d", cached)
+
+        unreadable_trees("off")
         run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
         assert_unregistered("required")
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -554,6 +583,18 @@ class GatekeeperPolicy(unittest.TestCase):
             run(binary, "init", "--skip-user-skill")
             self.assertEqual(preview()["status"], "trial")
             self.assertEqual(preview(cwd=checkout)["status"], "trial")
+            run("git", "switch", "-q", "--detach", cwd=linked)
+            unreadable_trees("trial")
+            run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+            run("git", "switch", "-q", "proposal", cwd=linked)
+            original_config = local.read_text()
+            local.write_text(original_config + "test: {evidence: {store_in_repo: true, attach_media: true}}\n")
+            gate = Path(run("git", "remote", "get-url", "pstack-gatekeeper"))
+            for folder in (checkout, gate):
+                divergent_origin(folder, "conflict")
+            local.write_text(original_config)
+            for command in ("status", "recover"):
+                self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "trial")
             other = root / "other"
             run("git", "clone", "-q", origin, other)
             self.assertEqual(preview(cwd=other)["status"], "required")

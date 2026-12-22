@@ -69,10 +69,15 @@ def status(info, requirements):
     return dict(status=state, owner=owner, worktrees=info.get("worktrees", []), reason=reason, offer=None)
 
 
-def inspect_policy(info, binary, adapter, key):
-    git = adapter["git"]
+def inspect_policy(info, binary, git, managed, key):
     cached = info.get("policy", {}).get("default_commit")
     remote = git("remote", "get-url", "origin") if info.get("origin") else ""
+    verified = info.get("origin_verified")
+    if remote and verified is None:
+        try:
+            verified = managed.publication(info, git)["push"] == remote
+        except (ValueError, subprocess.SubprocessError):
+            verified = False
     home = info.get("environment", {}).get("PSTACK_GATEKEEPER_HOME") or os.getenv("PSTACK_GATEKEEPER_HOME")
     config = ""
     if home:
@@ -87,6 +92,9 @@ def inspect_policy(info, binary, adapter, key):
     if local["status"] not in ("off", "managed"):
         result["holds"].append(local["reason"])
     options = result["effective"]
+    if remote and verified is False:
+        for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+            options[name].update(destination="unknown", destination_reason="Cannot verify origin publication routing")
     paths = options["protected_paths"]["value"]
     proposed = [".pstack-gatekeeper.yaml"]
     if re.match(r"(?i)^(?:(?:https?|ssh|git)://)?(?:git@)?github[.]com[:/]", remote):
@@ -232,10 +240,10 @@ def main():
     if args.command == "config":
         if not isolated:
             raise ValueError("Use an isolated trial package to inspect policy.")
-        print(json.dumps(inspect_policy(repository(), binary, adapter, getattr(args, "key", None)), indent=2))
+        print(json.dumps(inspect_policy(repository(), binary, adapter["git"], managed, getattr(args, "key", None)), indent=2))
         return
     info = repository()
-    policy = read_policy(info, binary) if isolated and info["status"] == "off" else None
+    policy = read_policy(info, binary) if isolated and info["status"] in ("off", "trial", "managed") else None
     if policy and policy["tree_errors"]:
         raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
     result = status(info, policy["requirements"] if policy else ())

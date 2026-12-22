@@ -156,7 +156,9 @@ def registered_trial(home, info, gate, worktrees, git):
                 return False
         if os.path.lexists(gate / "objects/info/alternates"):
             return False
+        info["origin_verified"] = False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
+        info["origin_verified"] = True
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
                               (gate.stem, main)).fetchall()
