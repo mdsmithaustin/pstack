@@ -219,6 +219,20 @@ try {
   await button('Next question →').click()
   await frame.locator('#Q2').waitFor()
   assert.equal(await width(), 81)
+  const replay = temp + '/replay'
+  try {
+    const review = run('open', replay, write('replay', {
+      ...seed, walkthrough: [{ title: 'Offer', caption: 'Check delivery', png: 'c.png' }],
+    }))
+    const screen = read(replay + '/state.json').walkthrough[0]
+    const capture = replay + '/site/references/' + screen.sha256 + '.png'
+    fs.unlinkSync(capture)
+    assert.equal(run('open', replay).url, review.url)
+    assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(temp + '/c.png'))
+    assert.equal(fs.readdirSync(replay + '/site/references').length, 3)
+  } finally {
+    if (fs.existsSync(replay + '/state.json')) run('close', replay)
+  }
   const original = fs.readFileSync(dataFile)
   fs.writeFileSync(dataFile, '{}')
   assert.throws(() => run('open', temp + '/altered', bundle + '/design.json'), /Evidence digest mismatch/)

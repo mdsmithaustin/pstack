@@ -491,7 +491,16 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         assert.deepEqual(state().rounds.slice(-submitted.length).map(r => r.summary), submitted.map(text => 'Received ' + text))
         assert.deepEqual(fs.readFileSync(deliveries, 'utf8').trim().split('\n').map(line => JSON.parse(line)), expected)
       }
+      const unsaved = run + '/feedback-' + (state().rounds.length + 1) + '.json'
+      fs.mkdirSync(unsaved + '.new')
+      await send('Feedback without a saved copy')
+      await waitUntil(() => JSON.parse(fs.readFileSync(run + '/listener.json')).warning)
+      const stalled = call('status').listener
+      assert.equal(stalled.pid, live.pid)
+      assert.match(stalled.warning, /pause DIR.*could not save polled feedback.*check the conversation.*resend missing feedback/i)
+      assert.equal(fs.existsSync(unsaved), false)
       call('pause')
+      fs.rmdirSync(unsaved + '.new')
       const count = state().rounds.length
       const answers = { key: state().key, command: 'answers', answers: [0], picked: ['Q1'], review: true }
       const batch = run + '/feedback-' + (count + 1) + '.json'

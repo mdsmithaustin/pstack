@@ -137,29 +137,36 @@ export function frameLinks(dir, reference) {
   return [...targets]
 }
 
-function copy(from, to, models, includeRecords, screens, install) {
-  const records = new Map()
-  const assets = new Map()
-  for (const { sha256: hash } of screens || [])
-    if (hash && !assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
-  for (const model of models) {
+export function captureHashes({ walkthrough, base, draft }, evidence) {
+  const hashes = new Set()
+  for (const { sha256 } of walkthrough || []) if (sha256) hashes.add(sha256)
+  for (const model of [base, draft]) {
     for (const { reference } of subjects(model)) {
       if (!reference?.snapshot) continue
       if (!frame(reference.url)) throw Error('Snapshot requires a Figma frame link')
-      const { sha256: hash, evidence: record } = reference.snapshot
-      if (record && includeRecords) records.set(record, readEvidence(folder(from), record, reference.url))
-      if (!assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
+      const { sha256, evidence: record } = reference.snapshot
+      if (record) evidence?.(record, reference.url)
+      hashes.add(sha256)
     }
   }
+  return hashes
+}
+
+function copy(from, to, review, install, includeRecords) {
+  const records = new Map()
+  const assets = new Map()
+  const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
+  for (const hash of captureHashes(review, includeRecords ? collect : undefined))
+    assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
   store(to, assets, records, install)
 }
 
 export function copySnapshots(from, to, model, screens) {
-  copy(from, to, [model], true, screens)
+  copy(from, to, { base: model, walkthrough: screens }, undefined, true)
 }
 
-export function publishSnapshots(dir, site, screens, restore, ...models) {
-  copy(dir, site, models, false, screens, restore)
+export function publishSnapshots(dir, site, review, restore) {
+  copy(dir, site, review, restore, false)
 }
 
 export function pruneSnapshots(site, visible) {

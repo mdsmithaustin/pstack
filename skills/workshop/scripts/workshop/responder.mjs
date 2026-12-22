@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, switchPublication } from './publication.mjs'
-import { run } from './session.mjs'
+import { run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -453,6 +453,11 @@ async function listen(dir, target) {
       }
       const request = await run('listen', dir, '5')
       if (fs.existsSync(stop(dir))) break
+      if (request.event === 'unsaved') {
+        save(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+        if (!signal.aborted) await once(signal, 'abort')
+        break
+      }
       if (request.event === 'busy') {
         await delay(100)
         continue

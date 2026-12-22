@@ -29,7 +29,7 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
-import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots, pruneSnapshots } from './snapshots.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, publishSnapshots, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -53,6 +53,7 @@ function roundText(questions) {
     : count + ' decisions are ready. Start with ' + questions[0].id + ' or switch to Text to see them together.'
 }
 
+const pollAdvice = 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
 const reopenReply = 'Run reopen DIR only at the operator’s request, then run next DIR.'
 
 function replyAdvice(retry = 'Run next DIR.') {
@@ -62,9 +63,38 @@ function replyAdvice(retry = 'Run next DIR.') {
 const root = import.meta.dirname
 const read = (file) => fs.readFileSync(file, 'utf8')
 const parse = (file) => JSON.parse(read(file))
-const save = (file, text) => {
-  fs.writeFileSync(file + '.new', text, { flag: 'w' })
-  fs.renameSync(file + '.new', file)
+function prepareSave(file, text) {
+  const temp = file + '.new'
+  const fd = fs.openSync(temp, 'wx')
+  const { ino } = fs.fstatSync(fd)
+  function discard() {
+    if (owns(temp, ino)) fs.unlinkSync(temp)
+  }
+  try {
+    fs.writeFileSync(fd, text)
+  } catch (error) {
+    discard()
+    throw error
+  } finally {
+    fs.closeSync(fd)
+  }
+  return {
+    discard,
+    commit(exclusive) {
+      if (!owns(temp, ino) || read(temp) !== text) throw new ReviewChanged(temp)
+      if (exclusive) fs.linkSync(temp, file)
+      else fs.renameSync(temp, file)
+    },
+  }
+}
+
+export function save(file, text, exclusive = false) {
+  const prepared = prepareSave(file, text)
+  try {
+    prepared.commit(exclusive)
+  } finally {
+    prepared.discard()
+  }
 }
 const inline = (data) => json(data).replaceAll('<', '\\u003c')
 const payloadScript = snapshot => '<script type="application/json" id="payload">' + snapshot + '</script>'
@@ -238,11 +268,6 @@ function hasSiteAssets(dir, state, upgrades) {
   return complete && hasCaptures(dir, state)
 }
 
-function captureHashes(state) {
-  const captures = [state.base, state.draft].flatMap(subjects).map(item => item.reference?.snapshot)
-  return new Set([...(state.walkthrough || []), ...captures].map(item => item?.sha256).filter(Boolean))
-}
-
 function hasCaptures(dir, state) {
   for (const sha256 of captureHashes(state)) {
     if (!/^[a-f0-9]{64}$/.test(sha256)) return false
@@ -296,7 +321,7 @@ function restoreSite(dir, state, guard, restore) {
   }
   try {
     if (!restore) {
-      publishSnapshots(dir, dir + '/site', state.walkthrough, install, state.base, state.draft)
+      publishSnapshots(dir, dir + '/site', state, install)
       const file = dir + '/site/walkthrough.html'
       if (!fs.existsSync(file)) install(file, walkthrough(dir, state))
     }
@@ -431,8 +456,8 @@ function finishPublication(dir, staging, assets) {
       if (!saved.pending && (hasRequest || fs.existsSync(pending)) && fs.existsSync(original)) {
         const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
         if (accepted && (!hasRequest || matchingPacket(request, accepted))) {
-          if (matchesDesign(pending, accepted)) fs.unlinkSync(pending)
-          if (hasRequest) fs.unlinkSync(request)
+          if (hasRequest) takeExchange(request, file => matchingPacket(file, accepted))
+          if (matchesDesign(pending, accepted)) takeExchange(pending, file => matchesDesign(file, accepted))
         }
       }
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
@@ -546,6 +571,37 @@ class ExchangeConflict extends Error {
   constructor(file) {
     super('Exchange conflict. Move the unrelated ' + file + ' aside and retry exchange DIR for the pending feedback.')
   }
+}
+
+function installExchange(file, text, replace) {
+  const prepared = prepareSave(file, text)
+  try {
+    if (replace) takeExchange(file, replace, () => prepared.commit(true))
+    else prepared.commit(true)
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(file))
+    throw error
+  } finally {
+    prepared.discard()
+  }
+}
+
+function takeExchange(file, matches, install) {
+  const claimed = file + '.' + randomUUID()
+  fs.renameSync(file, claimed)
+  try {
+    if (!fs.lstatSync(claimed).isFile() || !matches(claimed)) throw new ExchangeConflict(path.basename(file))
+    install?.(claimed)
+  } catch (error) {
+    try {
+      fs.linkSync(claimed, file)
+    } catch (restore) {
+      throw Error(`Exchange conflict. Preserved ${path.basename(claimed)}. ${restore.message}`, { cause: error })
+    }
+    fs.unlinkSync(claimed)
+    throw error
+  }
+  fs.unlinkSync(claimed)
 }
 
 function matchingPacket(file, pending) {
@@ -754,7 +810,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     if (fs.existsSync(file)) currentPacket()
     else {
       if (!matchesDesign(request.design, pending)) throw new ExchangeConflict('pending.json')
-      save(file, JSON.stringify(packet, null, 2))
+      installExchange(file, JSON.stringify(packet, null, 2))
     }
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
@@ -763,14 +819,20 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         await delay(250)
         continue
       }
+      const response = read(stem + '.json')
       try {
-        return await session('reply', dir, stem + '.json', stateFile)
+        const value = JSON.parse(response)
+        if (typeof value === 'string') throw Error('Expected a reply object')
+        return await session('reply', dir, value, stateFile)
       } catch (error) {
         // A receipt can fail after the proposal has been saved. Never reapply it.
         if (parse(stateFile).pending?.key !== request.key) throw error
         currentPacket()
-        fs.renameSync(stem + '.json', stem + '.rejected.json')
-        save(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2))
+        const rejected = stem + '.rejected.json'
+        takeExchange(stem + '.json', saved => read(saved) === response, saved =>
+          fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
+        installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2),
+          saved => matchingPacket(saved, pending))
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
@@ -814,7 +876,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   let state
   if (existing) {
-    const saved = publishing ? capture(stateFile) : read(stateFile)
+    const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
     state = JSON.parse(saved, moduleStore(dir).unpack)
     if (listener && state.receipt) return { event: 'busy' }
     check(state.base)
@@ -930,7 +992,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       state.returnKey === state.key && !state.draft && !state.pending ? dir + '/poteto.md' : undefined,
     pending: state.pending?.feedback,
     replyPending: state.receipt ? 'Reply unconfirmed. ' + replyAdvice(state.ended ? 'Review ended. ' + reopenReply : undefined) : undefined,
-    followUp: state.receipt && state.followUp?.summary === state.receipt
+    followUp: state.receipt && state.followUp
       ? { ...state.followUp, summary: undefined } : state.followUp,
     checkRequest: state.checkRequest,
     investigator: state.investigation?.target,
@@ -1072,7 +1134,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
     const write = stage ?? save
-    publishSnapshots(dir, site, state.walkthrough, restore, base, draft)
+    publishSnapshots(dir, site, { base, draft, walkthrough: state.walkthrough }, restore)
     if (!preview) {
       write(site + '/walkthrough.html', walkthrough(dir, state))
       write(dir + '/brief.md', data.finalBrief)
@@ -1346,13 +1408,29 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   if (cmd === 'close') {
     const live = await checkPort(dir, state.port)
     checkClose(dir, state)
-    const { server } = await editor(['stop', '--port', String(state.port)])
-    const occupied = await checkPort(dir, state.port)
-    const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
-    if (occupied || (server.status !== 'stopped' && !alreadyFree))
-      throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
     state.ended = true
-    persist()
+    const prepared = persist(prepareSave)
+    const original = originals.get('state.json')
+    function unchanged() {
+      if (!owns(stateFile, Number(original.identity.ino)) || !fs.readFileSync(stateFile).equals(original.bytes))
+        throw new ReviewChanged(stateFile)
+    }
+    try {
+      unchanged()
+      const { server } = await editor(['stop', '--port', String(state.port)])
+      const occupied = await checkPort(dir, state.port)
+      const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
+      if (occupied || (server.status !== 'stopped' && !alreadyFree))
+        throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
+      try {
+        unchanged()
+        prepared.commit()
+      } catch (error) {
+        throw Error(`Editor stopped on port ${state.port}, but close is incomplete. Resolve the file error and retry close DIR. ${error.message}`, { cause: error })
+      }
+    } finally {
+      prepared.discard()
+    }
     return status()
   }
   async function connection() {
@@ -1383,7 +1461,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const advice = replying
         ? replyAdvice() +
           (cmd === 'writeBrief' ? '' : ' Manual polling, revise DIR and browser brief edits can resend it. Use status DIR or read the saved files without editing.')
-        : 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
+        : pollAdvice
       const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
       const resume = live ? '' : ' Run open DIR to resume.'
       throw Error(`Editor request unconfirmed on port ${state.port}.${resume} ${advice}`)
@@ -1831,7 +1909,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   if (polling) {
     function pendingStatus() {
       if (fs.existsSync(requestFile) && !matchingPacket(requestFile, state.pending)) throw new ExchangeConflict('request.json')
-      if (!fs.existsSync(design)) save(design, JSON.stringify(state.pending.model, null, 2))
+      if (!fs.existsSync(design)) installExchange(design, JSON.stringify(state.pending.model, null, 2))
       else if (!matchesDesign(design, state.pending)) throw new ExchangeConflict('pending.json')
       return status()
     }
@@ -1871,7 +1949,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         seen.add(uid)
         return { ...item, uid }
       })
-      save(feedbackFile, JSON.stringify(feedback, null, 2))
+      try {
+        save(feedbackFile, JSON.stringify(feedback, null, 2), true)
+      } catch (error) {
+        const message = 'Could not save polled feedback. Resolve the file error. ' + pollAdvice
+        if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
+        throw Error(message + ' ' + error.message, { cause: error })
+      }
     }
     const reviews = [],
       outcomes = []

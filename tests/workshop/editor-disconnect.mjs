@@ -333,6 +333,10 @@ try {
       await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),
         error => error.code === 1 && /state\.json\.new/.test(error.stderr))
       await stillListening(openState)
+      const page = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+      assert.equal(page.status, 200)
+      assert.equal(page.url, first.url)
+      assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
     } finally {
       fs.rmdirSync(stateFile + '.new')
     }
@@ -438,6 +442,18 @@ try {
   assert.equal(cleaned.ended, true)
   assert.equal(cleaned.listener, null)
   assert.equal('warning' in cleaned, false)
+  const settled = JSON.parse(fs.readFileSync(stateFile))
+  const question = 'Which delivery should be retried?'
+  install({ ...settled, receipt: 'Next decision · ' + question,
+    followUp: { kind: 'ask', question: 'Q9', questions: ['Q9'], summary: 'Q9 · ' + question } })
+  for (const command of ['status', 'reopen', 'open', 'close']) {
+    const result = workshop(command)
+    assert.match(result.replyPending, /unconfirmed/i)
+    assert.equal(result.followUp.question, 'Q9')
+    assert.equal(JSON.stringify(result).includes(question), false)
+    assert.equal(JSON.parse(fs.readFileSync(stateFile)).receipt, 'Next decision · ' + question)
+  }
+  install(settled)
   const cleanup = pathToFileURL(path.join(temp, 'committed.mjs'))
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
@@ -474,6 +490,15 @@ try {
     const poll = fail => JSON.parse(execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
       env: { ...process.env, POLL: outcome, FAIL_CLEANUP: fail ? '1' : '' }, stdio: 'pipe', timeout: 15000,
     }))
+    if (outcome === 'pending') {
+      const batch = path.join(dir, 'feedback-' + (JSON.parse(before).rounds.length + 1) + '.json')
+      fs.writeFileSync(batch + '.new', 'Independent file')
+      assert.throws(() => poll(false), /could not save polled feedback.*check the conversation.*resend missing feedback/i)
+      assert.equal(fs.existsSync(batch), false)
+      assert.equal(fs.readFileSync(batch + '.new', 'utf8'), 'Independent file')
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+      fs.unlinkSync(batch + '.new')
+    }
     assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
     assert.deepEqual(fs.readFileSync(stateFile), before)
     if (outcome === 'pending') {
@@ -487,6 +512,7 @@ try {
     const status = workshop('status')
     assert.match(result.warning, /saved.*cleanup pending.*open DIR.*Cleanup unavailable/i)
     assert.doesNotMatch(result.warning, /pause DIR|receipt stays pending/i)
+    assert.doesNotMatch(result.warning, /resend missing feedback/i)
     assert.equal(result.replyPending, undefined)
     assert.equal(status.replyPending, undefined)
     assert.equal(result.ended, outcome === 'ended')
@@ -500,6 +526,57 @@ try {
       workshop('reply', answer)
     }
   }
+  workshop('reopen')
+  const exchangeRace = pathToFileURL(path.join(temp, 'exchange-race.mjs'))
+  fs.writeFileSync(exchangeRace, `
+    import fs from 'node:fs'
+    const { linkSync, renameSync, unlinkSync } = fs
+    const target = process.env.TARGET
+    function replace(file) {
+      if (file === target && fs.existsSync(target + '.incoming')) renameSync(target + '.incoming', target)
+    }
+    fs.linkSync = (from, to) => { replace(to); return linkSync(from, to) }
+    fs.renameSync = (from, to) => { replace(from); replace(to); return renameSync(from, to) }
+    fs.unlinkSync = file => { replace(file); return unlinkSync(file) }
+  `)
+  const packet = dir + '/request.json'
+  const design = dir + '/pending.json'
+  function race(target, command, arg) {
+    const other = JSON.stringify({ key: 'independent', feedback: [], design: {} })
+    fs.writeFileSync(target + '.incoming', other)
+    assert.throws(() => execFileSync(process.execPath, ['--import', exchangeRace.href, launcher, command, dir, arg],
+      { env: { ...process.env, TARGET: target }, stdio: 'pipe', timeout: 15000 }), /exchange conflict/i)
+    assert.equal(fs.readFileSync(target, 'utf8'), other)
+    fs.unlinkSync(target)
+  }
+  const number = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+  fs.writeFileSync(dir + '/feedback-' + number + '.json', JSON.stringify([{ uid: 'one', tag: 'message', prompt: 'Check delivery' }]))
+  race(design, 'exchange', '1')
+  race(packet, 'exchange', '1')
+  const exchange = workshop('exchange', '1')
+  const valid = fs.readFileSync(packet)
+  fs.writeFileSync(dir + '/exchange-' + exchange.key + '.json', JSON.stringify({ key: exchange.key, changes: [] }))
+  race(packet, 'exchange', '1')
+  fs.writeFileSync(packet, valid)
+  const response = path.join(temp, 'delivery.json')
+  fs.writeFileSync(response, JSON.stringify({ key: exchange.key, changes: [], reply: 'Delivery checked.' }))
+  race(packet, 'reply', response)
+  assert.ok(workshop('status').replyPending)
+  workshop('open')
+  assert.equal(fs.existsSync(design), false)
+  assert.equal(workshop('next', '1').replyPending, undefined)
+  const beforeClose = fs.readFileSync(stateFile)
+  fs.mkdirSync(stateFile + '.blocked')
+  try {
+    const block = new URL('./publication-fault.mjs', import.meta.url)
+    assert.throws(() => execFileSync(process.execPath, ['--import', block.href, launcher, 'close', dir],
+      { stdio: 'pipe', timeout: 15000 }), /editor stopped.*close is incomplete.*retry close DIR/i)
+    assert.deepEqual(fs.readFileSync(stateFile), beforeClose)
+    await assert.rejects(fetch(origin + '/health'))
+  } finally {
+    fs.rmdirSync(stateFile + '.blocked')
+  }
+  assert.equal(workshop('close').ended, true)
   workshop('reopen')
   assert.equal(workshop('close').ended, true)
   console.log('Workshop kept the review after disconnect and closed it after recovery.')
