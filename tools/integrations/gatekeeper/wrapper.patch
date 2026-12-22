@@ -11,7 +11,7 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +        dist = work / "dist"
 @@ -143 +145,24 @@
 -        build_id = target.name
-+        required = {"TestPstackPublication", "TestPstackRunEvidence"}
++        required = {"TestPstackPublication", "TestPstackRunEvidence", "TestPstackPolicy"}
 +        common = ("mixed", "upstream", "damaged", "incompatible", "later-bound", "later-configured",
 +                  "later-padded-bound", "later-padded-configured",
 +                  "later-invalid", "required", "classic", "missing-protection", "missing-type",

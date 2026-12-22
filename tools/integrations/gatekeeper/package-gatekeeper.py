@@ -80,6 +80,14 @@ def stage_adapter(source, destination, build):
         if {node.name for node in selected if isinstance(node, ast.FunctionDef)} != handlers:
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
+        text = text.replace("def repository(brief=False, *, worktrees=None):",
+                            "def repository(brief=False, *, worktrees=None, inspect=False, common=None):")
+        text = text.replace('common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))',
+                            'common = common or Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))')
+        text = text.replace('branch = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")',
+                            'branch = None if inspect else optional_git("symbolic-ref", "--quiet", "--short", "HEAD")')
+        text = text.replace("current, trusted = policy_at(head), policy_at(cached)",
+                            "current, trusted = (None, None) if inspect else (policy_at(head), policy_at(cached))")
         fallback = 'return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")'
         trial = "        trial_home(gate)\n"
         if text.count(fallback) != 1 or text.count(trial) != 1:
@@ -99,6 +107,13 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
+        queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
+                   '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
+                   '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
+        if text.count(queries) != 1:
+            raise ValueError("Checkout checks changed. Review the isolated package.")
+        text = text.replace(queries, 'git("rev-parse", "--show-toplevel", "--absolute-git-dir", '
+                            '"--path-format=absolute", "--git-common-dir") != f"{folder}\\n{directory}\\n{common}"')
         exemption = ('        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):\n'
                      '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
         if text.count(exemption) != 1:
@@ -119,12 +134,37 @@ def private_storage(directory):
     return True
 
 
-def registered_trial(home, info, gate, worktrees, git):
-    main = info["main"]
+def retained_trial(home, main):
+    gate = gate_path(home, main)
+    try:
+        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
+            raise ValueError("Invalid trial repository directory.")
+        gate.lstat()
+    except FileNotFoundError:
+        return bool(trial_registrations(home, main, gate.stem))
+    return True
+
+
+def trial_registrations(home, main, gate_id):
     database = home / "state.sqlite"
     try:
         entry = database.lstat()
-        if not main or not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid trial registration database.")
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
+                              (gate_id, main)).fetchall()
+    except sqlite3.Error as error:
+        raise ValueError("Cannot read trial registrations.") from error
+
+
+def registered_trial(home, info, gate, worktrees, git):
+    main = info["main"]
+    try:
+        if not main:
             return False
         if (os.environ.get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
                 or git("-C", gate, "rev-parse", "--path-format=absolute", "--git-common-dir") != str(gate)
@@ -146,11 +186,8 @@ def registered_trial(home, info, gate, worktrees, git):
         if os.path.lexists(gate / "objects/info/alternates"):
             return False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
-                              (gate.stem, main)).fetchall()
-            return rows == [(gate.stem, main, origin)]
-    except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError):
+        return trial_registrations(home, main, gate.stem) == [(gate.stem, main, origin)]
+    except (OSError, ValueError, subprocess.SubprocessError):
         return False
 '''
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")

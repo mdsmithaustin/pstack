@@ -143,8 +143,9 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
         staged = work / "gatekeeper"
         staged.mkdir()
         record["isolation"] = {}
-        for source in (scripts / "isolate.py", fixtures, scripts / "publication.patch",
-                       scripts / "storage.patch", scripts / "wrapper.patch"):
+        for source in (scripts / "isolate.py", fixtures, fixtures.with_name("policy-test.patch"),
+                       scripts / "publication.patch",
+                       scripts / "storage.patch", scripts / "policy.patch", scripts / "wrapper.patch"):
             record["isolation"][source.name] = digest(shutil.copyfile(source, staged / source.name))
         subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", staged / "wrapper.patch"],
                        cwd=work, check=True)

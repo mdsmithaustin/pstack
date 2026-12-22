@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -IB
 """Inspect or recover PStack Gatekeeper offline. No command enrolls a checkout."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -44,15 +45,90 @@ def verify_package():
     return receipt, binary
 
 
-def status(info):
+def read_policy(info, binary, config="", remote=""):
+    cached = info.get("policy", {}).get("default_commit")
+    return json.loads(subprocess.check_output(
+        [binary, "pstack-policy", cached or "", info.get("head") or "", config], input=remote.encode(),
+        cwd=info.get("root"), timeout=10, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
+            GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")))
+
+
+def status(info, requirements):
     state = info["status"]
     owner = {"upstream": "upstream", "managed": "pstack-gatekeeper"}.get(state)
     reason = info["reason"]
+    if state == "off" and requirements:
+        if "SANDBOX_NAME" in os.environ:
+            state, reason = "host", "Return the branch and head to the gated host."
+        else:
+            state = "required"
     if state == "required":
         reason = "A gate is required. This clone has no local registration."
     elif state == "managed":
         reason = "PStack Gatekeeper manages this clone."
     return dict(status=state, owner=owner, worktrees=info.get("worktrees", []), reason=reason, offer=None)
+
+
+def inspection_home(info):
+    home = info.get("environment", {}).get("PSTACK_GATEKEEPER_HOME") or os.getenv("PSTACK_GATEKEEPER_HOME")
+    if home:
+        root = Path(home)
+        if not root.is_absolute() or root.resolve() != root or root.name not in ("pstack-gatekeeper-trial", "pstack-gatekeeper"):
+            raise ValueError("Select a private PStack Gatekeeper home.")
+        return root
+
+
+def inspect_policy(info, binary, git, managed, key):
+    cached = info.get("policy", {}).get("default_commit")
+    has_origin = info.get("origin")
+    remote = git("remote", "get-url", "origin") if has_origin else ""
+    verified = info["status"] in ("trial", "managed")
+    root = inspection_home(info)
+    config = ""
+    if root:
+        config = root / "config.yaml"
+        if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
+            raise ValueError("Check the private configuration path.")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        policy = pool.submit(read_policy, info, binary, config, remote)
+        if has_origin and info["status"] == "off":
+            try:
+                verified = managed.publication(info, git)["push"] == remote
+            except (ValueError, subprocess.SubprocessError):
+                verified = False
+        result = policy.result()
+    local = status(info, result["requirements"])
+    if local["status"] not in ("off", "managed"):
+        result["holds"].append(local["reason"])
+    options = result["effective"]
+    if has_origin and not verified:
+        reason = "Cannot verify origin publication routing"
+        result["holds"].append(reason)
+        for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+            options[name].update(destination="unknown", destination_reason=reason)
+    paths = options["protected_paths"]["value"]
+    proposed = [".pstack-gatekeeper.yaml"]
+    if result.pop("github"):
+        proposed.extend([".github/workflows/**", ".github/rulesets/**"])
+    team = {"pr.appendix": "minimal", "pr.publish_intent": False}
+    if isinstance(paths, list):
+        team["protected_paths"] = list(dict.fromkeys(paths + proposed))
+    result.update(owner=local["owner"], status=local["status"], default_commit=cached or "unknown",
+                  local_config=str(config) or None,
+                  proposed={"local": {"intent.publish_intent": False, "test.evidence.store_in_repo": False,
+                                      "test.evidence.attach_media": False}, "team": team})
+    if key is not None:
+        if key not in options:
+            raise ValueError("Unknown setting. See config show for available keys.")
+        result["effective"] = {key: options[key]}
+        if key in ("ci.rebase_behind", "ci.carry_review_on_replay"):
+            if options[key]["scope"] != "team":
+                result["change"] = "Edit config.yaml in the private home. Team policy takes precedence."
+            elif options[key]["value"] == "unknown":
+                result["change"] = "Restore the cached default branch or correct its policy, then check the setting again."
+            else:
+                result["change"] = "Propose an edit on the default branch."
+    return result
 
 
 def main():
@@ -63,6 +139,10 @@ def main():
                + removal_scope)
     parser.add_argument("--version", action="store_true", help="Show the verified local build.")
     commands = parser.add_subparsers(dest="command")
+    config = commands.add_parser("config", help="Inspect isolated trial policy offline.")
+    choices = config.add_subparsers(dest="action", required=True)
+    choices.add_parser("show", help="Show effective settings, sources, proposals and holds.")
+    choices.add_parser("explain", help="Show the source and scope of one setting.").add_argument("key")
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
     commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
@@ -110,6 +190,14 @@ def main():
         root, worktrees, common = managed.verify_checkout(git)
         if root is None:
             raise ValueError("Run this check inside a Git working tree.")
+
+        def conflict(reason, info=None):
+            if info is None and args.command == "config":
+                info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
+                if info["root"] != str(root):
+                    raise ValueError("Checkout changed during inspection. Check Git metadata.")
+            return dict(info or {}, status="conflict", reason=reason, worktrees=worktrees)
+
         if isolated:
             state = managed.location(dict(main=common.parent))
             pilot = state.parent.with_name("nm") / state.name
@@ -117,23 +205,27 @@ def main():
                 (pilot / "registered").lstat()
             except FileNotFoundError:
                 if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-                    return dict(status="conflict", reason="An existing no-mistakes remote requires separate recovery.",
-                                worktrees=worktrees)
+                    return conflict("An existing no-mistakes remote requires separate recovery.")
             else:
-                return dict(status="conflict", reason="An existing pilot registration requires separate recovery.",
-                            worktrees=worktrees)
+                return conflict("An existing pilot registration requires separate recovery.")
         shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
-            return dict(status="conflict", worktrees=worktrees,
-                        reason="Gate routing differs across worktrees. Leave the registration unchanged.")
+            return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
         if lifecycle and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
-        info = adapter["repository"](worktrees=worktrees if shared else ())
+        if isolated and not lifecycle:
+            info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
+        else:
+            info = adapter["repository"](worktrees=worktrees if shared else ())
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
+        if isolated and not lifecycle and info["status"] == "off" and info["main"]:
+            home = inspection_home(info)
+            if home and managed.retained_trial(home, info["main"]):
+                return conflict("Restore the missing trial remote before publication.", info)
         if info["main"] and info["status"] != "host":
             marker = managed.location(info) / "registered"
             try:
@@ -149,11 +241,10 @@ def main():
                                    or ("pstack-gatekeeper" if isolated else "no-mistakes") not in adapter["git"]("remote").splitlines()):
                     reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
                               "registration and restore the original routing before retrying. Do not switch gates.")
-                    return dict(status="conflict", reason=reason, worktrees=worktrees)
+                    return conflict(reason, info)
                 info["status"] = "conflict"
         if info["status"] == "conflict":
-            return dict(status="conflict", reason="Stop publication. Verify this clone's gate registration and remote.",
-                        worktrees=worktrees)
+            return conflict("Stop publication. Verify this clone's gate registration and remote.", info)
         return dict(info, worktrees=worktrees)
 
     if lifecycle:
@@ -161,7 +252,16 @@ def main():
         result = managed.switch(args.command, args.accept, repository, adapter["git"], binary, receipt["revision"])
         print(json.dumps(result, indent=2))
         return
-    result = status(repository())
+    if args.command == "config":
+        if not isolated:
+            raise ValueError("Use an isolated trial package to inspect policy.")
+        print(json.dumps(inspect_policy(repository(), binary, adapter["git"], managed, getattr(args, "key", None)), indent=2))
+        return
+    info = repository()
+    policy = read_policy(info, binary) if isolated and info["status"] in ("off", "trial", "managed") else None
+    if policy and policy["tree_errors"]:
+        raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
+    result = status(info, policy["requirements"] if policy else ())
     if args.command == "recover":
         result["next"] = {
             "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",

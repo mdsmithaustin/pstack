@@ -42,5 +42,6 @@ def isolate(source):
     if counts != {"no-mistakes": 266, "NM_": 70, "NO_MISTAKES_": 27, "pstack-nm": 13,
                   "refs/tags/no-mistakes-abandoned/": 2}:
         raise ValueError(f"Unexpected isolated name counts {counts}")
-    subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", HERE / "storage.patch"],
+    subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", HERE / "storage.patch", HERE / "policy.patch",
+                    HERE / "policy-test.patch"],
                    cwd=source, check=True)
