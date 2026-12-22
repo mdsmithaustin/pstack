@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..cdfa212
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_policy_test.go
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,78 @@
 +package steps
 +
 +import (
@@ -30,12 +30,12 @@ index 0000000..cdfa212
 +	if err := os.MkdirAll(filepath.Join(dir, ".github/workflows"), 0700); err != nil {
 +		t.Fatal(err)
 +	}
-+	write(config.PolicyFile, "protected_paths: ['.github/workflows/**']\npr: {template: template.md}\n")
++	write(config.PolicyFile, "protected_paths: ['.github/workflows/**']\npr: {template: template.md}\nallow_repo_commands: true\ncommands: {lint: trusted-lint}\n")
 +	write("template.md", "# Trusted\n")
 +	gitCmd(t, dir, "add", ".")
 +	gitCmd(t, dir, "commit", "-m", "team policy")
 +	trusted := gitCmd(t, dir, "rev-parse", "HEAD")
-+	write(config.PolicyFile, "protected_paths: []\npr: {template: feature.md}\n")
++	write(config.PolicyFile, "protected_paths: []\npr: {template: feature.md}\ncommands: {lint: feature-lint, test: feature-test}\n")
 +	write("template.md", "# Feature\n")
 +	gitCmd(t, dir, "add", ".")
 +	gitCmd(t, dir, "commit", "-m", "feature")
@@ -48,6 +48,15 @@ index 0000000..cdfa212
 +	pushed, err := config.LoadRepo(dir)
 +	if err != nil {
 +		t.Fatal(err)
++	}
++	enabled := config.EffectiveRepoConfig(pushed, policy.Team, policy.Team.AllowRepoCommands)
++	if enabled.Commands.Lint != "trusted-lint" || enabled.Commands.Test != "feature-test" {
++		t.Fatalf("unexpected commands with repository commands enabled: %+v", enabled.Commands)
++	}
++	withoutLint := *policy.Team
++	withoutLint.Commands.Lint = ""
++	if got := config.EffectiveRepoConfig(pushed, &withoutLint, true).Commands.Lint; got != "" {
++		t.Fatalf("feature supplied untrusted lint: %q", got)
 +	}
 +	ctx.Config = config.Merge(config.DefaultGlobalConfig(), config.EffectiveRepoConfig(pushed, policy.Team, false))
 +	template, err := loadPRTemplate(ctx.Ctx, dir, trusted, ctx.Config.PR.Template)

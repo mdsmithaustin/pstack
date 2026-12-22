@@ -99,11 +99,15 @@ index dffcc16..e743b78 100644
 -		// The publisher independently refuses any branch without its marker
 -		// file, and the upload client refuses Actions/App installation tokens,
 -		// so this is defense in depth.
-@@ -3797,0 +3784,4 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
-+	effective.Commands.Lint = ""
-+	if trusted != nil {
-+		effective.Commands.Lint = trusted.Commands.Lint
-+	}
+@@ -3786,2 +3772,6 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
+-	if allowRepoCommands {
+-		return &effective
++	if allowRepoCommands {
++		effective.Commands.Lint = ""
++		if trusted != nil {
++			effective.Commands.Lint = trusted.Commands.Lint
++		}
++		return &effective
 @@ -3854,2 +3844 @@ func applyIntentOverrides(dst *Intent, src *IntentRaw) {
 -// render time are on by default so remote reviewers can open screenshots
 -// without that branch.

@@ -285,6 +285,21 @@ class GatekeeperPolicy(unittest.TestCase):
         def preview(*args, cwd=linked):
             return json.loads(run(launcher, "config", *(args or ("show",)), cwd=cwd))
 
+        def assert_unregistered(state):
+            for command in (("config", "show"), ("config", "explain", "ci.rebase_behind"), ("status",), ("recover",)):
+                info = json.loads(run(launcher, *command, cwd=linked))
+                self.assertEqual(info["status"], state, command)
+                self.assertIsNone(info["owner"], command)
+                if command == ("recover",) and state == "required":
+                    self.assertIn("Stop publication", info["next"])
+
+        def unresolved_ci():
+            for name in ("ci.rebase_behind", "ci.carry_review_on_replay"):
+                explanation = preview("explain", name)
+                self.assertEqual(explanation["effective"][name]["value"], "unknown")
+                self.assertIn("Restore the cached default branch", explanation["change"])
+                self.assertIn("correct its policy", explanation["change"])
+
         run("git", "init", "-q", "-b", "main", origin, cwd=root)
         team, upstream = ".pstack-gatekeeper.yaml", ".no-mistakes.yaml"
 
@@ -301,6 +316,7 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(fresh["status"], "required")
         self.assertIsNone(fresh["owner"])
         self.assertEqual(fresh["requirements"], [team])
+        assert_unregistered("required")
         self.assertTrue(fresh["holds"])
         self.assertEqual(fresh["effective"]["pr.appendix"]["value"], "full")
         self.assertEqual(fresh["proposed"]["team"], {"pr.appendix": "minimal", "pr.publish_intent": False,
@@ -317,6 +333,7 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "remote", "add", "no-mistakes", root / "unknown")
         disputed = preview()
         self.assertEqual(disputed["status"], "conflict")
+        assert_unregistered("conflict")
         self.assertTrue(disputed["holds"])
         self.assertIsNone(disputed["owner"])
         self.assertEqual(disputed["requirements"], [team])
@@ -334,6 +351,7 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
         local.write_text("test: {evidence: {store_in_repo: true, attach_media: true}}\n")
         unknown = preview()
+        unresolved_ci()
         storage = unknown["effective"]["test.evidence.store_in_repo"]
         self.assertIs(storage["value"], True)
         self.assertEqual(storage["source"], "config.yaml")
@@ -359,6 +377,7 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertTrue(any("conflicting gate requirements" in hold for hold in result["holds"]))
 
         assert_conflict(refresh("pr: {appendix: invalid}"), "invalid team policy")
+        unresolved_ci()
         (origin / team).unlink()
         (origin / team).symlink_to("missing")
         run("git", "add", team, cwd=origin)
@@ -382,6 +401,7 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "remote", "add", "pstack-gatekeeper", root / "unknown")
         disputed = preview("explain", "commands.lint")
         self.assertEqual(disputed["status"], "conflict")
+        assert_unregistered("conflict")
         self.assertIsNone(disputed["owner"])
         self.assertEqual(set(disputed["requirements"]), {team, upstream})
         self.assertEqual(disputed["effective"]["commands.lint"]["value"], "trusted")
@@ -393,6 +413,18 @@ class GatekeeperPolicy(unittest.TestCase):
         run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
         self.assertEqual(preview()["requirements"], [upstream])
         self.assertIn("upstream gate", preview()["holds"][0])
+        assert_unregistered("required")
+        env["SANDBOX_NAME"] = "fixture"
+        assert_unregistered("host")
+        del env["SANDBOX_NAME"]
+        run("git", "rm", "-q", upstream, cwd=linked)
+        run("git", "commit", "-qm", "drop feature requirement", cwd=linked)
+        assert_unregistered("required")
+        run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        assert_unregistered("off")
+        run("git", "switch", "-q", "--detach", "origin/main", cwd=linked)
+        assert_unregistered("required")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         (origin / upstream).unlink()
         (origin / "template.md").write_text("# approved")
         trusted = ("pr: {appendix: collapsed, template: template.md, publish_intent: true}\n"
@@ -445,6 +477,7 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(carry["effective"]["ci.carry_review_on_replay"], options["ci.carry_review_on_replay"])
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
         both = preview()["effective"]
+        unresolved_ci()
         self.assertEqual(both["publish_intent"], options["publish_intent"])
         storage = both["test.evidence.store_in_repo"]
         self.assertEqual(storage["source"], "invalid local config.yaml")
@@ -492,7 +525,10 @@ class GatekeeperPolicy(unittest.TestCase):
             local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n"
                              "intent: {publish_intent: true}\n")
             (origin / upstream).write_text("{}")
-            allowed = "pr: {publish_intent: true}\n"
+            validation = root / "validation"
+            allowed = ("pr: {publish_intent: true}\ncommands:\n"
+                       f"  test: 'test -s fixture.txt && echo test >> {validation}'\n"
+                       f"  lint: 'test -s fixture.txt && echo lint >> {validation}'\n")
             refresh(allowed)
             run("git", "switch", "-q", "-c", "private", "origin/main", cwd=linked)
             (linked / "fixture.txt").write_text("private validation")
@@ -514,33 +550,51 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertIn("Pipeline started", private.stderr)
             head = run("git", "rev-parse", "HEAD", cwd=linked)
 
-            def parked():
+            def private_run(*, completed=False):
                 with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
                     for _ in range(150):
                         rows = db.execute("select id,intent,omit_intent,status,awaiting_agent_since,error "
                                           "from runs where head_sha=? and branch in ('private','refs/heads/private')",
                                           (head,)).fetchall()
-                        if rows and (rows[0][4] is not None or rows[0][3] == "failed"):
+                        if rows and (rows[0][3] in ("completed", "failed") or not completed and rows[0][4] is not None):
                             break
                         time.sleep(0.1)
                     self.assertEqual(len(rows), 1, rows)
                     run_id, intent, omit, status, since, error = rows[0]
                     self.assertEqual((intent, omit), ("Private fixture", 1))
-                    self.assertEqual(status, "running", error)
-                    self.assertIsNotNone(since, rows)
                     steps = dict(db.execute("select step_name,status from step_results where run_id=?", (run_id,)))
-                    self.assertEqual(steps["review"], "awaiting_approval")
+                    if completed:
+                        self.assertEqual(status, "completed", (error, steps))
+                        self.assertIsNone(since)
+                        for step in ("intent", "rebase", "review", "test", "document", "lint"):
+                            self.assertEqual(steps[step], "completed", step)
+                    else:
+                        self.assertEqual(status, "running", error)
+                        self.assertIsNotNone(since, rows)
+                        self.assertEqual(steps["review"], "awaiting_approval")
                     for step in ("push", "pr", "ci"):
                         self.assertEqual(steps[step], "skipped")
                     return run_id
 
-            run_id = parked()
+            run_id = private_run()
             run(binary, "daemon", "stop", "--force")
             run(binary, "daemon", "start")
-            self.assertEqual(parked(), run_id)
+            self.assertEqual(private_run(), run_id)
             run(binary, "daemon", "stop", "--force")
             self.assertTrue(any("recovered run left parked" in line and run_id in line
                                 for line in (home / "logs/daemon.log").read_text().splitlines()))
+            self.assertEqual(run("git", "show-ref", cwd=origin), refs)
+            self.assertFalse(validation.exists())
+            fake.write_text("""#!/bin/sh
+cat >/dev/null
+cat fixture.txt >/dev/null || exit 1
+echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"findings":[],"summary":"Read fixture.txt","tested":["cat fixture.txt"],"testing_summary":"Read private fixture","artifacts":[{"label":"cat fixture.txt","content":"private validation"}],"scenarios":[{"name":"read fixture","live":true,"result":"pass","evidence":"cat fixture.txt","reason":""}],"verdict":"go","risk_level":"low","risk_rationale":"fixture","risk_scope":"source-or-external","reviewed_paths":["fixture.txt"]}}'
+""")
+            run(binary, "daemon", "start")
+            run(binary, "axi", "respond", "--run", run_id, "--step", "review", "--action", "approve",
+                "--wait", "25s", cwd=linked)
+            self.assertEqual(private_run(completed=True), run_id)
+            self.assertEqual(validation.read_text().splitlines(), ["test", "lint"])
             self.assertEqual(run("git", "show-ref", cwd=origin), refs)
         finally:
             if (home / "socket").exists():

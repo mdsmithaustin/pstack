@@ -45,10 +45,23 @@ def verify_package():
     return receipt, binary
 
 
-def status(info):
+def read_policy(info, binary, config="", remote=""):
+    cached = info.get("policy", {}).get("default_commit")
+    return json.loads(subprocess.check_output(
+        [binary, "pstack-policy", cached or "", info.get("head") or "", config], input=remote.encode(),
+        cwd=info.get("root"), timeout=10, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
+            GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")))
+
+
+def status(info, requirements):
     state = info["status"]
     owner = {"upstream": "upstream", "managed": "pstack-gatekeeper"}.get(state)
     reason = info["reason"]
+    if state == "off" and requirements:
+        if "SANDBOX_NAME" in os.environ:
+            state, reason = "host", "Return the branch and head to the gated host."
+        else:
+            state = "required"
     if state == "required":
         reason = "A gate is required. This clone has no local registration."
     elif state == "managed":
@@ -69,15 +82,9 @@ def inspect_policy(info, binary, adapter, key):
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
-    result = json.loads(subprocess.check_output(
-        [binary, "pstack-policy", cached or "", info.get("head") or "", config], input=remote.encode(),
-        cwd=info.get("root"), timeout=10, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
-            GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")))
-    local = status(info)
+    result = read_policy(info, binary, config, remote)
+    local = status(info, result["requirements"])
     if local["status"] not in ("off", "managed"):
-        result["holds"].append(local["reason"])
-    elif local["status"] == "off" and result["requirements"]:
-        local.update(status="required", reason="Missing local registration.")
         result["holds"].append(local["reason"])
     options = result["effective"]
     paths = options["protected_paths"]["value"]
@@ -96,8 +103,12 @@ def inspect_policy(info, binary, adapter, key):
             raise ValueError("Unknown setting. See config show for available keys.")
         result["effective"] = {key: options[key]}
         if key in ("ci.rebase_behind", "ci.carry_review_on_replay"):
-            result["change"] = ("Propose an edit on the default branch." if options[key]["scope"] == "team"
-                                else "Edit config.yaml in the private home. Team policy takes precedence.")
+            if options[key]["scope"] != "team":
+                result["change"] = "Edit config.yaml in the private home. Team policy takes precedence."
+            elif options[key]["value"] == "unknown":
+                result["change"] = "Restore the cached default branch or correct its policy, then check the setting again."
+            else:
+                result["change"] = "Propose an edit on the default branch."
     return result
 
 
@@ -186,7 +197,7 @@ def main():
         if lifecycle and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
-        if args.command == "config" and "SANDBOX_NAME" not in os.environ:
+        if isolated and not lifecycle:
             info = adapter["repository"](worktrees=worktrees, inspect=True)
         else:
             info = adapter["repository"](worktrees=worktrees if shared else ())
@@ -223,7 +234,9 @@ def main():
             raise ValueError("Use an isolated trial package to inspect policy.")
         print(json.dumps(inspect_policy(repository(), binary, adapter, getattr(args, "key", None)), indent=2))
         return
-    result = status(repository())
+    info = repository()
+    requirements = read_policy(info, binary)["requirements"] if isolated and info["status"] == "off" else ()
+    result = status(info, requirements)
     if args.command == "recover":
         result["next"] = {
             "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",
