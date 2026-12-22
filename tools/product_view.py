@@ -141,6 +141,11 @@ def python_facts(text):
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
 
     def binding(call, names):
+        if any(
+            kw.arg is None or kw.arg == "security_protocol" and literal(kw.value) != "PLAINTEXT"
+            for kw in call.keywords
+        ):
+            return False
         return names.get("os") == "os" and bootstrap not in names and any(
             kw.arg == "bootstrap_servers" and ast.unparse(kw.value) == bootstrap
             for kw in call.keywords
@@ -173,6 +178,8 @@ def python_facts(text):
         return ast.unparse(item) in environments
 
     def resolve(ref, names):
+        if isinstance(ref, ast.Lambda):
+            return ref, names
         if isinstance(ref, ast.Name):
             return names.get(ref.id)
         if isinstance(ref, ast.Call) and isinstance(ref.func, ast.Name):
@@ -183,6 +190,12 @@ def python_facts(text):
             methods = resolve(ref.value, names)
             if isinstance(methods, dict):
                 return methods.get(ref.attr)
+            if ref.attr == "poll" and isinstance(methods, frozenset):
+                return ref, methods
+            if ref.attr in {"subscribe", "unsubscribe", "assign", "close"}:
+                clients = frozenset(consumer_refs(ref.value, names))
+                if clients:
+                    return ref, clients
 
     def called_helper(ref, names):
         definition = resolve(ref, names)
@@ -283,13 +296,15 @@ def python_facts(text):
             if not isinstance(definition, tuple):
                 continue
             helper, defining = definition
+            if isinstance(helper, ast.Attribute):
+                continue
             if helper not in seen and bootstrap in scope(helper, defining, seen):
                 names[bootstrap] = None
                 break
         return names
 
     def consumer_refs(expression, names):
-        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Attribute)):
+        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Attribute, ast.Lambda)):
             return
         if isinstance(expression, ast.Call):
             if isinstance(expression.func, ast.Name) and names.get(expression.func.id) == "kafka.KafkaConsumer":
@@ -317,13 +332,28 @@ def python_facts(text):
             if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case))
         )
 
-    def walk_body(function, names, direct=True):
-        for statement in function.body:
-            yield from walk(statement, names, function.name, function.lineno, direct=direct)
-            direct = direct and not may_exit(statement)
+    def captured_clients(value):
+        if isinstance(value, frozenset):
+            return value
+        if isinstance(value, tuple) and isinstance(value[0], ast.Attribute):
+            return value[1]
+        return ()
 
-    def walk(node, names, symbol="module", owner=0, enclosing=None, direct=True):
-        if active and isinstance(node, (*functions, ast.ClassDef, ast.Lambda)):
+    def after_statement(blocked, statement, names):
+        if blocked is not None and may_exit(statement):
+            return blocked.union(*(captured_clients(v) for v in names.values()))
+        return blocked
+
+    def walk_body(function, names, blocked=frozenset()):
+        if isinstance(function, ast.Lambda):
+            yield from walk(function.body, names, "lambda", None, blocked=blocked)
+            return
+        for statement in function.body:
+            yield from walk(statement, names, function.name, function.lineno, blocked=blocked)
+            blocked = after_statement(blocked, statement, names)
+
+    def walk(node, names, symbol="module", owner=0, enclosing=None, blocked=frozenset()):
+        if isinstance(node, ast.Lambda) or active and isinstance(node, (*functions, ast.ClassDef)):
             return
         if enclosing is None:
             enclosing = names
@@ -341,14 +371,17 @@ def python_facts(text):
             call = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             clients = names.get(call.id) if isinstance(call, ast.Name) else None
-            definite = direct and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
+            method = resolve(call, names)
+            definite = blocked is not None and (isinstance(clients, frozenset) or isinstance(call, ast.Constant))
             if call is not None and not isinstance(call, (ast.Name, ast.Constant, ast.Call)):
                 clients = frozenset(consumer_refs(call, names))
             for target in targets:
                 if not isinstance(target, ast.Name) or call is None:
                     continue
                 prior = names.get(target.id)
-                if isinstance(clients, frozenset) and clients:
+                if isinstance(method, tuple) and captured_clients(method) and prior is target:
+                    names[target.id] = method
+                elif isinstance(clients, frozenset) and clients:
                     if not definite and isinstance(prior, frozenset):
                         names[target.id] = prior | clients
                     else:
@@ -381,16 +414,13 @@ def python_facts(text):
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
-            local = scope(node, {k: v for k, v in enclosing.items() if not isinstance(v, frozenset)})
+            local = scope(node, {k: v for k, v in enclosing.items() if not captured_clients(v)})
             yield from walk_body(node, local)
             return
         if isinstance(node, ast.ClassDef):
             local = scope(node, enclosing)
             for statement in node.body:
                 yield from walk(statement, local, node.name, None, enclosing)
-            return
-        if isinstance(node, ast.Lambda):
-            yield from walk(node.body, scope(node, enclosing), "lambda", None)
             return
         if isinstance(node, ast.Call):
             definition = called_helper(node.func, names)
@@ -415,41 +445,42 @@ def python_facts(text):
                 isinstance(node, ast.Call) and child is not node.func and not isinstance(child, ast.keyword)
                 or isinstance(node, (ast.keyword, ast.Return, ast.Yield, ast.YieldFrom, ast.Starred,
                                      ast.List, ast.Tuple, ast.Set, ast.Dict, ast.NamedExpr))
-                or isinstance(node, ast.Attribute) and node.attr in {"subscribe", "unsubscribe", "assign", "close"}
                 or isinstance(node, ast.Assign) and child is node.value
                 and any(not isinstance(t, ast.Name) for t in node.targets)
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
                 for client in consumer_refs(child, names):
                     first_use.setdefault(client, "changed")
-            straight = direct and (
+            straight = blocked is not None and (
                 isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
                                   ast.Call, ast.keyword, ast.Starred))
                 or isinstance(node, ast.Try) and child in node.body
                 or isinstance(node, ast.While) and isinstance(node.test, ast.Constant)
                 and node.test.value is True and child in node.body
             )
-            yield from walk(child, names, symbol, owner, enclosing, direct=straight)
-            if straight and isinstance(child, ast.stmt) and may_exit(child):
-                direct = False
-            if direct and isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter:
-                record_consumption(child, names)
+            yield from walk(child, names, symbol, owner, enclosing, blocked=blocked if straight else None)
+            if straight and isinstance(child, ast.stmt):
+                blocked = after_statement(blocked, child, names)
+            if isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter and isinstance(child, ast.Name):
+                record_consumption(names.get(child.id), blocked)
         if isinstance(node, ast.Call):
             if isinstance(definition, tuple):
                 helper, defining = definition
-                if helper not in active and (active or any(isinstance(v, frozenset) for v in names.values())):
+                if isinstance(helper, ast.Attribute):
+                    if helper.attr == "poll":
+                        record_consumption(defining, blocked)
+                    else:
+                        for client in defining:
+                            first_use.setdefault(client, "changed")
+                elif helper not in active and (active or any(map(captured_clients, names.values()))):
                     active.add(helper)
                     local = scope(helper, defining)
-                    yield from walk_body(helper, local, direct)
+                    yield from walk_body(helper, local, blocked)
                     active.remove(helper)
-            if direct and isinstance(node.func, ast.Attribute) and node.func.attr == "poll":
-                record_consumption(node.func.value, names)
 
-    def record_consumption(receiver, names):
-        if isinstance(receiver, ast.Name):
-            clients = names.get(receiver.id)
-            if isinstance(clients, frozenset) and len(clients) == 1:
-                first_use.setdefault(next(iter(clients)), "consumed")
+    def record_consumption(clients, blocked):
+        if blocked is not None and isinstance(clients, frozenset) and len(clients) == 1 and not clients & blocked:
+            first_use.setdefault(next(iter(clients)), "consumed")
 
     yield from walk(tree, scope(tree, {}))
     for call, (symbol, bound) in subscriptions.items():
@@ -647,6 +678,14 @@ def deployment(path, text, root):
         network for network in available if declared.get(network) in (None, {}, {"driver": "bridge"})
     }
     for name, service in data["services"].items():
+        if "profiles" in service:
+            profiles = service["profiles"]
+            if not isinstance(profiles, list) or not profiles or not all(
+                isinstance(profile, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", profile)
+                for profile in profiles
+            ):
+                raise ValueError
+            continue
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
         if "network_mode" in service:
@@ -674,8 +713,6 @@ def deployment(path, text, root):
                 host = alias.lower().rstrip(".")
                 if host != name.lower().rstrip("."):
                     aliases[network].add(host)
-        if "profiles" in service:
-            raise ValueError
         env = service.get("environment", {})
         if isinstance(env, list):
             entries = env
@@ -704,6 +741,12 @@ def deployment(path, text, root):
                 if env.get("KAFKA_PROCESS_ROLES", "broker") not in (
                     "broker", "broker,controller", "controller,broker"
                 ):
+                    continue
+                protocols = env.get("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "PLAINTEXT:PLAINTEXT")
+                pairs = protocols.split(",") if isinstance(protocols, str) else []
+                if not all(re.fullmatch(r"[A-Za-z0-9_-]+:(?:PLAINTEXT|SSL|SASL_PLAINTEXT|SASL_SSL)", p) for p in pairs):
+                    continue
+                if [p for p in pairs if p.upper().startswith("PLAINTEXT:")] != ["PLAINTEXT:PLAINTEXT"]:
                     continue
                 for port in ports:
                     address = f"PLAINTEXT://{name}:{port}"

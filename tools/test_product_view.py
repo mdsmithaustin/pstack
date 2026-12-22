@@ -134,6 +134,16 @@ class ProductView(unittest.TestCase):
         self.assertEqual([edge["status"] for edge in data["checkout"]], ["supported"] * 2)
         self.assertEqual(data["members"], ["orders", "web", "worker"])
 
+    def test_inactive_profiles_preserve_configured_copy(self):
+        self.configure_kafka()
+        git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
+        shutil.copytree(self.root / "web", self.root / "aaa-web")
+        self.compose.write_text(self.binding + "  debug:\n    image: busybox\n    profiles: [debug]\n")
+        data = self.scan()
+        self.assert_endpoints(data)
+        self.assertEqual([e["status"] for e in data["checkout"]], ["supported"] * 2)
+        self.assertEqual(data["members"], ["orders", "web", "worker"])
+
     def test_unsupported_destination_settings(self):
         self.configure_kafka()
         for name, host, expected in [
@@ -311,6 +321,20 @@ def set_broker():
                     self.assertEqual("worker" in data["members"], bound)
             path.write_text(original)
 
+    def test_client_security_protocol(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        for filename in ("orders/api.py", "worker/process.py"):
+            path = self.root / filename
+            original = path.read_text()
+            for protocol, status in [('"SSL"', "candidate"), ("setting", "candidate"), ('"PLAINTEXT"', "supported")]:
+                with self.subTest(filename=filename, protocol=protocol):
+                    path.write_text(original.replace("bootstrap_servers=", f"security_protocol={protocol}, bootstrap_servers="))
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]], ["supported", status])
+                    self.assertEqual("worker" in data["members"], status == "supported")
+            path.write_text(original)
+
     def test_explicit_broker_listeners(self):
         self.configure_kafka()
         for environment, status in [
@@ -319,6 +343,10 @@ def set_broker():
             ('["KAFKA_LISTENERS=${UNKNOWN}"]', "candidate"),
             ('{KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://other:9092"}', "candidate"),
             ('["KAFKA_LISTENERS=PLAINTEXT://:9092"]', "supported"),
+            ('{KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:SSL"}', "candidate"),
+            ('["KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=${UNKNOWN}"]', "candidate"),
+            ('["KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,PLAINTEXT:SSL"]', "candidate"),
+            ('["KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"]', "supported"),
             ("{KAFKA_PROCESS_ROLES: controller}", "candidate"),
             ('["KAFKA_PROCESS_ROLES=controller"]', "candidate"),
             ('["KAFKA_PROCESS_ROLES=${UNKNOWN}"]', "candidate"),
@@ -689,6 +717,45 @@ networks:
                 data = self.scan()
                 self.assertEqual("worker" in data["members"], not invocation)
                 self.assertEqual(len(data["checkout"]), 1 if invocation else 2)
+
+    def test_guard_before_consumer_construction(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text().split("    for message")[0]
+        for read in ("consumer.poll()", "for message in consumer: pass", "read_batch()"):
+            with self.subTest(read=read):
+                worker.write_text(source.replace("    consumer =", "    if not enabled: return\n    consumer =") + f"""    def read_batch():
+        return consumer.poll()
+    try:
+        {read}
+    finally:
+        consumer.close()
+""")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported"] * 2)
+                self.assertIn("worker", data["members"])
+
+    def test_deferred_consumer_methods(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        source = worker.read_text().split("    for message")[0]
+        for capture, call in [
+            ("consumer.close", "cleanup()"), ("consumer.unsubscribe", "cleanup()"),
+            ("consumer.subscribe", "cleanup(topics)"), ("consumer.assign", "cleanup(parts)"),
+            ("lambda: consumer.close()", "cleanup()"),
+        ]:
+            for before, after in [("", ""), (call, ""), ("", call)]:
+                with self.subTest(capture=capture, before=before, after=after):
+                    worker.write_text(source + f"""    cleanup = {capture}
+    {before}
+    consumer.poll()
+    {after}
+""")
+                    data = self.scan()
+                    self.assertEqual("worker" in data["members"], not before)
+                    self.assertEqual(len(data["checkout"]), 1 if before else 2)
 
     def test_consumer_cleanup_preserves_subscription(self):
         self.configure_kafka()
@@ -1348,6 +1415,7 @@ class Worker:
         self.configure_kafka()
         for config, expected in [
             (self.binding, ["supported", "supported"]),
+            (self.binding.replace("  broker:", "  broker:\n    profiles: [debug]"), ["supported", "candidate"]),
             (self.binding.replace("build: ./web", "image: nginx"), ["candidate", "supported"]),
             (self.binding.replace("broker:9092", "other:9092", 1), ["supported", "candidate"]),
             (self.binding.replace("KAFKA_BOOTSTRAP_SERVERS", "OTHER"), ["supported", "candidate"]),
