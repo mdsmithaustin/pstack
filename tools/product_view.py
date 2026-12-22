@@ -501,20 +501,13 @@ def python_facts(text):
                 and not unsupported_defaults
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
-                and isinstance(node.func.value, ast.Name)
             ):
-                producer = names.get(node.func.value.id)
+                receiver = node.func.value.id if isinstance(node.func.value, ast.Name) else None
+                producer = names.get(receiver)
+                topic = literal(node.args[0]) if node.args else None
                 if isinstance(producer, bool):
-                    yield (
-                        node.lineno,
-                        symbol,
-                        "send",
-                        literal(node.args[0]) if node.args else None,
-                        dict(bound=producer, owner=owner),
-                    )
-                elif producer_file and (
-                    node.func.value.id in names or node.args and literal(node.args[0]) is not None
-                ):
+                    yield node.lineno, symbol, "send", topic, dict(bound=producer, owner=owner)
+                elif producer_file and (receiver in names or topic is not None):
                     yield node.lineno, symbol, "send", None, {}
         for child in ast.iter_child_nodes(node):
             if (

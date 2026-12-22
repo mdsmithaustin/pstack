@@ -1570,6 +1570,7 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
             late.replace("    producer.send", "    producer = get_producer()\n    producer.send"),
             source.replace("    producer.send", "    client = producer\n    client.send"),
             source.replace("    producer.send", "    client: Client = producer\n    client.send"),
+            source.replace("    producer.send", "    app.state.producer = producer\n    app.state.producer.send"),
             source.replace("create_order()", "create_order(producer)"),
             source.replace("    producer.send", "    producer = get_producer()\n    producer.send"),
             source.replace("    producer.send", "    producer: Client = get_producer()\n    producer.send"),
