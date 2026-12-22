@@ -69,7 +69,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,225 @@
 +package steps
 +
 +import (
@@ -133,6 +133,8 @@ new file mode 100644
 +			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"later-bound", "", "[]", "incompatible check"},
 +			{"later-configured", "", "[]", "incompatible check"},
++			{"later-padded-bound", "", "[]", "invalid branch rule type"},
++			{"later-padded-configured", "", "[]", "invalid branch rule type"},
 +			{"later-invalid", "", "[]", "missing branch rule type"},
 +			{"required", "", "[]", "incompatible check"},
 +			{"classic", "", "[]", "incompatible check"},
@@ -223,6 +225,10 @@ new file mode 100644
 +					protection = `{"protected":true,"protection":{"required_status_checks":{"contexts":["require-no-mistakes"]}}}`
 +				case "missing-type":
 +					first = `[{}]`
++				case "later-padded-bound":
++					rules = strings.Replace(conflict, "required_status_checks", "required_status_checks ", 1)
++				case "later-padded-configured":
++					releaseRules = strings.Replace(conflict, "required_status_checks", " required_status_checks", 1)
 +				case "later-invalid":
 +					rules = `[{}]`
 +				case "required", "base-required":

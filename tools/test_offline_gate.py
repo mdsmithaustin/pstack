@@ -916,6 +916,13 @@ class OfflineGate(unittest.TestCase):
                             self.assertEqual(config.read_bytes(), before)
                             self.assertEqual(run("git", "rev-parse", "HEAD", cwd=folder), head)
 
+                    alias = root / "linked.sqlite"
+                    alias.hardlink_to(home / "state.sqlite")
+                    try:
+                        trial_conflict(checkout)
+                    finally:
+                        alias.unlink()
+
                     pilot_gate = Path(run("git", "remote", "get-url", "no-mistakes", cwd=root / "pilot"))
                     for hook_name in ("pre-receive", "post-receive"):
                         hook = gate / "hooks" / hook_name

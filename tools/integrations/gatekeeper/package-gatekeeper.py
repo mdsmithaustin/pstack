@@ -110,15 +110,16 @@ def stage_adapter(source, destination, build):
 def registered_trial(home, info, gate, worktrees, git):
     main = info["main"]
     database = home / "state.sqlite"
-    if not main or database.is_symlink() or not database.is_file():
-        return False
     try:
+        entry = database.lstat()
+        if not main or not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+            return False
         origin = publication(dict(info, worktrees=[*(worktrees or ()), gate]), git)["push"]
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
             rows = db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
                               (gate.stem, main)).fetchall()
             return rows == [(gate.stem, main, origin)]
-    except (sqlite3.Error, ValueError, subprocess.SubprocessError):
+    except (OSError, sqlite3.Error, ValueError, subprocess.SubprocessError):
         return False
 '''
     text = text.replace("no-mistakes", "pstack-gatekeeper").replace("pstack/nm", "pstack/gatekeeper")

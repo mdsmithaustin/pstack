@@ -2,7 +2,7 @@ diff --git a/internal/scm/github/pstack_checks.go b/internal/scm/github/pstack_c
 new file mode 100644
 --- /dev/null
 +++ b/internal/scm/github/pstack_checks.go
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,75 @@
 +package github
 +
 +import (
@@ -11,6 +11,7 @@ new file mode 100644
 +	"fmt"
 +	"net/url"
 +	"strings"
++	"unicode"
 +)
 +
 +func (h *Host) RequiredChecks(ctx context.Context, branch string) ([]string, error) {
@@ -61,6 +62,9 @@ new file mode 100644
 +		for _, rule := range rules {
 +			if strings.TrimSpace(rule.Type) == "" {
 +				return nil, fmt.Errorf("missing branch rule type")
++			}
++			if strings.ContainsFunc(rule.Type, unicode.IsSpace) {
++				return nil, fmt.Errorf("invalid branch rule type")
 +			}
 +			if rule.Type == "required_status_checks" {
 +				if rule.Parameters.Required == nil {
