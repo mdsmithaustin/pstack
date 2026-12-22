@@ -11,8 +11,8 @@ Run the same command with `--check` to verify them without writing files. Both m
 
 ## Workflow parser
 
-The inventory uses the [PyYAML 6.0.3 source archive](https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz) with SHA-256 `d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f`.
-Both components record the files in `tools/integrations/pyyaml/` as verification evidence. The installed skills omit this directory.
+The inventory vendors parser modules from the [PyYAML 6.0.3 source archive](https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz) with SHA-256 `d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f`.
+Both components require the local node loader, all nine modules listed below and the license to be Git-tracked. All three modes reject a required file missing from the Git index, even if it remains in the working tree. Both components hash the tracked files in `tools/integrations/pyyaml/` as verification evidence. The installed skills omit this directory.
 
 To reproduce the parser, verify the archive digest and extract the archive. Copy the [license](pyyaml/LICENSE) from the archive root into `tools/integrations/pyyaml/`. Copy the following modules from `lib/yaml/` into the same directory unchanged. Keep the local [node loader](pyyaml/__init__.py).
 
@@ -25,7 +25,7 @@ reader.py    resolver.py  scanner.py  tokens.py
 
 The inventory validates required tracked inputs, reviewed version pins, and platform targets. The `--write` mode validates both components before writing either record. The toolchain lock must declare the integer `schema_version` 1.
 
-Every external `uses` reference in the integration workflow's jobs and steps must specify a full 40-character commit hash. The YAML parser preserves string keys and rejects duplicate keys. It also preserves unrelated plain scalar text, including `run: true` and unquoted dates in step environments. The workflow must include exactly one checkout, upload-artifact, setup-python, setup-go, and setup-node action from the `actions` owner. Action owner and repository names are case-insensitive. Each setup step must specify a single version string in its `with` inputs. Use a Python major.minor or major.minor.patch version and exact three-part Go and Node versions. Quote versions in YAML to preserve their string type. Version-file inputs are rejected. Comments and shell examples do not supply pins. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
+Every external `uses` reference in the integration workflow's jobs and steps must specify a full 40-character commit hash. The YAML parser requires scalar mapping keys and rejects duplicates by their decoded text. It rejects recursive aliases and explicit non-string tags on scalar values. Plain scalar values retain their text, including `run: true` and unquoted dates in step environments. The workflow must include exactly one checkout, upload-artifact, setup-python, setup-go, and setup-node action from the `actions` owner. Action owner and repository names are case-insensitive. Each setup step must specify a single version string in its `with` inputs. Use a Python major.minor or major.minor.patch version and exact three-part Go and Node versions. Quote versions in YAML. The parser rejects an unquoted, untagged Python major.minor version pin. Version-file inputs are rejected. Comments and shell examples do not supply pins. The selective Gatekeeper install step and the shared installer probe must pin the same exact version of `skills`.
 
 The inventory requires both [Gatekeeper reference compatibility digests](../../CONTRIBUTING.md#contributor-checks) to match the tracked Poteto Mode reference files.
 
