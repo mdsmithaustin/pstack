@@ -843,8 +843,10 @@ def deployment(path, text, root, gaps):
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
         if "network_mode" in service:
-            if service["network_mode"] not in ("none", "host") or "networks" in service:
+            if "networks" in service:
                 raise ValueError
+            if service["network_mode"] not in ("none", "host"):
+                gaps.append(f"{path.relative_to(root)}: unresolved network mode")
             attached = []
         if not isinstance(attached, (list, dict)) or not all(
             network in available and re.fullmatch(r"[\w.-]+", network) for network in attached

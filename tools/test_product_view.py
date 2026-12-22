@@ -558,19 +558,32 @@ networks:
 
     def test_isolated_service(self):
         self.configure_kafka()
+        for name in ("web", "orders", "worker"):
+            repo = self.root / name
+            git(repo, "remote", "add", "origin", f"https://example.org/{name}")
+            shutil.copytree(repo, self.root / f"aaa-{name}")
         for name, expected in [
             ("broker", ["supported", "candidate"]),
             ("worker", ["supported", "candidate"]),
             ("orders", ["candidate", "candidate"]),
             ("web", ["candidate", "supported"]),
         ]:
-            for mode in ("none", "host"):
+            peer = "web" if name == "orders" else "orders"
+            for mode in ("none", "host", f"service:{peer}", "container:external"):
                 with self.subTest(name=name, mode=mode):
                     key = f"  {name}:\n"
                     self.compose.write_text(self.binding.replace(key, key + f"    network_mode: {mode}\n"))
                     data = self.scan()
                     self.assertEqual([e["status"] for e in data["checkout"]], expected)
                     self.assertNotIn("worker", data["members"])
+                    self.assert_endpoints(data)
+        for mode in ("service:orders", "container:external"):
+            with self.subTest(sidecar=mode):
+                self.compose.write_text(self.binding + f"  sidecar:\n    image: busybox\n    network_mode: {mode}\n")
+                data = self.scan()
+                self.assertEqual([e["status"] for e in data["checkout"]], ["supported", "supported"])
+                self.assert_endpoints(data)
+                self.assertTrue(any("unresolved network mode" in gap for gap in data["gaps"]))
 
     def test_disabled_services_cannot_support_links(self):
         self.configure_kafka()
