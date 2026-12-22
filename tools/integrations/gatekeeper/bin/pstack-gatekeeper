@@ -70,21 +70,25 @@ def status(info, requirements):
     return dict(status=state, owner=owner, worktrees=info.get("worktrees", []), reason=reason, offer=None)
 
 
-def inspect_policy(info, binary, git, managed, key):
-    cached = info.get("policy", {}).get("default_commit")
-    remote = git("remote", "get-url", "origin") if info.get("origin") else ""
-    verified = info["status"] in ("trial", "managed")
+def inspection_home(info):
     home = info.get("environment", {}).get("PSTACK_GATEKEEPER_HOME") or os.getenv("PSTACK_GATEKEEPER_HOME")
-    config = ""
     if home:
         root = Path(home)
         if not root.is_absolute() or root.resolve() != root or root.name not in ("pstack-gatekeeper-trial", "pstack-gatekeeper"):
             raise ValueError("Select a private PStack Gatekeeper home.")
+        return root
+
+
+def inspect_policy(info, binary, git, managed, key):
+    cached = info.get("policy", {}).get("default_commit")
+    remote = git("remote", "get-url", "origin") if info.get("origin") else ""
+    verified = info["status"] in ("trial", "managed")
+    root = inspection_home(info)
+    config = ""
+    if root:
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
-        if info["status"] == "off" and managed.trial_registrations(root, info["main"]):
-            info = dict(info, status="conflict", reason="Restore the missing trial remote before publication.")
     with ThreadPoolExecutor(max_workers=1) as pool:
         policy = pool.submit(read_policy, info, binary, config, remote)
         if remote and info["status"] == "off":
@@ -218,6 +222,10 @@ def main():
             info = adapter["repository"](worktrees=worktrees if shared else ())
         if info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
+        if isolated and not lifecycle and info["status"] == "off" and info["main"]:
+            home = inspection_home(info)
+            if home and managed.retained_trial(home, info["main"]):
+                return conflict("Restore the missing trial remote before publication.", info)
         if info["main"] and info["status"] != "host":
             marker = managed.location(info) / "registered"
             try:

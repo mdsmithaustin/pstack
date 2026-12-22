@@ -134,7 +134,19 @@ def private_storage(directory):
     return True
 
 
-def trial_registrations(home, main, gate_id=None):
+def retained_trial(home, main):
+    gate_id = hashlib.sha256(os.fsencode(main)).hexdigest()[:12]
+    repos = home / "repos"
+    try:
+        if not stat.S_ISDIR(repos.lstat().st_mode):
+            raise ValueError("Invalid trial repository directory.")
+        (repos / (gate_id + ".git")).lstat()
+    except FileNotFoundError:
+        return bool(trial_registrations(home, main, gate_id))
+    return True
+
+
+def trial_registrations(home, main, gate_id):
     database = home / "state.sqlite"
     try:
         entry = database.lstat()

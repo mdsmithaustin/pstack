@@ -720,11 +720,20 @@ class GatekeeperPolicy(unittest.TestCase):
                 missing_hook(name)
             run("git", "remote", "set-url", "origin", hosted, cwd=gate)
             disputed_destinations()
+            running = os.path.lexists(home / "socket")
+            if running:
+                trial.stop(run, binary)
             run("git", "remote", "remove", "pstack-gatekeeper")
             try:
-                for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
-                    unresolved_destination(name, "publication routing", state="conflict")
+                disputed_destinations()
                 self.assertEqual(preview(cwd=checkout)["status"], "conflict")
+                for path in (home / "state.sqlite", gate):
+                    saved = path.rename(root / path.name)
+                    try:
+                        disputed_destinations()
+                        self.assertFalse(os.path.lexists(path))
+                    finally:
+                        saved.rename(path)
             finally:
                 run("git", "remote", "add", "pstack-gatekeeper", gate)
             for folder in (checkout, gate):
@@ -733,10 +742,13 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertIn("pstack-gatekeeper/evidence", restored["test.evidence.store_in_repo"]["destination"])
             self.assertIn("attachment service", restored["test.evidence.attach_media"]["destination_reason"])
             local.write_text(original_config)
+            if running:
+                run(binary, "daemon", "start")
             healthy_trial()
             other = root / "other"
             run("git", "clone", "-q", origin, other)
-            self.assertEqual(preview(cwd=other)["status"], "required")
+            for command in (("config", "show"), ("config", "explain", "ci.rebase_behind"), ("status",), ("recover",)):
+                self.assertEqual(json.loads(run(launcher, *command, cwd=other))["status"], "required")
 
             def refused(branch, reason):
                 attempt = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.intent=Rml4dHVyZQ==",
