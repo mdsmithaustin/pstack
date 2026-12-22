@@ -1540,6 +1540,10 @@ fetch("http://orders:8000/api/orders", {method: "POST"});
         self.assertEqual([link["status"] for link in data["checkout"]], ["supported"])
         self.assertTrue(any("Ambiguous configured copies" in gap for gap in data["gaps"]))
 
+        watched = product_view.refresh(self.root.resolve())
+        self.assertEqual(watched["status"], "partial")
+        self.assertIsNone(watched["last_success"])
+
     def test_health_only_copy(self):
         git(self.root / "web", "remote", "add", "origin", "https://example.org/web")
         shutil.copytree(self.root / "web", self.root / "aaa-web")
@@ -2053,6 +2057,88 @@ class Worker:
         current = product_view.refresh(self.root.resolve(), current)
         self.assertEqual(len(current["checkout"]), 1)
         self.assertNotIn("worker", current["members"])
+
+    def test_watch_files_without_facts(self):
+        root = self.root.resolve()
+        (root / "web/notes.txt").write_text("keep dirty")
+        current = product_view.refresh(root)
+        for name in ("web/helper.py", "web/helper.ts", "compose.yaml"):
+            with self.subTest(name=name):
+                file = root / name
+                original = self.binding if file == root / "compose.yaml" else "x = 1"
+                for content in (original, original + "\n", None, original):
+                    if content is None:
+                        file.unlink()
+                    else:
+                        file.write_text(content)
+                    current = product_view.refresh(root, current)
+                    self.assertIn(name, " ".join(current["changes"]))
+                self.assertFalse(product_view.refresh(root, current)["changes"])
+        self.assertNotIn("fingerprints", self.scan())
+
+    def test_watch_syntax_error_and_recovery(self):
+        root = self.root.resolve()
+        file = root / "web/helper.py"
+        file.write_text("x = 1")
+        first = product_view.refresh(root)
+        file.write_text("x =")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("Coverage changed", partial["changes"])
+        file.write_text("x = 1")
+        current = product_view.refresh(root, partial)
+        self.assertEqual(current["status"], "current")
+        self.assertIn("Coverage changed", current["changes"])
+
+    def test_watch_deployment_coverage(self):
+        root = self.root.resolve()
+        self.compose.write_text(self.binding)
+        first = product_view.refresh(root)
+        override = root / "compose.override.yaml"
+        override.write_text("services: {}")
+        partial = product_view.refresh(root, first)
+        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["last_success"], first["last_success"])
+        self.assertIn("Coverage changed", partial["changes"])
+        self.assertIn("Coverage incomplete", "\n".join(product_view.markdown(partial)))
+        override.unlink()
+        for service in ("image: busybox\n    network_mode: service:orders",
+                        "profiles: [debug]\n    build: ${DEBUG_DIR}"):
+            with self.subTest(service=service):
+                self.compose.write_text(self.binding + "  debug:\n    " + service + "\n")
+                partial = product_view.refresh(root, first)
+                self.assertEqual(partial["status"], "partial")
+                self.assertEqual(partial["last_success"], first["last_success"])
+        self.compose.write_text(self.binding)
+        (root / "worker/process.py").unlink()
+        current = product_view.refresh(root, partial)
+        self.assertTrue(any("missing or ambiguous target" in gap for gap in current["gaps"]))
+        self.assertEqual(current["status"], "current")
+        self.assertGreater(current["last_success"], first["last_success"])
+
+    def test_export_interrupts_propagate(self):
+        root = str(self.root)
+        product_view.save(self.root / "view.json", product_view.refresh(self.root.resolve()))
+        for args, boundary in [
+            ([root, "--json"], "subprocess.run"),
+            ([root, "--json"], "builtins.print"),
+            ([root], "builtins.print"),
+            (["--show", root], "pathlib.Path.read_text"),
+            (["--show", root], "builtins.print"),
+        ]:
+            with self.subTest(args=args, boundary=boundary), patch("sys.argv", [str(cli), *args]):
+                with patch(boundary, side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    runpy.run_path(str(cli), run_name="__main__")
+
+    def test_live_interrupts_exit_cleanly(self):
+        session = str(self.root / "session")
+        for args in ([str(self.root / "web"), "--watch", session], ["--follow", session]):
+            with self.subTest(args=args), patch("sys.argv", [str(cli), *args]):
+                with patch("time.sleep", side_effect=KeyboardInterrupt), patch("builtins.print"):
+                    with self.assertRaises(SystemExit) as stopped:
+                        runpy.run_path(str(cli), run_name="__main__")
+                    self.assertEqual(stopped.exception.code, 0)
 
     def test_watch_failure(self):
         first = product_view.refresh(self.root.resolve())

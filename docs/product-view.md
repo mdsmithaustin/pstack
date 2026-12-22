@@ -38,7 +38,10 @@ The view includes local paths, revisions, and service details. Keep it private.
 
 ## Check freshness and stop
 
-If the view says **partial**, check the unresolved entries for unavailable repositories or unreadable files.
+A **partial** scan leaves the last success time unchanged. Check the unresolved entries for
+unavailable repositories, unsupported or unreadable files, Compose overrides, unresolved
+builds or network modes, and ambiguous configured copies.
+A **current** scan can still have unresolved calls or missing, ambiguous, or disjoint links.
 If the refresh **failed**, restore access to the workspace. The watcher retries.
 A missing repository in either case may still exist.
 

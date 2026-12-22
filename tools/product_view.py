@@ -803,7 +803,17 @@ def remote_host(name):
     )
 
 
-def deployment(path, text, root, gaps):
+class Coverage:
+    def __init__(self):
+        self.gaps = []
+        self.partial = False
+
+    def incomplete(self, reason):
+        self.partial = True
+        self.gaps.append(reason)
+
+
+def deployment(path, text, root, coverage):
     with tempfile.TemporaryDirectory() as scratch:
         data = json.loads(
             subprocess.check_output(
@@ -883,7 +893,7 @@ def deployment(path, text, root, gaps):
             except (OSError, ValueError):
                 if not inactive:
                     raise
-                gaps.append(f"{path.relative_to(root)}: unresolved inactive build")
+                coverage.incomplete(f"{path.relative_to(root)}: unresolved inactive build")
                 continue
             builds.setdefault(repo, name)
         if inactive:
@@ -894,7 +904,7 @@ def deployment(path, text, root, gaps):
             if "networks" in service:
                 raise ValueError
             if service["network_mode"] not in ("none", "host"):
-                gaps.append(f"{path.relative_to(root)}: unresolved network mode")
+                coverage.incomplete(f"{path.relative_to(root)}: unresolved network mode")
             attached = []
         if not isinstance(attached, (list, dict)) or not all(
             network in available and re.fullmatch(r"[\w.-]+", network) for network in attached
@@ -1005,9 +1015,10 @@ def support(source, target, configs):
             yield evidence["path"]
 
 
-def scan(root):
+def scan(root, *, watch=False):
     root = root.resolve(strict=True)
-    gaps = []
+    coverage = Coverage()
+    fingerprints = {}
     repos = {}
     inventory = []
     configs = []
@@ -1019,7 +1030,7 @@ def scan(root):
                 repos[repo] = repository(root, repo)
             except (OSError, ValueError, subprocess.SubprocessError):
                 repos[repo] = None
-                gaps.append(f"{repo.relative_to(root)}: unavailable repository")
+                coverage.incomplete(f"{repo.relative_to(root)}: unavailable repository")
     copies = defaultdict(list)
     override_names = ("compose.override.yaml", "compose.override.yml",
                       "docker-compose.override.yaml", "docker-compose.override.yml")
@@ -1038,8 +1049,10 @@ def scan(root):
             if path.resolve() != path or not path.is_file() or path.stat().st_size > 1_000_000:
                 raise ValueError
             raw = path.read_bytes()
-            text = raw.decode()
             fingerprint = digest(raw)
+            if watch:
+                fingerprints[location] = fingerprint
+            text = raw.decode()
             if repo:
                 copies[repo].append((str(path.relative_to(repo)), fingerprint))
             if compose:
@@ -1048,15 +1061,15 @@ def scan(root):
                     path.with_name(name).exists(follow_symlinks=False) for name in override_names
                 ):
                     suffix = f" {override}" if override else ""
-                    gaps.append(f"{location}: unresolved Compose override{suffix}")
+                    coverage.incomplete(f"{location}: unresolved Compose override{suffix}")
                     continue
-                services, images, builds = deployment(path, text, root, gaps)
+                services, images, builds = deployment(path, text, root, coverage)
                 configs.append((dict(path=location, digest=fingerprint), services, images, builds))
                 continue
             facts = python_facts(text) if path.suffix == ".py" else fetches(text)
             for line, symbol, kind, value, extra in facts:
                 if not value or kind in ("subscribe", "send") and not re.fullmatch(r"[\w.-]+", value):
-                    gaps.append(f"{location}:{line} unresolved {kind}")
+                    coverage.gaps.append(f"{location}:{line} unresolved {kind}")
                     continue
                 info = repos[repo]
                 inventory.append(
@@ -1083,8 +1096,11 @@ def scan(root):
             RecursionError,
             subprocess.SubprocessError,
         ):
-            gaps.append(f"{location}: unsupported or unreadable")
-    return assemble(root, repos, inventory, configs, gaps, copies)
+            coverage.incomplete(f"{location}: unsupported or unreadable")
+    view = assemble(root, repos, inventory, configs, coverage, copies)
+    if watch:
+        view.update(fingerprints=fingerprints, status="partial" if coverage.partial else "current")
+    return view
 
 
 def entrypoint(source):
@@ -1099,7 +1115,7 @@ def handler(fact):
     return fact["repo"], fact["path"], fact["owner"]
 
 
-def assemble(root, repos, inventory, configs, gaps, copies):
+def assemble(root, repos, inventory, configs, coverage, copies):
     groups = defaultdict(lambda: defaultdict(list))
     for repo, info in repos.items():
         if info:
@@ -1203,7 +1219,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         selected = [name for name in names if priority[name] == best]
         selected = [name for name in selected if name in external_builds] or selected
         if best and len(selected) > 1:
-            gaps.append("Ambiguous configured copies: " + ", ".join(selected))
+            coverage.incomplete("Ambiguous configured copies: " + ", ".join(selected))
             duplicates.update(names)
             continue
         chosen = selected[0]
@@ -1220,7 +1236,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         if source["type"] == "fetch":
             choices = [(t, paths) for t, paths in choices if paths] or choices
         if not choices or source["type"] == "fetch" and len(choices) > 1:
-            gaps.append(
+            coverage.gaps.append(
                 f"{source['repo']}/{source['path']}:{source['line']} missing or ambiguous target"
             )
             continue
@@ -1249,7 +1265,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                 and not common
                 and any(paths & group for _, group in events[handler(target)])
             ):
-                gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
+                coverage.gaps.append(f"{source['repo']}/{source['path']}:{source['line']} ambiguous deployments")
                 paths = set()
             config = evidence[min(common or paths)] if paths else None
             if kind == "fetch":
@@ -1294,7 +1310,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
                     event = dict(event, configuration=config)
                     members.add(event["target"]["repo"])
                 else:
-                    gaps.append(f"{send['repo']}/{send['path']}:{send['line']} disjoint deployments")
+                    coverage.gaps.append(f"{send['repo']}/{send['path']}:{send['line']} disjoint deployments")
                     event = dict(
                         event,
                         configuration=None,
@@ -1311,7 +1327,7 @@ def assemble(root, repos, inventory, configs, gaps, copies):
         links=links,
         checkout=checkout,
         members=sorted(members),
-        gaps=gaps,
+        gaps=coverage.gaps,
     )
 
 
@@ -1324,6 +1340,12 @@ def changes(before, after):
             result[link["source"]["repo"]].append(link)
         return result
 
+    old_files, new_files = before["fingerprints"], after["fingerprints"]
+    for path in sorted(old_files.keys() | new_files.keys()):
+        if old_files.get(path) != new_files.get(path):
+            yield f"Changed scan evidence: {path}"
+    if before["gaps"] != after["gaps"] or before["conflicts"] != after["conflicts"]:
+        yield "Coverage changed"
     old, new = entries(before), entries(after)
     for name in sorted(old.keys() | new.keys()):
         if name not in old:
@@ -1341,21 +1363,17 @@ def refresh(root, previous=None):
     try:
         if root.resolve(strict=True) != root:
             raise OSError("workspace moved")
-        view = scan(root)
+        view = scan(root, watch=True)
     except OSError:
-        status = "failed"
-        view = dict(workspace=str(root), repositories=[], checkout=[], gaps=["Workspace unavailable"])
+        view = dict(workspace=str(root), status="failed", repositories=[], checkout=[],
+                    gaps=["Workspace unavailable"])
     else:
-        status = "partial" if any(
-            gap.endswith((": unavailable repository", ": unsupported or unreadable"))
-            for gap in view["gaps"]
-        ) else "current"
-        if status == "current":
+        if view["status"] == "current":
             success = datetime.now(UTC).isoformat()
         if previous and previous["status"] != "failed":
             updates = list(changes(previous, view))
     return dict(
-        view, status=status, changes=updates, last_success=success,
+        view, changes=updates, last_success=success,
         as_of=started.isoformat(), expires=(started + timedelta(seconds=30)).isoformat(),
     )
 
@@ -1405,6 +1423,8 @@ def markdown(data):
         if status == "failed":
             yield "Workspace unavailable. Coverage unknown."
             return
+        if status == "partial":
+            yield "Coverage incomplete. See unresolved entries below."
         for change in data["changes"]:
             yield "- " + safe(change)
     yield "Runtime execution unverified. Members by configuration and entry point: " + (
@@ -1450,7 +1470,10 @@ if __name__ == "__main__":
             if args.workspace:
                 parser.error("omit workspace when reading a saved view")
             if args.follow:
-                follow(args.follow / "view.json")
+                try:
+                    follow(args.follow / "view.json")
+                except KeyboardInterrupt:
+                    sys.exit(0)
             view = json.loads((args.show / "view.json").read_text())
         elif not args.workspace:
             parser.error("provide a workspace to scan")
@@ -1462,14 +1485,15 @@ if __name__ == "__main__":
             directory.mkdir(mode=0o700)
             print(f"Watching {root}. Run with --follow {directory} in another terminal.", flush=True)
             view = None
-            while True:
-                view = refresh(root, view)
-                save(directory / "view.json", view)
-                time.sleep(1)
+            try:
+                while True:
+                    view = refresh(root, view)
+                    save(directory / "view.json", view)
+                    time.sleep(1)
+            except KeyboardInterrupt:
+                sys.exit(0)
         else:
             view = scan(args.workspace)
         print(json.dumps(view) if args.json else "\n\n".join(markdown(view)))
-    except KeyboardInterrupt:
-        pass
     except (OSError, ValueError) as error:
         parser.error(str(error))
