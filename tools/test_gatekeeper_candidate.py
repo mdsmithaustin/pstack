@@ -592,12 +592,26 @@ class GatekeeperPolicy(unittest.TestCase):
             gate = Path(run("git", "remote", "get-url", "pstack-gatekeeper"))
             for folder in (checkout, gate):
                 divergent_origin(folder, "conflict")
-            for folder in (checkout, gate):
-                run("git", "remote", "set-url", "origin", hosted, cwd=folder)
-            for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
-                unresolved_destination(name, "publication routing", state="conflict")
-            for command in ("status", "recover"):
-                self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "conflict")
+
+            def disputed_destinations():
+                for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                    unresolved_destination(name, "publication routing", state="conflict")
+                for command in ("status", "recover"):
+                    self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "conflict")
+
+            run("git", "remote", "add", "no-mistakes", root / "unknown")
+            disputed_destinations()
+            run("git", "remote", "remove", "no-mistakes")
+            run("git", "remote", "set-url", "origin", hosted)
+            for name in ("pre-receive", "post-receive"):
+                hook = gate / "hooks" / name
+                saved = hook.rename(root / name)
+                try:
+                    disputed_destinations()
+                finally:
+                    saved.rename(hook)
+            run("git", "remote", "set-url", "origin", hosted, cwd=gate)
+            disputed_destinations()
             for folder in (checkout, gate):
                 run("git", "remote", "set-url", "origin", origin, cwd=folder)
             restored = preview()["effective"]
