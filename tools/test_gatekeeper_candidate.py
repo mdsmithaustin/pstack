@@ -599,17 +599,32 @@ class GatekeeperPolicy(unittest.TestCase):
                 for command in ("status", "recover"):
                     self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "conflict")
 
-            run("git", "remote", "add", "no-mistakes", root / "unknown")
-            disputed_destinations()
-            run("git", "remote", "remove", "no-mistakes")
-            run("git", "remote", "set-url", "origin", hosted)
-            for name in ("pre-receive", "post-receive"):
+            def healthy_trial():
+                for command in ("status", "recover"):
+                    self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "trial")
+                self.assertEqual(preview()["status"], "trial")
+                for key in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
+                    self.assertEqual(preview("explain", key)["status"], "trial")
+
+            def missing_hook(name):
                 hook = gate / "hooks" / name
                 saved = hook.rename(root / name)
                 try:
                     disputed_destinations()
                 finally:
                     saved.rename(hook)
+
+            run("git", "remote", "add", "no-mistakes", root / "unknown")
+            disputed_destinations()
+            run("git", "remote", "remove", "no-mistakes")
+            hooks = ("pre-receive", "post-receive")
+            healthy_trial()
+            for name in hooks:
+                missing_hook(name)
+                healthy_trial()
+            run("git", "remote", "set-url", "origin", hosted)
+            for name in hooks:
+                missing_hook(name)
             run("git", "remote", "set-url", "origin", hosted, cwd=gate)
             disputed_destinations()
             for folder in (checkout, gate):
@@ -618,8 +633,7 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertIn("pstack-gatekeeper/evidence", restored["test.evidence.store_in_repo"]["destination"])
             self.assertIn("attachment service", restored["test.evidence.attach_media"]["destination_reason"])
             local.write_text(original_config)
-            for command in ("status", "recover"):
-                self.assertEqual(json.loads(run(launcher, command, cwd=linked))["status"], "trial")
+            healthy_trial()
             other = root / "other"
             run("git", "clone", "-q", origin, other)
             self.assertEqual(preview(cwd=other)["status"], "required")
