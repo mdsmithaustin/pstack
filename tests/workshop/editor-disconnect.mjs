@@ -282,6 +282,37 @@ try {
   assert.equal(active.url, first.url)
   const waiting = JSON.parse(fs.readFileSync(stateFile))
   const polling = { ...waiting, receipt: undefined }
+  const lost = pathToFileURL(path.join(temp, 'lost-confirmation.mjs'))
+  async function recoverMissingPage(listening) {
+    const file = dir + '/site/index.html'
+    const before = fs.readFileSync(stateFile)
+    const snapshot = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
+    const blocked = stateFile + '.blocked'
+    const block = new URL('./publication-fault.mjs', import.meta.url)
+    for (const fault of [lost, block]) {
+      fs.unlinkSync(file)
+      if (fault === block) fs.mkdirSync(blocked)
+      try {
+        const expected = fault === block ? /cannot rename.*state.json/i : /editor disconnected.*retry/i
+        await assert.rejects(promisify(execFile)(process.execPath, ['--import', fault.href, launcher, 'close', dir],
+          { timeout: 15000 }), error => error.code === 1 && expected.test(error.stderr))
+        const page = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+        assert.equal(page.status, 200)
+        assert.equal(page.url, first.url)
+        assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+        const payload = JSON.parse(fs.readFileSync(file, 'utf8').split('id="payload">')[1].split('</script>')[0])
+        assert.equal(payload.sequence, JSON.parse(before).sequence)
+        assert.equal(payload.key, JSON.parse(before).key)
+        assert.deepEqual(payload.base, snapshot.base)
+        assert.deepEqual(payload.draft, snapshot.draft)
+        assert.deepEqual(fs.readFileSync(stateFile), before)
+        if (listening) await stillListening(before)
+        else assert.equal(workshop('status').listener, null)
+      } finally {
+        if (fault === block) fs.rmdirSync(blocked)
+      }
+    }
+  }
   async function stillListening(before) {
     const stamp = fs.statSync(listener).mtimeMs
     for (let n = 0; n < 60 && fs.statSync(listener).mtimeMs === stamp; n++) await delay(50)
@@ -358,7 +389,6 @@ try {
     assert.match(recovered.replyPending, /pause DIR.*check the conversation.*duplicate/i)
     assert.doesNotMatch(JSON.stringify(recovered), /Unconfirmed fixture reply/)
     const openState = fs.readFileSync(stateFile)
-    const lost = pathToFileURL(path.join(temp, 'lost-confirmation.mjs'))
     fs.writeFileSync(lost, `
       import children from 'node:child_process'
       import http from 'node:http'
@@ -380,6 +410,7 @@ try {
     await stillListening(openState)
     assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
     assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+    await recoverMissingPage(true)
     fs.mkdirSync(stateFile + '.new')
     try {
       await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),
@@ -696,6 +727,9 @@ try {
   workshop('open')
   assert.equal(fs.existsSync(design), false)
   assert.equal(workshop('next', '1').replyPending, undefined)
+  startListener()
+  assert.equal(workshop('pause').listener, null)
+  await recoverMissingPage(false)
   const interrupted = pathToFileURL(path.join(temp, 'interrupt-close.mjs'))
   fs.writeFileSync(interrupted, `
     import children from 'node:child_process'

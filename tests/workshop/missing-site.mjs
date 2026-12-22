@@ -235,7 +235,10 @@ function checkPublicationConflicts() {
     assert.equal(fs.existsSync(staging), false)
     fs.mkdirSync(state + '.new')
     revise('Subsequent revision')
+    const leftover = path.join(review, 'r' + (JSON.parse(fs.readFileSync(state)).rounds.length + 1) + '.json.new')
+    fs.writeFileSync(leftover, 'Interrupted proposal')
     info = run('revise', review, proposal)
+    assert.equal(fs.readFileSync(leftover, 'utf8'), 'Interrupted proposal')
     assert.equal(JSON.parse(fs.readFileSync(info.design)).title, 'Subsequent revision')
     assert.equal(fs.readFileSync(dest + '.new', 'utf8'), 'Unrelated file')
     fs.rmdirSync(state + '.new')
@@ -2095,6 +2098,10 @@ try {
       state.base.questions[0].picked = true
       fs.writeFileSync(stateFile, JSON.stringify(state))
     }
+    const { rounds } = JSON.parse(fs.readFileSync(stateFile))
+    const record = kind === 'continuation' ? rounds.at(-1).id + '-review' : 'r' + (rounds.length + 1)
+    const leftover = dir + '/' + record + '.json.new'
+    fs.writeFileSync(leftover, 'Interrupted round', { flag: 'wx' })
     const answer = kind === 'continuation' ? { kind: 'review', summary: 'Review complete.' }
       : kind === 'fallback' ? {} : { changes: [], reply: 'Fixture response' }
     const currentDesign = dir + '/current.json'
@@ -2209,6 +2216,8 @@ try {
     const receipt = JSON.parse(pending).receipt
     const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/ }
     assert.match(receipt, expected[kind])
+    assert.equal(fs.readFileSync(leftover, 'utf8'), 'Interrupted round')
+    fs.unlinkSync(leftover)
     const stamp = fs.statSync(listenerFile).mtimeMs
     for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
     assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
@@ -2266,6 +2275,8 @@ try {
       const prior = JSON.parse(saved)
       const brief = prior.brief + '\nUpdated browser draft ' + randomUUID()
       if (dest === snapshot) runtime.forEach((name, i) => fs.writeFileSync(name, older[i]))
+      const round = dir + '/r' + (prior.rounds.length + 1) + '.json'
+      fs.writeFileSync(round + '.new', 'Interrupted brief', { flag: 'wx' })
       fs.mkdirSync(dest + '.blocked')
       try {
         const response = await fetch(first.url.replace('/session/', '/api/') + '/brief', {
@@ -2274,6 +2285,9 @@ try {
         })
         assert.equal(response.status, 409)
         const { error } = await response.json()
+        assert.equal(JSON.parse(fs.readFileSync(round)).brief, brief)
+        assert.equal(fs.readFileSync(round + '.new', 'utf8'), 'Interrupted brief')
+        fs.unlinkSync(round + '.new')
         if (dest === stateFile) assert.doesNotMatch(error, /review was saved/i)
         else assert.match(error, /review was saved.*Open the review again to finish publishing\. E[A-Z]+:/)
       } finally {

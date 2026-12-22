@@ -92,8 +92,8 @@ function prepareSave(file, text, temp = file + '.new') {
   }
 }
 
-export function save(file, text, exclusive = false) {
-  const prepared = prepareSave(file, text)
+export function save(file, text, exclusive = false, temp) {
+  const prepared = prepareSave(file, text, temp)
   try {
     prepared.commit(exclusive)
   } finally {
@@ -962,6 +962,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
+  function saveRound(id, record, replacer = pack) {
+    const file = dir + '/' + id + '.json'
+    save(file, JSON.stringify(record, replacer, 2), false, file + '.new-' + randomUUID())
+  }
   const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
   async function editor(args) {
     const env = {
@@ -1321,6 +1325,24 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     return status()
   }
   async function openEditor() {
+    const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
+    if (existing && (!present(file) || !hasSiteAssets(dir, state))) {
+      restoreSite(dir, state, null, install => {
+        for (const name of runtimeFiles) {
+          const dest = path.join(site, name)
+          if (!present(dest)) capture(dest)
+        }
+        render({
+          restore: install,
+          stage(dest, text) {
+            const name = path.relative(dir, dest)
+            if (!dest.startsWith(site + '/') || present(dest)) return
+            const bytes = Buffer.from(text)
+            originals.set(name, { identity: install(dest, bytes), bytes })
+          },
+        })
+      })
+    }
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || session.status !== 'opened')
       throw Error('Review ended. Reopen only at the operator’s request.')
@@ -1332,22 +1354,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     if (!existing) {
       prepareSite(dir, state)
       publish()
-    } else if (!originals.has(path.relative(dir, file)) || !hasSiteAssets(dir, state)) {
-      restoreSite(dir, state, null, install => {
-        for (const name of runtimeFiles) {
-          const dest = path.join(site, name)
-          if (!originals.has(path.relative(dir, dest))) capture(dest)
-        }
-        render({
-          restore: install,
-          stage(dest, text) {
-            const name = path.relative(dir, dest)
-            if (!dest.startsWith(site + '/') || originals.has(name)) return
-            const bytes = Buffer.from(text)
-            originals.set(name, { identity: install(dest, bytes), bytes })
-          },
-        })
-      })
     }
     await openEditor()
     state.ended = false
@@ -1477,6 +1483,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return status()
       }
       if (wasOpen && await shutdownComplete(dir, state.port)) {
+        state.ended = false
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
@@ -1715,10 +1722,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       state.carryAnswers =
         !decision && state.pending && answerBasis(old) === answerBasis(current()) ? before : undefined
     }
-    save(
-      dir + '/' + id + '.json',
-      JSON.stringify({ key: state.key, model: current(), reply, outcomes, decision }, pack, 2),
-    )
+    saveRound(id, { key: state.key, model: current(), reply, outcomes, decision })
     delete state.pending
     if (!state.ended)
       state.receipt = [
@@ -1819,10 +1823,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const picks = state.base.questions.filter((q) => q.picked).map((q) => [q.id, choice(q)])
       nextBrief(state, arg)
       const id = 'r' + (state.rounds.length + 1)
-      save(
-        dir + '/' + id + '.json',
-        JSON.stringify({ previous, brief: state.brief, notes: state.notes, picks }, null, 2),
-      )
+      saveRound(id, { previous, brief: state.brief, notes: state.notes, picks }, null)
       state.rounds.push({
         id,
         label: 'Brief ' + id,
@@ -1942,14 +1943,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         t.reviewed = state.followUp.question || state.followUp.kind
     const round = state.rounds.at(-1)
     round.followUp = state.followUp
-    save(
-      dir + '/' + round.id + '-review.json',
-      JSON.stringify(
-        { source: arg.key, key: state.key, followUp: state.followUp, model: current() },
-        pack,
-        2,
-      ),
-    )
+    saveRound(round.id + '-review', { source: arg.key, key: state.key, followUp: state.followUp, model: current() })
     const questions = current().questions.filter((q) => state.followUp.questions?.includes(q.id))
     state.receipt = questions.length
       ? roundText(questions)
