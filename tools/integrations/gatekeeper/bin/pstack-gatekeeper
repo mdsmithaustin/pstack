@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import runpy
 import stat
 import subprocess
@@ -109,7 +108,7 @@ def inspect_policy(info, binary, git, managed, key):
             options[name].update(destination="unknown", destination_reason=reason)
     paths = options["protected_paths"]["value"]
     proposed = [".pstack-gatekeeper.yaml"]
-    if re.match(r"(?i)^(?:(?:https?|ssh|git)://)?(?:git@)?github[.]com[:/]", remote):
+    if result.pop("github"):
         proposed.extend([".github/workflows/**", ".github/rulesets/**"])
     team = {"pr.appendix": "minimal", "pr.publish_intent": False}
     if isinstance(paths, list):

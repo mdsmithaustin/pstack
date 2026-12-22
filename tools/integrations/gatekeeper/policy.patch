@@ -53,8 +53,8 @@ index 0000000..f928140
 +			local = loaded
 +		}
 +	}
-+	options := config.Explain(local, policy.Team, string(remote), invalidLocal, policy.TeamError)
-+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "tree_errors": policy.TreeErrors, "holds": holds, "effective": options})
++	options, github := config.Explain(local, policy.Team, string(remote), invalidLocal, policy.TeamError)
++	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "tree_errors": policy.TreeErrors, "holds": holds, "effective": options, "github": github})
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
 index dffcc16..e743b78 100644
@@ -222,7 +222,7 @@ index 0000000..0250f19
 +	DestinationReason string `json:"destination_reason,omitempty"`
 +}
 +
-+func Explain(global *GlobalConfig, team *RepoConfig, remote string, invalidLocal bool, teamErr error) map[string]Option {
++func Explain(global *GlobalConfig, team *RepoConfig, remote string, invalidLocal bool, teamErr error) (map[string]Option, bool) {
 +	if team == nil {
 +		team = &RepoConfig{}
 +	}
@@ -282,7 +282,7 @@ index 0000000..0250f19
 +		store.Destination, store.DestinationReason = "unknown", "invalid local config.yaml"
 +	}
 +	options["test.evidence.store_in_repo"] = store
-+	return options
++	return options, remoteErr == nil && host == "github.com"
 +}
 diff --git a/internal/daemon/manager.go b/internal/daemon/manager.go
 index 7aed3ad..1324c51 100644

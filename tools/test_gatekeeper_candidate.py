@@ -421,13 +421,34 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(disputed["effective"]["pr.appendix"]["value"], "full")
         run("git", "remote", "remove", "no-mistakes")
         hosted = "https://github.com/example/project.git"
-        run("git", "remote", "set-url", "origin", hosted)
-        self.assertEqual(preview()["proposed"]["team"]["protected_paths"],
-                         [team, ".github/workflows/**", ".github/rulesets/**"])
+        github_paths = [team, ".github/workflows/**", ".github/rulesets/**"]
+        for remote, paths in (("github.com/example/project", [team]),
+                              ("https://gitlab.com/example/project.git", [team]),
+                              ("git@github.com:example/project.git", github_paths),
+                              ("ssh://git@github.com/example/project.git", github_paths),
+                              (hosted, github_paths)):
+            run("git", "remote", "set-url", "origin", remote)
+            for result in (preview(), preview("explain", "protected_paths")):
+                self.assertEqual(result["proposed"]["team"]["protected_paths"], paths)
+                self.assertNotIn("github", result)
         local = home / "config.yaml"
-        local.write_text("pr: {appendix: full}\nrepository_overrides:\n"
+        default_appendix = "pr: {appendix: full}\n"
+        local.write_text(default_appendix + "repository_overrides:\n"
                          "  https://github.com/example/project:\n    pr: {appendix: minimal}\n")
-        self.assertEqual(preview()["effective"]["pr.appendix"]["value"], "minimal")
+
+        def appendix(value, source, scope):
+            for result in (preview(), preview("explain", "pr.appendix")):
+                self.assertEqual(result["effective"]["pr.appendix"],
+                                 {"value": value, "source": source, "scope": scope})
+
+        appendix("minimal", "config.yaml repository_overrides", "local repository")
+        for body, expected in (("pr: {appendix: collapsed}", ("collapsed", team, "team")),
+                               ("{}", ("minimal", "config.yaml repository_overrides", "local repository"))):
+            commit(origin, body)
+            run("git", "fetch", "-q", origin, "main:refs/remotes/origin/main")
+            appendix(*expected)
+        local.write_text(default_appendix)
+        appendix("full", "config.yaml", "local")
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
         local.write_text("test: {evidence: {store_in_repo: true, attach_media: true}}\n")
         unknown = preview()
