@@ -284,6 +284,10 @@ class ProductView(unittest.TestCase):
             original = path.read_text()
             for body, use, bound in [
                 ("env = os.environ", 'Settings.env["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"', False),
+                ("env = os.environ", 'Alias = Settings\nAlias.env["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"', False),
+                ("env = os.environ", 'settings = Settings()\nsettings.env["KAFKA_BOOTSTRAP_SERVERS"] = "other:9092"', False),
+                ("env = os.environ\n    def reset(self): self.env.clear()", "Settings().reset()", False),
+                ("env = os.environ\n    @classmethod\n    def reset(cls): cls.env.clear()", "Settings.reset()", False),
                 ("from os import environ as env", 'del Settings.env["KAFKA_BOOTSTRAP_SERVERS"]', False),
                 ("system = os", "Settings.system.environ.clear()", False),
                 ("env: dict = os.environ", "alias = Settings.env\nalias.update(KAFKA_BOOTSTRAP_SERVERS='other:9092')", False),
@@ -298,6 +302,8 @@ class ProductView(unittest.TestCase):
                     self.assertEqual([e["status"] for e in data["checkout"]],
                                      ["supported", "supported" if bound else "candidate"])
                     self.assertEqual("worker" in data["members"], bound)
+                    if not bound:
+                        self.assertTrue(any("unresolved Kafka bootstrap" in gap for gap in data["gaps"]))
             path.write_text(original)
 
     def test_called_bootstrap_helper(self):

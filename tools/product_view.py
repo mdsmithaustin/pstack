@@ -140,6 +140,7 @@ def python_facts(text):
     deferred = set()
     receivers = {}
     bootstrap = "os.environ['KAFKA_BOOTSTRAP_SERVERS']"
+    unresolved_bootstrap = set()
 
     def binding(call, names):
         if any(
@@ -147,10 +148,15 @@ def python_facts(text):
             for kw in call.keywords
         ):
             return False
-        return names.get("os") == "os" and bootstrap not in names and any(
+        if names.get("os") != "os" or not any(
             kw.arg == "bootstrap_servers" and ast.unparse(kw.value) == bootstrap
             for kw in call.keywords
-        )
+        ):
+            return False
+        if bootstrap in names:
+            unresolved_bootstrap.add(call.lineno)
+            return False
+        return True
 
     def changes_bootstrap(item, parent, environments):
         if isinstance(item, ast.AugAssign) and ast.unparse(item.target) in environments:
@@ -314,6 +320,15 @@ def python_facts(text):
                 continue
             if isinstance(item, (ast.Name, ast.Attribute)) and isinstance(item.ctx, ast.Load):
                 ref = ast.unparse(item)
+                if isinstance(names.get(ref.partition(".")[0]), dict):
+                    attributes = {
+                        path[len(ref) + 1:].partition(".")[0]
+                        for path in environments if path.startswith(ref + ".")
+                    }
+                    if attributes and not (
+                        isinstance(parent, ast.Attribute) and parent.value is item and parent.attr in attributes
+                    ):
+                        names[bootstrap] = None
                 module = f"{ref}.environ" in environments
                 if module or ref in environments:
                     if isinstance(parent, (ast.Assign, ast.AnnAssign)) and parent.value is item:
@@ -558,6 +573,8 @@ def python_facts(text):
 
     module_scope = scope(tree, {})
     yield from walk(tree, module_scope)
+    for line in sorted(unresolved_bootstrap):
+        yield line, "", "Kafka bootstrap environment", None, {}
     for call, (symbol, bound) in subscriptions.items():
         topics = [] if first_use.get(call) in ("changed", "cancelled") else call.args
         for arg in topics or [None]:
