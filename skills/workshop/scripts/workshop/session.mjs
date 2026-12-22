@@ -92,8 +92,8 @@ function prepareSave(file, text, temp = file + '.new') {
   }
 }
 
-export function save(file, text, exclusive = false, temp) {
-  const prepared = prepareSave(file, text, temp)
+export function save(file, text, exclusive = false) {
+  const prepared = prepareSave(file, text)
   try {
     prepared.commit(exclusive)
   } finally {
@@ -479,7 +479,8 @@ function finishPublication(dir, staging, assets) {
         const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
         if (accepted && (!hasRequest || matchingPacket(request, accepted))) {
           if (hasRequest) takeExchange(request, file => matchingPacket(file, accepted))
-          if (matchesDesign(pending, accepted)) takeExchange(pending, file => matchesDesign(file, accepted))
+          if (matchesDesign(pending, accepted))
+            takeExchange(pending, file => matchesDesign(file, accepted) && !fs.lstatSync(request, { throwIfNoEntry: false }))
         }
       }
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
@@ -962,10 +963,41 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
-  function saveRound(id, record, replacer = pack) {
-    const file = dir + '/' + id + '.json'
+  let roundCopy
+  function installRound(file, text) {
+    const temp = file + '.new-' + randomUUID()
+    const copy = entry => file + '.original-' + entry.dev + '-' + entry.ino
+    const stat = { bigint: true, throwIfNoEntry: false }
+    const identity = fs.lstatSync(file, stat)
+    let original
+    if (identity) {
+      if (!identity.isFile() && !identity.isDirectory()) throw new ReviewChanged(file)
+      const bytes = fs.readFileSync(file)
+      const prior = fs.lstatSync(copy(identity), stat)
+      if (!prior?.isFile() || !fs.readFileSync(copy(identity)).equals(bytes)) throw new ReviewChanged(file)
+      original = { identity, bytes, prior }
+    }
+    save(temp, text)
+    const next = fs.lstatSync(temp, { bigint: true })
+    const bytes = Buffer.from(text)
+    let backup
     try {
-      save(file, JSON.stringify(record, replacer, 2), false, file + '.new-' + randomUUID())
+      backup = prepareSave(file, text, copy(next))
+      verifyEntry(temp, { identity: next, bytes })
+      installOutput(temp, file, original)
+      roundCopy = { file, identity: next, bytes, backup }
+      if (original) {
+        verifyEntry(copy(identity), { identity: original.prior, bytes: original.bytes })
+        fs.unlinkSync(copy(identity))
+      }
+    } finally {
+      if (fs.lstatSync(temp, stat)?.ino === next.ino) fs.unlinkSync(temp)
+      if (fs.lstatSync(file, stat)?.ino !== next.ino) backup?.discard()
+    }
+  }
+  function saveRound(id, record, replacer = pack) {
+    try {
+      installRound(dir + '/' + id + '.json', JSON.stringify(record, replacer, 2))
     } catch (error) {
       if (!listener) throw error
       throw new PublicationBlocked(error.message, { cause: error })
@@ -1096,6 +1128,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       fs.linkSync(next, path.join(staging, 'current'))
       const identity = fs.lstatSync(next, { bigint: true })
       const bytes = fs.readFileSync(next)
+      if (roundCopy) verifyEntry(roundCopy.file, roundCopy)
       switchPublication(staging, next)
       originals.set('state.json', { identity, bytes })
     } catch (error) {
@@ -1106,6 +1139,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       throw error
     }
     try {
+      roundCopy?.backup.discard()
+      roundCopy = undefined
       if (options?.stateOnly) fs.rmSync(staging, { recursive: true })
       else finishPublication(dir, staging)
     } catch (error) {

@@ -171,6 +171,16 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
         }
         throw Error('No exchange update')
       }
+      const waitForJson = (file, ready) => waitUntil(() => {
+        let saved
+        try {
+          saved = JSON.parse(fs.readFileSync(file))
+        } catch (error) {
+          if (error.code === 'ENOENT') return false
+          throw error
+        }
+        return ready(saved)
+      })
       const blocked = run + '/site/snapshot.json.blocked'
       const conflict = assert.rejects(next('exchange'), /conflict.*request.json.*retry exchange/i)
       await send('Which action retries delivery?')
@@ -277,7 +287,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
         fs.renameSync(path + '.tmp', path + '.json')
       }
       submit([['/bogus', 1]])
-      await waitUntil(() => JSON.parse(fs.readFileSync(packet)).error)
+      await waitForJson(packet, saved => saved.error)
       assert.ok(fs.existsSync(path + '.rejected.json'))
       assert.ok(fs.existsSync(pendingDesign))
       submit([
@@ -423,16 +433,7 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       }
       const stateFile = run + '/state.json'
       const state = () => JSON.parse(fs.readFileSync(stateFile))
-      const waitForState = ready => waitUntil(() => {
-        let saved
-        try {
-          saved = state()
-        } catch (error) {
-          if (error.code === 'ENOENT') return false
-          throw error
-        }
-        return ready(saved)
-      })
+      const waitForState = ready => waitForJson(stateFile, ready)
       const live = call('status').listener
       const expected = [['Private feedback for hermes'], ['Private feedback for grok']]
       for (const direct of [false, true]) {

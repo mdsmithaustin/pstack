@@ -28,6 +28,7 @@ export class ReviewChanged extends Error {
 }
 
 const stat = { bigint: true, throwIfNoEntry: false }
+const roundFile = /^r\d+(?:-review)?\.json$/
 
 export function verifyEntry(file, original) {
   const entry = fs.lstatSync(file, stat)
@@ -47,7 +48,7 @@ function* displacements(dir) {
     const match = /^session\.lock\.displaced-([a-f0-9-]{36})\.(\d+)\.(\d+)\.(.+)$/.exec(entry)
     if (!match) continue
     const [, id, dev, ino, base] = match
-    const name = publicationFiles.find(file => path.basename(file) === base)
+    const name = roundFile.test(base) ? base : publicationFiles.find(file => path.basename(file) === base)
     const owner = path.join(dir, entry)
     const witness = fs.lstatSync(owner, stat)
     if (!name || witness?.dev !== lock.dev || witness.ino !== lock.ino) continue
@@ -116,7 +117,7 @@ export function installOutput(from, dest, original) {
   }
   const base = path.basename(dest)
   const folder = path.dirname(dest)
-  const dir = publicationFiles.includes(base) ? folder : path.dirname(folder)
+  const dir = publicationFiles.includes(base) || roundFile.test(base) ? folder : path.dirname(folder)
   const id = randomUUID()
   const claimed = dest + '.displaced-' + id
   const { dev, ino } = original.identity

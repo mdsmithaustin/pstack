@@ -683,10 +683,15 @@ try {
     const { linkSync, renameSync, unlinkSync } = fs
     const target = process.env.TARGET
     function replace(file) {
-      if (file === target && fs.existsSync(target + '.incoming')) renameSync(target + '.incoming', target)
+      if (!process.env.CLAIM && file === target && fs.existsSync(target + '.incoming')) renameSync(target + '.incoming', target)
     }
     fs.linkSync = (from, to) => { replace(to); return linkSync(from, to) }
-    fs.renameSync = (from, to) => { replace(from); replace(to); return renameSync(from, to) }
+    fs.renameSync = (from, to) => {
+      replace(from)
+      replace(to)
+      renameSync(from, to)
+      if (from === process.env.CLAIM) renameSync(target + '.incoming', target)
+    }
     fs.unlinkSync = file => { replace(file); return unlinkSync(file) }
   `)
   const packet = dir + '/request.json'
@@ -727,6 +732,37 @@ try {
   workshop('open')
   assert.equal(fs.existsSync(design), false)
   assert.equal(workshop('next', '1').replyPending, undefined)
+  for (const recovery of [false, true]) for (const requested of [false, true]) {
+    const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+    fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Original feedback' }]))
+    const current = workshop('exchange', '1')
+    const replacement = JSON.parse(fs.readFileSync(packet))
+    replacement.feedback[0].prompt = 'Independent feedback'
+    const bytes = fs.readFileSync(design)
+    if (!requested) fs.unlinkSync(packet)
+    fs.writeFileSync(packet + '.incoming', JSON.stringify(replacement))
+    fs.writeFileSync(response, JSON.stringify({ key: current.key, changes: [], reply: 'Checked.' }))
+    if (recovery) {
+      const blocked = dir + '/site/snapshot.json.blocked'
+      fs.mkdirSync(blocked)
+      try {
+        const fault = new URL('./publication-fault.mjs', import.meta.url)
+        assert.throws(() => execFileSync(process.execPath, ['--import', fault.href, launcher, 'reply', dir, response],
+          { stdio: 'pipe', timeout: 15000 }), /review was saved/i)
+      } finally {
+        fs.rmdirSync(blocked)
+      }
+    }
+    const args = recovery ? ['open', dir] : ['reply', dir, response]
+    assert.throws(() => execFileSync(process.execPath, ['--import', exchangeRace.href, launcher, ...args],
+      { env: { ...process.env, TARGET: packet, CLAIM: design }, stdio: 'pipe', timeout: 15000 }), /exchange conflict/i)
+    workshop('open')
+    assert.equal(fs.readFileSync(packet, 'utf8'), JSON.stringify(replacement))
+    assert.deepEqual(fs.readFileSync(design), bytes)
+    fs.unlinkSync(packet)
+    fs.unlinkSync(design)
+    assert.equal(workshop('next', '1').replyPending, undefined)
+  }
   startListener()
   assert.equal(workshop('pause').listener, null)
   await recoverMissingPage(false)

@@ -211,6 +211,23 @@ function checkPublicationConflicts() {
     } finally {
       fs.rmdirSync(round)
     }
+    fs.mkdirSync(state + '.blocked')
+    try {
+      assert.throws(() => run('revise', review, proposal), /could not publish/i)
+    } finally {
+      fs.rmdirSync(state + '.blocked')
+    }
+    const prepared = fs.readFileSync(round)
+    fs.appendFileSync(round, ' ')
+    assert.throws(() => run('revise', review, proposal), /review changed.*r1\.json/i)
+    assert.deepEqual(fs.readFileSync(round), Buffer.concat([prepared, Buffer.from(' ')]))
+    assert.deepEqual(fs.readFileSync(state), before)
+    fs.writeFileSync(round, prepared)
+    fs.renameSync(round, round + '.held')
+    fs.writeFileSync(round, prepared)
+    assert.throws(() => run('revise', review, proposal), /review changed.*r1\.json/i)
+    assert.deepEqual(fs.readFileSync(round), prepared)
+    fs.renameSync(round + '.held', round)
     for (const [mode, target] of [['prepare', state], ['prepare', dest], ['link', dest]]) {
       const saved = fs.readFileSync(state)
       const bytes = fs.readFileSync(target)
@@ -2145,18 +2162,21 @@ try {
       const request = http.request
       const marker = ${JSON.stringify(deliveries)}
       if (${failure === 'round'}) {
-        const rename = fs.renameSync
-        fs.renameSync = (from, to) => {
-          if (to !== ${JSON.stringify(round)}) return rename(from, to)
-          fs.renameSync = rename
-          fs.mkdirSync(to)
-          try {
-            return rename(from, to)
-          } catch (error) {
-            fs.writeFileSync(to + '.failed', error.code)
-            throw error
-          } finally {
-            fs.rmdirSync(to)
+        const round = ${JSON.stringify(round)}
+        for (const method of ['renameSync', 'linkSync']) {
+          const install = fs[method]
+          fs[method] = (from, to) => {
+            if (to !== round && !(method === 'renameSync' && to.startsWith(round + '.new-'))) return install(from, to)
+            fs[method] = install
+            fs.mkdirSync(to)
+            try {
+              return install(from, to)
+            } catch (error) {
+              fs.writeFileSync(round + (method === 'renameSync' ? '.failed' : '.link-failed'), error.code)
+              throw error
+            } finally {
+              fs.rmdirSync(to)
+            }
           }
         }
       }
@@ -2256,6 +2276,7 @@ try {
     const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/ }
     assert.match(receipt, expected[kind])
     if (failure === 'round') assert.equal(fs.readFileSync(round + '.failed', 'utf8'), 'EISDIR')
+    if (failure === 'round') assert.equal(fs.readFileSync(round + '.link-failed', 'utf8'), 'EEXIST')
     assert.equal(fs.readFileSync(leftover, 'utf8'), 'Interrupted round')
     fs.unlinkSync(leftover)
     const stamp = fs.statSync(listenerFile).mtimeMs

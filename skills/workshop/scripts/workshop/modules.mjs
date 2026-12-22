@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { json } from './model.mjs'
 
 export function moduleStore(dir) {
@@ -11,7 +11,24 @@ export function moduleStore(dir) {
       const body = json(exp)
       const key = createHash('sha256').update(body).digest('hex')
       const name = root + '/' + key + '.json'
-      if (!fs.existsSync(name)) fs.writeFileSync(name, body, { flag: 'wx' })
+      if (!fs.existsSync(name)) {
+        const temp = name + '.new-' + randomUUID()
+        const fd = fs.openSync(temp, 'wx')
+        const { ino } = fs.fstatSync(fd)
+        try {
+          fs.writeFileSync(fd, body)
+          try {
+            fs.linkSync(temp, name)
+          } catch (error) {
+            if (error.code !== 'EEXIST') throw error
+          }
+        } finally {
+          fs.closeSync(fd)
+          if (fs.lstatSync(temp, { throwIfNoEntry: false })?.ino === ino) fs.unlinkSync(temp)
+        }
+      }
+      if (!fs.lstatSync(name).isFile() || !fs.readFileSync(name).equals(Buffer.from(body)))
+        throw Error('Experiment changed')
       return { id: exp.id, key }
     })
   }
