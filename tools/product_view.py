@@ -303,21 +303,26 @@ def python_facts(text):
                 break
         return names
 
-    def consumer_refs(expression, names):
-        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Attribute, ast.Lambda)):
+    def consumer_refs(expression, names, escaping=False):
+        if isinstance(expression, (ast.Compare, ast.UnaryOp, ast.Lambda)):
             return
         if isinstance(expression, ast.Call):
             if isinstance(expression.func, ast.Name) and names.get(expression.func.id) == "kafka.KafkaConsumer":
                 yield expression
-        elif isinstance(expression, ast.Name):
-            if isinstance(names.get(expression.id), frozenset):
-                yield from names[expression.id]
+        elif isinstance(expression, (ast.Name, ast.Attribute)):
+            if isinstance(expression, ast.Attribute) and not escaping:
+                return
+            value = resolve(expression, names)
+            if isinstance(value, frozenset):
+                yield from value
+            elif escaping and captured_clients(value) and value[0].attr != "poll":
+                yield from value[1]
         elif isinstance(expression, ast.IfExp):
-            yield from consumer_refs(expression.body, names)
-            yield from consumer_refs(expression.orelse, names)
+            yield from consumer_refs(expression.body, names, escaping)
+            yield from consumer_refs(expression.orelse, names, escaping)
         else:
             for child in ast.iter_child_nodes(expression):
-                yield from consumer_refs(child, names)
+                yield from consumer_refs(child, names, escaping)
 
     def may_exit(node, in_nested_loop=False):
         if isinstance(node, (*functions, ast.ClassDef)):
@@ -353,6 +358,7 @@ def python_facts(text):
             blocked = after_statement(blocked, statement, names)
 
     def walk(node, names, symbol="module", owner=0, enclosing=None, blocked=frozenset()):
+        nonlocal first_use
         if isinstance(node, ast.Lambda) or active and isinstance(node, (*functions, ast.ClassDef)):
             return
         if enclosing is None:
@@ -414,8 +420,14 @@ def python_facts(text):
                     if method in ("GET", "POST", "PUT", "PATCH", "DELETE"):
                         route = literal(dec.args[0]) if dec.args else None
                         yield dec.lineno, symbol, "route", route, dict(method=method, owner=owner)
-            local = scope(node, {k: v for k, v in enclosing.items() if not captured_clients(v)})
+            local = scope(node, enclosing)
+            captured = {client for value in enclosing.values() for client in captured_clients(value)}
+            outer_use, first_use = first_use, {}
             yield from walk_body(node, local)
+            for client, use in first_use.items():
+                if client not in captured or enclosing is module_scope and use == "cancelled":
+                    outer_use.setdefault(client, use)
+            first_use = outer_use
             return
         if isinstance(node, ast.ClassDef):
             local = scope(node, enclosing)
@@ -449,7 +461,7 @@ def python_facts(text):
                 and any(not isinstance(t, ast.Name) for t in node.targets)
                 or isinstance(node, ast.AnnAssign) and child is node.value and not isinstance(node.target, ast.Name)
             ):
-                for client in consumer_refs(child, names):
+                for client in consumer_refs(child, names, escaping=True):
                     first_use.setdefault(client, "changed")
             straight = blocked is not None and (
                 isinstance(node, (ast.Module, ast.Expr, ast.Assign, ast.AnnAssign, ast.Return, ast.Await,
@@ -479,12 +491,18 @@ def python_facts(text):
                     active.remove(helper)
 
     def record_consumption(clients, blocked):
-        if blocked is not None and isinstance(clients, frozenset) and len(clients) == 1 and not clients & blocked:
+        if not isinstance(clients, frozenset):
+            return
+        for client in clients:
+            if first_use.get(client) == "changed":
+                first_use[client] = "cancelled"
+        if blocked is not None and len(clients) == 1 and not clients & blocked:
             first_use.setdefault(next(iter(clients)), "consumed")
 
-    yield from walk(tree, scope(tree, {}))
+    module_scope = scope(tree, {})
+    yield from walk(tree, module_scope)
     for call, (symbol, bound) in subscriptions.items():
-        topics = [] if first_use.get(call) == "changed" else call.args
+        topics = [] if first_use.get(call) in ("changed", "cancelled") else call.args
         for arg in topics or [None]:
             yield call.lineno, symbol, "subscribe", literal(arg), dict(bound=bound)
 

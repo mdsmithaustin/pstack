@@ -642,6 +642,35 @@ networks:
             self.assertIn("worker", data["members"])
             self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
 
+    def test_module_consumer_first_use(self):
+        self.configure_kafka()
+        self.compose.write_text(self.binding)
+        worker = self.root / "worker/process.py"
+        lines = worker.read_text().splitlines()
+        module = "\n".join([*lines[:2], lines[3].strip()])
+        for body, retained in [
+            ("consumer.unsubscribe()\n    for message in consumer: pass", False),
+            ("alias = consumer\n    alias.assign(parts)\n    consumer.poll()", False),
+            ("cleanup()\n    read()", False),
+            ("reset()\n    consumer.poll()", False),
+            ("consumer.poll()\n    cleanup()", True),
+            ("for message in consumer: pass", True),
+            ("consumer = other\n    consumer.close()\n    read()", True),
+        ]:
+            with self.subTest(body=body):
+                worker.write_text(f"""{module}
+cleanup = consumer.close
+read = consumer.poll
+def reset():
+    consumer.unsubscribe()
+def dispatch():
+    {body}
+""")
+                data = self.scan()
+                self.assertEqual("worker" in data["members"], retained)
+                self.assertEqual(any("unresolved subscribe" in gap for gap in data["gaps"]), not retained)
+                self.assertEqual(len(data["checkout"]), 2 if retained else 1)
+
     def test_read_only_guards_preserve_checkout(self):
         self.configure_kafka()
         self.compose.write_text(self.binding)
@@ -666,6 +695,9 @@ networks:
         for read in (
             "print(consumer.subscription())",
             "records = consumer.poll()\n    process(records)",
+            "apply(consumer.poll)",
+            "apply(consumer.subscription)",
+            "consumer.poll()\n    apply(consumer.close)",
             "self.state = [consumer.assignment()]",
             "if ready: return consumer.poll() if enabled else None",
         ):
@@ -878,6 +910,12 @@ networks:
             "self.client = consumer\n    self.client.subscribe(topics)",
             "clients[0] = consumer\n    clients[0].unsubscribe()",
             "change_subscription(consumer)",
+            "def apply(fn): fn()\n    apply(consumer.unsubscribe)",
+            "cleanup = consumer.close\n    apply(fn=cleanup)",
+            "apply(consumer.assign)",
+            "apply([consumer.subscribe])",
+            "self.cleanup = consumer.close",
+            "return consumer.unsubscribe",
             'other = KafkaConsumer("other")\n    change_subscription(consumer if enabled else other)',
             "change_subscription(client=None if enabled else consumer)",
             "self.client = consumer if enabled else None",
