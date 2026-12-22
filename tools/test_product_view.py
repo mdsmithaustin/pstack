@@ -2,6 +2,7 @@ import json
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from hashlib import sha256
@@ -37,7 +38,7 @@ class ProductView(unittest.TestCase):
         self.client = self.root / "web/client.ts"
 
     def scan(self):
-        return json.loads(subprocess.check_output(["python3", cli, self.root, "--json"]))
+        return json.loads(subprocess.check_output([sys.executable, cli, self.root, "--json"]))
 
     def test_original(self):
         data = self.scan()
@@ -462,8 +463,26 @@ def set_broker():
                 data = self.scan()
                 self.assertNotIn("worker", data["members"])
                 self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
-        worker.write_text(source + "    def unused(value=consumer.unsubscribe()): pass\n")
-        self.assertIn("worker", self.scan()["members"])
+        setup = source.split("    for message")[0]
+        poll = setup + """    consumer.poll(
+        timeout_ms=(lambda unused=consumer.unsubscribe(): 1000)()
+    )
+"""
+        module_default = """
+def reset():
+    os.environ.update(KAFKA_BOOTSTRAP_SERVERS="other:9092")
+def configure(fn=reset): fn()
+configure()
+dispatch()
+"""
+        for changed in (poll, source + module_default):
+            worker.write_text(changed)
+            data = self.scan()
+            self.assertNotIn("worker", data["members"])
+            self.assertTrue(any("unresolved subscribe" in gap for gap in data["gaps"]))
+        for read in (source, setup + "    consumer.poll()\n"):
+            worker.write_text(read + "    def unused(value=consumer.unsubscribe()): pass\n")
+            self.assertIn("worker", self.scan()["members"])
 
     def test_kafka_default_evidence(self):
         self.configure_kafka()
@@ -508,7 +527,7 @@ def set_broker():
         self.assertTrue("worker" in data["members"] or any("unresolved send" in g for g in data["gaps"]))
 
     def test_help_runtime(self):
-        help_text = subprocess.check_output(["python3", cli, "--help"], text=True)
+        help_text = subprocess.check_output([sys.executable, cli, "--help"], text=True)
         self.assertIn("Python 3.14.7", " ".join(help_text.split()))
 
     def test_explicit_broker_listeners(self):
@@ -1864,7 +1883,7 @@ class Worker:
                 self.assertEqual(data["checkout"], control["checkout"])
                 self.assertEqual(data["links"], control["links"])
 
-        command = ["python3", cli, self.root]
+        command = [sys.executable, cli, self.root]
         before = [subprocess.check_output(command + args) for args in ([], ["--json"])]
         for name in ("worker/process.py", "orders/api.py", "web/client.ts"):
             with self.subTest(deleted=name):
@@ -1987,7 +2006,7 @@ class Worker:
         self.assertTrue(next(repo for repo in data["repositories"] if repo["path"] == "orders"))
 
     def test_markdown(self):
-        output = subprocess.check_output(["python3", cli, self.root], text=True)
+        output = subprocess.check_output([sys.executable, cli, self.root], text=True)
         path, inventory = output.split("## Service inventory")
         self.assertNotIn("/health", path)
         self.assertIn("/health", inventory)
@@ -2002,7 +2021,7 @@ class Benchmark(unittest.TestCase):
     def test_baseline_with_piped_stdin(self):
         with tempfile.TemporaryDirectory() as workspace:
             output = subprocess.check_output(
-                ["python3", fixtures / "benchmark.py", workspace, "--baseline"],
+                [sys.executable, fixtures / "benchmark.py", workspace, "--baseline"],
                 input=b"unrelated input\n",
             )
             self.assertEqual(len(output.splitlines()), 11)
@@ -2010,7 +2029,7 @@ class Benchmark(unittest.TestCase):
             file = Path(workspace) / "app0/f0.py"
             file.rename(file.with_name("replacement.py"))
             result = subprocess.run(
-                ["python3", fixtures / "benchmark.py", workspace, "--baseline"],
+                [sys.executable, fixtures / "benchmark.py", workspace, "--baseline"],
                 capture_output=True,
             )
             self.assertNotEqual(result.returncode, 0)

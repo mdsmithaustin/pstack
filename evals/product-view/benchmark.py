@@ -4,6 +4,7 @@ import argparse
 import json
 import statistics
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -45,7 +46,7 @@ for _ in range(10):
     if args.baseline:
         output = search()
     else:
-        output = subprocess.check_output(["python3", "tools/product_view.py", root, "--json"])
+        output = subprocess.check_output([sys.executable, "tools/product_view.py", root, "--json"])
     seconds = time.monotonic() - start
     if output is not None:
         data = json.loads(output)

@@ -252,10 +252,11 @@ def python_facts(text):
     def defaults(node):
         return (arg for arg in node.args.defaults + node.args.kw_defaults if arg is not None)
 
-    unsupported_default = min((
-        arg.lineno for node in ast.walk(tree) if isinstance(node, (*functions, ast.Lambda))
-        for arg in defaults(node) if not isinstance(arg, ast.Constant)
-    ), default=None)
+    unsupported_defaults = {
+        node for node in ast.walk(tree) if isinstance(node, (*functions, ast.Lambda))
+        and any(not isinstance(arg, ast.Constant) for arg in defaults(node))
+    }
+    completed = set()
 
     def scope(node, outer, seen=None, exports=None):
         if seen is None:
@@ -452,7 +453,11 @@ def python_facts(text):
         if isinstance(function, ast.Lambda):
             yield from walk(function.body, names, "lambda", None, blocked=blocked)
             return
+        cleanup = unsupported_defaults and not active and unsupported_defaults.issubset(function.body)
         for statement in function.body:
+            if cleanup and statement in unsupported_defaults:
+                completed.update(client for client, use in first_use.items() if use == "consumed")
+                cleanup = False
             yield from walk(statement, names, function.name, function.lineno, blocked=blocked)
             blocked = after_statement(blocked, statement, names)
 
@@ -505,7 +510,7 @@ def python_facts(text):
                 subscriptions[node] = (symbol, binding(node, names))
             if (
                 not active
-                and unsupported_default is None
+                and not unsupported_defaults
                 and isinstance(node.func, ast.Attribute)
                 and node.func.attr == "send"
                 and isinstance(node.func.value, ast.Name)
@@ -542,7 +547,7 @@ def python_facts(text):
             if straight and isinstance(child, ast.stmt):
                 blocked = after_statement(blocked, child, names)
             if isinstance(node, (ast.For, ast.AsyncFor)) and child is node.iter and isinstance(child, ast.Name):
-                record_consumption(names.get(child.id), blocked, node.lineno)
+                record_consumption(names.get(child.id), blocked)
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             call = node.value
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -591,7 +596,7 @@ def python_facts(text):
                 helper, defining = definition
                 if isinstance(helper, str):
                     if helper == "poll":
-                        record_consumption(defining, blocked, node.lineno)
+                        record_consumption(defining, blocked)
                     else:
                         for client in defining:
                             first_use.setdefault(client, "changed")
@@ -609,10 +614,10 @@ def python_facts(text):
             if first_use.get(client) != "consumed":
                 first_use[client] = "cancelled"
 
-    def record_consumption(clients, blocked, line):
+    def record_consumption(clients, blocked):
         if not isinstance(clients, frozenset):
             return
-        if unsupported_default is not None and (active or line >= unsupported_default):
+        if unsupported_defaults and active:
             return
         for client in clients:
             if first_use.get(client) == "changed":
@@ -622,13 +627,16 @@ def python_facts(text):
 
     module_scope = scope(tree, {})
     yield from walk(tree, module_scope)
-    if unsupported_default is not None and any(
+    if unsupported_defaults and any(
         isinstance(node, ast.ImportFrom) and node.module == "kafka"
         or isinstance(node, ast.Import) and any(alias.name == "kafka" for alias in node.names)
         for node in ast.walk(tree)
     ):
-        yield unsupported_default, "", "Kafka evidence (unsupported default)", None, {}
-        invalidate_unread(subscriptions)
+        line = min(node.lineno for node in unsupported_defaults)
+        yield line, "", "Kafka evidence (unsupported default)", None, {}
+        for client in subscriptions:
+            if client not in completed or first_use.get(client) != "consumed":
+                first_use[client] = "cancelled"
     for line in sorted(unresolved_bootstrap):
         yield line, "", "Kafka bootstrap environment", None, {}
     for call, (symbol, bound) in subscriptions.items():
