@@ -22,7 +22,7 @@ The view includes local paths, revisions, and service details. Keep it private.
    python3 tools/product_view.py --follow "$HOME/checkout-session"
    ```
 
-   Look for changes since the previous scan above the member list.
+   In a terminal, look below the inventory for scan times and changes since the previous scan.
    Follow the source links to check the route and event subscription.
    A supported link has Compose evidence. A candidate needs more evidence.
    Neither proves that a request ran. The service inventory also includes unrelated repositories.

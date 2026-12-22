@@ -1418,19 +1418,20 @@ def save(file, view):
 
 def follow(file):
     last = None
+    terminal = sys.stdout.isatty()
     while True:
         try:
-            output = "\n\n".join(markdown(json.loads(file.read_text())))
+            output = "\n\n".join(markdown(json.loads(file.read_text()), terminal=terminal))
             output = re.sub(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", "?", output)
         except (OSError, ValueError, KeyError, TypeError):
             output = "Checkout snapshot unavailable"
         if output != last:
-            print("\033[2J\033[H" if sys.stdout.isatty() else "", output, sep="", flush=True)
+            print("\033[2J\033[H" if terminal else "", output, sep="", flush=True)
             last = output
         time.sleep(0.25)
 
 
-def markdown(data):
+def markdown(data, *, terminal=False):
     root = Path(data["workspace"])
 
     def safe(value):
@@ -1441,13 +1442,18 @@ def markdown(data):
         return f"[{fact['symbol']} ({safe(str(path.relative_to(root)))}:{fact['line']})]({path.as_uri()}#L{fact['line']})"
 
     yield "# Checkout"
+    summary = []
     if "expires" in data:
         expired = datetime.now(UTC) >= datetime.fromisoformat(data["expires"])
         status = "expired" if expired else data["status"]
-        yield f"**{status}** · Scope {safe(str(root))}"
-        yield f"As of {data['as_of']} · Expires {data['expires']}"
-        yield f"Last success {data['last_success'] or 'none'}"
-        yield f"Repositories scanned: {len(data['repositories'])} · Gaps: {len(data['gaps'])}"
+        summary = [
+            f"**{status}** · Scope {safe(str(root))}",
+            f"As of {data['as_of']} · Expires {data['expires']}",
+            f"Last success {data['last_success'] or 'none'}",
+            f"Repositories scanned: {len(data['repositories'])} · Gaps: {len(data['gaps'])}",
+        ]
+        if not terminal or expired or status == "failed":
+            yield from summary
         if expired:
             yield "Refresh overdue. The watcher may have stopped."
             return
@@ -1456,8 +1462,11 @@ def markdown(data):
             return
         if status == "partial":
             yield "Coverage incomplete. See unresolved entries below."
-        for change in data["changes"]:
-            yield "- " + safe(change)
+        changes = ["- " + safe(change) for change in data["changes"]]
+        if terminal:
+            summary.extend(changes)
+        else:
+            yield from changes
     yield "Runtime execution unverified. Members by configuration and entry point: " + (
         ", ".join(map(safe, data["members"])) or "none"
     )
@@ -1485,6 +1494,8 @@ def markdown(data):
         yield f"- {safe(repo['path'])} at {repo['revision']}" + (" (dirty)" if repo["dirty"] else "")
     for fact in data["inventory"]:
         yield f"- {cite(fact)} {fact['type']} {fact.get('method', '')} {safe(fact['value'])}"
+    if terminal and summary:
+        yield "\n".join(summary)
 
 
 if __name__ == "__main__":

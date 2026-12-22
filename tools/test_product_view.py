@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -2250,6 +2251,35 @@ class Worker:
         output = "\n".join(product_view.markdown(first))
         self.assertIn("expired", output)
         self.assertNotIn("**candidate**", output)
+
+    def test_follow_terminal_summary(self):
+        root = self.root.resolve()
+        first = product_view.refresh(root)
+        self.client.write_text(self.client.read_text() + "\n")
+        current = product_view.refresh(root, first)
+        file = root / "view.json"
+        product_view.save(file, current)
+
+        def render(terminal):
+            output = StringIO()
+            with patch("sys.stdout", output), patch.object(output, "isatty", return_value=terminal):
+                with patch("time.sleep", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    product_view.follow(file)
+            return output.getvalue()
+
+        live = render(True)
+        rows = []
+        for line in live.splitlines():
+            rows.extend(line[i:i + 80] for i in range(0, max(1, len(line)), 80))
+        self.assertGreater(len(rows), 24)
+        visible = "".join(rows[-23:])
+        for detail in ("**current** · Scope", "Repositories scanned: 4", current["as_of"],
+                       current["expires"], current["last_success"], "Changed scan evidence: web/client.ts"):
+            self.assertIn(detail, visible)
+        self.assertIn("client.ts#L2", live)
+        exported = subprocess.check_output([sys.executable, cli, "--show", root], text=True)
+        self.assertEqual(render(False), exported)
+        self.assertLess(exported.index("**current**"), exported.index("## Service inventory"))
 
     def test_markdown(self):
         output = subprocess.check_output([sys.executable, cli, self.root], text=True)
