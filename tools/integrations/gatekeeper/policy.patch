@@ -15,7 +15,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,55 @@
 +package main
 +
 +import (
@@ -56,8 +56,17 @@ index 0000000..f928140
 +	for name, opt := range options {
 +		if invalidLocal {
 +			options[name] = config.Option{Value: "unknown", Source: "invalid local config.yaml", Scope: "local"}
-+		} else if err != nil && name != "intent.publish_intent" && name != "publish_intent" && opt.Destination == "" {
-+			options[name] = config.Option{Value: "unknown", Source: err.Error(), Scope: "team"}
++		} else if err != nil {
++			switch name {
++			case "test.evidence.store_in_repo":
++				opt.Destination = "unknown"
++				opt.DestinationReason = err.Error()
++				options[name] = opt
++			case "intent.publish_intent", "publish_intent", "test.evidence.attach_media":
++				continue
++			default:
++				options[name] = config.Option{Value: "unknown", Source: err.Error(), Scope: "team"}
++			}
 +		}
 +	}
 +	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "holds": holds, "effective": options})
@@ -123,7 +132,7 @@ new file mode 100644
 index 0000000..0250f19
 --- /dev/null
 +++ b/internal/config/policy.go
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,118 @@
 +package config
 +
 +import (
@@ -202,6 +211,7 @@ index 0000000..0250f19
 +	Source      string `json:"source"`
 +	Scope       string `json:"scope"`
 +	Destination string `json:"destination,omitempty"`
++	DestinationReason string `json:"destination_reason,omitempty"`
 +}
 +
 +func Explain(global *GlobalConfig, team *RepoConfig, remote string) map[string]Option {
@@ -213,7 +223,7 @@ index 0000000..0250f19
 +	repo := global.RepositoryOverrides[key]
 +	options := map[string]Option{}
 +	add := func(name string, value any, trusted, override, local bool, dest string) {
-+		opt := Option{value, "built-in default", "default", dest}
++		opt := Option{Value: value, Source: "built-in default", Scope: "default", Destination: dest}
 +		switch {
 +		case trusted:
 +			opt.Source = PolicyFile
@@ -229,7 +239,7 @@ index 0000000..0250f19
 +	}
 +	add("intent.publish_intent", global.Intent.PublishesIntentByDefault(), false, false, global.Intent.PublishIntent != nil, "")
 +	add("pr.publish_intent", cfg.PR.PublishesIntent(), team.PR.PublishIntent != nil, false, false, "")
-+	options["publish_intent"] = Option{false, "PStack Gatekeeper omits task instructions", "run", ""}
++	options["publish_intent"] = Option{Value: false, Source: "PStack Gatekeeper omits task instructions", Scope: "run"}
 +	add("pr.appendix", cfg.PR.AppendixMode(), team.PR.Appendix != "", repo.PR.Appendix != "", global.PR.Appendix != "", "")
 +	add("pr.template", cfg.PR.Template, team.PR.Template != "", repo.PR.Template != "", false, "")
 +	add("protected_paths", append([]string{}, cfg.ProtectedPaths...), team.ProtectedPaths != nil, false, false, "")
@@ -247,17 +257,46 @@ index 7aed3ad..1324c51 100644
 +++ b/internal/daemon/manager.go
 @@ -13,0 +14 @@ import (
 +	"slices"
-@@ -323 +324,8 @@ func (m *RunManager) loadRecoveredConfig(ctx context.Context, run *db.Run, repo
+@@ -296,0 +298,15 @@
++func publicationError(policy config.Policy, cfg *config.Config, execSteps []pipeline.Step, skipped []types.StepName) error {
++	if cfg.Test.Evidence.StoreInRepo {
++		return policy.PublicationError()
++	}
++	for _, step := range execSteps {
++		switch step.Name() {
++		case types.StepPush, types.StepPR, types.StepCI:
++			if !slices.Contains(skipped, step.Name()) {
++				return policy.PublicationError()
++			}
++		}
++	}
++	return nil
++}
++
+@@ -323 +339,5 @@ func (m *RunManager) loadRecoveredConfig(ctx context.Context, run *db.Run, repo
 -	trustedRepoCfg := loadTrustedRepoConfig(ctx, workDir, trustedSHA, run.ID)
 +	policy, err := config.ReadPolicy(ctx, workDir, trustedSHA, run.HeadSHA)
-+	if err == nil {
-+		err = policy.PublicationError()
-+	}
 +	if err != nil {
 +		return nil, err
 +	}
 +	trustedRepoCfg := policy.Team
-@@ -2032,7 +2040,2 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+@@ -326,0 +347,15 @@
++	if policy.PublicationError() != nil {
++		rows, err := m.db.GetStepsByRun(run.ID)
++		if err != nil {
++			return nil, err
++		}
++		var skipped []types.StepName
++		for _, row := range rows {
++			if row.Status == types.StepStatusSkipped {
++				skipped = append(skipped, row.StepName)
++			}
++		}
++		if err := publicationError(policy, cfg, m.steps(), skipped); err != nil {
++			return nil, err
++		}
++	}
+@@ -2032,7 +2067,2 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
 -	// The caller-side omit decision is the OR of the explicit per-run request
 -	// and the operator's global tighten-only default. It is stamped here, at
 -	// creation, and can only reduce publication: the repository's trusted
@@ -267,7 +306,7 @@ index 7aed3ad..1324c51 100644
 -	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, storedOmitIntent, plan, prText, homes, destination, restrictions, pin, reviewer)
 +	const omitTaskInstructions = true
 +	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, omitTaskInstructions, plan, prText, homes, destination, restrictions, pin, reviewer)
-@@ -2200 +2203,7 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+@@ -2200 +2230,7 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
 -	trustedRepoCfg := loadTrustedRepoConfig(ctx, wtDir, trustedSHA, run.ID)
 +	policy, err := config.ReadPolicy(ctx, wtDir, trustedSHA, headSHA)
 +	if err != nil {
@@ -276,19 +315,10 @@ index 7aed3ad..1324c51 100644
 +		return "", err
 +	}
 +	trustedRepoCfg := policy.Team
-@@ -2352,0 +2362,15 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
-+	if err := policy.PublicationError(); err != nil {
-+		publishes := cfg.Test.Evidence.StoreInRepo
-+		for _, step := range execSteps {
-+			switch step.Name() {
-+			case types.StepPush, types.StepPR, types.StepCI:
-+				publishes = publishes || !slices.Contains(skipSteps, step.Name())
-+			}
-+		}
-+		if publishes {
-+			m.db.UpdateRunError(run.ID, err.Error())
-+			trackStartFailure("gate_requirement")
-+			return "", err
-+		}
+@@ -2352,0 +2389,6 @@
++	if err := publicationError(policy, cfg, execSteps, skipSteps); err != nil {
++		m.db.UpdateRunError(run.ID, err.Error())
++		trackStartFailure("gate_requirement")
++		return "", err
 +	}
 +

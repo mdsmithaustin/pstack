@@ -1,9 +1,11 @@
+from contextlib import closing
 import hashlib
 import json
 import os
 from pathlib import Path
 import runpy
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -314,6 +316,10 @@ class GatekeeperPolicy(unittest.TestCase):
         disputed = preview()
         self.assertEqual(disputed["status"], "conflict")
         self.assertTrue(disputed["holds"])
+        self.assertIsNone(disputed["owner"])
+        self.assertEqual(disputed["requirements"], [team])
+        self.assertEqual(disputed["default_commit"], run("git", "rev-parse", "origin/main"))
+        self.assertEqual(disputed["effective"]["pr.appendix"]["value"], "full")
         run("git", "remote", "remove", "no-mistakes")
         run("git", "remote", "set-url", "origin", "https://github.com/example/project.git")
         self.assertEqual(preview()["proposed"]["team"]["protected_paths"],
@@ -324,7 +330,14 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(preview()["effective"]["pr.appendix"]["value"], "minimal")
         run("git", "remote", "set-url", "origin", origin)
         run("git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD")
+        local.write_text("test: {evidence: {store_in_repo: true, attach_media: true}}\n")
         unknown = preview()
+        storage = unknown["effective"]["test.evidence.store_in_repo"]
+        self.assertIs(storage["value"], True)
+        self.assertEqual(storage["source"], "config.yaml")
+        self.assertEqual(storage["destination"], "unknown")
+        self.assertIn("default branch", storage["destination_reason"])
+        self.assertIn("attachments", unknown["effective"]["test.evidence.attach_media"]["destination"])
         self.assertEqual(unknown["effective"]["pr.template"]["value"], "unknown")
         self.assertIn("default branch", unknown["effective"]["pr.template"]["source"])
         run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
@@ -340,6 +353,14 @@ class GatekeeperPolicy(unittest.TestCase):
         self.assertEqual(set(conflict["requirements"]), {team, upstream})
         self.assertIn("conflicting", conflict["holds"][0])
         self.assertEqual(conflict["effective"]["commands.lint"]["value"], "trusted")
+        run("git", "remote", "add", "pstack-gatekeeper", root / "unknown")
+        disputed = preview("explain", "commands.lint")
+        self.assertEqual(disputed["status"], "conflict")
+        self.assertIsNone(disputed["owner"])
+        self.assertEqual(set(disputed["requirements"]), {team, upstream})
+        self.assertEqual(disputed["effective"]["commands.lint"]["value"], "trusted")
+        self.assertGreaterEqual(len(disputed["holds"]), 2)
+        run("git", "remote", "remove", "pstack-gatekeeper")
         (origin / team).unlink()
         run("git", "commit", "-qam", "upstream only", cwd=origin)
         run("git", "fetch", "-q", "origin")
@@ -407,6 +428,30 @@ class GatekeeperPolicy(unittest.TestCase):
             self.assertFalse((root / "agent-ran").exists())
             self.assertEqual(run("git", "show-ref", cwd=origin), refs)
             self.assertFalse((linked / "sentinel").exists())
+
+            local.write_text(f"agent: claude\nagent_path_override:\n  claude: {fake}\n"
+                             "intent: {publish_intent: true}\n")
+            (origin / upstream).write_text("{}")
+            allowed = "pr: {publish_intent: true}\n"
+            refresh(allowed)
+            run("git", "switch", "-q", "-c", "private", "origin/main", cwd=linked)
+            (linked / "fixture.txt").write_text("private validation")
+            commit(linked, allowed)
+            options = preview()["effective"]
+            self.assertIs(options["intent.publish_intent"]["value"], True)
+            self.assertIs(options["pr.publish_intent"]["value"], True)
+            refs = run("git", "show-ref", cwd=origin)
+            private = subprocess.run(["git", "push", "-o", "pstack-gatekeeper.skip=push,pr,ci",
+                                      "-o", "pstack-gatekeeper.intent=UHJpdmF0ZSBmaXh0dXJl",
+                                      "pstack-gatekeeper", "HEAD:refs/heads/private"], cwd=linked,
+                                     env=env, capture_output=True, text=True, timeout=45)
+            self.assertEqual(private.returncode, 0, private.stderr)
+            self.assertIn("Pipeline started", private.stderr)
+            with closing(sqlite3.connect(f"file:{home}/state.sqlite?mode=ro", uri=True)) as db:
+                rows = db.execute("select intent, omit_intent from runs where head_sha=?",
+                                  (run("git", "rev-parse", "HEAD", cwd=linked),)).fetchall()
+            self.assertEqual(rows, [("Private fixture", 1)])
+            self.assertEqual(run("git", "show-ref", cwd=origin), refs)
         finally:
             if (home / "socket").exists():
-                run(binary, "daemon", "stop")
+                run(binary, "daemon", "stop", "--force")
