@@ -42,13 +42,15 @@ The view includes local paths, revisions, and service details. Keep it private.
 ## Check freshness and stop
 
 The **As of** time records when the saved scan started. **Last success** records when the last current scan finished.
-A **partial** scan leaves the last success time unchanged. Check the unresolved entries for
+A **partial** or **failed** scan leaves the last success time unchanged. The display shows `none` if no current scan has finished.
+For a partial scan, check the unresolved entries for
 unavailable repositories, unsupported or unreadable files, Compose overrides, unresolved
 builds or network modes, and ambiguous configured copies.
 A **current** scan can still have unresolved calls or missing, ambiguous, or disjoint links.
-If the refresh **failed**, check the reported cause. Restore workspace access or make ripgrep available as `rg` on the watcher's path.
+If the refresh reports `Workspace unavailable`, restore workspace access. If it reports `Cannot run ripgrep executable rg`, make `rg` available on the watcher's path.
 The watcher retries, and the failed snapshot has no links or change list.
 Use a watcher session for `--show` and `--follow`. Both reject snapshots with missing or invalid timestamps, including single-scan JSON.
+If the saved snapshot is unavailable or rejected, `--follow` displays `Checkout snapshot unavailable` and keeps checking. `--show` exits with an error.
 A `No longer visible` message may indicate a temporarily unavailable repository. After a workspace outage, the reader
 shows changes since the last current or partial scan, if one was available.
 
