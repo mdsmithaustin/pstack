@@ -964,7 +964,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   const { pack } = moduleStore(dir)
   function saveRound(id, record, replacer = pack) {
     const file = dir + '/' + id + '.json'
-    save(file, JSON.stringify(record, replacer, 2), false, file + '.new-' + randomUUID())
+    try {
+      save(file, JSON.stringify(record, replacer, 2), false, file + '.new-' + randomUUID())
+    } catch (error) {
+      if (!listener) throw error
+      throw new PublicationBlocked(error.message, { cause: error })
+    }
   }
   const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
   async function editor(args) {

@@ -423,6 +423,16 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       }
       const stateFile = run + '/state.json'
       const state = () => JSON.parse(fs.readFileSync(stateFile))
+      const waitForState = ready => waitUntil(() => {
+        let saved
+        try {
+          saved = state()
+        } catch (error) {
+          if (error.code === 'ENOENT') return false
+          throw error
+        }
+        return ready(saved)
+      })
       const live = call('status').listener
       const expected = [['Private feedback for hermes'], ['Private feedback for grok']]
       for (const direct of [false, true]) {
@@ -464,7 +474,7 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
           assert.ok(tried().every(value => value === 'pending'))
           fs.writeFileSync(pendingDesign + '.new', 'Independent temporary file')
           fs.writeFileSync(block, 'reply')
-          await waitUntil(() => state().pending)
+          await waitForState(saved => saved.pending)
           const pendingStamp = fs.statSync(run + '/listener.json').mtimeMs
           await waitUntil(() => fs.statSync(run + '/listener.json').mtimeMs > pendingStamp)
           assert.deepEqual(call('status').listener, live)
@@ -491,7 +501,7 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         }
         fs.unlinkSync(block)
         if (!direct) {
-          await waitUntil(() => state().rounds.length === count + 1 && !state().receipt)
+          await waitForState(saved => saved.rounds.length === count + 1 && !saved.receipt)
           assert.equal(state().rounds[count].summary, 'Received First submission')
           assert.equal(fs.readFileSync(packet, 'utf8'), 'null')
           assert.equal(fs.readFileSync(pendingDesign, 'utf8'), '{')
@@ -499,7 +509,7 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
           fs.unlinkSync(pendingDesign)
           fs.unlinkSync(packet)
         }
-        await waitUntil(() => state().rounds.length === count + 2 && !state().receipt)
+        await waitForState(saved => saved.rounds.length === count + 2 && !saved.receipt)
         assert.deepEqual(fs.readFileSync(feedback), firstBatch)
         assert.equal(message(fs.readFileSync(run + '/feedback-' + (count + 2) + '.json')), second)
         assert.deepEqual(call('status').listener, live)
@@ -560,7 +570,7 @@ console.log(JSON.stringify({kind:'review', summary:'Review complete.'}))
       assert.deepEqual(call('status').listener, reviewing)
       assert.equal(fs.readFileSync(posts, 'utf8'), 'P')
       fs.unlinkSync(block)
-      await waitUntil(() => state().followUp.kind === 'review' && !state().receipt)
+      await waitForState(saved => saved.followUp.kind === 'review' && !saved.receipt)
       assert.equal(state().rounds.at(-1).followUp.summary, 'Review complete.')
       assert.equal(fs.readFileSync(deliveries, 'utf8'), 'review')
       assert.equal(fs.readFileSync(posts, 'utf8'), 'PP')

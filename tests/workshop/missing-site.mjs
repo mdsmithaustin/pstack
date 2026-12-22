@@ -202,6 +202,15 @@ function checkPublicationConflicts() {
   try {
     const state = path.join(review, 'state.json')
     revise('Prepared revision')
+    const before = fs.readFileSync(state)
+    const round = path.join(review, 'r1.json')
+    fs.mkdirSync(round)
+    try {
+      assert.throws(() => run('revise', review, proposal), /EISDIR/)
+      assert.deepEqual(fs.readFileSync(state), before)
+    } finally {
+      fs.rmdirSync(round)
+    }
     for (const [mode, target] of [['prepare', state], ['prepare', dest], ['link', dest]]) {
       const saved = fs.readFileSync(state)
       const bytes = fs.readFileSync(target)
@@ -2088,7 +2097,21 @@ try {
   assert.equal(workshop('pause').listener, null)
   assert.equal(fs.readFileSync(calls, 'utf8'), sequenceAfterOpen + '\n')
   const deliveries = temp + '/deliveries'
-  for (const failure of ['receipt', 'confirmation', 'publication']) for (const kind of ['direct', 'generated', 'fallback', 'continuation']) {
+  async function waitForReceipt(file, clearing) {
+    for (let n = 0; n < 100; n++) {
+      if (!clearing || fs.readFileSync(deliveries, 'utf8').includes('failed')) {
+        try {
+          const saved = fs.readFileSync(file)
+          if (JSON.parse(saved).receipt) return saved
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error
+        }
+      }
+      await delay(50)
+    }
+    return fs.readFileSync(file)
+  }
+  for (const failure of ['receipt', 'confirmation', 'publication', 'round']) for (const kind of ['direct', 'generated', 'fallback', 'continuation']) {
     const blocked = failure === 'publication'
     const clearing = failure === 'receipt'
     const stateFile = dir + '/state.json'
@@ -2100,7 +2123,8 @@ try {
     }
     const { rounds } = JSON.parse(fs.readFileSync(stateFile))
     const record = kind === 'continuation' ? rounds.at(-1).id + '-review' : 'r' + (rounds.length + 1)
-    const leftover = dir + '/' + record + '.json.new'
+    const round = dir + '/' + record + '.json'
+    const leftover = round + '.new'
     fs.writeFileSync(leftover, 'Interrupted round', { flag: 'wx' })
     const answer = kind === 'continuation' ? { kind: 'review', summary: 'Review complete.' }
       : kind === 'fallback' ? {} : { changes: [], reply: 'Fixture response' }
@@ -2120,6 +2144,22 @@ try {
       import { syncBuiltinESMExports } from 'node:module'
       const request = http.request
       const marker = ${JSON.stringify(deliveries)}
+      if (${failure === 'round'}) {
+        const rename = fs.renameSync
+        fs.renameSync = (from, to) => {
+          if (to !== ${JSON.stringify(round)}) return rename(from, to)
+          fs.renameSync = rename
+          fs.mkdirSync(to)
+          try {
+            return rename(from, to)
+          } catch (error) {
+            fs.writeFileSync(to + '.failed', error.code)
+            throw error
+          } finally {
+            fs.rmdirSync(to)
+          }
+        }
+      }
       if (${kind === 'continuation'}) {
         const unlink = fs.unlinkSync
         fs.unlinkSync = file => {
@@ -2174,8 +2214,7 @@ try {
         env: { ...env, DELIVERY: delivery }, timeout: 20000,
       })).listener
       if (blocked) {
-        for (let n = 0; n < 100 && !JSON.parse(fs.readFileSync(stateFile)).receipt; n++) await delay(50)
-        const committed = fs.readFileSync(stateFile)
+        const committed = await waitForReceipt(stateFile, false)
         const { sequence, receipt } = JSON.parse(committed)
         assert.ok(receipt)
         const stamp = fs.statSync(listenerFile).mtimeMs
@@ -2189,9 +2228,9 @@ try {
         assertPublishedSequence(sequence)
         assert.deepEqual(fs.readFileSync(stateFile), committed)
       } else if (clearing) {
-        for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes('failed'); n++) await delay(50)
+        const restored = await waitForReceipt(stateFile, true)
         assert.match(fs.readFileSync(deliveries, 'utf8'), /post sent failed$/)
-        const reply = JSON.parse(fs.readFileSync(stateFile)).receipt.split('\n')[0]
+        const reply = JSON.parse(restored).receipt.split('\n')[0]
         const visible = chat.locator('#chatLog').getByText(reply, { exact: false })
         await visible.first().waitFor({ timeout: 6500 })
         assert.equal(await visible.count(), 1)
@@ -2216,6 +2255,7 @@ try {
     const receipt = JSON.parse(pending).receipt
     const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/ }
     assert.match(receipt, expected[kind])
+    if (failure === 'round') assert.equal(fs.readFileSync(round + '.failed', 'utf8'), 'EISDIR')
     assert.equal(fs.readFileSync(leftover, 'utf8'), 'Interrupted round')
     fs.unlinkSync(leftover)
     const stamp = fs.statSync(listenerFile).mtimeMs
