@@ -1,4 +1,14 @@
-"""Trace Checkout in a local workspace with Git, ripgrep and Bun's YAML reader."""
+"""Trace static Checkout links across local Git repositories.
+
+Requires Git, ripgrep and Bun's YAML reader. Checkout follows TypeScript fetch
+calls in symbols named checkout to FastAPI routes and Python Kafka subscribers.
+Links backed by Compose configuration evidence are marked supported. Other
+resolved links are candidates.
+Kafka support requires broker endpoint and network evidence for both clients.
+Runtime execution is unverified. Markdown output includes Checkout and a service
+inventory with calls to /health. Use --json for endpoint revisions, dirty states
+and SHA-256 file digests, alongside source locations and link reasons.
+"""
 
 import argparse
 import ast
