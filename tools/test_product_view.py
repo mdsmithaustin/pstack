@@ -501,6 +501,54 @@ networks:
                 self.assertEqual([e["status"] for e in data["checkout"]], expected)
                 self.assertNotIn("worker", data["members"])
 
+    def test_disabled_services_cannot_support_links(self):
+        self.configure_kafka()
+        for name, expected in [
+            ("web", ["candidate", "supported"]),
+            ("orders", ["candidate", "candidate"]),
+            ("worker", ["supported", "candidate"]),
+            ("broker", ["supported", "candidate"]),
+        ]:
+            for setting in ("scale: 0", "deploy: {replicas: 0}"):
+                with self.subTest(name=name, setting=setting):
+                    key = f"  {name}:\n"
+                    self.compose.write_text(self.binding.replace(key, key + f"    {setting}\n"))
+                    data = self.scan()
+                    self.assertEqual([e["status"] for e in data["checkout"]], expected)
+                    self.assertNotIn("worker", data["members"])
+                    self.assert_endpoints(data)
+
+    def test_service_name_ownership(self):
+        self.configure_kafka()
+        for client, host, expected in [
+            ("web", "ORDERS", ["candidate", "supported"]),
+            ("orders", "BROKER", ["supported", "candidate"]),
+            ("worker", "Broker.", ["supported", "candidate"]),
+        ]:
+            for network, setting, conflict in [
+                ("default", "scale: 1", True),
+                ("back", "deploy: {replicas: 1}", True),
+                ("isolated", "scale: 1", False),
+                ("default", "scale: 0", False),
+                ("default", "deploy: {replicas: 0}", False),
+            ]:
+                with self.subTest(client=client, network=network, setting=setting):
+                    build = f"build: ./{client}"
+                    config = self.binding.replace(build, f"{build}\n    networks: [default, back]")
+                    self.compose.write_text(config + f"""  {host}:
+    image: nginx
+    {setting}
+    networks: [{network}]
+    container_name: unrelated
+networks:
+  back: {{}}
+  isolated: {{}}
+""")
+                    data = self.scan()
+                    statuses = expected if conflict else ["supported"] * 2
+                    self.assertEqual([e["status"] for e in data["checkout"]], statuses)
+                    self.assertEqual("worker" in data["members"], not conflict)
+
     def test_network_alias_ownership(self):
         self.configure_kafka()
         for network, alias, expected in [

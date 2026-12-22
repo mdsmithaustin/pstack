@@ -723,7 +723,7 @@ def deployment(path, text, root):
         )
     result = {}
     endpoints = {}
-    aliases = defaultdict(set)
+    owners = defaultdict(set)
     images = set()
     declared = data.get("networks", {})
     if not isinstance(declared, dict) or any(
@@ -742,6 +742,15 @@ def deployment(path, text, root):
                 for profile in profiles
             ):
                 raise ValueError
+            continue
+        deploy = service.get("deploy", {})
+        if not isinstance(deploy, dict):
+            raise ValueError
+        counts = {
+            str(config[key]) for config, key in ((service, "scale"), (deploy, "replicas"))
+            if key in config
+        }
+        if counts == {"0"}:
             continue
         ports = set(tcp_ports(service))
         attached = service.get("networks", ["default"])
@@ -764,12 +773,12 @@ def deployment(path, text, root):
             names = (options or {}).get("aliases", [])
             if not isinstance(names, list):
                 raise ValueError
-            for alias in [*names, service.get("container_name", name)]:
+            for alias in [name, *names, service.get("container_name", name)]:
                 if not re.fullmatch(r"[\w.-]+", alias):
                     raise ValueError
-                host = alias.lower().rstrip(".")
-                if host != name.lower().rstrip("."):
-                    aliases[network].add(host)
+                owners[network].add((alias.lower().rstrip("."), name))
+        if len(counts) > 1 or any(not re.fullmatch(r"[1-9][0-9]*", count) for count in counts):
+            continue
         env = service.get("environment", {})
         if isinstance(env, list):
             entries = env
@@ -847,8 +856,11 @@ def deployment(path, text, root):
         overrides = {host.lower().rstrip(".") for host in hosts}
         result[repo] = (name, ports, broker, networks, overrides, attached)
     for repo, (name, ports, broker, networks, overrides, attached) in result.items():
+        visible = {}
         for network in attached:
-            overrides.update(aliases[network])
+            for host, owner in owners[network]:
+                if visible.setdefault(host, owner) != owner:
+                    overrides.add(host)
         if broker and (
             broker.split(":")[0].lower().rstrip(".") in overrides
             or not networks.intersection(endpoints.get(broker, ()))
