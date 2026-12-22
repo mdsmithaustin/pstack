@@ -9,11 +9,17 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +        import runpy
 +        runpy.run_path(str(PATCH.parents[1] / "gatekeeper/isolate.py"))["isolate"](source)
 +        dist = work / "dist"
-@@ -143 +145,17 @@
+@@ -143 +145,23 @@
 -        build_id = target.name
 +        required = {"TestPstackPublication", "TestPstackRunEvidence"}
++        common = ("mixed", "upstream", "damaged", "incompatible", "later-bound", "later-configured",
++                  "later-invalid", "required", "classic", "missing-protection", "missing-type",
++                  "missing-name", "missing-reports", "escaped", "accepted")
++        for path in ("push", "repair", "pr"):
++            extra = ("plain",) if path == "pr" else ("base-mixed", "base-required", "base-configured", "base-accepted")
++            required.update(f"TestPstackPublication/{path}/{case}" for case in common + extra)
 +        required.update("TestPstackPublicationDuringCI/" + case for case in
-+                        ("catch-up", "before-push", "pending", "repair", "foreign", "read-error"))
++                        ("catch-up", "stale", "before-push", "pending", "repair", "foreign", "read-error"))
 +        passed = {event.get("Test") for event in map(json.loads, tests.stdout.splitlines())
 +                  if event["Action"] == "pass" and event["Package"] == "github.com/kunchenguid/no-mistakes/internal/pipeline/steps"}
 +        if missing := required - passed:
@@ -22,7 +28,7 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 +                                    "-run", "^TestPstack", "./internal/gate", "./internal/evidence", "./internal/paths", "./internal/branchsync"],
 +                                   cwd=source, env=env)
 +        passed = {event.get("Test") for event in map(json.loads, objects.splitlines()) if event["Action"] == "pass"}
-+        if not {"TestPstackArchive", "TestPstackEvidence", "TestPstackSocketPath", "TestPstackRecoveryRefs"} <= passed:
++        if not {"TestPstackPrivateStorage", "TestPstackArchive", "TestPstackEvidence", "TestPstackSocketPath", "TestPstackRecoveryRefs"} <= passed:
 +            raise ValueError("Missing archive, evidence, socket path or recovery test")
 +        shutil.rmtree(source / "internal/skill")
 +        shutil.rmtree(source / "cmd/genskill")

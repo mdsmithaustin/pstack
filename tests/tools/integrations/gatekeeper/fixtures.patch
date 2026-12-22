@@ -69,7 +69,7 @@ diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipel
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,219 @@
 +package steps
 +
 +import (
@@ -128,6 +128,7 @@ new file mode 100644
 +		type scenario struct{ name, marker, checks, want string }
 +		cases := []scenario{
 +			{"mixed", "<!-- no-mistakes-pr-appendix:v1 broken -->", "[]", "ownership"},
++			{"upstream", "<!-- no-mistakes-pipeline-attestation:v1 example -->", "[]", "ownership"},
 +			{"damaged", "<!-- pstack-gatekeeper-pr-appendix:v1 broken -->", "[]", "ownership"},
 +			{"incompatible", "", `[{"name":"require-no-mistakes","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"later-bound", "", "[]", "incompatible check"},
@@ -139,7 +140,7 @@ new file mode 100644
 +			{"missing-type", "", "[]", "missing branch rule type"},
 +			{"missing-name", "", `[{"name":" ","state":"SUCCESS","bucket":"pass"}]`, "incompatible check"},
 +			{"missing-reports", "", "null", "missing reported checks"},
-+			{"escaped", `quoted <!-- pstack-gatekeeper-pipeline-attestation\:v1 example -->`, "[]", ""},
++			{"escaped", `quoted <!-- pstack-gatekeeper-pipeline-attestation\:v1 example --> and <!-- no-mistakes-pipeline-attestation\:v1 example -->`, "[]", ""},
 +			{"accepted", "", "[]", ""},
 +		}
 +		if path == "pr" {
@@ -323,14 +324,59 @@ new file mode 100644
 index 0000000..e5e504c
 --- /dev/null
 +++ b/internal/gate/pstack_test.go
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,87 @@
 +package gate
 +
 +import (
 +	"context"
++	"os"
 +	"path/filepath"
 +	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/db"
++	"github.com/kunchenguid/no-mistakes/internal/paths"
 +)
++
++func TestPstackPrivateStorage(t *testing.T) {
++	t.Chdir(initReconcileRepo(t))
++	t.Setenv("XDG_STATE_HOME", t.TempDir())
++	p := paths.WithRoot(t.TempDir())
++	if err := CheckVacant(t.Context(), p); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Symlink(t.TempDir(), p.ReposDir()); err != nil {
++		t.Fatal(err)
++	}
++	if CheckVacant(t.Context(), p) == nil {
++		t.Fatal("accepted linked repository directory")
++	}
++	if err := os.Remove(p.ReposDir()); err != nil {
++		t.Fatal(err)
++	}
++	d, err := db.Open(p.DB())
++	if err != nil {
++		t.Fatal(err)
++	}
++	d.Close()
++	if err := CheckVacant(t.Context(), p); err != nil {
++		t.Fatal(err)
++	}
++	other := filepath.Join(t.TempDir(), "state.sqlite")
++	if err := os.Rename(p.DB(), other); err != nil {
++		t.Fatal(err)
++	}
++	for _, link := range []func(string, string) error{os.Symlink, os.Link} {
++		if err := link(other, p.DB()); err != nil {
++			t.Fatal(err)
++		}
++		if CheckVacant(t.Context(), p) == nil {
++			t.Fatal("accepted linked registration database")
++		}
++		if err := os.Remove(p.DB()); err != nil {
++			t.Fatal(err)
++		}
++	}
++}
 +
 +func TestPstackArchive(t *testing.T) {
 +	ctx := context.Background()
@@ -490,7 +536,7 @@ diff --git a/internal/pipeline/steps/pstack_checks_test.go b/internal/pipeline/s
 new file mode 100644
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_checks_test.go
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,115 @@
 +package steps
 +
 +import (
@@ -508,6 +554,7 @@ new file mode 100644
 +func TestPstackPublicationDuringCI(t *testing.T) {
 +	for _, tc := range []struct{ name, code, checks, want string }{
 +		{"catch-up", "0", "[]", ""},
++		{"stale", "0", "[]", "head did not catch up"},
 +		{"before-push", "0", "[]", "does not equal"},
 +		{"pending", "8", `[{"name":"build","state":"IN_PROGRESS","bucket":"pending"}]`, ""},
 +		{"repair", "1", `[{"name":"build","state":"FAILURE","bucket":"fail"}]`, ""},
@@ -528,10 +575,11 @@ new file mode 100644
 + repos/test/repo/rules/branches/main) echo '[[]]'; exit 0;;
 + repos/test/repo/pulls/42)
 +  sha=$FAKE_CLI_PR_HEAD_SHA
-+  if [ -n "$PREVIOUS" ] && [ ! -f "$FAKE_CLI_LOG.old" ]; then
++  if [ -n "$PREVIOUS" ] && { [ "$SCENARIO" = stale ] || [ ! -f "$FAKE_CLI_LOG.old" ]; }; then
 +   sha=$PREVIOUS
 +   touch "$FAKE_CLI_LOG.old"
 +  fi
++  echo "proof $sha" >> "$FAKE_CLI_LOG"
 +  printf '{"number":42,"html_url":"https://github.com/test/repo/pull/42","state":"open","merged":false,"base":{"repo":{"full_name":"test/repo"}},"head":{"ref":"feature","sha":"%s","repo":{"full_name":"test/repo","owner":{"login":"test"}}}}' "$sha"
 +  exit 0;;
 +esac
@@ -549,9 +597,9 @@ new file mode 100644
 +			env[0] = "PATH=" + dir + ":" + os.Getenv("PATH")
 +			log := filepath.Join(dir, "calls")
 +			f.sctx.Env = append(env, "RECORDING_GH="+filepath.Join(recording, "gh"), "FAKE_CLI_PR_BODY_FILE="+body, "FAKE_CLI_LOG="+log, "REPORTS="+tc.checks, "CODE="+tc.code)
-+			if tc.name == "catch-up" || tc.name == "before-push" {
++			if tc.name == "catch-up" || tc.name == "stale" || tc.name == "before-push" {
 +				previous := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
-+				f.sctx.Env = append(f.sctx.Env, "PREVIOUS="+previous)
++				f.sctx.Env = append(f.sctx.Env, "PREVIOUS="+previous, "SCENARIO="+tc.name)
 +				f.sctx.Shared = &pipeline.RunShared{}
 +				f.sctx.Shared.SetPublishedPush(pipeline.PublishedPush{RunID: f.sctx.Run.ID, RepoID: f.sctx.Repo.ID, PreviousHeadSHA: previous,
 +					Binding: db.PushBinding{HeadSHA: f.headSHA, TargetKind: "upstream", TargetFingerprint: branchsync.TargetFingerprint(f.upstream), Ref: "refs/heads/feature"}})
@@ -591,6 +639,14 @@ new file mode 100644
 +			}
 +			if err != nil || moved || writes != 1 {
 +				t.Fatalf("unexpected publication: %v, moved %v, calls %s", err, moved, calls)
++			}
++			if tc.name == "catch-up" {
++				before, _, _ := strings.Cut(string(calls), "--method PATCH")
++				previous := gitCmd(t, f.upstream, "rev-parse", "refs/heads/main")
++				_, afterOld, seen := strings.Cut(before, "proof "+previous+"\n")
++				if !seen || !strings.Contains(afterOld, "proof "+f.headSHA+"\n") {
++					t.Fatalf("expected previous then current head before PATCH: %s", calls)
++				}
 +			}
 +			checkPstackAppendix(t, updated, original+"\n\n", "", f.remoteHead(t))
 +		})
