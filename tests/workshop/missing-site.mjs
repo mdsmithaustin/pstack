@@ -145,6 +145,14 @@ function checkPublicationConflicts() {
     const dest = path.resolve(process.env.DEST)
     const write = fs.writeFileSync
     const copy = fs.copyFileSync
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (process.env.MODE === 'displace' && path.resolve(from) === dest) {
+        write(dest + '.other', 'Independent edit')
+        rename(dest + '.other', dest)
+      }
+      rename(from, to)
+    }
     function edit() {
       if (process.env.MODE === 'replace') {
         copy(dest, dest + '.other')
@@ -172,7 +180,7 @@ function checkPublicationConflicts() {
           throw Error('Interrupted copy')
         }
         copy(source, file, ...args)
-        edit()
+        if (process.env.MODE !== 'displace') edit()
       } else copy(source, file, ...args)
     }
   `)
@@ -233,7 +241,7 @@ function checkPublicationConflicts() {
     fs.rmdirSync(state + '.new')
     fs.unlinkSync(dest + '.new')
     for (const recovery of [false, true]) {
-      for (const mode of ['edit', 'missing', 'replace']) {
+      for (const mode of ['edit', 'missing', 'replace', 'displace']) {
         const title = 'Updated ' + randomUUID()
         revise(title)
         const previous = fs.readFileSync(dest)
@@ -461,8 +469,13 @@ try {
     }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      if (to === ${JSON.stringify(dir + '/state.json')}) beforeWrite()
+      if (to === ${JSON.stringify(dir + '/state.json')} ||
+          (from === ${JSON.stringify(dir + '/state.json')} && !fs.lstatSync(from).isSymbolicLink())) beforeWrite()
       rename(from, to)
+    }
+    const install = fs.symlinkSync
+    fs.symlinkSync = (from, to, type) => {
+      install(from, to, type)
       if (typeof afterLinks === 'function' && to === ${JSON.stringify(file)} && fs.lstatSync(to).isSymbolicLink()) afterLinks()
     }
   `
@@ -668,6 +681,11 @@ try {
     import path from 'node:path'
     const write = fs.writeFileSync
     fs.writeFileSync = (file, ...args) => {
+      if (typeof file === 'string' && process.env.STEP.startsWith('original/') &&
+          (file.endsWith(process.env.STEP) || file.endsWith(process.env.STEP + '.new'))) {
+        write(file, args[0].subarray(0, 5))
+        process.exit(17)
+      }
       write(file, ...args)
       if (typeof file === 'string' && file.endsWith(path.join('new', 'state.json')) &&
           process.env.STEP === 'state') process.exit(17)
@@ -690,7 +708,7 @@ try {
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
-  for (const step of ['state', 'old', 'new']) {
+  for (const step of ['state', 'old', 'new', 'original/state.json', 'original/site/snapshot.json']) {
     const before = fs.readFileSync(dir + '/state.json')
     const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
       env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
@@ -754,12 +772,13 @@ try {
       throw Object.assign(Error('Link creation denied'), { code: 'EPERM', syscall: 'symlink' })
     }
     if (process.env.REFUSE_COMMIT || process.env.INTERRUPT_AFTER || process.env.BLOCK_SNAPSHOT) {
-      const rename = fs.renameSync
-      fs.renameSync = (from, to) => {
+      const install = fs.linkSync
+      fs.linkSync = (from, to) => {
         if (process.env.REFUSE_COMMIT && path.basename(from) === 'publish') throw Error('Commit refused')
-        if (process.env.BLOCK_SNAPSHOT && path.basename(from) === 'snapshot.json') throw Error('Snapshot is busy')
-        rename(from, to)
-        if (path.basename(to) === process.env.INTERRUPT_AFTER &&
+        if (process.env.BLOCK_SNAPSHOT && path.basename(from) === 'snapshot.json' &&
+            to === ${JSON.stringify(dir + '/site/snapshot.json')}) throw Error('Snapshot is busy')
+        install(from, to)
+        if (path.basename(to) === process.env.INTERRUPT_AFTER && !to.includes(path.sep + 'old' + path.sep) &&
             (path.basename(from) === 'publish' || path.basename(from) === 'snapshot.json')) process.exit(17)
       }
     }
@@ -838,10 +857,12 @@ try {
   const afterSwitch = preload('after-switch.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
-    const rename = fs.renameSync
-    fs.renameSync = (from, to) => {
-      rename(from, to)
-      if (path.basename(from) === 'publish') process.exit(17)
+    for (const method of ['renameSync', 'linkSync']) {
+      const install = fs[method]
+      fs[method] = (from, to) => {
+        install(from, to)
+        if (path.basename(from) === 'publish') process.exit(17)
+      }
     }
   `)
   for (const [name, missing, linked] of [
@@ -1600,12 +1621,12 @@ try {
       const native = path.win32.normalize(target).replaceAll(path.win32.sep, path.sep)
       return native.replace('resume-', './resume-')
     }
-    const rename = fs.renameSync
-    fs.renameSync = (from, to) => {
+    const install = fs.linkSync
+    fs.linkSync = (from, to) => {
       if (!process.env.UNCERTAIN && process.env.DESTINATION &&
           from.includes(path.sep + 'current' + path.sep) && to === path.normalize(process.env.DESTINATION))
         throw Error('Cleanup interrupted')
-      rename(from, to)
+      install(from, to)
     }
   `)
   const alias = temp + '/alias'
@@ -1991,13 +2012,13 @@ try {
         if (result?.status === 'sent') {
           fs.appendFileSync(marker, 'sent')
           if (!${clearing}) throw Error('Confirmation interrupted')
-          const rename = fs.renameSync
-          fs.renameSync = (from, to) => {
+          const install = fs.linkSync
+          fs.linkSync = (from, to) => {
             if (path.resolve(to) === ${JSON.stringify(path.resolve(stateFile))} && !JSON.parse(fs.readFileSync(from)).receipt) {
               fs.appendFileSync(marker, ' failed')
               throw Error('Confirmation write interrupted')
             }
-            return rename(from, to)
+            return install(from, to)
           }
         }
         return result

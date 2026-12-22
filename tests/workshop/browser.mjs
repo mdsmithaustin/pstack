@@ -462,9 +462,15 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         assert.deepEqual(fs.readFileSync(feedback), firstBatch)
         if (!direct) {
           assert.ok(tried().every(value => value === 'pending'))
-          fs.writeFileSync(packet, '{')
+          fs.writeFileSync(pendingDesign + '.new', 'Independent temporary file')
           fs.writeFileSync(block, 'reply')
           await waitUntil(() => state().pending)
+          const pendingStamp = fs.statSync(run + '/listener.json').mtimeMs
+          await waitUntil(() => fs.statSync(run + '/listener.json').mtimeMs > pendingStamp)
+          assert.deepEqual(call('status').listener, live)
+          assert.equal(fs.readFileSync(pendingDesign + '.new', 'utf8'), 'Independent temporary file')
+          fs.writeFileSync(packet, '{')
+          fs.unlinkSync(pendingDesign + '.new')
           const stamp = fs.statSync(run + '/listener.json').mtimeMs
           await waitUntil(() => fs.statSync(run + '/listener.json').mtimeMs > stamp)
           assert.deepEqual(call('status').listener, live)

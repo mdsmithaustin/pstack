@@ -1,6 +1,6 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
-import { checkOriginal, publicationFiles, publicationVersion, ReviewChanged, runtimeFiles, switchPublication } from './publication.mjs'
+import { checkOriginal, installOutput, verifyEntry, publicationFiles, publicationVersion, ReviewChanged, runtimeFiles, switchPublication } from './publication.mjs'
 import { editorRequest } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
@@ -82,9 +82,10 @@ function prepareSave(file, text) {
   return {
     discard,
     matches,
-    commit(exclusive) {
+    commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
-      if (exclusive) fs.linkSync(temp, file)
+      if (original) installOutput(temp, file, original)
+      else if (exclusive) fs.linkSync(temp, file)
       else fs.renameSync(temp, file)
     },
   }
@@ -302,10 +303,12 @@ function generatedUpgrade(dir, state, guard, name, actual) {
 
 function checkGenerated(dir, state, guard, install) {
   for (const name of generatedFiles) {
-    const actual = siteBytes(dir, name)
-    if (!actual) continue
+    const dest = path.join(dir, 'site', name)
+    const identity = fs.lstatSync(dest, { bigint: true, throwIfNoEntry: false })
+    if (!identity?.isFile()) continue
+    const actual = fs.readFileSync(dest)
     const bytes = generatedUpgrade(dir, state, guard, name, actual)
-    if (bytes) install?.(path.join(dir, 'site', name), bytes, actual)
+    if (bytes) install?.(dest, bytes, { identity, bytes: actual })
   }
 }
 
@@ -315,10 +318,7 @@ function restoreSite(dir, state, guard, restore) {
     const temp = path.join(staging, path.basename(dest))
     fs.writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 })
     const identity = fs.statSync(temp, { bigint: true })
-    if (original) {
-      if (!siteBytes(dir, path.basename(dest))?.equals(original)) throw new ReviewChanged(dest)
-      fs.renameSync(temp, dest)
-    } else fs.linkSync(temp, dest)
+    installOutput(temp, dest, original)
     return identity
   }
   try {
@@ -401,6 +401,7 @@ function finishPublication(dir, staging, assets) {
       const dest = path.join(folder, entry.name)
       const name = path.relative(dir, dest)
       const source = path.join(staging, 'current', name)
+      const identity = fs.lstatSync(dest, { bigint: true })
       const target = path.resolve(folder, fs.readlinkSync(dest))
       if (target !== source) {
         if (target.startsWith(staging + path.sep) || (assets && target.startsWith(assets + path.sep)) ||
@@ -409,8 +410,7 @@ function finishPublication(dir, staging, assets) {
           throw Error('Review link changed at ' + dest)
         continue
       }
-      if (fs.statSync(source, { throwIfNoEntry: false })) fs.renameSync(source, dest)
-      else fs.unlinkSync(dest)
+      installOutput(fs.existsSync(source) ? source : undefined, dest, { identity })
     }
   }
   if (version || fs.existsSync(path.join(staging, 'original'))) {
@@ -431,26 +431,18 @@ function finishPublication(dir, staging, assets) {
       if (version === 'old') {
         if (actual) throw new ReviewChanged(dest)
         if (!replacement) continue
-      } else if (actual) checkOriginal(staging, name, dest)
+      }
+      const prior = actual && checkOriginal(staging, name, dest)
       if (replacement?.isFile()) {
         const install = path.join(staging, path.basename(name))
         fs.rmSync(install, { force: true })
         fs.copyFileSync(source, install, fs.constants.COPYFILE_EXCL)
-        try {
-          if (!actual) fs.mkdirSync(path.dirname(dest), { recursive: true })
-          if (publicationVersion(staging) !== version) throw new ReviewChanged(dest)
-          if (actual) {
-            checkOriginal(staging, name, dest)
-            fs.renameSync(install, dest)
-          } else fs.linkSync(install, dest)
-        } catch (error) {
-          fs.rmSync(install, { force: true })
-          if (error.code === 'EEXIST') throw new ReviewChanged(dest)
-          throw error
-        }
-        if (!actual) fs.unlinkSync(install)
+        if (!actual) fs.mkdirSync(path.dirname(dest), { recursive: true })
+        if (publicationVersion(staging) !== version) throw new ReviewChanged(dest)
+        installOutput(install, dest, prior)
+        fs.unlinkSync(install)
       } else if (!replacement && (name === 'poteto.md' || name === 'proposal.md')) {
-        if (actual) fs.unlinkSync(dest)
+        if (actual) installOutput(undefined, dest, prior)
       } else throw Error('Missing staged file for ' + dest)
     }
     if (version === 'new') {
@@ -580,15 +572,16 @@ class ExchangeConflict extends Error {
 }
 
 function installExchange(file, text, replace) {
-  const prepared = prepareSave(file, text)
+  let prepared
   try {
+    prepared = prepareSave(file, text)
     if (replace) takeExchange(file, replace, () => prepared.commit(true))
     else prepared.commit(true)
   } catch (error) {
-    if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(file))
+    if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(prepared ? file : file + '.new'))
     throw error
   } finally {
-    prepared.discard()
+    prepared?.discard()
   }
 }
 
@@ -1024,7 +1017,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         fs.writeFileSync(path.join(staging, 'expected', name), text)
       }
       if (original) {
-        fs.writeFileSync(path.join(staging, 'original', name), original.bytes)
+        const copy = path.join(staging, 'original', name)
+        fs.writeFileSync(copy + '.new', original.bytes, { flag: 'wx' })
+        fs.renameSync(copy + '.new', copy)
         try {
           fs.linkSync(dest, previous)
         } catch (error) {
@@ -1333,8 +1328,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         const activate = await claimListener?.(staging)
         function checkChanges() {
           for (const { dest, link, name } of changes) {
-            checkOriginal(staging, name, dest)
-            if (assets) fs.renameSync(link, dest)
+            const original = checkOriginal(staging, name, dest)
+            if (assets) installOutput(link, dest, original)
           }
         }
         if (assets) checkChanges()
@@ -1424,46 +1419,37 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     checkClose(dir, state)
     const wasOpen = live && !state.ended
     state.ended = true
-    const prepared = persist(prepareSave)
     const original = originals.get('state.json')
-    const originalInode = Number(original.identity.ino)
-    const backup = stateFile + '.close-' + randomUUID()
-    function unchanged() {
-      if (!owns(stateFile, originalInode) || !owns(backup, originalInode) || !fs.readFileSync(backup).equals(original.bytes))
-        throw new ReviewChanged(stateFile)
-    }
+    verifyEntry(stateFile, original)
+    const prepared = persist(prepareSave)
     try {
-      fs.linkSync(stateFile, backup)
-      unchanged()
-      const { server } = await editor(['stop', '--port', String(state.port)])
-      const occupied = await checkPort(dir, state.port)
-      const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
-      if (occupied || (server.status !== 'stopped' && !alreadyFree))
-        throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
-      unchanged()
-      prepared.commit()
-      if (!prepared.matches(stateFile) || !fs.readFileSync(backup).equals(original.bytes)) throw new ReviewChanged(stateFile)
-    } catch (error) {
       try {
-        if (owns(backup, originalInode)) {
-          if (prepared.matches(stateFile)) fs.renameSync(backup, stateFile)
-          else if (owns(stateFile, originalInode)) fs.unlinkSync(backup)
-        }
+        const { server } = await editor(['stop', '--port', String(state.port)])
+        const occupied = await checkPort(dir, state.port)
+        const alreadyFree = !liveBeforeClose && !live && server.status === 'not-running'
+        if (occupied || (server.status !== 'stopped' && !alreadyFree))
+          throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
+        prepared.commit(false, original)
+        if (!prepared.matches(stateFile)) throw new ReviewChanged(stateFile)
       } finally {
-        if (wasOpen && !await checkPort(dir, state.port)) {
-          await openEditor()
-          if (!await confirmReview(await editorSession(dir, state)))
-            throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
+        prepared.discard()
+      }
+    } catch (error) {
+      if (prepared.matches(stateFile)) {
+        warning = 'Review closed. State backup cleanup pending.'
+        return status()
+      }
+      if (wasOpen) {
+        const deadline = Date.now() + 2000
+        while (await checkPort(dir, state.port)) {
+          if (Date.now() >= deadline) throw error
+          await delay(100)
         }
+        await openEditor()
+        if (!await confirmReview(await editorSession(dir, state)))
+          throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
       }
       throw error
-    } finally {
-      prepared.discard()
-    }
-    try {
-      if (owns(backup, originalInode)) fs.unlinkSync(backup)
-    } catch {
-      warning = 'Review closed. State backup cleanup pending.'
     }
     return status()
   }

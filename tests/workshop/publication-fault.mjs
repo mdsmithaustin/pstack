@@ -8,9 +8,11 @@ children.execFileSync = (file, args, options) => {
     options.env.NODE_OPTIONS = '--import=' + import.meta.url
   return execute(file, args, options)
 }
-const rename = fs.renameSync
-fs.renameSync = (from, to) => {
-  if (fs.existsSync(to + '.blocked')) throw Error('EACCES: cannot rename to ' + to)
-  return rename(from, to)
+for (const method of ['renameSync', 'linkSync']) {
+  const install = fs[method]
+  fs[method] = (from, to) => {
+    if (!from.includes('.displaced-') && fs.existsSync(to + '.blocked')) throw Error('EACCES: cannot rename to ' + to)
+    return install(from, to)
+  }
 }
 syncBuiltinESMExports()

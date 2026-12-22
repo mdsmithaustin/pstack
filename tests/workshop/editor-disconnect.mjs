@@ -323,28 +323,35 @@ try {
     const unconfirmed = fs.readFileSync(stateFile)
     await refused('close', [['POST', '/shutdown', true]], /disconnected/i)
     await stillListening(unconfirmed)
-    const accepted = new Promise(resolve => { holdShutdown = resolve })
-    const closing = refused('close', [['POST', '/shutdown', true]], /disconnected/i)
-    const socket = await Promise.race([accepted, closing])
-    try {
-      assert.equal(workshop('status').ended, false)
-      assert.deepEqual(fs.readFileSync(stateFile), unconfirmed)
-      assert.equal(workshop('watch', '1').event, 'waiting')
-      assert.equal(execFileSync(process.execPath, [launcher, 'signal', dir, '1'], { encoding: 'utf8' }), '')
-    } finally {
-      holdShutdown = undefined
-      server.close()
-      socket.destroy()
-      await closing
+    for (const lag of [0, 350]) {
+      if (lag) await listen()
+      const accepted = new Promise(resolve => { holdShutdown = resolve })
+      const closing = refused('close', [['POST', '/shutdown', true]], /disconnected/i)
+      const socket = await Promise.race([accepted, closing])
+      try {
+        assert.equal(workshop('status').ended, false)
+        assert.deepEqual(fs.readFileSync(stateFile), unconfirmed)
+        assert.equal(workshop('watch', '1').event, 'waiting')
+        assert.equal(execFileSync(process.execPath, [launcher, 'signal', dir, '1'], { encoding: 'utf8' }), '')
+      } finally {
+        holdShutdown = undefined
+        const before = probes
+        if (lag) setTimeout(() => server.close(), lag)
+        else server.close()
+        socket.destroy()
+        await closing
+        if (lag) assert.ok(probes > before)
+        assert.equal(server.listening, false)
+      }
+      const restored = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+      assert.equal(restored.status, 200)
+      assert.equal(restored.url, first.url)
+      assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+      await stillListening(unconfirmed)
+      execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
+        env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
+      })
     }
-    const restored = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
-    assert.equal(restored.status, 200)
-    assert.equal(restored.url, first.url)
-    assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
-    await stillListening(unconfirmed)
-    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-      env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
-    })
     const recovered = workshop('open')
     assert.equal(recovered.url, first.url)
     assert.deepEqual(recovered.listener, active.listener)
@@ -380,15 +387,26 @@ try {
       import fs from 'node:fs'
       const rename = fs.renameSync
       fs.renameSync = (from, to) => {
-        if (from === ${JSON.stringify(stateFile + '.new')}) fs.appendFileSync(to, ' ')
+        const file = ${JSON.stringify(stateFile)}
+        if (from === file || from === file + '.new') {
+          if (process.env.REPLACE) {
+            fs.writeFileSync(file + '.other', fs.readFileSync(file, 'utf8') + ' ')
+            rename(file + '.other', file)
+          } else fs.appendFileSync(file, ' ')
+        }
         return rename(from, to)
       }
     `)
-    await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
-      { timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
-    assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
-    await stillListening(Buffer.concat([openState, Buffer.from(' ')]))
-    fs.writeFileSync(stateFile, openState)
+    for (const REPLACE of ['', '1']) {
+      fs.linkSync(stateFile, stateFile + '.earlier')
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
+        { env: { ...process.env, REPLACE }, timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+      assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+      await stillListening(Buffer.concat([openState, Buffer.from(' ')]))
+      if (REPLACE) assert.deepEqual(fs.readFileSync(stateFile + '.earlier'), openState)
+      fs.unlinkSync(stateFile + '.earlier')
+      fs.writeFileSync(stateFile, openState)
+    }
     assert.deepEqual(workshop('open').listener, active.listener)
     const closed = workshop('close')
     assert.equal(closed.ended, true)
@@ -600,10 +618,22 @@ try {
   }
   const number = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
   fs.writeFileSync(dir + '/feedback-' + number + '.json', JSON.stringify([{ uid: 'one', tag: 'message', prompt: 'Check delivery' }]))
+  function obstruct(target) {
+    fs.writeFileSync(target + '.new', 'Independent temporary file')
+    assert.throws(() => execFileSync(process.execPath, [launcher, 'exchange', dir, '1'],
+      { stdio: 'pipe', timeout: 15000 }), /exchange conflict.*json.new/i)
+    assert.equal(fs.readFileSync(target + '.new', 'utf8'), 'Independent temporary file')
+    fs.unlinkSync(target + '.new')
+  }
+  obstruct(design)
   race(design, 'exchange', '1')
+  obstruct(packet)
   race(packet, 'exchange', '1')
   const exchange = workshop('exchange', '1')
   const valid = fs.readFileSync(packet)
+  fs.writeFileSync(dir + '/exchange-' + exchange.key + '.json', JSON.stringify({ key: exchange.key, changes: [] }))
+  obstruct(packet)
+  assert.deepEqual(fs.readFileSync(packet), valid)
   fs.writeFileSync(dir + '/exchange-' + exchange.key + '.json', JSON.stringify({ key: exchange.key, changes: [] }))
   race(packet, 'exchange', '1')
   fs.writeFileSync(packet, valid)

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 
 const savedState = staging => path.join(path.dirname(staging), 'state.json')
 
@@ -25,8 +26,48 @@ export class ReviewChanged extends Error {
   }
 }
 
+const stat = { bigint: true, throwIfNoEntry: false }
+
+export function verifyEntry(file, original) {
+  const entry = fs.lstatSync(file, stat)
+  if (!entry || entry.dev !== original.identity.dev || entry.ino !== original.identity.ino ||
+      (original.bytes && !fs.readFileSync(file).equals(original.bytes))) throw new ReviewChanged(file)
+}
+
+function linkEntry(from, dest) {
+  if (fs.lstatSync(from).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), dest)
+  else fs.linkSync(from, dest)
+}
+
+export function installOutput(from, dest, original) {
+  const claimed = original && dest + '.displaced-' + randomUUID()
+  if (claimed) {
+    try {
+      fs.renameSync(dest, claimed)
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new ReviewChanged(dest)
+      throw error
+    }
+  }
+  try {
+    if (claimed) verifyEntry(claimed, original)
+    if (from) linkEntry(from, dest)
+  } catch (error) {
+    if (claimed) {
+      try {
+        linkEntry(claimed, dest)
+      } catch {
+        throw new ReviewChanged(dest + ' (preserved ' + claimed + ')')
+      }
+      fs.unlinkSync(claimed)
+    }
+    if (error instanceof ReviewChanged || error.code === 'EEXIST') throw new ReviewChanged(dest)
+    throw error
+  }
+  if (claimed) fs.unlinkSync(claimed)
+}
+
 export function checkOriginal(staging, name, dest, linked = false) {
-  const stat = { bigint: true, throwIfNoEntry: false }
   const previous = fs.statSync(path.join(staging, 'old', name), stat)
   const entry = fs.lstatSync(dest, stat)
   if (linked && !entry?.isSymbolicLink()) throw new ReviewChanged(dest)
@@ -34,20 +75,25 @@ export function checkOriginal(staging, name, dest, linked = false) {
   if (actual?.dev !== previous?.dev || actual?.ino !== previous?.ino) throw new ReviewChanged(dest)
   if (!actual) return
   const original = path.join(staging, 'original', name)
-  if (!actual.isFile() || !fs.readFileSync(dest).equals(fs.readFileSync(original))) throw new ReviewChanged(dest)
+  const bytes = fs.readFileSync(original)
+  if (!actual.isFile() || !fs.readFileSync(dest).equals(bytes)) throw new ReviewChanged(dest)
+  return { identity: actual, bytes }
 }
 
 export function switchPublication(staging, from = path.join(staging, 'publish')) {
   const linked = fs.lstatSync(from).isSymbolicLink()
+  let state
   for (const name of publicationFiles) {
     if (!fs.existsSync(path.join(staging, 'original', name)) && !fs.existsSync(path.join(staging, 'expected', name))) continue
     const dest = path.join(path.dirname(staging), name)
-    checkOriginal(staging, name, dest, linked)
+    const original = checkOriginal(staging, name, dest, linked)
+    if (name === 'state.json') state = original
   }
   if (linked) return fs.renameSync(from, path.join(staging, 'current'))
   try {
-    fs.renameSync(from, savedState(staging))
+    installOutput(from, savedState(staging), state)
   } catch (error) {
+    if (error instanceof ReviewChanged) throw error
     if (publicationVersion(staging) !== 'new')
       throw Error('Could not publish the Workshop review. Retry this command.', { cause: error })
   }
