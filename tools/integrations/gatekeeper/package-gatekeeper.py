@@ -133,7 +133,7 @@ def stage_adapter(source, destination, build):
             raise ValueError("Checkout checks changed. Review the isolated package.")
         text = text.replace(queries, 'git("rev-parse", "--show-toplevel", "--absolute-git-dir", '
                             '"--path-format=absolute", "--git-common-dir") != f"{folder}\\n{directory}\\n{common}"')
-        exemption = ('        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):\n'
+        exemption = ('        if repository()["status"] not in ("upstream", "trial"):\n'
                      '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
         if text.count(exemption) != 1:
             raise ValueError("Removal rules changed. Review the isolated package.")

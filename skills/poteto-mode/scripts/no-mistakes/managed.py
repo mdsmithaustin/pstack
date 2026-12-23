@@ -112,6 +112,8 @@ def verify_checkout(git):
             continue
         common = verify_worktree(git, folder)
         rows = git("worktree", "list", "--porcelain", "-z")
+        admin = common.parent if common.name == ".git" else common
+        rows = rows.removeprefix(f"worktree {admin}\0bare\0\0")
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
@@ -150,7 +152,7 @@ def check_removal(git, optional_git, repository):
     if folder and not routes_agree(git, optional_git, folder, worktrees, common):
         raise ValueError("Gate routing differs across worktrees. Leave the registration unchanged.")
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
-        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):
+        if repository()["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")
     return dict(status="empty", reason="No registrations here. Check all other state directories before removal.")
 

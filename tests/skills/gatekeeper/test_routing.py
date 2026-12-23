@@ -1,5 +1,6 @@
 import hashlib
 import os
+import runpy
 from pathlib import Path
 import shutil
 import sqlite3
@@ -255,6 +256,80 @@ class Routing(unittest.TestCase):
         self.assertNotIn("upstream_binary", result)
         self.assertEqual(f.call("rollback")["status"], "preview")
         self.assertFalse((f.root / "invoked").exists())
+
+    def test_packaged_pilot_rechecks_ownership_before_recovery(self):
+        """G7-1 A competing sibling remote invalidates even a previously approved pilot change."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.change("activate")
+        main = f.repo
+        linked = f.root / "linked"
+        f.git("config", "extensions.worktreeConfig", "true")
+        f.git("worktree", "add", "-qb", "linked", linked)
+        package = f.root / "pilot"
+        engine = package / "libexec/fixture"
+        engine.mkdir(parents=True)
+        shutil.copy(f.binary, engine / "pstack-gatekeeper")
+        pack = runpy.run_path(str(test_gate_readiness.BUILD / "package-gatekeeper.py"))["package"]
+        with patch.dict(pack.__globals__, SCRIPTS=f.wrapper.parent):
+            pack(package, engine, "fixture", "0" * 64, (os.uname().sysname, os.uname().machine))
+        launcher = package / "bin/pstack-gatekeeper"
+        with patch.object(f, "wrapper", launcher):
+            self.assertEqual(f.call("status")["owner"], "pstack-gatekeeper")
+            self.assertEqual(f.call("recover")["status"], "managed")
+            approvals = {action: f.call(action)["digest"] for action in ("rollback", "deactivate")}
+        f.git("-C", linked, "config", "--worktree", "remote.pstack-gatekeeper.url", str(f.root / "trial"))
+        before = f.config.read_bytes()
+        marker = f.owner().parents[1] / "registered"
+        for f.repo in (main, linked):
+            result = f.call("readiness")
+            self.assertEqual(result["status"], "conflict")
+            self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
+            with patch.object(f, "wrapper", launcher):
+                for command in ("status", "recover"):
+                    conflict = f.call(command)
+                    self.assertEqual(conflict["status"], "conflict")
+                    self.assertIsNone(conflict["owner"])
+                    self.assertEqual(conflict["reason"], result["reason"])
+                    self.assertCountEqual(conflict["worktrees"], [str(main), str(linked)])
+                    if command == "recover":
+                        self.assertEqual(conflict["next"], result["reason"])
+                for action, digest in approvals.items():
+                    for args in ((), ("--accept", digest)):
+                        hold = f.call(action, *args, code=2)
+                        self.assertIn(result["reason"], hold["reason"])
+            self.assertEqual(f.config.read_bytes(), before)
+            self.assertTrue(marker.is_file())
+
+    def test_bare_backed_worktrees_keep_ordinary_routing(self):
+        """G7-9 Only actual checkouts participate in routing, including every bare-backed sibling."""
+        f = self.fixture
+        bare = f.home / "admin.git"
+        f.git("clone", "--bare", "-q", f.repo, bare)
+        first, second = f.home / "first", f.home / "second"
+        f.git("-C", bare, "worktree", "add", "-q", first, "main")
+        f.git("-C", bare, "worktree", "add", "-qb", "topic", second)
+        f.install_launcher()
+        for f.repo in (first, second):
+            result = f.call("readiness")
+            self.assertEqual(result["status"], "off")
+            self.assertIsNone(result["main"])
+            self.assertEqual(f.call("readiness", "--brief-gated")["status"], "required")
+            for endpoint in ("push", "pr"):
+                self.assertEqual(f.call("plan", "--endpoint", endpoint)["route"], "pstack")
+            for info in (result, f.status(), f.status("recover")):
+                self.assertEqual(info["status"], "off")
+                self.assertCountEqual(info["worktrees"], [str(first), str(second)])
+            self.assertIn("main checkout", f.call("activate", code=2)["reason"])
+        override = f.home / "topic.config"
+        f.git("config", "--file", override, "remote.no-mistakes.url", str(f.home / "other"))
+        f.git("config", "includeIf.onbranch:topic.path", override)
+        for f.repo in (first, second):
+            for info in (f.call("readiness"), f.status(), f.status("recover")):
+                self.assertEqual(info["status"], "conflict")
+                self.assertIn("worktrees", info["reason"])
+            self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
 
     def test_trial_home_only_blocks_related_or_unverifiable_ownership(self):
         """G7-10 A separate trial must leave a registered pilot usable."""

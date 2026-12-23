@@ -464,7 +464,8 @@ def main():
     adapter = runpy.run_path(str(ROOT / "libexec/no-mistakes.py"))
     managed = adapter["managed"]()
     if args.command == "check-removal":
-        result = managed.check_removal(adapter["git"], adapter["optional_git"], adapter["repository"])
+        owner = adapter["repository"] if isolated else adapter["pilot_repository"]
+        result = managed.check_removal(adapter["git"], adapter["optional_git"], owner)
         trial = os.environ.get("PSTACK_GATEKEEPER_HOME")
         if isolated and trial:
             home = Path(trial)
@@ -489,8 +490,13 @@ def main():
         raise ValueError("Use an isolated trial package without a trial home for upgrades.")
     lifecycle = args.command in ("rollback", "deactivate", "activate", "upgrade")
 
+    def check_includes(worktrees):
+        if any(adapter["optional_git"]("-C", folder, "config", "--name-only", "--get-regexp",
+                                       r"^includeif\.hasconfig:") is not None for folder in worktrees):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+
     def inspect_checkout(pool):
-        if ("PSTACK_GATEKEEPER_GATE" if isolated else "NO_MISTAKES_GATE") in os.environ:
+        if "PSTACK_GATEKEEPER_GATE" in os.environ:
             return adapter["repository"]()
         git, optional_git = adapter["git"], adapter["optional_git"]
         root, worktrees, common = managed.verify_checkout(git)
@@ -512,31 +518,26 @@ def main():
             info["branch"] = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
             preview = pool.submit(enrollment, info.copy(), args, binary, git, managed)
         pilot = None
-        if isolated:
-            state = managed.location(dict(main=common.parent))
-            pilot_marker = state.parent.with_name("nm") / state.name / "registered"
-            try:
-                pilot_registered = managed.registered(pilot_marker)
-            except ValueError:
-                return conflict("Invalid pilot registration marker.")
-            if not pilot_registered:
-                if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-                    return conflict("An existing no-mistakes remote requires separate recovery.")
-            else:
-                pilot = SimpleNamespace(**runpy.run_path(str(ROOT / "libexec/no-mistakes/pilot.py")))
-                pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
+        state = managed.location(dict(main=common.parent))
+        pilot_marker = state.parent.with_name("nm") / state.name / "registered"
+        try:
+            pilot_registered = managed.registered(pilot_marker)
+        except ValueError:
+            return conflict("Invalid pilot registration marker.")
+        if not pilot_registered:
+            if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+                return conflict("An existing no-mistakes remote requires separate recovery.")
+        else:
+            pilot = SimpleNamespace(**runpy.run_path(str(ROOT / "libexec/no-mistakes/pilot.py")))
+            pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
         switching = pilot and args.command in ("upgrade", "rollback")
         if switching:
             checks = [pool.submit(pilot_compatibility, git, optional_git, folder) for folder in worktrees]
             checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
-        shared = isolated or lifecycle or (
-            len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
-                                               r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
-        if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
+        if not managed.routes_agree(git, optional_git, root, worktrees, common):
             return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
-        if not switching and (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
-                                          r"^includeif\.hasconfig:") is not None for folder in worktrees):
-            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+        if not switching and (lifecycle or enroll):
+            check_includes(worktrees)
         if enroll:
             info["enrollment"] = preview.result()
         elif switching:
@@ -546,13 +547,13 @@ def main():
             default = info["policy"]["default_commit"]
             if not default or git("ls-tree", "--full-tree", default, "--", POLICY):
                 raise ValueError("Cannot verify pilot compatibility with the cached default branch policy.")
-        elif isolated and not lifecycle:
+        elif not lifecycle:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
         else:
-            info = adapter["repository"](worktrees=worktrees if shared else ())
+            info = adapter["repository"](worktrees=worktrees)
         if not enroll and info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
-        if isolated and (not lifecycle or enroll) and info["status"] == "off" and info["main"]:
+        if (not lifecycle or enroll) and info["status"] == "off" and info["main"]:
             home = inspection_home(info)
             if home and managed.retained_trial(home, info["main"]):
                 return conflict("Restore the missing trial remote before publication.", info)
@@ -586,7 +587,7 @@ def main():
             registered = managed.registered(marker)
             if registered != (info["status"] == "managed"):
                 if registered and (info["status"] in ("upstream", "trial")
-                                   or ("pstack-gatekeeper" if isolated else "no-mistakes") not in adapter["git"]("remote").splitlines()):
+                                   or "pstack-gatekeeper" not in adapter["git"]("remote").splitlines()):
                     reason = ("The managed registration and remote disagree. Stop publication. Verify the saved "
                               "registration and restore the original routing before retrying. Do not switch gates.")
                     return conflict(reason, info)
@@ -596,6 +597,11 @@ def main():
         return dict(info, worktrees=worktrees)
 
     def repository():
+        if not isolated:
+            info = adapter["pilot_repository"]()
+            if lifecycle and info["status"] == "managed":
+                check_includes(info["worktrees"])
+            return info
         with ThreadPoolExecutor(max_workers=5) as pool:
             return inspect_checkout(pool)
 

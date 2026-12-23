@@ -196,7 +196,7 @@ def repository(brief=False, *, worktrees=None):
     except subprocess.CalledProcessError as error:
         raise ValueError("Run this check inside a Git working tree.") from error
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-    main = common.parent if common.name == ".git" else None
+    main = common.parent if common.name == ".git" and (worktrees is None or str(common.parent) in worktrees) else None
     remotes = git("remote").splitlines()
     branch = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
     head = optional_git("rev-parse", "--verify", "--quiet", "HEAD")
@@ -212,7 +212,7 @@ def repository(brief=False, *, worktrees=None):
     required = brief or any(value and value != "absent" for value in (current, trusted))
     remote = "no-mistakes" in remotes
     if not remote and main and (managed().location(info) / "registered").exists():
-        return dict(info, status="conflict", reason="A managed registration lost its remote. Investigate before use.")
+        return dict(info, status="conflict", reason="A managed registration lost its remote. Verify and restore the original routing before use.")
     if not remote and not required:
         return dict(info, status="off", reason="No local registration or known gate requirement.")
     if "SANDBOX_NAME" in os.environ:
@@ -324,26 +324,38 @@ def pilot_repository(brief=False, *, inspect=False):
         return repository(brief)
     adapter = managed()
     root, worktrees, common = adapter.verify_checkout(git)
+    if root is None:
+        raise ValueError("Run this check inside a Git working tree.")
+
+    def conflict(reason):
+        return dict(status="conflict", reason=reason, worktrees=worktrees)
+
     if len(worktrees) > 1 and not adapter.routes_agree(git, optional_git, root, worktrees, common):
-        return dict(status="conflict", reason="Gate routing differs across worktrees.")
+        return conflict("Gate routing differs across worktrees.")
     info = repository(brief, worktrees=worktrees)
-    if info["status"] in ("host", "conflict"):
-        return info
+    if info["root"] != str(root):
+        raise ValueError("Checkout changed during inspection. Check Git metadata.")
     info["worktrees"] = worktrees
+    if info["status"] == "conflict":
+        return conflict("Stop publication. " + info["reason"])
+    if info["status"] == "host":
+        return info
     if info["main"]:
         state = adapter.location(info)
         try:
             registered = adapter.registered(state / "registered")
             isolated = adapter.registered(state.parent.with_name("gatekeeper") / state.name / "registered")
         except (OSError, ValueError):
-            return dict(status="conflict", reason="Cannot verify the registration marker. Stop publication and recover.")
+            if not inspect:
+                raise
+            return conflict("Cannot verify the registration marker. Stop publication and recover.")
         if registered != (info["status"] == "managed"):
-            return dict(status="conflict", reason="Pilot registration and remote disagree. Restore the original routing.")
+            return conflict("Pilot registration and remote disagree. Verify and restore the original routing.")
         if isolated:
-            return dict(status="conflict", reason="Use the isolated PStack Gatekeeper launcher for recovery.")
+            return conflict("Use the isolated PStack Gatekeeper launcher for recovery.")
     recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery."
     if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-        return dict(status="conflict", reason=recovery)
+        return conflict(recovery)
     for key in ("PSTACK_GATEKEEPER_HOME", "NM_HOME"):
         value = os.environ.get(key)
         if not value or (key == "NM_HOME" and info["status"] == "trial"):
@@ -353,13 +365,13 @@ def pilot_repository(brief=False, *, inspect=False):
             resolved = home.resolve()
             if key == "NM_HOME" and "pstack-nm-trial" not in (home.name, resolved.name):
                 continue
-            if info["main"] and resolved == home and not any(adapter.retained_trial(home, root) for root in worktrees):
+            if resolved == home and not any(adapter.retained_trial(home, folder) for folder in worktrees):
                 continue
         except (OSError, ValueError):
             pass
         if key == "NM_HOME":
-            return dict(status="conflict", reason="Restore the legacy trial remote before proceeding. Do not switch gates.")
-        return dict(status="conflict", reason=recovery)
+            return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
+        return conflict(recovery)
     for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
         if git("ls-tree", "--full-tree", ref, "--", ".pstack-gatekeeper.yaml"):
             status = "off" if inspect and info["status"] == "off" else "conflict"
