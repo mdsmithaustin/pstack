@@ -60,19 +60,27 @@ class Plan(unittest.TestCase):
         self.addCleanup(clean.stop)
         for key in ("SANDBOX_NAME", "NO_MISTAKES_GATE"):
             os.environ.pop(key, None)
-        self.info = dict(status="upstream", branch="topic", head=HEAD, root="/checkout", gate="/fixture/repos/project.git")
-        which = patch.object(gate.shutil, "which", return_value="/bin/no-mistakes")
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        home = Path(temp.name).resolve()
+        checkout = home / "checkout"
+        checkout.mkdir()
+        self.binary = str(home / "no-mistakes")
+        Path(self.binary).touch(mode=0o700)
+        self.info = dict(status="upstream", branch="topic", head=HEAD, root=str(checkout),
+                         worktrees=[str(checkout)], gate="/fixture/repos/project.git")
+        which = patch.object(gate.shutil, "which", return_value=self.binary)
         which.start()
         self.addCleanup(which.stop)
         self.responses = {
-            ("/bin/no-mistakes", "axi", "status", "--branch", "topic"): SNAPSHOT,
-            ("/bin/no-mistakes", "help", "axi", "run"): HELP,
-            ("/bin/no-mistakes", "help", "axi", "status"): "      --branch string   read inventory",
-            ("/bin/no-mistakes", "help", "export"): "no-mistakes export --run <id> --json",
+            (self.binary, "axi", "status", "--branch", "topic"): SNAPSHOT,
+            (self.binary, "help", "axi", "run"): HELP,
+            (self.binary, "help", "axi", "status"): "      --branch string   read inventory",
+            (self.binary, "help", "export"): "no-mistakes export --run <id> --json",
         }
 
     def plan(self, endpoint="push", reviewer=REVIEWER, brief=False):
-        with patch.object(gate, "read", side_effect=lambda *cmd: self.responses[cmd]), patch.object(gate, "repository", return_value=self.info):
+        with patch.object(gate, "read", side_effect=lambda *cmd: self.responses[cmd]), patch.object(gate, "pilot_repository", return_value=self.info):
             return gate.plan(argparse.Namespace(endpoint=endpoint, reviewer=reviewer, brief_gated=brief, harness=None,
                                                 accept=None, coordinate=None, reuse_docs=False))
 
@@ -108,9 +116,9 @@ class Plan(unittest.TestCase):
 
     def test_missing_optional_capability_keeps_review_without_inventory(self):
         self.assertEqual(self.plan(reviewer="pi/provider/model@high")["route"], "gate-candidate")
-        del self.responses[("/bin/no-mistakes", "axi", "status", "--branch", "topic")]
+        del self.responses[(self.binary, "axi", "status", "--branch", "topic")]
         for topic in (("axi", "run"), ("export",), ("axi", "status")):
-            cmd = ("/bin/no-mistakes", "help", *topic)
+            cmd = (self.binary, "help", *topic)
             with self.subTest(topic=topic), patch.dict(self.responses, {cmd: "unavailable"}):
                 self.assertEqual(self.plan()["route"], "pstack")
 
@@ -129,7 +137,7 @@ class Plan(unittest.TestCase):
             gate.upstream_plan(args, self.info)
 
     def test_unsupported_snapshot_schema_keeps_review_but_invalid_data_holds(self):
-        cmd = ("/bin/no-mistakes", "axi", "status", "--branch", "topic")
+        cmd = (self.binary, "axi", "status", "--branch", "topic")
         self.responses[cmd] = SNAPSHOT.replace("branch-publication.v1", "branch-publication.v2")
         self.assertEqual(self.plan()["route"], "pstack")
         self.responses[cmd] = SNAPSHOT.split("\n", 1)[1]
@@ -143,7 +151,7 @@ class Plan(unittest.TestCase):
         for old, new in (("status: completed", "status: running"), ("push_active: false", "push_active: true"),
                          ("ids[0]", "ids[1]"), ("inventory_complete: true", "inventory_complete: false"),
                          ("newest_run_id: \"r1\"", "newest_run_id: r2"), ("topic", "wrong-branch"), ("project", "wrong-project")):
-            self.responses[("/bin/no-mistakes", "axi", "status", "--branch", "topic")] = SNAPSHOT.replace(old, new)
+            self.responses[(self.binary, "axi", "status", "--branch", "topic")] = SNAPSHOT.replace(old, new)
             with self.subTest(field=old), self.assertRaises(ValueError):
                 self.plan()
 

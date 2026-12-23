@@ -2,6 +2,7 @@ import hashlib
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import unittest
@@ -89,6 +90,23 @@ class Routing(unittest.TestCase):
                 self.assertIn("outside this project", plan["reason"])
             self.assertFalse(f.marker.exists())
 
+    def test_checkout_alias_cannot_supply_upstream(self):
+        """G7-7 A PATH alias of a linked checkout still belongs to the project."""
+        f = self.fixture
+        f.gate()
+        sibling = f.home / "Sibling"
+        f.git("worktree", "add", "-qb", "other", str(sibling))
+        f.stock.rename(sibling / "no-mistakes")
+        alias = f.home / "sibling"
+        if not alias.exists():
+            alias.symlink_to(sibling, target_is_directory=True)
+        self.assertTrue(alias.samefile(sibling))
+        f.env["PATH"] = str(alias) + os.pathsep + f.env["PATH"]
+        self.assertFalse(f.call("readiness")["upstream_cli"])
+        plan = f.call("plan", "--endpoint", "pr", "--reviewer", "codex/example@high", code=2)
+        self.assertIn("outside this project", plan["reason"])
+        self.assertFalse(f.marker.exists())
+
     def test_removed_trial_remote_holds_default_routes(self):
         """G7-11 A retained trial must never fall back to ordinary publication."""
         f = self.fixture
@@ -167,6 +185,68 @@ class Routing(unittest.TestCase):
         self.assertNotIn("upstream_binary", result)
         self.assertEqual(f.call("rollback")["status"], "preview")
         self.assertFalse((f.root / "invoked").exists())
+
+    def test_trial_home_only_blocks_related_or_unverifiable_ownership(self):
+        """G7-10 A separate trial must leave a registered pilot usable."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.change("activate")
+        home = f.root / "pstack-gatekeeper-trial"
+        home.mkdir()
+        f.env["PSTACK_GATEKEEPER_HOME"] = str(home)
+        main = f.repo
+        linked = f.root / "linked"
+        f.git("worktree", "add", "-qb", "linked", str(linked))
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature", "--parent", "test@high")
+        database = home / "state.sqlite"
+        for state in ("empty", "unrelated", "retained", "unreadable"):
+            with self.subTest(state=state):
+                if state == "unrelated":
+                    with sqlite3.connect(database) as db:
+                        db.execute("CREATE TABLE repos(id, working_path, upstream_url)")
+                        db.execute("INSERT INTO repos VALUES ('other', ?, '')", (str(f.root / "other"),))
+                    db.close()
+                elif state == "retained":
+                    with sqlite3.connect(database) as db:
+                        db.execute("UPDATE repos SET working_path = ?", (str(main),))
+                    db.close()
+                elif state == "unreadable":
+                    database.write_bytes(b"invalid database")
+                for f.repo in (main, linked):
+                    result = f.call("readiness")
+                    if state in ("empty", "unrelated"):
+                        self.assertEqual(result["status"], "managed")
+                        self.assertEqual(f.call(*args)["route"], "managed")
+                        self.assertEqual(f.call("rollback")["status"], "preview")
+                    else:
+                        self.assertEqual(result["status"], "conflict")
+                        self.assertIn("--launcher", result["reason"])
+                        for command in (args, ("rollback",)):
+                            self.assertIn("--launcher", f.call(*command, code=2)["reason"])
+
+    def test_interrupted_activation_cannot_authorize_publication(self):
+        """G7-1 A valid generation without its registration marker is insufficient."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.change("activate")
+        marker = f.owner().parents[1] / "registered"
+        args = ("plan", "--endpoint", "push", "--harness", "codex", "--builder", "feature", "--parent", "test@high")
+        digest = f.call(*args)["digest"]
+        saved = marker.rename(marker.with_name("saved"))
+        for state in ("missing", "symlink", "hardlink"):
+            with self.subTest(state=state):
+                if state == "symlink":
+                    marker.symlink_to(saved)
+                elif state == "hardlink":
+                    marker.unlink()
+                    marker.hardlink_to(saved)
+                self.assertEqual(f.call("readiness")["status"], "conflict")
+                for command in ((*args, "--accept", digest), ("rollback",)):
+                    hold = f.call(*command, code=2)
+                    self.assertEqual(hold["route"], "hold")
+                    self.assertIn("registration", hold["reason"])
 
     def test_pilot_rechecks_sibling_destination_before_acceptance(self):
         """G7-1 All worktrees must agree on the registered publication destination."""

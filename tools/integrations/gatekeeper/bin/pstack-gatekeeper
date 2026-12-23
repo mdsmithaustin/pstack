@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import stat
 import subprocess
 import sys
 import tempfile
@@ -517,13 +516,13 @@ def main():
             state = managed.location(dict(main=common.parent))
             pilot_marker = state.parent.with_name("nm") / state.name / "registered"
             try:
-                marker_stat = pilot_marker.lstat()
-            except FileNotFoundError:
+                pilot_registered = managed.registered(pilot_marker)
+            except ValueError:
+                return conflict("Invalid pilot registration marker.")
+            if not pilot_registered:
                 if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
                     return conflict("An existing no-mistakes remote requires separate recovery.")
             else:
-                if not stat.S_ISREG(marker_stat.st_mode) or marker_stat.st_nlink != 1:
-                    return conflict("Invalid pilot registration marker.")
                 pilot = SimpleNamespace(**runpy.run_path(str(ROOT / "libexec/no-mistakes/pilot.py")))
                 pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
         switching = pilot and args.command in ("upgrade", "rollback")
@@ -584,14 +583,7 @@ def main():
             marker = managed.location(info) / "registered"
             if info.get("pilot_manifest"):
                 marker = Path(info["gate"]).parents[2] / "registered"
-            try:
-                entry = marker.lstat()
-            except FileNotFoundError:
-                registered = False
-            else:
-                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-                    raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
-                registered = True
+            registered = managed.registered(marker)
             if registered != (info["status"] == "managed"):
                 if registered and (info["status"] in ("upstream", "trial")
                                    or ("pstack-gatekeeper" if isolated else "no-mistakes") not in adapter["git"]("remote").splitlines()):

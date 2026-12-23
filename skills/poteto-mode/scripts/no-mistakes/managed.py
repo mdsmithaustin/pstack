@@ -172,6 +172,43 @@ def gate_path(home, main):
     return home / "repos" / (digest(os.fsencode(main))[:12] + ".git")
 
 
+def registered(marker):
+    try:
+        entry = marker.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
+    return True
+
+
+def retained_trial(home, main):
+    gate = gate_path(home, main)
+    try:
+        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
+            raise ValueError("Invalid trial repository directory.")
+        gate.lstat()
+    except FileNotFoundError:
+        return bool(trial_registrations(home, main, gate.stem))
+    return True
+
+
+def trial_registrations(home, main, gate_id):
+    database = home / "state.sqlite"
+    try:
+        entry = database.lstat()
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid trial registration database.")
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
+                              (gate_id, main)).fetchall()
+    except sqlite3.Error as error:
+        raise ValueError("Cannot read trial registrations.") from error
+
+
 def private(path):
     if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
         raise ValueError("Expected a private, operator-owned directory: " + str(path))

@@ -332,13 +332,24 @@ def pilot_repository(brief=False, *, inspect=False):
     info["worktrees"] = worktrees
     if info["main"]:
         state = adapter.location(info)
-        if info["status"] != "managed" and os.path.lexists(state / "registered"):
-            return dict(status="conflict", reason="Restore the registered PStack Gatekeeper remote before proceeding.")
-        marker = state.parent.with_name("gatekeeper") / state.name / "registered"
-        if os.path.lexists(marker):
+        try:
+            registered = adapter.registered(state / "registered")
+            isolated = adapter.registered(state.parent.with_name("gatekeeper") / state.name / "registered")
+        except (OSError, ValueError):
+            return dict(status="conflict", reason="Cannot verify the registration marker. Stop publication and recover.")
+        if registered != (info["status"] == "managed"):
+            return dict(status="conflict", reason="Pilot registration and remote disagree. Restore the original routing.")
+        if isolated:
             return dict(status="conflict", reason="Use the isolated PStack Gatekeeper launcher for recovery.")
-    if os.environ.get("PSTACK_GATEKEEPER_HOME") or any(
-            "pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+    retained = False
+    trial = os.environ.get("PSTACK_GATEKEEPER_HOME")
+    if trial:
+        home = Path(trial)
+        try:
+            retained = not info["main"] or home.resolve() != home or adapter.retained_trial(home, info["main"])
+        except (OSError, ValueError):
+            retained = True
+    if retained or any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
         return dict(status="conflict", reason="Check trial ownership with --launcher and the trusted absolute "
                     "PStack Gatekeeper path before recovery.")
     for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
@@ -536,12 +547,12 @@ def snapshot(text):
     return result
 
 
-def plan(args, checkout=None):
+def plan(args):
     if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
         return dict(route="outer-run", reason="Stay within the assigned gate step.")
     if args.endpoint == "local":
         return dict(route="pstack", reason="Local work keeps the existing review.")
-    info = (checkout or repository)(args.brief_gated)
+    info = pilot_repository(args.brief_gated)
     status = info["status"]
     if status == "host":
         return dict(route=status, reason=info["reason"])
@@ -591,8 +602,8 @@ def upstream_binary(info):
     if not binary or not Path(binary).is_absolute():
         return None
     resolved = Path(binary).resolve()
-    roots = {info["root"], info.get("main"), *info.get("worktrees", ())}
-    if any(path and (Path(path) in resolved.parents or Path(path) in Path(binary).parents) for path in roots):
+    parents = set(Path(binary).parents) | set(resolved.parents)
+    if any(parent.samefile(root) for root in info["worktrees"] for parent in parents):
         return None
     if (resolved.name == "pstack-gatekeeper" or resolved.parent.name == "pstack-nm"
             or resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes")):
@@ -842,7 +853,7 @@ def main():
         elif args.command == "readiness":
             result = readiness(args)
         elif args.command == "plan":
-            result = plan(args, pilot_repository)
+            result = plan(args)
         else:
             data = json.loads(sys.stdin.read() if args.export == "-" else Path(args.export).read_text(encoding="utf-8"))
             result = metrics(data) if args.command == "measure" else inspect(args, data)

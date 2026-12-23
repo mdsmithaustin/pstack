@@ -164,33 +164,6 @@ def private_storage(directory):
     return True
 
 
-def retained_trial(home, main):
-    gate = gate_path(home, main)
-    try:
-        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
-            raise ValueError("Invalid trial repository directory.")
-        gate.lstat()
-    except FileNotFoundError:
-        return bool(trial_registrations(home, main, gate.stem))
-    return True
-
-
-def trial_registrations(home, main, gate_id):
-    database = home / "state.sqlite"
-    try:
-        entry = database.lstat()
-    except FileNotFoundError:
-        return []
-    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-        raise ValueError("Invalid trial registration database.")
-    try:
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
-                              (gate_id, main)).fetchall()
-    except sqlite3.Error as error:
-        raise ValueError("Cannot read trial registrations.") from error
-
-
 def registered_trial(home, info, gate, worktrees, git):
     main = info["main"]
     try:
