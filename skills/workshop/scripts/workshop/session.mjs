@@ -731,11 +731,14 @@ function installExchange(file, text, replace) {
   }
 }
 
-function takeExchange(file, matches, install) {
+function takeExchange(file, matches, { install, restoreReplacement } = {}) {
   const claimed = file + '.' + randomUUID()
   fs.renameSync(file, claimed)
+  let replaced = false
   try {
-    if (!fs.lstatSync(claimed).isFile() || !matches(claimed)) throw new ExchangeConflict(path.basename(file))
+    if (!fs.lstatSync(claimed).isFile()) throw new ExchangeConflict(path.basename(file))
+    replaced = !matches(claimed)
+    if (replaced) throw new ExchangeConflict(path.basename(file))
     install?.(claimed)
   } catch (error) {
     try {
@@ -744,6 +747,7 @@ function takeExchange(file, matches, install) {
       throw Error(`Exchange conflict. Preserved ${path.basename(claimed)}. ${restore.message}`, { cause: error })
     }
     fs.unlinkSync(claimed)
+    if (replaced && restoreReplacement) return
     throw error
   }
   fs.unlinkSync(claimed)
@@ -759,7 +763,7 @@ function exchangeText(file) {
   }
 }
 
-function matchesPending(packet, pending) {
+export function matchesPending(packet, pending) {
   return pending && packet?.key === pending.key && json(packet.feedback) === json(pending.feedback) &&
     json(packet.design) === json(pending.model)
 }
@@ -790,7 +794,7 @@ function clearExchange(dir, original) {
       takeExchange(pending, file => exchangeText(file) === expected && !fs.lstatSync(request, { throwIfNoEntry: false }))
   }
   if (packet === undefined) removeDesign()
-  else takeExchange(request, file => matchingPacket(exchangeText(file), accepted), removeDesign)
+  else takeExchange(request, file => matchingPacket(exchangeText(file), accepted), { install: removeDesign })
 }
 
 function inspectExchange(dir, pending, mode, listener) {
@@ -1042,7 +1046,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         const rejected = stem + '.rejected.json'
         const text = JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2)
         installExchange(file, text, commit => {
-          takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, claimed => {
+          function install(claimed) {
             currentPacket(readState(), 'exchange')
             if (exchangeText(reply) !== response) throw new ExchangeConflict(path.basename(reply))
             if (exchangeText(rejected) !== response) {
@@ -1052,9 +1056,11 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
             }
             commit()
             if (exchangeText(claimed) !== previous) throw new ExchangeConflict(path.basename(file))
-          })
+          }
+          takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
         })
-        if (exchangeText(reply) === response) takeExchange(reply, claimed => read(claimed) === response)
+        if (exchangeText(reply) === response)
+          takeExchange(reply, claimed => read(claimed) === response, { restoreReplacement: true })
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
@@ -1100,7 +1106,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   if (existing) {
     const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
     state = JSON.parse(saved, moduleStore(dir).unpack)
-    currentPacket?.(state)
+    if (currentPacket?.(state) === false) return { event: 'waiting' }
     if (listener && state.receipt) return { event: 'busy' }
     check(state.base)
     if (state.draft) check(state.draft)
@@ -1245,6 +1251,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       potetoReturn:
         state.returnKey === state.key && !state.draft && !state.pending ? dir + '/poteto.md' : undefined,
       pending: state.pending?.feedback,
+      ...(cmd === 'listen' && state.pending && {
+        packet: { key: state.pending.key, feedback: state.pending.feedback, design: state.pending.model },
+      }),
       replyPending: state.receipt ? 'Reply unconfirmed. ' + replyAdvice(state.ended ? 'Review ended. ' + reopenReply : undefined) : undefined,
       followUp: state.receipt && state.followUp
         ? { ...state.followUp, summary: undefined } : state.followUp,

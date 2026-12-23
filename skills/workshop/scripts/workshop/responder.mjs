@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation } from './publication.mjs'
-import { prepareSave, run, save } from './session.mjs'
+import { matchesPending, prepareSave, run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -410,9 +410,9 @@ async function listen(dir, target) {
       renewed = now.getTime()
     }
   }, 200)
-  async function saveResult(cmd, arg) {
+  async function saveResult(cmd, arg, currentPacket) {
     while (!signal.aborted) {
-      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true })
+      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true, currentPacket })
       if (result.event !== 'busy') return result
       await delay(100)
     }
@@ -510,7 +510,8 @@ async function listen(dir, target) {
           polls = [],
           pending,
         } = JSON.parse(readOutput(dir + '/state.json'), moduleStore(dir).unpack)
-        if (request.pending && pending?.key !== request.key) continue
+        const currentPacket = state => !!matchesPending(request.packet, state.pending)
+        if (request.pending && !currentPacket({ pending })) continue
         const design = request.pending ? pending.model : draft || base
         const input = {
           brief,
@@ -552,7 +553,7 @@ async function listen(dir, target) {
           }
           continue
         }
-        const respond = (answer) => saveResult('reply', { ...answer, key: request.key })
+        const respond = (answer) => saveResult('reply', { ...answer, key: request.key }, currentPacket)
         try {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
@@ -561,7 +562,7 @@ async function listen(dir, target) {
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)
-            if (!signal.aborted) await saveResult('illustrate', { key: request.key, raw, id })
+            if (!signal.aborted) await saveResult('illustrate', { key: request.key, raw, id }, currentPacket)
             continue
           }
           const item = request.pending.length === 1 && request.pending[0]
