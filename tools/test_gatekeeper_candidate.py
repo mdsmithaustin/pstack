@@ -968,6 +968,19 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(settings["local_config"], str(config))
             self.assertTrue(settings["effective"]["ci.rebase_behind"]["value"])
             self.assertEqual(settings["effective"]["pr.appendix"]["value"], "full")
+            second = root / "other" / trial.name
+            second.mkdir(parents=True)
+            (second / "config.yaml").write_bytes(overrides)
+            changed = dict(env, PSTACK_GATEKEEPER_HOME=str(second))
+            first_draft, second_draft = (
+                json.loads(subprocess.check_output([launcher, "draft"], cwd=checkout, env=home, timeout=60))
+                for home in (selected, changed))
+            self.assertEqual(first_draft["local_config"], str(config))
+            self.assertEqual(second_draft["local_config"], str(second / "config.yaml"))
+            self.assertEqual(first_draft["current_settings"], second_draft["current_settings"])
+            self.assertEqual(first_draft["diff"], second_draft["diff"])
+            self.assertIn("Approval is stale", refuse("draft", "--accept", first_draft["digest"], launch_env=changed))
+            self.assertEqual((second / "config.yaml").read_bytes(), overrides)
             for options in ((), ("--accept", local["digest"])):
                 self.assertIn("PSTACK_GATEKEEPER_HOME", refuse("activate", *options, launch_env=selected))
             self.assertEqual(config.read_bytes(), overrides)
@@ -1066,6 +1079,10 @@ exec "$REAL_GIT" "$@"
             self.assertEqual(snapshot(), before)
             self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
+            installed = preview("config", "show")["effective"]
+            for key in ("intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media"):
+                self.assertIs(local["proposed"][key], False, key)
+                self.assertIs(installed[key]["value"], False, key)
             self.assertEqual(snapshot()[1:], before[1:])
             self.assertEqual(run("git", "remote", "get-url", "origin"), str(origin))
             self.assertFalse(list(Path(local["state"]).rglob("socket")))
@@ -1085,8 +1102,12 @@ exec "$REAL_GIT" "$@"
                 (templates / name).write_text("# Review\n")
             (templates / "link.md").symlink_to("a.md")
             run("git", "add", ".", cwd=origin)
+            run("git", "update-index", "--add", "--cacheinfo", "100644", blob, b"unrelated-\xff", cwd=origin)
             run("git", "commit", "-qm", "templates", cwd=origin)
             run("git", "fetch", "-q", "origin")
+            self.assertIn(b"unrelated-\xff", subprocess.check_output(
+                ["git", "ls-tree", "-rz", "--name-only", "origin/HEAD"], cwd=checkout, env=env).split(b"\0"))
+            self.assertIn("digest", preview("draft", "--no-template"))
             refuse("draft", "--accept", fresh["digest"])
             choices = preview("draft")
             self.assertEqual(choices["templates"], [str((templates / name).relative_to(origin))

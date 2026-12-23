@@ -46,12 +46,16 @@ def verify_package():
     return receipt, binary
 
 
+def offline_env():
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
+                GIT_NO_REPLACE_OBJECTS="1")
+
+
 def read_policy(info, binary, config="", remote=""):
     cached = info.get("policy", {}).get("default_commit")
     return json.loads(subprocess.check_output(
         [binary, "pstack-policy", cached or "", info.get("head") or "", config], input=remote.encode(),
-        cwd=info.get("root"), timeout=10, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
-            GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")))
+        cwd=info.get("root"), timeout=10, env=offline_env()))
 
 
 def status(info, requirements):
@@ -164,7 +168,7 @@ def enrollment(info, args, binary, git, managed):
     if args.command == "activate":
         proposed = dict(proposed["local"], owner="pstack-gatekeeper")
     return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
-                checkout_branch=info["branch"], current_settings=policy["effective"],
+                checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
                 holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
                 choices={k: v for k, v in vars(args).items() if k != "accept"},
                 proposed=proposed, publication=destination)
@@ -173,19 +177,24 @@ def enrollment(info, args, binary, git, managed):
 def discover(git, root, sha):
     import tomllib
 
-    names = git("-C", root, "ls-tree", "-rz", "--full-tree", sha).split("\0")
+    tree = subprocess.check_output(["git", "-C", root, "ls-tree", "-rz", "--full-tree", sha],
+                                   env=offline_env(), timeout=10)
     templates = []
     lint = None
-    for entry in names:
-        if not entry.startswith("100"):
+    for entry in tree.split(b"\0"):
+        if not entry.startswith(b"100"):
             continue
-        name = entry.split("\t", 1)[1]
-        path = Path(name.lower())
-        if path.name == "pull_request_template.md" or path.parent.name == "pull_request_template" and path.suffix == ".md":
-            templates.append(name)
-        elif name == "mise.toml":
+        name = entry.split(b"\t", 1)[1]
+        parent, leaf = os.path.split(name.lower())
+        if leaf == b"pull_request_template.md" or (
+                os.path.basename(parent) == b"pull_request_template" and os.path.splitext(leaf)[1] == b".md"):
             try:
-                tasks = tomllib.loads(git("-C", root, "cat-file", "blob", sha + ":" + name)).get("tasks")
+                templates.append(name.decode())
+            except UnicodeDecodeError:
+                continue
+        elif name == b"mise.toml":
+            try:
+                tasks = tomllib.loads(git("-C", root, "cat-file", "blob", sha + ":mise.toml")).get("tasks")
             except tomllib.TOMLDecodeError:
                 continue
             if isinstance(tasks, dict):
@@ -194,7 +203,7 @@ def discover(git, root, sha):
                     run = definition.get("run") if isinstance(definition, dict) else definition
                     commands = run if isinstance(run, list) else [run]
                     if commands and all(isinstance(command, str) and command.strip() for command in commands):
-                        lint = dict(command="mise run " + task, source=name)
+                        lint = dict(command="mise run " + task, source="mise.toml")
                         break
     return templates, lint
 
@@ -213,8 +222,7 @@ def draft(repository, args, binary, git, managed):
     inputs = json.loads(subprocess.check_output(
         [binary, "pstack-draft", sha], cwd=root, timeout=15,
         input=json.dumps({"templates": templates, "import": args.import_policy}).encode(),
-        env=dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
-                 GIT_NO_REPLACE_OBJECTS="1")))
+        env=offline_env()))
     templates = inputs["templates"]
     imported = inputs.get("import", {})
     pr = imported.get("pr", {})
