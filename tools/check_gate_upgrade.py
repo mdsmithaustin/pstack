@@ -334,6 +334,21 @@ def isolated_round_trip(previous, pilot, package):
             run("git", "remote", "set-url", "origin", foreign)
             reject_stage("absolute local pilot origin")
         run("git", "remote", "set-url", "origin", str(root / "offline.git"))
+        approval = call(launcher, "upgrade")["digest"]
+        alias = root / "state-alias"
+        alias.symlink_to(root / "s", target_is_directory=True)
+        env["XDG_STATE_HOME"] = str(alias)
+        if call(launcher, "upgrade")["digest"] != approval:
+            raise ValueError("State directory alias changed the upgrade approval")
+        license_path = home / "LICENSE"
+        saved = license_path.rename(root / "saved-license")
+        for link in (license_path.symlink_to, license_path.hardlink_to):
+            link(saved)
+            reject_stage("invalid pilot path")
+            if not license_path.samefile(saved) or saved.read_bytes() != (pilot / "LICENSE").read_bytes():
+                raise ValueError("Rejected staging changed the linked pilot license")
+            license_path.unlink()
+        saved.rename(license_path)
         reject_stage("pilot receipt changed", "0" * 64)
         marker.rename(root / "saved-marker")
         reject_stage("invalid pilot marker")
