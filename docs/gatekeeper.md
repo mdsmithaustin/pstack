@@ -59,7 +59,7 @@ Restoring false stops future use of that channel. Previous uploads and Git histo
 | Setting | Fallback | Effect and recommendation |
 | --- | --- | --- |
 | `protected_paths` | `[]` | Team list of patterns. Protect the policy and GitHub automation to prevent a repair from changing its own rules. An empty list adds no protection. |
-| `pr.template` | `""` | Team, then local repository override. Choose one trusted relative path such as `.github/pull_request_template.md` for consistent headings. Empty uses ordinary formatting. A missing file can stop PR creation. |
+| `pr.template` | `""` | Team, then local repository override. Choose one trusted relative path such as `.github/pull_request_template.md` for consistent headings. After all overrides resolve, an empty path uses ordinary formatting. Run `config explain pr.template` to check the effective path and source. A missing file can stop PR creation. |
 | `commands.lint` | `""` | Team shell command in the validation worktree. Confirm a project task such as `mise run lint` for consistent checks. Empty leaves lint to the agent. Review runtime cost and check the Lint exit status. |
 | `ci.rebase_behind` | `false` | Team, then local. Keep false to avoid automatic rewrites for a clean branch behind its base. True lets the GitHub monitor rebase after two green polls at the same base, validate, and push. Check the new head. Each repair costs an attempt and more CI. |
 | `ci.carry_review_on_replay` | `false` | Team, then local. Keep false for fresh review. True can save review cost after a proven unchanged replay. It never triggers a rebase. Check history for a restart at Test. Changed patches or rules requiring fresh review restart at Review. |
@@ -99,7 +99,8 @@ Compare another draft without applying it.
 ```
 
 Stop on a nonzero exit. Check the diff for `collapsed` and an explicit false.
-If several templates qualify, select one with `--template PATH` or omit it with `--no-template`.
+If several templates qualify, select one with `--template PATH` or use `--no-template` to omit the team key.
+A local repository override can still select a template. Check the effective path and source with `config explain pr.template`.
 Check the trusted file and rendered headings. Discovery never runs a lint candidate.
 Include a suggested task only after checking its source and confirming the exact command with `--lint`.
 A one-time `--import-policy` can carry over earlier choices. Review each one and resolve conflicting requirements before publication.

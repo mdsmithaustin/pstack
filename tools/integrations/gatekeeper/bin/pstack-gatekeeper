@@ -41,8 +41,10 @@ OPTION_HELP = {
     "pr.template": ("",
         "Team, then local repository override. Choose a trusted repository-relative file such as "
         ".github/pull_request_template.md for consistent headings. A missing file can block PR creation. "
-        "Check the draft and rendered headings. For a new policy only, preview draft --no-template. "
-        "Review edits or reverts to existing policy separately. An empty path uses ordinary formatting."),
+        "For a new policy, draft --no-template omits the team key. A local repository override can still "
+        "select a template. After all overrides resolve, an empty path uses ordinary formatting. "
+        "Run config explain pr.template to check the effective path and source. Check the draft and "
+        "rendered headings. Review edits or reverts to existing policy separately."),
     "protected_paths": ([],
         "Team list of path patterns. Include .pstack-gatekeeper.yaml to protect the rules. On GitHub add "
         ".github/workflows/** and .github/rulesets/**. A match pauses the whole automatic commit, including "
