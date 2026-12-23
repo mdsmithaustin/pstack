@@ -120,7 +120,7 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
         for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
             options[name].update(destination="unknown", destination_reason=reason)
     paths = options["protected_paths"]["value"]
-    proposed = [".pstack-gatekeeper.yaml"]
+    proposed = [POLICY]
     if result.pop("github"):
         proposed.extend([".github/workflows/**", ".github/rulesets/**"])
     team = {"pr.appendix": "minimal", "pr.publish_intent": False}
@@ -260,7 +260,8 @@ def draft(repository, args, binary, git, managed):
         if args.accept is not None:
             raise ValueError("Choose a template before approval.")
         return dict(plan, status="choose --template or --no-template")
-    chosen = {"pr": {"publish_intent": pr.get("publish_intent") or False,
+    publish = pr.get("publish_intent")
+    chosen = {"pr": {"publish_intent": defaults["pr.publish_intent"] if publish is None else publish,
                      "appendix": args.appendix or pr.get("appendix") or defaults["pr.appendix"]},
               "protected_paths": list(dict.fromkeys((imported.get("protected_paths") or []) + defaults["protected_paths"]))}
     if not args.no_template and (template or templates):
