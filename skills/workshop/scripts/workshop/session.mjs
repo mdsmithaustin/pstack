@@ -760,13 +760,16 @@ function takeExchange(file, matches, { install, restoreReplacement } = {}) {
   fs.renameSync(file, claimed)
   let replaced = false
   try {
-    if (!fs.lstatSync(claimed).isFile()) throw new ExchangeConflict(path.basename(file))
+    const entry = fs.lstatSync(claimed)
+    if (!entry.isFile()) throw new ExchangeConflict(path.basename(file))
     replaced = !matches(claimed)
     if (replaced) throw new ExchangeConflict(path.basename(file))
-    install?.(claimed)
+    install?.()
+    if (!owns(claimed, entry.ino) || !matches(claimed)) throw new ExchangeConflict(path.basename(file))
   } catch (error) {
     try {
       fs.linkSync(claimed, file)
+      if (!owns(claimed, fs.lstatSync(file).ino)) throw new ExchangeConflict(path.basename(file))
     } catch (restore) {
       throw Error(`Exchange conflict. Preserved ${path.basename(claimed)}. ${restore.message}`, { cause: error })
     }
@@ -818,7 +821,7 @@ function clearExchange(dir, original) {
       takeExchange(pending, file => exchangeText(file) === expected && !fs.lstatSync(request, { throwIfNoEntry: false }))
   }
   if (packet === undefined) removeDesign()
-  else takeExchange(request, file => matchingPacket(exchangeText(file), accepted), { install: removeDesign })
+  else takeExchange(request, file => exchangeText(file) === packet, { install: removeDesign })
 }
 
 function inspectExchange(dir, pending, mode, listener) {
@@ -942,11 +945,19 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       ? 8000
       : 0)
   let fd, ino
-  function release(acquired) {
+  const lockBlocked = error => listenerCommand && ['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT'].includes(error.code)
+  async function release(acquired) {
     try {
-      if (acquired && owns(lock, ino)) {
-        if (hasDisplacement(dir)) fs.ftruncateSync(fd)
-        else fs.unlinkSync(lock)
+      while (acquired) {
+        try {
+          if (!owns(lock, ino)) break
+          if (hasDisplacement(dir)) fs.ftruncateSync(fd)
+          else fs.unlinkSync(lock)
+          break
+        } catch (error) {
+          if (!lockBlocked(error)) throw error
+          await delay(100)
+        }
       }
       if (owner && owns(owner, ino)) fs.unlinkSync(owner)
     } finally {
@@ -962,7 +973,8 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (owner) fs.linkSync(owner, lock)
       break
     } catch (error) {
-      if (fd !== undefined) release(!owner)
+      if (fd !== undefined) await release(!owner)
+      if (lockBlocked(error)) return { event: 'busy' }
       if (error.code !== 'EEXIST') throw error
       if (listenerCommand && hasDisplacement(dir)) return { event: 'busy' }
       if (!sessionOwner(lock, true) && attempt < 2) continue
@@ -1070,7 +1082,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       const rejected = stem + '.rejected.json'
       const text = JSON.stringify({ ...packet, error: result.validation }, null, 2)
       installExchange(file, text, commit => {
-        function install(claimed) {
+        function install() {
           currentPacket(readState(), 'exchange')
           if (exchangeText(reply) !== response) throw new ExchangeConflict(path.basename(reply))
           if (exchangeText(rejected) !== response) {
@@ -1079,7 +1091,6 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
             if (exchangeText(archive) !== response) throw new ExchangeConflict(path.basename(reply))
           }
           commit()
-          if (exchangeText(claimed) !== previous) throw new ExchangeConflict(path.basename(file))
         }
         takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
       })
@@ -1096,7 +1107,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     throw error
   } finally {
     try {
-      release(true)
+      await release(true)
     } catch (error) {
       cleanupFailed('Session lock', error)
     }

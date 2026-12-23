@@ -2502,6 +2502,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const faults = failure === 'confirmation' && ['generated', 'fallback'].includes(kind)
       ? kind === 'generated' ? ['write', 'link'] : ['link', 'write'] : []
     const attempts = round + '.design-failures'
+    const lockFailures = deliveries + '.' + kind + '.lock'
     const delivery = preload(kind + '.mjs', `
       import ${JSON.stringify(fault)}
       import fs from 'node:fs'
@@ -2583,6 +2584,27 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
           const install = fs.linkSync
           fs.linkSync = (from, to) => {
             if (path.resolve(to) === ${JSON.stringify(path.resolve(stateFile))} && !JSON.parse(fs.readFileSync(from)).receipt) {
+              if (${kind === 'direct'}) {
+                const lock = ${JSON.stringify(dir + '/session.lock')}
+                for (const method of ['unlinkSync', 'openSync']) {
+                  const operation = fs[method]
+                  fs[method] = (file, ...args) => {
+                    if (file !== lock || (method === 'openSync' && args[0] !== 'wx')) return operation(file, ...args)
+                    fs[method] = operation
+                    const folder = path.dirname(lock)
+                    const mode = fs.statSync(folder).mode
+                    fs.chmodSync(folder, 0o555)
+                    try {
+                      return operation(file, ...args)
+                    } catch (error) {
+                      fs.appendFileSync(${JSON.stringify(lockFailures)}, method + ' ' + error.code + ' ')
+                      throw error
+                    } finally {
+                      fs.chmodSync(folder, mode)
+                    }
+                  }
+                }
+              }
               fs.appendFileSync(marker, ' failed')
               throw Error('Confirmation write interrupted')
             }
@@ -2661,6 +2683,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const stamp = fs.statSync(listenerFile).mtimeMs
     for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
     assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
+    if (clearing && kind === 'direct') assert.equal(fs.readFileSync(lockFailures, 'utf8'), 'unlinkSync EACCES openSync EACCES ')
     const stampBeforeStatus = fs.statSync(stateFile).mtimeMs
     const status = workshop('status')
     assert.deepEqual(status.listener, listener)

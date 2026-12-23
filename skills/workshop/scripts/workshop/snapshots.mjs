@@ -173,7 +173,11 @@ export function pruneSnapshots(site, visible) {
   if (!fs.existsSync(path.join(site, 'references'))) return
   const sub = folder(site)
   for (const name of fs.readdirSync(sub)) {
-    if (/^[a-f0-9]{64}\.png$/.test(name) && !visible.has(name.slice(0, 64))) fs.unlinkSync(path.join(sub, name))
+    const hash = name.slice(0, 64)
+    if (!/^[a-f0-9]{64}\.png$/.test(name) || visible.has(hash)) continue
+    const file = path.join(sub, name)
+    png(file, hash)
+    fs.unlinkSync(file)
   }
 }
 

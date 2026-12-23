@@ -144,6 +144,17 @@ try {
         fs.rmdirSync(blocked)
       }
     }
+    if (keep) {
+      const obsolete = images + '/' + previous + '.png'
+      const original = fs.readFileSync(obsolete)
+      const replacement = fs.readFileSync(images + '/' + proposed + '.png')
+      fs.writeFileSync(obsolete + '.incoming', replacement)
+      fs.renameSync(obsolete + '.incoming', obsolete)
+      assert.throws(() => run('open', brief), /Snapshot digest mismatch/)
+      assert.deepEqual(fs.readFileSync(obsolete), replacement)
+      assert.deepEqual(status().listener, active.listener)
+      fs.writeFileSync(obsolete, original)
+    }
     const recovered = run(keep ? 'reopen' : 'open', brief)
     assert.deepEqual(recovered.listener, active.listener)
     assert.equal(read(recovered.design).sources[0].reference.snapshot.sha256, keep ? proposed : previous)

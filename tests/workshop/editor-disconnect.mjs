@@ -816,6 +816,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import fs from 'node:fs'
     const { linkSync, renameSync, unlinkSync, openSync, writeSync } = fs
     const target = process.env.TARGET
+    if (process.env.EDIT) {
+      const fd = openSync(target, 'r+')
+      const read = fs.readFileSync
+      fs.readFileSync = (file, ...args) => {
+        const bytes = read(file, ...args)
+        if (typeof file === 'string' && file.startsWith(target + '.') && fs.statSync(file).ino === fs.fstatSync(fd).ino) {
+          fs.readFileSync = read
+          fs.ftruncateSync(fd)
+          writeSync(fd, 'Independent edit')
+          fs.closeSync(fd)
+        }
+        return bytes
+      }
+    }
     let request
     fs.openSync = (file, flags, ...args) => {
       const fd = openSync(file, flags, ...args)
@@ -1001,6 +1015,23 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
+  }
+  for (const name of ['request.json', 'pending.json', 'reply']) {
+    const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+    fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Check cleanup' }]))
+    const { key } = workshop('exchange', '1')
+    const rejected = name === 'reply'
+    const target = dir + '/' + (rejected ? 'exchange-' + key + '.json' : name)
+    fs.writeFileSync(response, JSON.stringify({ key, changes: [], reply: 'Cleanup checked.' }))
+    if (rejected) fs.writeFileSync(target, JSON.stringify({ key, changes: [] }))
+    const args = rejected ? ['exchange', dir, '1'] : ['reply', dir, response]
+    assert.throws(() => execFileSync(process.execPath, ['--import', exchangeRace.href, launcher, ...args],
+      { env: { ...process.env, TARGET: target, EDIT: '1' }, stdio: 'pipe', timeout: 15000 }), /exchange conflict/i)
+    assert.equal(fs.readFileSync(target, 'utf8'), 'Independent edit')
+    fs.unlinkSync(target)
+    if (rejected) workshop('reply', response)
+    else workshop('open')
+    assert.equal(workshop('next', '1').replyPending, undefined)
   }
   for (const target of [packet, design]) {
     const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
