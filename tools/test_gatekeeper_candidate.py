@@ -960,6 +960,18 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             shim = root / "git"
             race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
             blob = run("git", "rev-parse", "HEAD:mise.toml")
+            alternate = dict(env, GIT_INDEX_FILE=str(root / "alternate-index"))
+            policy = checkout / ".pstack-gatekeeper.yaml"
+            run("git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{policy.name}")
+            self.assertEqual(run("git", "ls-files", "--", policy.name), policy.name)
+            self.assertEqual(subprocess.check_output(["git", "ls-files", "--", policy.name],
+                                                     cwd=checkout, env=alternate), b"")
+            for command, plan in (("draft", team), ("activate", local)):
+                for options in ((), ("--accept", plan["digest"])):
+                    self.assertIn("GIT_INDEX_FILE", refuse(command, *options, launch_env=alternate))
+            self.assertFalse(os.path.lexists(policy))
+            self.assertFalse(os.path.lexists(local["state"]))
+            run("git", "update-index", "--force-remove", policy.name)
 
             def refuse_during_discovery(mutation, restore):
                 shim.write_text(f"""#!/bin/sh
@@ -996,8 +1008,18 @@ exec "$REAL_GIT" "$@"
                 key = "url.https://other.invalid/." + rule
                 run("git", "config", "--worktree", key, state, cwd=linked)
                 approval = preview("activate")["digest"]
+                self.assertFalse(os.path.lexists(state))
                 self.assertIn("rewrite", refuse("activate", "--accept", approval))
                 self.assertFalse((state / "registered").exists())
+                self.assertFalse(os.path.lexists(state))
+                state.mkdir(mode=0o700, parents=True)
+                retained = state / "retained"
+                retained.write_bytes(b"existing state")
+                self.assertIn("rewrite", refuse("activate", "--accept", approval))
+                self.assertEqual(list(state.iterdir()), [retained])
+                self.assertEqual(retained.read_bytes(), b"existing state")
+                retained.unlink()
+                state.rmdir()
                 run("git", "config", "--worktree", "--unset", key, cwd=linked)
             run("git", "worktree", "remove", linked)
             self.assertEqual(snapshot(), before)

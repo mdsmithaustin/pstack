@@ -339,6 +339,8 @@ def main():
     enroll = args.command in ("activate", "draft")
     if enroll and not isolated:
         raise ValueError("Use an isolated trial package in a disposable clone.")
+    if enroll and "GIT_INDEX_FILE" in os.environ:
+        raise ValueError("Clear GIT_INDEX_FILE before enrollment to use the checkout index.")
     lifecycle = args.command in ("rollback", "deactivate", "activate")
 
     def inspect_checkout(pool):
