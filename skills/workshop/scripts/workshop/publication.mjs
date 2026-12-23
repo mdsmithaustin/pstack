@@ -35,9 +35,9 @@ export function preparationId(folder, destination = folder) {
   if (entry?.isDirectory()) return JSON.stringify([destination, String(entry.dev), String(entry.ino)])
 }
 
-export function verifyPreparation(staging, assets, allowMissing = false) {
+export function verifyPreparation(staging, assets, allowMissing = false, destination = staging) {
   const preparing = path.join(staging, 'preparing')
-  if (!fs.lstatSync(preparing, stat)?.isFile() || fs.readFileSync(preparing, 'utf8') !== preparationId(staging))
+  if (!fs.lstatSync(preparing, stat)?.isFile() || fs.readFileSync(preparing, 'utf8') !== preparationId(staging, destination))
     throw new ReviewChanged(staging)
   if (!assets) return
   if (allowMissing && !fs.lstatSync(assets, stat)) return false

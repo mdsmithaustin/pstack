@@ -82,11 +82,14 @@ function prepareSave(file, text, temp = file + '.new') {
       if (matches(temp)) fs.unlinkSync(temp)
     },
     matches,
-    commit(exclusive, original) {
+    commit(exclusive, original, beforeReplace) {
       if (!matches(temp)) throw new ReviewChanged(temp)
       if (original) installOutput(temp, file, original)
       else if (exclusive) fs.linkSync(temp, file)
-      else fs.renameSync(temp, file)
+      else {
+        beforeReplace?.()
+        fs.renameSync(temp, file)
+      }
     },
   }
 }
@@ -504,14 +507,75 @@ function removePreparation(staging, assets) {
       verifyEntry(edit, { identity, bytes: fs.readFileSync(expected) })
     }
   }
-  if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
   verifyPreparation(staging)
-  if (!version) return fs.rmSync(staging, { recursive: true })
-  const id = read(path.join(staging, 'preparing'))
+  if (!version) {
+    if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
+    return fs.rmSync(staging, { recursive: true })
+  }
   const cleanup = path.join(dir, '.cleanup-' + randomUUID())
   fs.renameSync(staging, cleanup)
-  if (preparationId(cleanup, staging) !== id) throw new ReviewChanged(cleanup)
+  finishCleanup(cleanup, staging, hasAssets && assets)
+}
+
+function finishCleanup(cleanup, staging, assets) {
+  const hasAssets = verifyPreparation(cleanup, assets, true, staging)
+  const stat = { bigint: true, throwIfNoEntry: false }
+  const old = path.join(cleanup, 'old')
+  const site = path.join(old, 'site')
+  const folders = [old, site]
+  if (hasAssets) folders.push(path.join(assets, 'old'))
+  for (const folder of folders) {
+    const entry = fs.lstatSync(folder, stat)
+    if (!entry || (folder === site && entry.isSymbolicLink())) continue
+    if (!entry.isDirectory()) throw new ReviewChanged(folder)
+    for (const name of publicationFiles) {
+      if ((folder === old) !== (path.dirname(name) === '.')) continue
+      const file = path.join(folder, path.basename(name))
+      const identity = fs.lstatSync(file, stat)
+      if (!identity) continue
+      if (!identity.isFile()) throw new ReviewChanged(file)
+      const dest = path.join(path.dirname(cleanup), name)
+      const actual = fs.lstatSync(dest, stat)
+      const shared = actual?.dev === identity.dev && actual.ino === identity.ino
+      const original = fs.readFileSync(path.join(cleanup, 'original', name))
+      const bytes = shared && !fs.readFileSync(file).equals(original)
+        ? fs.readFileSync(path.join(cleanup, 'expected', name)) : original
+      verifyPreparation(cleanup, assets, !hasAssets, staging)
+      verifyEntry(file, { identity, bytes })
+      fs.unlinkSync(file)
+    }
+    if (folder !== old) fs.rmdirSync(folder)
+  }
+  verifyPreparation(cleanup, assets, !hasAssets, staging)
+  for (const link of [site, path.join(old, 'assets')]) {
+    if (fs.lstatSync(link, stat)?.isSymbolicLink()) fs.unlinkSync(link)
+  }
+  if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
+  if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmSync(assets, { recursive: true })
+  verifyPreparation(cleanup, undefined, false, staging)
   fs.rmSync(cleanup, { recursive: true })
+}
+
+function* completedCleanups(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^\.cleanup-[a-f0-9-]{36}$/.test(entry.name)) continue
+    const cleanup = path.join(dir, entry.name)
+    const marker = path.join(cleanup, 'preparing')
+    if (!fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile()) continue
+    const id = read(marker)
+    let staging
+    try {
+      staging = JSON.parse(id)?.[0]
+    } catch (error) {
+      if (error instanceof SyntaxError) continue
+      throw error
+    }
+    if (typeof staging !== 'string' || path.dirname(staging) !== dir || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(staging)) ||
+        preparationId(cleanup, staging) !== id) continue
+    const assets = fs.lstatSync(path.join(cleanup, 'site-owner'), { throwIfNoEntry: false }) &&
+      path.join(dir, 'site', path.basename(staging))
+    yield { cleanup, staging, assets }
+  }
 }
 
 function preparePublication(dir) {
@@ -621,8 +685,7 @@ function installExchange(file, text, replace) {
   let prepared
   try {
     prepared = prepareSave(file, text)
-    if (replace) takeExchange(file, replace, () => prepared.commit(true))
-    else prepared.commit(true)
+    prepared.commit(!replace, undefined, replace)
   } catch (error) {
     if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(prepared ? file : file + '.new'))
     throw error
@@ -792,12 +855,15 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
   const upgrades = new Map()
   let pendingPublication = false
+  let cleanupPending = false
   if (reuseListener) {
-    const interrupted = [...interruptedPublications(fs.realpathSync(dir))]
+    const reviewDir = fs.realpathSync(dir)
+    const interrupted = [...interruptedPublications(reviewDir)]
+    cleanupPending = !completedCleanups(reviewDir).next().done
     pendingPublication = interrupted.some(item => item.guard) ||
       !hasSiteAssets(dir, parse(stateFile), upgrades) || interrupted.length > 0 || hasDisplacement(dir)
   }
-  if (reuseListener && !pendingPublication) {
+  if (reuseListener && !pendingPublication && !cleanupPending) {
     const result = await reusableSession()
     if (result) return result
   }
@@ -854,7 +920,8 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     if (fs.existsSync(stateFile)) {
       const reviewDir = fs.realpathSync(dir)
       const pending = [...interruptedPublications(reviewDir)]
-      if (pending.length || pendingPublication) {
+      const completed = resuming || cmd === 'close' ? [...completedCleanups(reviewDir)] : []
+      if (pending.length || pendingPublication || completed.length) {
         if (listenerCommand) return { event: 'busy' }
         if (!resuming && cmd !== 'close') throw Error('Workshop recovery is unfinished. Run open DIR before retrying.')
         const saved = parse(stateFile)
@@ -864,6 +931,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
           checkClose(dir, saved)
         } else await checkResumePort(dir, saved.port, wasLive)
       }
+      for (const { cleanup, staging, assets } of completed) finishCleanup(cleanup, staging, assets)
       guard = pending.find(item => item.guard)?.staging
       if (options.pauseListener && pending.length) guard ??= pending.find(item => item.empty)?.staging ?? preparePublication(reviewDir)
       if (!guard && reuseListener) {
@@ -889,7 +957,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     }
     if (cmd !== 'exchange') {
       if (guard && fs.existsSync(path.join(guard, 'originals'))) checkGenerated(dir, parse(stateFile), guard)
-      const reused = pendingPublication && await reusableSession(guard)
+      const reused = (pendingPublication || cleanupPending) && await reusableSession(guard)
       const result = reused || await session(cmd, dir, arg, stateFile, links, plan, { ...options, guard, liveBeforeClose, listener: listenerCommand })
       if (cmd === 'close') closed = result
       try {
@@ -936,7 +1004,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         takeExchange(stem + '.json', saved => read(saved) === response, saved =>
           fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
         installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2),
-          claimed => matchingPacket(exchangeText(claimed), saved.pending))
+          currentPacket)
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
@@ -1533,7 +1601,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         try {
           if (!hasDisplacement(dir) && fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
         } catch (error) {
-          if ((!assets || error instanceof ReviewChanged) && publicationVersion(staging) === 'new')
+          if ((!assets || error instanceof ReviewChanged) && (publicationVersion(staging) === 'new' || !fs.existsSync(staging)))
             throw new UnfinishedPublication(error)
           console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
         }

@@ -1090,6 +1090,36 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.closeSync(writer)
     }
   }
+  const lateEdit = preload('late-edit.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (path.basename(to).startsWith('.cleanup-')) fs.writeSync(3, 'Late edit')
+    }
+  `)
+  for (const [flags, name] of [[[], 'brief.md'], [[], 'site/index.html'], [['--import', denied], 'state.json']]) {
+    const dest = path.join(dir, name)
+    const before = fs.readFileSync(dest)
+    const writer = fs.openSync(dest, 'a')
+    try {
+      const result = spawnSync(process.execPath, [...flags, '--import', lateEdit, launcher, 'open', dir], {
+        encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe', writer],
+      })
+      assert.equal(result.status, 1, result.stderr)
+      assert.match(result.stderr, /review changed/i)
+      const cleanup = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('.cleanup-')))
+      assert.deepEqual(fs.readFileSync(path.join(cleanup, 'old', name)), Buffer.concat([before, Buffer.from('Late edit')]))
+      assert.deepEqual(fs.readFileSync(path.join(cleanup, 'original', name)), before)
+      assert.throws(() => workshop('open'), /review changed/i)
+      fs.ftruncateSync(writer, before.length)
+      assert.equal(workshop('open').url, first.url)
+      assert.equal(fs.existsSync(cleanup), false)
+    } finally {
+      fs.closeSync(writer)
+    }
+  }
   const partialCleanup = preload('partial-cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
@@ -1109,7 +1139,16 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     })
     assert.equal(interrupted.status, 17, interrupted.stderr)
     assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
+    const completed = fs.readdirSync(dir).filter(entry => entry.startsWith('.cleanup-'))
+    assert.equal(completed.length, 1)
+    const owned = path.join(dir, completed[0])
+    const copy = path.join(dir, '.cleanup-' + randomUUID())
+    fs.cpSync(owned, copy, { recursive: true, verbatimSymlinks: true })
+    fs.writeFileSync(path.join(copy, 'independent'), 'Keep')
     assert.equal(workshop('open').url, first.url)
+    assert.equal(fs.existsSync(owned), false)
+    assert.equal(fs.readFileSync(path.join(copy, 'independent'), 'utf8'), 'Keep')
+    fs.rmSync(copy, { recursive: true })
     assert.equal(workshop('reopen').key, first.key)
   }
   const replaceDirectory = preload('replace-directory.mjs', `

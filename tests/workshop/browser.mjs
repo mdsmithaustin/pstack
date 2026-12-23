@@ -287,7 +287,7 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
         fs.renameSync(path + '.tmp', path + '.json')
       }
       submit([['/bogus', 1]])
-      await waitForJson(packet, saved => saved.error)
+      await waitUntil(() => JSON.parse(fs.readFileSync(packet)).error)
       assert.ok(fs.existsSync(path + '.rejected.json'))
       assert.ok(fs.existsSync(pendingDesign))
       submit([
