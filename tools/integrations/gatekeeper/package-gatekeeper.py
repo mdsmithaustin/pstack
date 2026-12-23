@@ -107,6 +107,36 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
+        boundary = 'any(Path(p).resolve() in state.parents for p in (info["root"], info["main"]))'
+        rewrite = 'if git("ls-remote", "--get-url", url) != url:'
+        create = "    state.mkdir(parents=True, exist_ok=True, mode=0o700)"
+        choose = '''    target = None
+    if action in ("activate", "upgrade"):
+        target = generation(state, secrets.token_hex(4))'''
+        if any(text.count(fragment) != 1 for fragment in (boundary, rewrite, create, choose)):
+            raise ValueError("Lifecycle routing changed. Review the isolated package.")
+        text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')
+        text = text.replace(choose, "    if target:")
+        text = text.replace(create, choose + '''
+    if action == "activate":
+        verify_activation_routes(info, git, str(gate_path(target, info["main"])))
+    missing = []
+    for directory in (state, *state.parents):
+        if directory.exists():
+            break
+        missing.append(directory)
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700)
+        staging.callback(directory.rmdir)''')
+        text = text.replace(rewrite, '''if action == "activate":
+                    verify_activation_routes(info, git, url)
+                elif git("ls-remote", "--get-url", url) != url:''')
+        text = text.replace("destination = publication(info, git)",
+                            'destination = info["enrollment"]["publication"] if action == "activate" else publication(info, git)')
+        stamp = '    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())'
+        if text.count(stamp) != 1:
+            raise ValueError("Lifecycle approvals changed. Review the isolated package.")
+        text = text.replace(stamp, '    if action == "activate":\n        preview.update(info["enrollment"])\n' + stamp)
         queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
                    '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
                    '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
@@ -121,6 +151,15 @@ def stage_adapter(source, destination, build):
         text = text.replace(exemption, '        status = repository(worktrees=worktrees)["status"]\n'
                             '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
         text += '''
+
+def verify_activation_routes(info, git, url):
+    prefix = "no-mistakes\\t"
+    expected = [prefix + url + " (fetch)", prefix + url + " (push)"]
+    for folder in info["worktrees"]:
+        routes = git("-C", folder, "-c", f"{REMOTE}={url}", "remote", "-v")
+        if [row for row in routes.splitlines() if row.startswith(prefix)] != expected:
+            raise ValueError("Git would rewrite the managed URL")
+
 
 def private_storage(directory):
     with os.scandir(directory) as entries:

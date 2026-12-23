@@ -1,15 +1,17 @@
 #!/usr/bin/env -S python3 -IB
-"""Inspect or recover PStack Gatekeeper offline. No command enrolls a checkout."""
+"""Inspect or recover PStack Gatekeeper offline. Enrollment is for disposable isolated trials only."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import subprocess
 import sys
+import tempfile
 
 RECEIPT = "@receipt-sha256@"
 ROOT = Path(__file__).absolute().parents[1]
@@ -45,12 +47,16 @@ def verify_package():
     return receipt, binary
 
 
+def offline_env():
+    return dict(os.environ, GIT_OPTIONAL_LOCKS="0", GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1",
+                GIT_NO_REPLACE_OBJECTS="1")
+
+
 def read_policy(info, binary, config="", remote=""):
     cached = info.get("policy", {}).get("default_commit")
     return json.loads(subprocess.check_output(
         [binary, "pstack-policy", cached or "", info.get("head") or "", config], input=remote.encode(),
-        cwd=info.get("root"), timeout=10, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0",
-            GIT_ALLOW_PROTOCOL="", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")))
+        cwd=info.get("root"), timeout=10, env=offline_env()))
 
 
 def status(info, requirements):
@@ -78,7 +84,7 @@ def inspection_home(info):
         return root
 
 
-def inspect_policy(info, binary, git, managed, key):
+def inspect_policy(info, binary, git, managed, key, enroll=False):
     cached = info.get("policy", {}).get("default_commit")
     has_origin = info.get("origin")
     remote = git("remote", "get-url", "origin") if has_origin else ""
@@ -89,16 +95,32 @@ def inspect_policy(info, binary, git, managed, key):
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
+
+    def config_hash():
+        return managed.file_hash(config) if config and config.exists() else None
+
+    if enroll:
+        fingerprint = config_hash()
     with ThreadPoolExecutor(max_workers=1) as pool:
         policy = pool.submit(read_policy, info, binary, config, remote)
-        if has_origin and info["status"] == "off":
+        if enroll:
+            destination = managed.publication(info, git)
+            if destination["push"] != remote:
+                raise ValueError("Origin changed during preview.")
+            verified = True
+        elif has_origin and info["status"] == "off":
             try:
                 verified = managed.publication(info, git)["push"] == remote
             except (ValueError, subprocess.SubprocessError):
                 verified = False
         result = policy.result()
+        if enroll:
+            if fingerprint != config_hash():
+                raise ValueError("Local configuration changed during preview.")
+            result["local_config_sha256"] = fingerprint
+            result["publication"] = destination
     local = status(info, result["requirements"])
-    if local["status"] not in ("off", "managed"):
+    if local["status"] not in ("off", "managed") and not (enroll and local["status"] == "required"):
         result["holds"].append(local["reason"])
     options = result["effective"]
     if has_origin and not verified:
@@ -107,7 +129,7 @@ def inspect_policy(info, binary, git, managed, key):
         for name in ("test.evidence.store_in_repo", "test.evidence.attach_media"):
             options[name].update(destination="unknown", destination_reason=reason)
     paths = options["protected_paths"]["value"]
-    proposed = [".pstack-gatekeeper.yaml"]
+    proposed = [POLICY]
     if result.pop("github"):
         proposed.extend([".github/workflows/**", ".github/rulesets/**"])
     team = {"pr.appendix": "minimal", "pr.publish_intent": False}
@@ -122,13 +144,184 @@ def inspect_policy(info, binary, git, managed, key):
             raise ValueError("Unknown setting. See config show for available keys.")
         result["effective"] = {key: options[key]}
         if key in ("ci.rebase_behind", "ci.carry_review_on_replay"):
-            if options[key]["scope"] != "team":
-                result["change"] = "Edit config.yaml in the private home. Team policy takes precedence."
-            elif options[key]["value"] == "unknown":
+            if options[key]["scope"] == "team" and options[key]["value"] == "unknown":
                 result["change"] = "Restore the cached default branch or correct its policy, then check the setting again."
+            elif local["status"] == "managed":
+                result["change"] = "Managed config.yaml is read-only. Propose a team policy change on the default branch."
+            elif local["status"] == "conflict":
+                result["change"] = "Resolve the registration conflict before changing settings."
+            elif (options[key]["scope"] != "team" and root and root.name == "pstack-gatekeeper-trial"
+                  and (os.access(config, os.W_OK) if config.exists()
+                       else root.is_dir() and os.access(root, os.W_OK | os.X_OK))):
+                result["change"] = "Edit config.yaml in the trial home. Team policy takes precedence."
             else:
-                result["change"] = "Propose an edit on the default branch."
+                result["change"] = "Propose a team policy change on the default branch."
     return result
+
+
+POLICY = ".pstack-gatekeeper.yaml"
+
+
+def enrollment(info, args, binary, git, managed):
+    if info["status"] not in ("off", "required", "managed") or "SANDBOX_NAME" in os.environ:
+        raise ValueError(info["reason"])
+    if not info["branch"] or not info["head"] or not info["policy"]["default_commit"]:
+        raise ValueError("Unknown branch, HEAD or cached origin/HEAD. Refresh the checkout first.")
+    policy = inspect_policy(info, binary, git, managed, None, enroll=True)
+    destination = policy["publication"]
+    remote = destination["push"]
+    if args.pr_target is not None and args.pr_target != remote:
+        raise ValueError("Separate push and PR destinations are unsupported.")
+    if not Path(remote).is_absolute() and policy["effective"]["test.evidence.attach_media"]["destination"] == "unknown":
+        raise ValueError("Unknown hosting provider. Check the origin before enrollment.")
+    if policy["tree_errors"] or any(opt["value"] == "unknown" and opt["scope"] in ("local", "team")
+                                    and opt["source"] not in policy["requirements"]
+                                    for opt in policy["effective"].values()):
+        raise ValueError("Cannot verify the current settings. Check config show.")
+    if len(policy["requirements"]) > 1:
+        raise ValueError("Resolve the conflicting gate requirements first.")
+    proposed = policy["proposed"]
+    if args.command == "activate":
+        state = managed.location(info)
+        home = state / "{generation}" / "pstack-gatekeeper"
+        gate = managed.gate_path(home, info["main"])
+        edit = dict(config=str(Path(info["main"]) / ".git/config"), key=managed.REMOTE,
+                    fetch=str(gate), push=str(gate), generation="8 hexadecimal digits generated on acceptance")
+        create = dict(local_config=str(home / "config.yaml"), engine=str(home / "pstack-gatekeeper"),
+                      database=str(home / "state.sqlite"), bare_repository=str(gate),
+                      receive_hooks=[str(gate / "hooks" / name) for name in ("pre-receive", "post-receive")],
+                      license=str(home / "LICENSE"), build=str(home / "build"), lock=str(home / "daemon.lock"),
+                      manifest=str(home.parent / "manifest.json"), registration=str(state / "registered"))
+        proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit, create=create, service="stopped")
+    return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
+                checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
+                local_config_sha256=policy["local_config_sha256"],
+                holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
+                choices={k: v for k, v in vars(args).items() if k != "accept"},
+                proposed=proposed, publication=destination)
+
+
+def discover(root, sha):
+    import tomllib
+
+    tree = subprocess.check_output(["git", "-C", root, "ls-tree", "-rz", "--full-tree", sha],
+                                   env=offline_env(), timeout=10)
+    templates = []
+    lint = None
+    for entry in tree.split(b"\0"):
+        if not entry.startswith(b"100"):
+            continue
+        name = entry.split(b"\t", 1)[1]
+        if re.fullmatch(rb"(?:(?:docs|\.github)/)?pull_request_template(?:/[^/]+)?\.md", name, re.IGNORECASE):
+            try:
+                templates.append(name.decode())
+            except UnicodeDecodeError:
+                continue
+        elif name == b"mise.toml":
+            try:
+                blob = subprocess.check_output(["git", "-C", root, "cat-file", "blob", sha + ":mise.toml"],
+                                               env=offline_env(), timeout=10)
+                tasks = tomllib.loads(blob.decode("utf-8")).get("tasks")
+            except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+                continue
+            if isinstance(tasks, dict):
+                for task in ("lint", "gate-lint"):
+                    definition = tasks.get(task)
+                    run = definition.get("run") if isinstance(definition, dict) else definition
+                    commands = run if isinstance(run, list) else [run]
+                    if commands and all(isinstance(command, str) and command.strip() for command in commands):
+                        lint = dict(command="mise run " + task, source="mise.toml")
+                        break
+    return templates, lint
+
+
+def yaml_scalar(value):
+    return re.sub(r"[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]", lambda match: f"\\u{ord(match[0]):04x}",
+                  json.dumps(value, ensure_ascii=False))
+
+
+def draft(repository, args, binary, git, managed):
+    info = repository()
+    if info["status"] not in ("off", "managed"):
+        raise ValueError(info["reason"])
+    plan = info["enrollment"].copy()
+    root = Path(info["root"])
+    output = root / POLICY
+    if POLICY in plan["requirements"] or os.path.lexists(output) or git("-C", root, "ls-files", "--", POLICY):
+        raise ValueError("Existing team policy. Review edits separately.")
+    sha = info["policy"]["default_commit"]
+    templates, lint = discover(root, sha)
+    inputs = json.loads(subprocess.check_output(
+        [binary, "pstack-draft", sha], cwd=root, timeout=15,
+        input=json.dumps({"templates": templates, "import": args.import_policy,
+                          "template": "" if args.no_template else args.template}).encode(),
+        env=offline_env()))
+    templates = inputs["templates"]
+    imported = inputs.get("import", {})
+    pr = imported.get("pr", {})
+    if imported:
+        command = imported["commands"]["lint"]
+        if command.strip():
+            lint = dict(command=command, source=".no-mistakes.yaml")
+    if args.lint is not None and (not lint or args.lint != lint["command"]):
+        raise ValueError("Confirm the exact lint command from the trusted branch.")
+    template = args.template
+    if template is not None and (not template or template not in templates and template != pr.get("template")):
+        raise ValueError("Select a valid template from the trusted default branch.")
+    plan.update(action="draft", status="preview", state=str(managed.location(info)), head=info["head"],
+                generation=info.get("generation"), branch=git("symbolic-ref", "refs/remotes/origin/HEAD"),
+                default_commit=sha, templates=templates, lint=lint, imported=imported, path=str(output),
+                config_sha256=managed.file_hash(Path(info["main"]) / ".git/config"))
+    defaults = plan.pop("proposed")["team"]
+    template = template or pr.get("template")
+    if not template and len(templates) > 1 and not args.no_template:
+        if args.accept is not None:
+            raise ValueError("Choose a template before approval.")
+        return dict(plan, status="choose --template or --no-template")
+    publish = pr.get("publish_intent")
+    chosen = {"pr": {"publish_intent": defaults["pr.publish_intent"] if publish is None else publish,
+                     "appendix": args.appendix or pr.get("appendix") or defaults["pr.appendix"]},
+              "protected_paths": list(dict.fromkeys((imported.get("protected_paths") or []) + defaults["protected_paths"]))}
+    if not args.no_template and (template or templates):
+        chosen["pr"]["template"] = template or templates[0]
+    if args.lint:
+        chosen["commands"] = {"lint": args.lint}
+    ci = {key: getattr(args, key) if getattr(args, key) is not None else imported.get("ci", {}).get(key)
+          for key in ("rebase_behind", "carry_review_on_replay")}
+    if any(value is not None for value in ci.values()):
+        chosen["ci"] = {key: value for key, value in ci.items() if value is not None}
+    lines = []
+    for key, values in chosen.items():
+        lines.append(key + ":")
+        if isinstance(values, list):
+            lines.extend("  - " + yaml_scalar(path) for path in values)
+        else:
+            lines.extend("  " + name + ": " + yaml_scalar(value) for name, value in values.items())
+    body = "\n".join(lines) + "\n"
+    loaded = json.loads(subprocess.check_output([binary, "pstack-check-draft"], cwd=root, input=body.encode(),
+                                                env=offline_env(), timeout=10))
+    expected = dict(chosen, pr={"template": "", **chosen["pr"]}, ci=ci, commands=chosen.get("commands", {"lint": ""}))
+    if loaded != expected:
+        raise ValueError("The draft does not preserve the selected settings.")
+    plan["diff"] = f"--- /dev/null\n+++ b/{POLICY}\n@@ -0,0 +1,{len(lines)} @@\n" + "".join("+" + line + "\n" for line in lines)
+    plan["digest"] = managed.digest(json.dumps(plan, sort_keys=True).encode())
+    if args.accept is None:
+        return plan
+    if args.accept != plan["digest"]:
+        raise ValueError("Approval is stale. Review the new team diff.")
+    if (repository() != info
+            or git("symbolic-ref", "refs/remotes/origin/HEAD") != plan["branch"]
+            or git("rev-parse", "--verify", "refs/remotes/origin/HEAD") != sha
+            or git("rev-parse", "--verify", "HEAD") != info["head"]
+            or managed.file_hash(Path(info["main"]) / ".git/config") != plan["config_sha256"]
+            or git("symbolic-ref", "--short", "HEAD") != plan["checkout_branch"]
+            or git("-C", root, "ls-files", "--", POLICY)):
+        raise ValueError("Checkout changed while drafting. Review the new team diff.")
+    with tempfile.NamedTemporaryFile(dir=root, mode="w", encoding="utf-8") as file:
+        file.write(body)
+        file.flush()
+        os.link(file.name, output)
+    return dict(action="draft", status="written", path=str(output))
 
 
 def main():
@@ -150,6 +343,19 @@ def main():
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
         command.add_argument("--accept", metavar="DIGEST", help="Apply this exact reviewed preview.")
+    activate = commands.add_parser("activate", help="Preview local registration in an isolated trial.", allow_abbrev=False)
+    team = commands.add_parser("draft", help="Preview a new team policy in an isolated trial.", allow_abbrev=False)
+    for command in (activate, team):
+        command.add_argument("--accept", metavar="DIGEST")
+        command.add_argument("--pr-target", help="Require this exact PR destination.")
+    team.add_argument("--import-policy", action="store_true")
+    team.add_argument("--lint", help="Confirm a proposed command verbatim.")
+    team.add_argument("--appendix", choices=("minimal", "collapsed", "full"))
+    for flag in ("--rebase-behind", "--carry-review-on-replay"):
+        team.add_argument(flag, action=argparse.BooleanOptionalAction)
+    template = team.add_mutually_exclusive_group()
+    template.add_argument("--template")
+    template.add_argument("--no-template", action="store_true")
     args = parser.parse_args()
     if args.version == bool(args.command):
         parser.error("Choose one command or --version.")
@@ -181,9 +387,16 @@ def main():
         print(json.dumps(result, indent=2))
         return
 
-    lifecycle = args.command in ("rollback", "deactivate")
+    enroll = args.command in ("activate", "draft")
+    if enroll and not isolated:
+        raise ValueError("Use an isolated trial package in a disposable clone.")
+    if enroll and "GIT_INDEX_FILE" in os.environ:
+        raise ValueError("Clear GIT_INDEX_FILE before enrollment to use the checkout index.")
+    if args.command == "activate" and "PSTACK_GATEKEEPER_HOME" in os.environ:
+        raise ValueError("Unset PSTACK_GATEKEEPER_HOME before activation.")
+    lifecycle = args.command in ("rollback", "deactivate", "activate")
 
-    def repository():
+    def inspect_checkout(pool):
         if ("PSTACK_GATEKEEPER_GATE" if isolated else "NO_MISTAKES_GATE") in os.environ:
             return adapter["repository"]()
         git, optional_git = adapter["git"], adapter["optional_git"]
@@ -198,6 +411,13 @@ def main():
                     raise ValueError("Checkout changed during inspection. Check Git metadata.")
             return dict(info or {}, status="conflict", reason=reason, worktrees=worktrees)
 
+        if enroll:
+            info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
+            if info["root"] != str(root):
+                raise ValueError("Checkout changed during inspection. Check Git metadata.")
+            info["worktrees"] = worktrees
+            info["branch"] = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
+            preview = pool.submit(enrollment, info.copy(), args, binary, git, managed)
         if isolated:
             state = managed.location(dict(main=common.parent))
             pilot = state.parent.with_name("nm") / state.name
@@ -213,16 +433,18 @@ def main():
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
             return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
-        if lifecycle and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
+        if (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
-        if isolated and not lifecycle:
+        if enroll:
+            info["enrollment"] = preview.result()
+        elif isolated and not lifecycle:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
         else:
             info = adapter["repository"](worktrees=worktrees if shared else ())
-        if info["root"] != str(root):
+        if not enroll and info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
-        if isolated and not lifecycle and info["status"] == "off" and info["main"]:
+        if isolated and (not lifecycle or enroll) and info["status"] == "off" and info["main"]:
             home = inspection_home(info)
             if home and managed.retained_trial(home, info["main"]):
                 return conflict("Restore the missing trial remote before publication.", info)
@@ -247,9 +469,18 @@ def main():
             return conflict("Stop publication. Verify this clone's gate registration and remote.", info)
         return dict(info, worktrees=worktrees)
 
+    def repository():
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return inspect_checkout(pool)
+
+    if args.command == "draft":
+        print(json.dumps(draft(repository, args, binary, adapter["git"], managed), indent=2))
+        return
     if lifecycle:
         os.umask(0o077)
         result = managed.switch(args.command, args.accept, repository, adapter["git"], binary, receipt["revision"])
+        if enroll and args.accept is not None and result["status"] == "unchanged":
+            raise ValueError("This checkout is already registered. Review its status.")
         print(json.dumps(result, indent=2))
         return
     if args.command == "config":

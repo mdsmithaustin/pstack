@@ -2,7 +2,21 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 index 71aea2e..423e92f 100644
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
-@@ -44,0 +45,7 @@ func main() {
+@@ -44,0 +45,21 @@ func main() {
++	if len(os.Args) == 2 && os.Args[1] == "pstack-check-draft" {
++		if err := checkDraft(); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
++	if len(os.Args) == 3 && os.Args[1] == "pstack-draft" {
++		if err := draftInputs(os.Args[2]); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
 +	if len(os.Args) == 5 && os.Args[1] == "pstack-policy" {
 +		if err := previewPolicy(os.Args[2:]); err != nil {
 +			fmt.Fprintln(os.Stderr, err)
@@ -15,7 +29,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,94 @@
 +package main
 +
 +import (
@@ -26,6 +40,7 @@ index 0000000..f928140
 +	"slices"
 +
 +	"github.com/kunchenguid/no-mistakes/internal/config"
++	"github.com/kunchenguid/no-mistakes/internal/pipeline/steps"
 +)
 +
 +func previewPolicy(args []string) error {
@@ -55,6 +70,59 @@ index 0000000..f928140
 +	}
 +	options, github := config.Explain(local, policy.Team, string(remote), invalidLocal, policy.TeamError)
 +	return json.NewEncoder(os.Stdout).Encode(map[string]any{"requirements": policy.Requirements, "tree_errors": policy.TreeErrors, "holds": holds, "effective": options, "github": github})
++}
++
++func draftInputs(sha string) error {
++	var in struct {
++		Templates []string
++		Template  *string
++		Import    bool
++	}
++	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
++		return err
++	}
++	ctx := context.Background()
++	valid := []string{}
++	for _, name := range in.Templates {
++		if _, err := steps.LoadTrustedPRTemplate(ctx, ".", sha, name); err == nil {
++			valid = append(valid, name)
++		}
++	}
++	result := map[string]any{"templates": valid}
++	if in.Import {
++		team, err := config.ImportPolicy(ctx, ".", sha)
++		if err != nil {
++			return err
++		}
++		original := team.PR.Template
++		if original != "" && (in.Template == nil || *in.Template == original) && !slices.Contains(valid, original) {
++			if _, err := steps.LoadTrustedPRTemplate(ctx, ".", sha, original); err != nil {
++				return err
++			}
++		}
++		result["import"] = draftValues(team)
++	}
++	return json.NewEncoder(os.Stdout).Encode(result)
++}
++
++func checkDraft() error {
++	data, err := io.ReadAll(os.Stdin)
++	if err != nil {
++		return err
++	}
++	team, err := config.LoadRepoFromBytes(data)
++	if err != nil {
++		return err
++	}
++	return json.NewEncoder(os.Stdout).Encode(draftValues(team))
++}
++
++func draftValues(team *config.RepoConfig) map[string]any {
++	return map[string]any{
++		"protected_paths": team.ProtectedPaths, "commands": map[string]string{"lint": team.Commands.Lint},
++		"pr": map[string]any{"template": team.PR.Template, "appendix": team.PR.Appendix, "publish_intent": team.PR.PublishIntent},
++		"ci": map[string]any{"rebase_behind": team.CI.RebaseBehind, "carry_review_on_replay": team.CI.CarryReviewOnReplay},
++	}
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
 index dffcc16..e743b78 100644
@@ -121,7 +189,7 @@ new file mode 100644
 index 0000000..0250f19
 --- /dev/null
 +++ b/internal/config/policy.go
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,174 @@
 +package config
 +
 +import (
@@ -203,7 +271,19 @@ index 0000000..0250f19
 +	if !strings.HasPrefix(mode, "100") {
 +		return nil, fmt.Errorf("invalid team policy file")
 +	}
-+	data, err := git.RunRaw(ctx, dir, "cat-file", "blob", sha+":"+PolicyFile)
++	return readConfigBlob(ctx, dir, sha, PolicyFile)
++}
++
++func ImportPolicy(ctx context.Context, dir, sha string) (*RepoConfig, error) {
++	entry, err := git.Run(ctx, dir, "ls-tree", "--full-tree", "--end-of-options", sha, "--", upstreamPolicy)
++	if err != nil || !strings.HasPrefix(entry, "100") {
++		return nil, fmt.Errorf("expected a regular upstream policy on the trusted branch")
++	}
++	return readConfigBlob(ctx, dir, sha, upstreamPolicy)
++}
++
++func readConfigBlob(ctx context.Context, dir, sha, name string) (*RepoConfig, error) {
++	data, err := git.RunRaw(ctx, dir, "cat-file", "blob", sha+":"+name)
 +	if err != nil {
 +		return nil, fmt.Errorf("unreadable team policy")
 +	}
@@ -354,4 +434,12 @@ index 7aed3ad..1324c51 100644
 +		trackStartFailure("gate_requirement")
 +		return "", err
 +	}
++
+diff --git a/internal/pipeline/steps/pr_template.go b/internal/pipeline/steps/pr_template.go
+--- a/internal/pipeline/steps/pr_template.go
++++ b/internal/pipeline/steps/pr_template.go
+@@ -63,0 +64,4 @@
++func LoadTrustedPRTemplate(ctx context.Context, dir, sha, name string) (string, error) {
++	return loadPRTemplate(ctx, dir, sha, name)
++}
 +
