@@ -1,0 +1,364 @@
+[
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "worklist",
+    "runtime": null,
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        }
+      ],
+      "bytes": 25150
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/worklist.md",
+          "bytes": 1824
+        }
+      ],
+      "bytes": 7568
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "question",
+    "runtime": null,
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        }
+      ],
+      "bytes": 25150
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/questions.md",
+          "bytes": 155
+        }
+      ],
+      "bytes": 5899
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "loop",
+    "runtime": null,
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        }
+      ],
+      "bytes": 25150
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/loops.md",
+          "bytes": 333
+        }
+      ],
+      "bytes": 6077
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "spawn",
+    "runtime": "codex",
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        }
+      ],
+      "bytes": 32402
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/roles.md",
+          "bytes": 8702
+        },
+        {
+          "path": "skills/pstack-harness/references/delegation.md",
+          "bytes": 5349
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        },
+        {
+          "path": "skills/pstack-harness/references/codex.md",
+          "bytes": 3122
+        }
+      ],
+      "bytes": 30169
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "spawn",
+    "runtime": "claude-code",
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        }
+      ],
+      "bytes": 32402
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/roles.md",
+          "bytes": 8702
+        },
+        {
+          "path": "skills/pstack-harness/references/delegation.md",
+          "bytes": 5349
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        },
+        {
+          "path": "skills/pstack-harness/references/claude-code.md",
+          "bytes": 1364
+        }
+      ],
+      "bytes": 28411
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "spawn",
+    "runtime": "hermes",
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        }
+      ],
+      "bytes": 32402
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/roles.md",
+          "bytes": 8702
+        },
+        {
+          "path": "skills/pstack-harness/references/delegation.md",
+          "bytes": 5349
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        },
+        {
+          "path": "skills/pstack-harness/references/hermes.md",
+          "bytes": 547
+        }
+      ],
+      "bytes": 27594
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "spawn",
+    "runtime": "grok",
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        }
+      ],
+      "bytes": 32402
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/roles.md",
+          "bytes": 8702
+        },
+        {
+          "path": "skills/pstack-harness/references/delegation.md",
+          "bytes": 5349
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        },
+        {
+          "path": "skills/pstack-harness/references/grok.md",
+          "bytes": 2608
+        }
+      ],
+      "bytes": 29655
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "spawn",
+    "runtime": "codex",
+    "persona": true,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        },
+        {
+          "path": "skills/pstack-harness/references/named-roles.md",
+          "bytes": 2876
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        }
+      ],
+      "bytes": 35278
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/roles.md",
+          "bytes": 8702
+        },
+        {
+          "path": "skills/pstack-harness/references/delegation.md",
+          "bytes": 5349
+        },
+        {
+          "path": "skills/pstack-harness/references/portable-paths.md",
+          "bytes": 7252
+        },
+        {
+          "path": "skills/pstack-harness/references/codex.md",
+          "bytes": 3122
+        },
+        {
+          "path": "skills/pstack-harness/references/named-roles.md",
+          "bytes": 2871
+        }
+      ],
+      "bytes": 33040
+    }
+  },
+  {
+    "measurement": "declared harness source loading contract, not observed agent reads or provider tokens",
+    "action": "transcript",
+    "runtime": "hermes",
+    "persona": false,
+    "baseline": "d3d8fd4d1354385390050a4e18e8cd579c565f75",
+    "measured_at": "5888efea1e21d67f110bb5a56984c52d4bc02d0a",
+    "before": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 25150
+        }
+      ],
+      "bytes": 25150
+    },
+    "after": {
+      "files": [
+        {
+          "path": "skills/pstack-harness/SKILL.md",
+          "bytes": 5744
+        },
+        {
+          "path": "skills/pstack-harness/references/transcripts.md",
+          "bytes": 422
+        },
+        {
+          "path": "skills/pstack-harness/references/transcripts-hermes.md",
+          "bytes": 174
+        }
+      ],
+      "bytes": 6340
+    }
+  }
+]

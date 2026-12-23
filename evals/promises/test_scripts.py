@@ -309,22 +309,21 @@ class DecisionLogPromises(Sandbox):
     def test_decision_log_tsv_columns_and_path(self):
         header = "ts\tphase\tdecision\twhy\tevidence\tresult"
         self.assertEqual((SKILLS / "show-me-your-work/references/decision-log-template.tsv").read_text().rstrip("\n"), header)
-        self.run_cmd(["bash", LOG_SH, "decisions.tsv", "frame", "counted the work", "wanted the size first", "commit 3a9f1c2", "found 5 gaps"], expect=0)
-        self.run_cmd(["bash", LOG_SH, "decisions.tsv", "widget", "moved\tthe styles", "kept it small", "pixel-diff 0", "tests pass"], expect=0)
-        lines = (self.project / "decisions.tsv").read_text().splitlines()
+        self.git("init", "-q")
+        shutil.copyfile(ROOT / ".gitignore", self.project / ".gitignore")
+        log = ".audit/refactor-auth/decisions.tsv"
+        self.run_cmd(["bash", LOG_SH, log, "frame", "counted the work", "wanted the size first", "commit 3a9f1c2", "found 5 gaps"], expect=0)
+        self.run_cmd(["bash", LOG_SH, log, "widget", "moved\tthe styles", "kept it small", "pixel-diff 0", "tests pass"], expect=0)
+        lines = (self.project / log).read_text().splitlines()
         self.assertEqual(lines[0], header)
         self.assertEqual(len(lines), 3)
         first = lines[1].split("\t")
         self.assertRegex(first[0], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         self.assertEqual(first[1:], ["frame", "counted the work", "wanted the size first", "commit 3a9f1c2", "found 5 gaps"])
         self.assertEqual(lines[2].split("\t")[1:], ["widget", "moved the styles", "kept it small", "pixel-diff 0", "tests pass"])
-        self.run_cmd(["bash", LOG_SH, ".audit/refactor-auth.tsv", "start", "began", "new run", "agent a1", "open"], expect=0)
-        audit = (self.project / ".audit" / "refactor-auth.tsv").read_text().splitlines()
-        self.assertEqual(audit[0], header)
-        self.assertEqual(audit[1].split("\t")[1:], ["start", "began", "new run", "agent a1", "open"])
-        skill = (SKILLS / "show-me-your-work/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Keep it at `.audit/<task-slug>/decisions.tsv` in the lead’s retained checkout and leave it out of Git.", skill)
-        self.assertEqual(self.run_cmd(["bash", LOG_SH, "decisions.tsv", "only", "three"], expect=1).stdout, "")
+        self.assertEqual(self.run_cmd(["bash", LOG_SH, log, "only", "three"], expect=1).stdout, "")
+        self.git("add", "-A")
+        self.assertEqual(self.git("diff", "--cached", "--name-only").splitlines(), [".gitignore"])
 
 
 def copy_skills_only(destination: Path) -> Path:

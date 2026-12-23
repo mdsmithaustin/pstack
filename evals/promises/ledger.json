@@ -1065,11 +1065,11 @@
   },
   "decision-log-tsv-columns-and-path": {
    "check": "script",
-   "claim": "log.sh writes a TSV with the header ts, phase, decision, why, evidence, result. The skill keeps it at .audit/<task-slug>/decisions.tsv.",
+   "claim": "log.sh appends rows at the supplied path under a single TSV header (ts, phase, decision, why, evidence, result). PStack’s ignore rules keep .audit/<task-slug>/decisions.tsv out of broad staging.",
    "harness_sensitive": false,
    "owners": [
     "skills/show-me-your-work/scripts/log.sh",
-    "skills/show-me-your-work/SKILL.md"
+    ".gitignore"
    ]
   },
   "default-endpoint-local-branch-without-remote": {
