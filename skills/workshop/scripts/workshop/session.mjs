@@ -390,8 +390,9 @@ async function canResume(dir, guard, wasLive) {
     throw error
   }
   const page = siteBytes(dir, 'index.html')
-  if (!Number.isSafeInteger(state.sequence) || !page?.includes(payloadScript(data)) ||
-      !page.toString().endsWith('</body></html>')) return false
+  const html = page?.toString()
+  if (!Number.isSafeInteger(state.sequence) || !html?.match(/<html\b[^>]*\sdata-lavish-live-reload-root(?=[\s>])/i) ||
+      !html.includes(payloadScript(data)) || !html.endsWith('</body></html>')) return false
   if (!hasSiteAssets(dir, state)) {
     if (!guard) return false
     const saved = JSON.parse(read(dir + '/state.json'), moduleStore(dir).unpack)

@@ -460,6 +460,7 @@ async function listen(dir, target) {
       if (signal.aborted || fs.existsSync(stop(dir))) break
       if (request.event === 'unsaved') {
         try {
+          if (listener(dir)?.pid !== process.pid) break
           save(file(dir), JSON.stringify({ ...record, warning: request.warning }))
         } catch {}
         if (!signal.aborted) await once(signal, 'abort')

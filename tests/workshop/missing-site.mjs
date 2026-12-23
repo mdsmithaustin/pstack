@@ -1,4 +1,4 @@
-import { withReview } from './fixture.mjs'
+import { stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -63,12 +63,6 @@ function editorEnv(port, stateDir) {
   }
 }
 
-function stopEditor(port, cache) {
-  execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-    env: editorEnv(port, dir + '/runtime'), timeout: 20000,
-  })
-}
-
 const denyLock = preload('deny-lock.mjs', `
   import fs from 'node:fs'
   import path from 'node:path'
@@ -105,9 +99,9 @@ async function checkCollision(url, duringResume) {
   const saved = fs.readFileSync(dir + '/state.json')
   const html = temp + '/stock.html'
   fs.writeFileSync(html, '<!doctype html><title>Stock</title><h1>Stock</h1>')
-  if (duringResume) stopEditor(port, cache)
-  lavish(html, '--no-open', '--no-gate')
+  if (duringResume) stopFixture(cache, dir + '/runtime', port)
   try {
+    lavish(html, '--no-open', '--no-gate')
     const id = await processId()
     assert.ok(id)
     if (duringResume) {
@@ -128,7 +122,7 @@ async function checkCollision(url, duringResume) {
       assert.equal(fs.existsSync(file), false)
     }
   } finally {
-    lavish('stop', '--port', port)
+    stopFixture(cache, env.LAVISH_AXI_STATE_DIR, port)
   }
   checkLockFailure()
   const ended = spawnSync(process.execPath, [launcher, 'open', dir], { encoding: 'utf8', timeout: 20000 })
@@ -2065,7 +2059,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
           if (takeover) await checkCollision(first.url, resume)
           else {
             const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
-            stopEditor(new URL(first.url).port, cache)
+            stopFixture(cache, dir + '/runtime', new URL(first.url).port)
             const result = await resume()
             assert.equal(result.error?.code, 1, result.stderr)
             assert.match(result.stderr, /could not confirm.*retry/i)

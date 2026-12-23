@@ -338,6 +338,22 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
         .first()
         .waitFor()
       const revision = call('status').key
+      const pageFile = run + '/site/index.html'
+      const draftInput = p.locator('#chatInput')
+      await draftInput.fill('Unsent draft')
+      for (const command of ['open', 'reopen']) {
+        const page = fs.readFileSync(pageFile, 'utf8')
+        assert.match(page, /<html [^>]*data-lavish-live-reload-root>/)
+        fs.writeFileSync(pageFile, page.replace(' data-lavish-live-reload-root', ''))
+        const reused = call(command)
+        assert.equal(reused.url, info.url)
+        assert.equal(reused.key, revision)
+        assert.deepEqual(reused.listener, listener)
+        assert.match(fs.readFileSync(pageFile, 'utf8'), /<html [^>]*data-lavish-live-reload-root>/)
+        await f.locator('html[data-lavish-live-reload-root]').waitFor()
+        await f.locator('.graph svg').getByText('Resend').first().waitFor()
+        assert.equal(await draftInput.inputValue(), 'Unsent draft')
+      }
       await send('Invalid edit')
       await p
         .locator('#chatLog')
@@ -388,6 +404,12 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
         const listener = !!process.send
         const open = fs.openSync
         fs.openSync = (name, ...args) => {
+          const replacement = ${JSON.stringify(run + '/replacement.json')}
+          if (listener && typeof name === 'string' && name.endsWith('.json.new') &&
+              path.basename(name).startsWith('feedback-') && fs.existsSync(replacement)) {
+            fs.renameSync(replacement, ${JSON.stringify(run + '/listener.json')})
+            process.once('exit', () => fs.rmdirSync(name))
+          }
           if (listener && name === ${JSON.stringify(run + '/listener.json.new')} && fs.existsSync(name))
             fs.writeFileSync(${JSON.stringify(run + '/warning-attempt')}, 'attempted')
           return open(name, ...args)
@@ -559,6 +581,21 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       assert.equal(call('pause').listener, null)
       fs.rmdirSync(record + '.new')
       fs.rmdirSync(unsaved + '.new')
+      env.NODE_OPTIONS = '--import=' + faultListener.href
+      call('open', '--harness', 'grok', '--model', 'test')
+      delete env.NODE_OPTIONS
+      await waitForPoll()
+      const replacement = JSON.stringify({ pid: process.pid })
+      fs.writeFileSync(run + '/replacement.json', replacement, { flag: 'wx' })
+      fs.mkdirSync(unsaved + '.new')
+      try {
+        await send('Feedback during listener replacement')
+        await waitUntil(() => !fs.existsSync(unsaved + '.new'))
+        assert.equal(fs.readFileSync(record, 'utf8'), replacement)
+        assert.equal(fs.existsSync(unsaved), false)
+      } finally {
+        if (fs.existsSync(record) && fs.readFileSync(record, 'utf8') === replacement) fs.unlinkSync(record)
+      }
       const count = state().rounds.length
       const answers = { key: state().key, command: 'answers', answers: [0], picked: ['Q1'], review: true }
       const batch = run + '/feedback-' + (count + 1) + '.json'

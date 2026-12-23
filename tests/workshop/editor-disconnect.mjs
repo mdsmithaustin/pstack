@@ -1,4 +1,4 @@
-import { withReview } from './fixture.mjs'
+import { stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -38,9 +38,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     await held
   }
   const health = await (await fetch(origin + '/health', { headers: { connection: 'close' } })).text()
-  execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-    env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
-  })
+  stopFixture(cache, dir + '/runtime', port)
 
   // On 0de983c2 a disconnected editor could leave a saved review marked ended.
   const saved = fs.readFileSync(dir + '/state.json')
@@ -359,9 +357,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.existsSync(pause), false)
   }
   try {
-    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-      env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
-    })
+    stopFixture(cache, dir + '/runtime', port)
     afterReply = undefined
     identity = health
     for (const publication of [false, true]) {
@@ -397,9 +393,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.ok(fs.existsSync(staging + '/preparing'))
         fs.rmSync(staging, { recursive: true })
       }
-      execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-        env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
-      })
+      stopFixture(cache, dir + '/runtime', port)
     }
     await listen()
     install(polling)
@@ -475,9 +469,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       assert.equal(restored.url, first.url)
       assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
       await stillListening(unconfirmed)
-      execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-        env: { ...process.env, LAVISH_AXI_STATE_DIR: dir + '/runtime', LAVISH_AXI_HOST: '127.0.0.1' },
-      })
+      stopFixture(cache, dir + '/runtime', port)
     }
     const recovered = workshop('open')
     assert.equal(recovered.url, first.url)

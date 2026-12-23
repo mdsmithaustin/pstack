@@ -1,4 +1,4 @@
-import { withReview } from './fixture.mjs'
+import { stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -55,6 +55,10 @@ async function reuse(active) {
   }
 }
 await withReview(temp, dir, first.url, () => workshop('close'), async () => {
+  const original = await processId()
+  assert.throws(() => stopFixture(cache, env.LAVISH_AXI_STATE_DIR, port),
+    error => /another PStack Workshop installation/.test(error.stdout))
+  assert.equal(await processId(), original)
   const edit = temp + '/edit.json'
   const title = 'Workshop draft'
   fs.writeFileSync(edit, JSON.stringify({ key: first.key, changes: [['/title', title]], reply: 'Review this.' }))
@@ -133,7 +137,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       checkSequence(JSON.parse(before).sequence)
       assert.equal(await processId(), JSON.parse(fs.readFileSync(stockHealth)).process_id)
     } finally {
-      lavish('stop', '--port', port)
+      stopFixture(cache, env.LAVISH_AXI_STATE_DIR, port)
     }
     fs.unlinkSync(stockHealth)
   }
@@ -142,22 +146,23 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   fs.unlinkSync(dir + '/site/index.html')
   await raceOnSavedPort('reopen', saved)
   const fresh = path.resolve(temp, 'fresh')
-  const startup = spawnSync(process.execPath, [
-    '--import', race.href, launcher, 'open', fresh, scripts + '/workshop/example.json',
-  ], options)
-  const freshPort = String(JSON.parse(fs.readFileSync(fresh + '/state.json')).port)
+  let freshPort
   try {
+    const startup = spawnSync(process.execPath, [
+      '--import', race.href, launcher, 'open', fresh, scripts + '/workshop/example.json',
+    ], options)
+    freshPort = String(JSON.parse(fs.readFileSync(fresh + '/state.json')).port)
     assert.equal(startup.status, 1, startup.stderr)
     assert.match(startup.stderr, /Command failed/)
     assert.ok(startup.stderr.includes(fresh + '/site/index.html'))
     assert.doesNotMatch(startup.stderr, /retry this command/i)
     assert.equal(await processId('http://127.0.0.1:' + freshPort), JSON.parse(fs.readFileSync(stockHealth)).process_id)
   } finally {
-    lavish('stop', '--port', freshPort)
+    if (freshPort) stopFixture(cache, env.LAVISH_AXI_STATE_DIR, freshPort)
   }
   fs.unlinkSync(stockHealth)
-  const { session } = lavish(file, '--no-open', '--no-gate')
   try {
+    const { session } = lavish(file, '--no-open', '--no-gate')
     assert.equal(new URL(session.url).origin, origin)
     const stockId = await processId()
     const browser = await chromium.launch({ executablePath: process.env.CHROME })
@@ -175,7 +180,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       await browser.close()
     }
   } finally {
-    lavish('stop', '--port', port)
+    stopFixture(cache, env.LAVISH_AXI_STATE_DIR, port)
   }
   checkDiscovery(false)
   const resumed = workshop('reopen')
@@ -206,16 +211,14 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     const active = fs.readFileSync(dir + '/state.json')
     await reuse(active)
-    execFileSync(process.execPath, [cache + '/editor/dist/cli.mjs', 'stop', '--port', port], {
-      ...options, env: { ...env, LAVISH_AXI_STATE_DIR: dir + '/runtime' },
-    })
+    stopFixture(cache, dir + '/runtime', port)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), active, 'stop')
     for (const cmd of ['open', 'reopen']) {
       fs.unlinkSync(page)
       await raceOnSavedPort(cmd, active)
     }
-    lavish(file, '--no-open', '--no-gate')
     try {
+      lavish(file, '--no-open', '--no-gate')
       const stockId = await processId()
       assert.equal(workshop('status').listener.pid, process.pid)
       assert.equal(await processId(), stockId)
@@ -240,7 +243,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         fs.writeFileSync(dir + '/state.json', active)
       }
     } finally {
-      lavish('stop', '--port', port)
+      stopFixture(cache, env.LAVISH_AXI_STATE_DIR, port)
     }
     assert.equal(workshop('open').url, first.url)
     assert.equal((await fetch(first.url, { headers: { connection: 'close' } })).status, 200)
