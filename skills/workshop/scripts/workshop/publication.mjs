@@ -9,6 +9,7 @@ export function publicationVersion(staging) {
   try {
     const marker = fs.lstatSync(current, { bigint: true })
     if (marker.isSymbolicLink()) return fs.readlinkSync(current)
+    if (!marker.isFile()) return
     const saved = fs.lstatSync(savedState(staging), stat)
     if (!saved) return 'old'
     return marker.dev === saved.dev && marker.ino === saved.ino ? 'new' : 'old'

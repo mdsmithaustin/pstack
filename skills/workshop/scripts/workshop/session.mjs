@@ -510,7 +510,7 @@ function removePreparation(staging, assets) {
     }
   }
   verifyPreparation(staging)
-  if (!version) {
+  if (!version && !fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })) {
     if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
     return fs.rmSync(staging, { recursive: true })
   }
@@ -525,7 +525,8 @@ function finishCleanup(cleanup, staging, assets) {
   const current = path.join(cleanup, 'current')
   const marker = fs.lstatSync(current, stat)
   if (marker?.isFile()) verifyEntry(current, { identity: marker, bytes: fs.readFileSync(path.join(cleanup, 'expected', 'state.json')) })
-  if (marker) fs.rmSync(current)
+  if (marker?.isFile() || marker?.isSymbolicLink()) fs.rmSync(current)
+  else if (marker?.isDirectory() && !fs.readdirSync(current).length) fs.rmdirSync(current)
   for (const version of ['old', 'new']) {
     const root = path.join(cleanup, version)
     const site = path.join(root, 'site')
@@ -581,11 +582,12 @@ function finishCleanup(cleanup, staging, assets) {
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
   if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmdirSync(assets)
   for (const name of fs.readdirSync(cleanup)) {
-    if (name === 'preparing') continue
+    if (name === 'preparing' || name === 'current') continue
     verifyPreparation(cleanup, undefined, false, staging)
     fs.rmSync(path.join(cleanup, name), { recursive: true })
   }
   verifyPreparation(cleanup, undefined, false, staging)
+  if (fs.lstatSync(current, stat)) return
   fs.unlinkSync(path.join(cleanup, 'preparing'))
   fs.rmdirSync(cleanup)
 }
@@ -715,46 +717,12 @@ class ExchangeConflict extends Error {
   }
 }
 
-const errorLimit = 500
-
-function updateRequest(file, text, currentPacket) {
-  const conflict = new ExchangeConflict(path.basename(file))
-  let fd
-  try {
-    fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW)
-    const identity = fs.fstatSync(fd, { bigint: true })
-    if (!identity.isFile()) throw conflict
-    const before = fs.readFileSync(fd)
-    function checkRequest() {
-      const entry = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
-      if (entry?.dev !== identity.dev || entry.ino !== identity.ino) throw conflict
-      currentPacket()
-    }
-    const after = Buffer.from(text)
-    const output = Buffer.alloc(Math.max(before.length, after.length), 32)
-    after.copy(output)
-    let offset = 0
-    while (offset < before.length && before[offset] === output[offset]) offset++
-    const size = output.length - offset
-    checkRequest()
-    if (size && fs.writeSync(fd, output, offset, size, offset) !== size) throw conflict
-    checkRequest()
-  } catch (error) {
-    if (['ENOENT', 'ELOOP', 'EISDIR'].includes(error.code)) throw conflict
-    throw error
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd)
-  }
-}
-
-function installExchange(file, text, currentPacket) {
+function installExchange(file, text, replace) {
   let prepared
   try {
     prepared = prepareSave(file, text)
-    if (currentPacket) {
-      if (!prepared.matches(file + '.new')) throw new ReviewChanged(file + '.new')
-      updateRequest(file, text, currentPacket)
-    } else prepared.commit(true)
+    if (replace) replace(() => prepared.commit(true))
+    else prepared.commit(true)
   } catch (error) {
     if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(prepared ? file : file + '.new'))
     throw error
@@ -1052,7 +1020,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (!matchesPending(packet, pending)) throw new ReviewChanged(stateFile)
       return inspectExchange(dir, pending, mode).packet
     }
-    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2) + ' '.repeat(6 * errorLimit + 16))
+    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2))
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
       currentPacket()
@@ -1068,12 +1036,25 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       } catch (error) {
         // A receipt can fail after the proposal has been saved. Never reapply it.
         if (error instanceof ReviewChanged || parse(stateFile).pending?.key !== request.key) throw error
+        const previous = exchangeText(file)
         currentPacket()
+        const reply = stem + '.json'
         const rejected = stem + '.rejected.json'
-        takeExchange(stem + '.json', saved => read(saved) === response, saved =>
-          fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
-        installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, errorLimit) }, null, 2),
-          currentPacket)
+        const text = JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2)
+        installExchange(file, text, commit => {
+          takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, claimed => {
+            currentPacket(readState(), 'exchange')
+            if (exchangeText(reply) !== response) throw new ExchangeConflict(path.basename(reply))
+            if (exchangeText(rejected) !== response) {
+              const archive = fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected
+              fs.linkSync(reply, archive)
+              if (exchangeText(archive) !== response) throw new ExchangeConflict(path.basename(reply))
+            }
+            commit()
+            if (exchangeText(claimed) !== previous) throw new ExchangeConflict(path.basename(file))
+          })
+        })
+        if (exchangeText(reply) === response) takeExchange(reply, claimed => read(claimed) === response)
       }
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
