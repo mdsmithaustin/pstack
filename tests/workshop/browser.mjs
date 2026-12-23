@@ -417,17 +417,33 @@ console.log(JSON.stringify(action
         }
         syncBuiltinESMExports()
         const listener = !!process.send
-        const open = fs.openSync
+        const record = ${JSON.stringify(run + '/listener.json')}
+        const replacement = ${JSON.stringify(run + '/replacement.json')}
+        const { openSync, renameSync, futimesSync } = fs
+        let step
+        function replace(at) {
+          if (step === at) renameSync(replacement, record)
+        }
         fs.openSync = (name, ...args) => {
-          const replacement = ${JSON.stringify(run + '/replacement.json')}
           if (listener && typeof name === 'string' && name.endsWith('.json.new') &&
               path.basename(name).startsWith('feedback-') && fs.existsSync(replacement)) {
-            fs.renameSync(replacement, ${JSON.stringify(run + '/listener.json')})
+            step = fs.readFileSync(replacement + '.step', 'utf8')
             process.once('exit', () => fs.rmdirSync(name))
+            replace('feedback')
           }
-          if (listener && name === ${JSON.stringify(run + '/listener.json.new')} && fs.existsSync(name))
+          if (listener && name === record + '.new' && fs.existsSync(name))
             fs.writeFileSync(${JSON.stringify(run + '/warning-attempt')}, 'attempted')
-          return open(name, ...args)
+          const fd = openSync(name, ...args)
+          if (name === record + '.new') replace('warning')
+          return fd
+        }
+        fs.renameSync = (from, to) => {
+          if (from === record) replace(fs.existsSync(${JSON.stringify(run + '/pause')}) ? 'release' : 'install')
+          return renameSync(from, to)
+        }
+        fs.futimesSync = (fd, ...args) => {
+          replace('renew')
+          return futimesSync(fd, ...args)
         }
         const link = fs.linkSync
         fs.linkSync = (from, to) => {
@@ -596,20 +612,30 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       assert.equal(call('pause').listener, null)
       fs.rmdirSync(record + '.new')
       fs.rmdirSync(unsaved + '.new')
-      env.NODE_OPTIONS = '--import=' + faultListener.href
-      call('open', '--harness', 'grok', '--model', 'test')
-      delete env.NODE_OPTIONS
-      await waitForPoll()
-      const replacement = JSON.stringify({ pid: process.pid })
-      fs.writeFileSync(run + '/replacement.json', replacement, { flag: 'wx' })
-      fs.mkdirSync(unsaved + '.new')
-      try {
-        await send('Feedback during listener replacement')
-        await waitUntil(() => !fs.existsSync(unsaved + '.new'))
-        assert.equal(fs.readFileSync(record, 'utf8'), replacement)
-        assert.equal(fs.existsSync(unsaved), false)
-      } finally {
-        if (fs.existsSync(record) && fs.readFileSync(record, 'utf8') === replacement) fs.unlinkSync(record)
+      for (const step of ['feedback', 'warning', 'install', 'renew', 'release']) {
+        env.NODE_OPTIONS = '--import=' + faultListener.href
+        call('open', '--harness', 'grok', '--model', 'test')
+        delete env.NODE_OPTIONS
+        await waitForPoll()
+        const replacement = JSON.stringify({ pid: process.pid })
+        fs.writeFileSync(run + '/replacement.json.step', step)
+        fs.writeFileSync(run + '/replacement.json', replacement, { flag: 'wx' })
+        const original = fs.statSync(run + '/replacement.json')
+        fs.mkdirSync(unsaved + '.new')
+        try {
+          await send('Feedback during listener replacement')
+          if (step === 'release') {
+            await waitUntil(() => JSON.parse(fs.readFileSync(record)).warning)
+            fs.writeFileSync(run + '/pause', String(JSON.parse(fs.readFileSync(record)).pid))
+          }
+          await waitUntil(() => !fs.existsSync(unsaved + '.new'))
+          assert.equal(fs.readFileSync(record, 'utf8'), replacement)
+          assert.equal(fs.statSync(record).ino, original.ino)
+          assert.equal(fs.statSync(record).mtimeMs, original.mtimeMs)
+          assert.equal(fs.existsSync(unsaved), false)
+        } finally {
+          if (fs.existsSync(record) && fs.readFileSync(record, 'utf8') === replacement) fs.unlinkSync(record)
+        }
       }
       const count = state().rounds.length
       const answers = { key: state().key, command: 'answers', answers: [0], picked: ['Q1'], review: true }

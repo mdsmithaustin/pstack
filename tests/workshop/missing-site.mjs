@@ -776,9 +776,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         if (process.env.STEP !== 'owner-error') process.exit(17)
         throw Object.assign(Error('Interrupted ownership write'), { code: 'ENOSPC' })
       }
-      if (typeof file === 'string' && process.env.STEP.startsWith('original/') &&
+      if (typeof file === 'string' && ['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix)) &&
           (file.endsWith(process.env.STEP) || file.endsWith(process.env.STEP + '.new'))) {
-        write(file, args[0].subarray(0, 5))
+        write(file, Buffer.from(args[0]).subarray(0, 5))
         process.exit(17)
       }
       write(file, ...args)
@@ -803,7 +803,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
-  for (const step of ['state', 'prepared', 'old', 'new', 'original/state.json', 'original/site/snapshot.json', 'owner-exit', 'owner-error', 'owner-partial']) {
+  for (const step of ['state', 'prepared', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
+    'new/brief.md', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {
     const before = fs.readFileSync(dir + '/state.json')
     const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
       env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
@@ -826,6 +827,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (copies) assert.deepEqual(recoveryCopies(staging), copies)
       assert.ok(fs.existsSync(path.join(staging, 'preparing')))
       fs.unlinkSync(independent)
+      if (copies) for (const name of ['brief.md', 'site/index.html']) {
+        const output = path.join(staging, 'new', name)
+        const reference = path.join(staging, 'expected', name)
+        const expected = fs.readFileSync(reference)
+        fs.writeFileSync(output, 'Independent edit')
+        for (const command of ['open', 'reopen', 'close']) {
+          assert.throws(() => workshop(command), /review changed/i)
+          assert.equal(fs.readFileSync(output, 'utf8'), 'Independent edit')
+          assert.deepEqual(fs.readFileSync(reference), expected)
+          assert.deepEqual(recoveryCopies(staging), copies)
+          assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+        }
+        fs.writeFileSync(output, expected)
+      }
     }
     let unowned
     if (step === 'owner-partial') {
@@ -2661,16 +2676,17 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
               }
               if (${kind === 'generated'}) {
                 const unlink = fs.unlinkSync
-                const renew = fs.utimesSync
+                const renew = fs.futimesSync
                 fs.unlinkSync = file => {
                   if (file === ${JSON.stringify(dir + '/session.lock')}) throw Object.assign(Error('Read only'), { code: 'EROFS' })
                   return unlink(file)
                 }
-                fs.utimesSync = (file, ...args) => {
-                  if (file !== ${JSON.stringify(listenerFile)}) return renew(file, ...args)
+                fs.futimesSync = (fd, ...args) => {
+                  const entry = fs.fstatSync(fd)
+                  if (entry.ino !== fs.statSync(${JSON.stringify(listenerFile)}).ino) return renew(fd, ...args)
                   fs.unlinkSync = unlink
-                  fs.utimesSync = renew
-                  fs.writeFileSync(${JSON.stringify(lockFailures)}, String(fs.statSync(file).mtimeMs))
+                  fs.futimesSync = renew
+                  fs.writeFileSync(${JSON.stringify(lockFailures)}, String(entry.mtimeMs))
                   throw Object.assign(Error('Read only'), { code: 'EROFS' })
                 }
               }

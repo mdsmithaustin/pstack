@@ -65,6 +65,10 @@ function replyAdvice(retry = 'Run next DIR.') {
 
 const root = import.meta.dirname
 const parse = (file) => JSON.parse(read(file))
+export function fileMatches(ino, text) {
+  return name => (typeof name === 'number' ? fs.fstatSync(name).ino === ino : owns(name, ino)) && read(name) === text
+}
+
 export function prepareSave(file, text, temp = file + '.new') {
   const fd = fs.openSync(temp, 'wx')
   const { ino } = fs.fstatSync(fd)
@@ -76,7 +80,7 @@ export function prepareSave(file, text, temp = file + '.new') {
   } finally {
     fs.closeSync(fd)
   }
-  const matches = name => owns(name, ino) && read(name) === text
+  const matches = fileMatches(ino, text)
   return {
     discard() {
       if (matches(temp)) fs.unlinkSync(temp)
@@ -522,9 +526,13 @@ function removePreparation(staging, assets) {
   const version = publicationVersion(staging)
   if (fs.existsSync(path.join(staging, 'original'))) {
     for (const name of publicationFiles) {
+      const expected = path.join(staging, 'expected', name)
+      if (!version && fs.existsSync(expected)) {
+        const changed = retainedEdit(staging, name, 'new')
+        if (changed) throw new ReviewChanged(changed)
+      }
       const edit = retainedEdit(staging, name, 'old')
       if (!edit) continue
-      const expected = path.join(staging, 'expected', name)
       const identity = fs.lstatSync(path.join(dir, name), { bigint: true, throwIfNoEntry: false })
       if (version !== 'new' || !identity?.isFile() || !fs.existsSync(expected)) throw new ReviewChanged(edit)
       verifyEntry(edit, { identity, bytes: fs.readFileSync(expected) })
@@ -640,7 +648,8 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
     const entry = fs.lstatSync(root, stat)
     if (!entry) continue
     if (!entry.isDirectory()) throw new ReviewChanged(root)
-    const files = version === 'original' ? publicationFiles.flatMap(name => [name, name + '.new']) : publicationFiles
+    const files = version === 'original' || (version === 'expected' && cleanup === staging)
+      ? publicationFiles.flatMap(name => [name, name + '.new']) : publicationFiles
     const site = path.join(root, 'site')
     const outputs = files.filter(name => name.startsWith('site/')).map(name => path.basename(name))
     const linked = !discard && ['old', 'new'].includes(version)
@@ -816,7 +825,7 @@ function installExchange(file, text, replace) {
   }
 }
 
-function takeExchange(file, matches, { install, restoreReplacement } = {}) {
+export function takeFile(file, matches, { install, restoreReplacement } = {}) {
   const claimed = file + '.' + randomUUID()
   fs.renameSync(file, claimed)
   let replaced = false
@@ -879,10 +888,10 @@ function clearExchange(dir, original) {
   if (design !== undefined && design !== expected) return
   function removeDesign() {
     if (design !== undefined)
-      takeExchange(pending, file => exchangeText(file) === expected && !fs.lstatSync(request, { throwIfNoEntry: false }))
+      takeFile(pending, file => exchangeText(file) === expected && !fs.lstatSync(request, { throwIfNoEntry: false }))
   }
   if (packet === undefined) removeDesign()
-  else takeExchange(request, file => exchangeText(file) === packet, { install: removeDesign })
+  else takeFile(request, file => exchangeText(file) === packet, { install: removeDesign })
 }
 
 function inspectExchange(dir, pending, mode, listener) {
@@ -1157,10 +1166,10 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
           }
           commit()
         }
-        takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
+        takeFile(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
       })
       if (exchangeText(reply) === response)
-        takeExchange(reply, claimed => read(claimed) === response, { restoreReplacement: true })
+        takeFile(reply, claimed => read(claimed) === response, { restoreReplacement: true })
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
   } catch (error) {
@@ -1371,6 +1380,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   function prepareOutputs(staging, changes) {
     for (const version of ['old', 'new', 'original', 'expected'])
       fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
+    function reference(file, bytes) {
+      fs.writeFileSync(file + '.new', bytes, { flag: 'wx' })
+      fs.renameSync(file + '.new', file)
+    }
     return function stage(dest, text) {
       const name = path.relative(dir, dest)
       const previous = path.join(staging, 'old', name)
@@ -1379,12 +1392,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!original && text === undefined) return
       if (text !== undefined) {
         fs.writeFileSync(next, text)
-        fs.writeFileSync(path.join(staging, 'expected', name), text)
+        reference(path.join(staging, 'expected', name), text)
       }
       if (original) {
-        const copy = path.join(staging, 'original', name)
-        fs.writeFileSync(copy + '.new', original.bytes, { flag: 'wx' })
-        fs.renameSync(copy + '.new', copy)
+        reference(path.join(staging, 'original', name), original.bytes)
         try {
           fs.linkSync(dest, previous)
         } catch (error) {

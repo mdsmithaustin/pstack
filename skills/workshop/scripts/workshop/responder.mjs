@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
-import { matchesPending, prepareSave, recoverableWrite, run, save } from './session.mjs'
+import { fileMatches, matchesPending, prepareSave, recoverableWrite, run, takeFile } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -307,8 +307,10 @@ export async function pause(dir) {
 }
 
 export async function launch(dir, target, investigator, commit) {
+  const stale = fs.lstatSync(file(dir), { throwIfNoEntry: false })
+  const matches = stale && fileMatches(stale.ino, fs.readFileSync(file(dir), 'utf8'))
   if (listener(dir)) throw Error('A listener is already active')
-  fs.rmSync(file(dir), { force: true })
+  if (matches) takeFile(file(dir), matches)
   fs.rmSync(stop(dir), { force: true })
   const env = { ...hostEnv('CODEX_HOME'), ...routeEnv(target), ...(investigator && routeEnv(investigator)) }
   const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
@@ -371,7 +373,7 @@ export async function launch(dir, target, investigator, commit) {
     return record
   } catch (error) {
     reservation?.discard()
-    if (reservation?.matches(file(dir))) fs.unlinkSync(file(dir))
+    if (reservation?.matches(file(dir))) takeFile(file(dir), reservation.matches, { restoreReplacement: true })
     throw error
   } finally {
     if (child.connected) child.disconnect()
@@ -385,6 +387,7 @@ async function listen(dir, target) {
   let nextCheck = Date.now() + target.watchFigma * 1000
   const controller = new AbortController()
   const { signal } = controller
+  let matches
   if (process.argv[4] === 'resume') {
     const released = once(process, 'disconnect')
     const activation = once(process, 'message')
@@ -394,12 +397,15 @@ async function listen(dir, target) {
     const publication = once(process, 'message')
     process.send('active')
     const [{ staging } = {}] = await Promise.race([publication, released])
-    if (!staging || fs.statSync(file(dir)).ino !== fs.statSync(file(staging + '/old')).ino) return
+    if (!staging) return
+    matches = fileMatches(fs.statSync(file(staging + '/old')).ino, JSON.stringify({ ...record, publishing: path.basename(staging) }))
+    if (!matches(file(dir))) return
     switchPublication(staging)
     process.disconnect()
-    if (listener(dir)?.pid !== process.pid) return
+    if (!matches(file(dir))) return
   } else {
     fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
+    matches = fileMatches(fs.lstatSync(file(dir)).ino, JSON.stringify(record))
     process.send(record)
   }
   let renewed = Date.now()
@@ -407,11 +413,17 @@ async function listen(dir, target) {
     if (fs.existsSync(stop(dir))) controller.abort()
     else if (Date.now() - renewed >= 1000) {
       try {
-        if (listener(dir)?.pid !== process.pid) return controller.abort()
-        const now = new Date()
-        fs.utimesSync(file(dir), now, now)
-        renewed = now.getTime()
+        const fd = fs.openSync(file(dir), 'r')
+        try {
+          if (!matches(fd) || !matches(file(dir))) return controller.abort()
+          const now = new Date()
+          fs.futimesSync(fd, now, now)
+          renewed = now.getTime()
+        } finally {
+          fs.closeSync(fd)
+        }
       } catch (error) {
+        if (error.code === 'ENOENT') return controller.abort()
         if (!recoverableWrite(error)) throw error
       }
     }
@@ -460,8 +472,19 @@ async function listen(dir, target) {
       if (signal.aborted || fs.existsSync(stop(dir))) break
       if (request.event === 'unsaved') {
         try {
-          if (listener(dir)?.pid !== process.pid) break
-          save(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+          if (!matches(file(dir))) break
+          const warning = prepareSave(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+          try {
+            if (!matches(file(dir))) break
+            takeFile(file(dir), matches, {
+              install() {
+                warning.commit(true)
+                matches = warning.matches
+              },
+            })
+          } finally {
+            warning.discard()
+          }
         } catch {}
         if (!signal.aborted) await once(signal, 'abort')
         break
@@ -608,7 +631,7 @@ async function listen(dir, target) {
   } finally {
     controller.abort()
     clearInterval(watch)
-    if (listener(dir)?.pid === process.pid) fs.rmSync(file(dir), { force: true })
+    if (matches(file(dir))) takeFile(file(dir), matches, { restoreReplacement: true })
   }
 }
 
