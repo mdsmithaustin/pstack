@@ -2067,6 +2067,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.equal(fs.readFileSync(dest, 'utf8'), 'Independent edit')
         assert.deepEqual(fs.readFileSync(stateFile), prior)
         assert.equal((await request(first.url)).status, 200)
+        const backup = fs.statSync(original, { bigint: true })
         fs.writeFileSync(dest, previous)
         const upgraded = JSON.parse(execFileSync(process.execPath, [...flags, launcher, cmd, dir], { env, timeout: 20000 }))
         assert.equal(upgraded.url, first.url)
@@ -2076,6 +2077,30 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.deepEqual(workshop(cmd), upgraded)
         assertPublishedSequence(JSON.parse(fs.readFileSync(stateFile)).sequence)
         assert.equal(fs.existsSync(original), false)
+        const displaced = fs.readdirSync(dir).find(entry => entry.includes('.displaced-') && fs.lstatSync(path.join(dir, entry), { bigint: true }).ino === backup.ino)
+        assert.ok(displaced)
+        assert.deepEqual(fs.readFileSync(path.join(dir, displaced)), previous)
+        for (const folder of ['draft', 'originals']) {
+          fs.writeFileSync(dest, previous)
+          const interrupted = spawnSync(process.execPath, ['--import', partialWrite, launcher, cmd, dir], {
+            env: { ...env, OUTPUT: 'original-' + name }, encoding: 'utf8', timeout: 20000,
+          })
+          assert.equal(interrupted.status, 17, interrupted.stderr)
+          const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+          if (folder === 'originals') fs.renameSync(path.join(staging, 'draft'), path.join(staging, folder))
+          const copy = path.join(staging, folder, 'original-' + name)
+          assert.deepEqual(fs.readFileSync(copy), previous.subarray(0, 7))
+          fs.unlinkSync(copy)
+          const edit = Buffer.from('Independent ' + randomUUID())
+          fs.writeFileSync(copy, edit)
+          if (folder === 'originals') fs.writeFileSync(dest, expected)
+          const { ino } = fs.statSync(copy, { bigint: true })
+          assert.deepEqual(workshop(cmd).listener, restoringListener)
+          assert.deepEqual(fs.readFileSync(dest), expected)
+          const retained = fs.readdirSync(dir).find(entry => entry.includes('.displaced-') && fs.lstatSync(path.join(dir, entry), { bigint: true }).ino === ino)
+          assert.ok(retained)
+          assert.deepEqual(fs.readFileSync(path.join(dir, retained)), edit)
+        }
       }
       for (const between of ['', '1']) {
         const saved = fs.readFileSync(stateFile)
@@ -2721,7 +2746,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     ended: [409, { status: 'ended' }],
   }
   const replies = ['direct', 'generated', 'fallback', 'continuation']
-  const failures = ['receipt', 'confirmation', 'publication', 'round', ...Object.keys(deliveryFailures)]
+  const failures = ['receipt', 'confirmation', 'publication', 'rollback', 'round', ...Object.keys(deliveryFailures)]
   for (const failure of failures) for (const kind of deliveryFailures[failure] ? [...replies, 'illustration'] : replies) {
     const blocked = failure === 'publication'
     const clearing = failure === 'receipt'
@@ -2781,6 +2806,34 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
           return link(from, from + '/pending.json')
         }
         return link(from, to)
+      }
+      if (${failure === 'rollback'}) {
+        const install = fs.linkSync
+        const unlink = fs.unlinkSync
+        function denied(file, operation) {
+          const folder = path.dirname(file)
+          const mode = fs.statSync(folder).mode
+          fs.chmodSync(folder, 0o500)
+          try {
+            return operation()
+          } catch (error) {
+            fs.appendFileSync(attempts, error.syscall + ' ' + error.code + ' ')
+            throw error
+          } finally {
+            fs.chmodSync(folder, mode)
+          }
+        }
+        fs.linkSync = (from, to) => {
+          if (!to.endsWith('/current')) return install(from, to)
+          fs.linkSync = install
+          const staging = path.dirname(to)
+          fs.unlinkSync = file => {
+            if (!file.startsWith(staging + '/')) return unlink(file)
+            fs.unlinkSync = unlink
+            return denied(file, () => unlink(file))
+          }
+          return denied(to, () => install(from, to))
+        }
       }
       if (${failure === 'round'}) {
         const round = ${JSON.stringify(round)}
@@ -2904,6 +2957,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       listener = JSON.parse(execFileSync(process.execPath, [launcher, 'open', dir, ...route], {
         env: { ...env, DELIVERY: delivery }, timeout: 20000,
       })).listener
+      if (failure === 'rollback') {
+        for (let n = 0; n < 100 && !(fs.existsSync(attempts) && fs.readFileSync(attempts, 'utf8').includes('unlink')); n++) await delay(50)
+        assert.equal(fs.readFileSync(attempts, 'utf8'), 'link EACCES unlink EACCES ')
+        const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+        assert.deepEqual(fs.readFileSync(path.join(staging, 'original/state.json')), fs.readFileSync(stateFile))
+        assert.ok(fs.existsSync(path.join(staging, 'new/state.json')))
+        const stamp = fs.statSync(listenerFile).mtimeMs
+        for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
+        assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
+        assert.deepEqual(workshop('status').listener, listener)
+        assert.deepEqual(workshop('open').listener, listener)
+        assert.equal(fs.existsSync(staging), false)
+      }
       if (blocked) {
         const committed = await waitForReceipt(stateFile, false)
         const { sequence, receipt } = JSON.parse(committed)

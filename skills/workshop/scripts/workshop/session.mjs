@@ -777,15 +777,24 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
     for (const name of fs.readdirSync(root)) {
       if (children.includes(name)) continue
       const file = path.join(root, name)
-      if (!names.includes(name) || !fs.lstatSync(file).isFile()) throw new ReviewChanged(file)
+      const identity = fs.lstatSync(file, { bigint: true })
+      if (!names.includes(name) || !identity.isFile()) throw new ReviewChanged(file)
       if (discard) {
         verifyPreparation(cleanup, undefined, false, staging)
         const [version, ...parts] = path.relative(cleanup, file).split(path.sep)
-        if (version === 'original' || version === 'expected') {
+        const backup = version === 'draft' || version === 'originals'
+        if (backup) {
+          const live = siteBytes(path.dirname(cleanup), name.slice('original-'.length))
+          if (live?.equals(fs.readFileSync(file))) {
+            discardOutput(file, identity, live)
+            continue
+          }
+        }
+        if (backup || version === 'original' || version === 'expected') {
           fs.renameSync(file, path.join(path.dirname(cleanup), version + '-' + name + '.displaced-' + randomUUID()))
         } else if ((version === 'old' || version === 'new') && !name.endsWith('.new')) {
           const reference = path.join(cleanup, version === 'old' ? 'original' : 'expected', ...parts)
-          discardOutput(file, fs.lstatSync(file, { bigint: true }), fs.readFileSync(reference), reference)
+          discardOutput(file, identity, fs.readFileSync(reference), reference)
         } else fs.unlinkSync(file)
       }
     }
@@ -1582,7 +1591,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       originals.set('state.json', { identity, bytes })
     } catch (error) {
       if (error instanceof ReviewChanged) throw error
-      if (staging && publicationVersion(staging) !== 'new') removePreparation(staging)
+      try {
+        if (staging && publicationVersion(staging) !== 'new') removePreparation(staging)
+      } catch (rollback) {
+        if (listener && recoverableWrite(rollback)) throw new PublicationBlocked(rollback.message, { cause: rollback })
+        throw rollback
+      }
       if (listener && (committing || error.syscall))
         throw new PublicationBlocked(error.message, { cause: error })
       throw error

@@ -60,7 +60,7 @@ Check `status DIR` and the latest rounds when you return. Resume with `open DIR`
 
 Both resume commands reuse the live editor for the same review and keep its saved URL. If an interrupted save leaves `site/index.html` missing, either command restores the page from the saved review. Recovery publishes a new revision only after the editor opens successfully. Publishing a proposal after resuming refreshes the graph in the open editor and preserves unsent Conversation text.
 
-If Workshop reports an interrupted publication or cleanup, resolve the reported file error first. For example, release the lock on a busy file. Retry `open DIR` with the same flags, or `reopen DIR` if you were reopening an ended review. The listener can appear active in `status DIR` while it waits. It resumes processing feedback once publication finishes.
+If Workshop reports an interrupted publication or cleanup, resolve the reported file error first. For example, release the lock on a busy file. Retry `open DIR` with the same flags, or `reopen DIR` if you were reopening an ended review. The listener can appear active in `status DIR` while it waits. It resumes processing feedback once publication finishes. If Workshop cannot verify a backup against the live file, it keeps the backup in the review directory under a name ending in `.displaced-<id>`. Compare the copies before removing either one.
 
 If another process occupies the saved port, `open DIR`, `reopen DIR` and `close DIR` report the busy port. They leave the saved review and the other process intact. Retry the same command when the port is free. `status DIR` is read-only and reports the saved URL, which may be unavailable.
 
