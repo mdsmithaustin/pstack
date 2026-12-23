@@ -822,6 +822,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
+      if (process.env.STEP === 'unrenamed' && from.endsWith('/new/brief.md.new')) process.exit(17)
       rename(from, to)
       if (to.endsWith(path.join('new', 'state.json')) && process.env.STEP === 'state') process.exit(17)
       if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
@@ -834,7 +835,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
-  for (const step of ['state', 'prepared', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
+  for (const step of ['state', 'prepared', 'unrenamed', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
     'new/state.json', 'new/brief.md', 'new/site/app.js', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {
     const before = fs.readFileSync(dir + '/state.json')
     const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
@@ -844,6 +845,23 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     if (step === 'owner-error') assert.match(interrupted.stderr, /Interrupted ownership write/)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
     assertPublishedSequence(JSON.parse(before).sequence)
+    if (step === 'unrenamed' || step.startsWith('new/')) {
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      const name = step === 'unrenamed' ? 'brief.md' : step.slice(4)
+      const output = path.join(staging, 'new', name + '.new')
+      const reference = path.join(staging, 'expected', name)
+      const expected = fs.readFileSync(reference)
+      const written = fs.readFileSync(output)
+      assert.deepEqual(written, step === 'unrenamed' ? expected : expected.subarray(0, 5))
+      fs.writeFileSync(output, 'Independent edit')
+      for (const command of ['open', 'reopen', 'close']) {
+        assert.throws(() => workshop(command), /review changed.*[.]new/i)
+        assert.equal(fs.readFileSync(output, 'utf8'), 'Independent edit')
+        assert.deepEqual(fs.readFileSync(reference), expected)
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+      }
+      fs.writeFileSync(output, written)
+    }
     if (step === 'old') {
       const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
       for (const name of ['old/assets', 'new/assets', 'current', 'publish']) checkReplacement(staging, name)
@@ -1140,6 +1158,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   assert.match(interruptedSnapshot.stderr, /snapshot is busy/i)
   const stagedSnapshot = fs.readdirSync(dir).find(entry => entry.startsWith('resume-'))
   const snapshotFile = path.join(dir, 'site', 'snapshot.json')
+  const liveSnapshot = fs.readFileSync(snapshotFile)
+  const reference = path.join(dir, stagedSnapshot, 'expected', 'site', 'snapshot.json')
+  const proposed = path.join(dir, stagedSnapshot, 'new', 'site', 'snapshot.json')
+  const preparedSnapshot = fs.readFileSync(proposed)
+  assert.deepEqual(fs.readFileSync(reference), preparedSnapshot)
+  fs.writeFileSync(reference, 'Independent edit')
+  for (const command of ['open', 'reopen', 'close']) {
+    assert.throws(() => workshop(command), /review changed.*snapshot[.]json/i)
+    assert.deepEqual(fs.readFileSync(snapshotFile), liveSnapshot)
+    assert.equal(fs.readFileSync(reference, 'utf8'), 'Independent edit')
+    assert.deepEqual(fs.readFileSync(proposed), preparedSnapshot)
+  }
+  fs.writeFileSync(reference, preparedSnapshot)
   fs.writeFileSync(snapshotFile, fs.readFileSync(path.join(dir, stagedSnapshot, 'new', 'site', 'snapshot.json')))
   assert.equal(workshop('open').url, first.url)
   assert.equal(fs.existsSync(path.join(dir, stagedSnapshot)), false)

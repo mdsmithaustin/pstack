@@ -228,6 +228,12 @@ export function verifyProposed(staging, complete = false, assets) {
     const entry = fs.lstatSync(file, stat)
     const reference = path.join(staging, 'expected', name)
     const expected = fs.lstatSync(reference, stat)
+    const temporary = file + '.new'
+    const partial = fs.lstatSync(temporary, stat)
+    if (partial && (complete || entry || !partial.isFile() || !expected?.isFile() ||
+        (partial.dev === expected.dev && partial.ino === expected.ino) ||
+        !fs.readFileSync(temporary).equals(fs.readFileSync(reference).subarray(0, Number(partial.size)))))
+      throw new ReviewChanged(temporary)
     if (!entry && (!complete || !expected)) continue
     if (!entry?.isFile() || !expected?.isFile() || (entry.dev === expected.dev && entry.ino === expected.ino) ||
         !fs.readFileSync(file).equals(fs.readFileSync(reference)))

@@ -448,9 +448,11 @@ function releaseInstallation(file, source, identity = fs.lstatSync(file, { bigin
 }
 
 function finishPublication(dir, staging, assets) {
-  verifyPreparation(staging, assets, true)
+  const hasAssets = verifyPreparation(staging, assets, true)
   verifyPublicationLinks(staging)
   const version = publicationVersion(staging)
+  if (version !== 'new' || !fs.lstatSync(path.join(staging, 'current')).isSymbolicLink())
+    verifyProposed(staging, !!version, hasAssets && assets)
   for (const folder of [dir, path.join(dir, 'site')]) {
     if (folder !== dir && !fs.lstatSync(folder, { throwIfNoEntry: false })) continue
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -1715,6 +1717,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         const activate = await claimListener?.(staging)
         function checkChanges() {
           verifyPreparation(staging, assets)
+          if (assets) verifyProposed(staging, true)
           for (const { dest, link, name } of changes) {
             const original = checkOriginal(staging, name, dest)
             if (assets) installOutput(link, dest, original)
