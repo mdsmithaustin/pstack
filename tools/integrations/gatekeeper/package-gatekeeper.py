@@ -108,19 +108,11 @@ def stage_adapter(source, destination, build):
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
         boundary = 'any(Path(p).resolve() in state.parents for p in (info["root"], info["main"]))'
-        rewrite = 'if git("ls-remote", "--get-url", url) != url:'
         create = "    state.mkdir(parents=True, exist_ok=True, mode=0o700)"
-        choose = '''    target = None
-    if action in ("activate", "upgrade"):
-        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))'''
-        if any(text.count(fragment) != 1 for fragment in (boundary, rewrite, create, choose)):
+        if any(text.count(fragment) != 1 for fragment in (boundary, create)):
             raise ValueError("Lifecycle routing changed. Review the isolated package.")
         text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')
-        text = text.replace(choose, "    if target:")
-        text = text.replace(create, choose + '''
-    if action == "activate":
-        verify_activation_routes(info, git, str(gate_path(target, info["main"])))
-    missing = []
+        text = text.replace(create, '''    missing = []
     for directory in (state, *state.parents):
         if directory.exists():
             break
@@ -128,9 +120,6 @@ def stage_adapter(source, destination, build):
     for directory in reversed(missing):
         directory.mkdir(mode=0o700)
         staging.callback(directory.rmdir)''')
-        text = text.replace(rewrite, '''if action == "activate":
-                    verify_activation_routes(info, git, url)
-                elif git("ls-remote", "--get-url", url) != url:''')
         text = text.replace("destination = publication(info, git)",
                             'destination = info["enrollment"]["publication"] if action == "activate" else publication(info, git)')
         stamp = '    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())'

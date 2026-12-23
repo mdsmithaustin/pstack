@@ -341,17 +341,25 @@ def pilot_repository(brief=False, *, inspect=False):
             return dict(status="conflict", reason="Pilot registration and remote disagree. Restore the original routing.")
         if isolated:
             return dict(status="conflict", reason="Use the isolated PStack Gatekeeper launcher for recovery.")
-    retained = False
-    trial = os.environ.get("PSTACK_GATEKEEPER_HOME")
-    if trial:
-        home = Path(trial)
+    recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery."
+    if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+        return dict(status="conflict", reason=recovery)
+    for key in ("PSTACK_GATEKEEPER_HOME", "NM_HOME"):
+        value = os.environ.get(key)
+        if not value or (key == "NM_HOME" and info["status"] == "trial"):
+            continue
+        home = Path(value)
         try:
-            retained = not info["main"] or home.resolve() != home or adapter.retained_trial(home, info["main"])
+            resolved = home.resolve()
+            if key == "NM_HOME" and "pstack-nm-trial" not in (home.name, resolved.name):
+                continue
+            if info["main"] and resolved == home and not any(adapter.retained_trial(home, root) for root in worktrees):
+                continue
         except (OSError, ValueError):
-            retained = True
-    if retained or any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-        return dict(status="conflict", reason="Check trial ownership with --launcher and the trusted absolute "
-                    "PStack Gatekeeper path before recovery.")
+            pass
+        if key == "NM_HOME":
+            return dict(status="conflict", reason="Restore the legacy trial remote before proceeding. Do not switch gates.")
+        return dict(status="conflict", reason=recovery)
     for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
         if git("ls-tree", "--full-tree", ref, "--", ".pstack-gatekeeper.yaml"):
             status = "off" if inspect and info["status"] == "off" else "conflict"

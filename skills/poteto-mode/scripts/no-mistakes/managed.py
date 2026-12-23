@@ -241,6 +241,13 @@ def verify_activation_routes(info, git, url, key=REMOTE):
             raise ValueError("Git would rewrite the managed URL")
 
 
+def verify_replacement_routes(info, git, url):
+    expected = info["gate"] + "\n" + url
+    for folder in info["worktrees"]:
+        if gate_urls(git, folder, "-c", f"{REMOTE}={url}") != (expected, expected):
+            raise ValueError("Git would rewrite the managed URL. Leave the registration unchanged.")
+
+
 def remote_config(git, info, target):
     expected = REMOTE + " " + str(target) if target else ""
     for root in {info["root"], info["main"]}:
@@ -529,10 +536,7 @@ def proposal(action, info, git, binary, revision, staged=None):
     elif action == "rollback" and info["previous"]:
         previous = generation(state, info["previous"])
         url = str(gate_path(previous, info["main"]))
-        expected = info["gate"] + "\n" + url
-        for folder in info.get("worktrees", ()):
-            if gate_urls(git, folder, "-c", f"{REMOTE}={url}") != (expected, expected):
-                raise ValueError("Git would rewrite the rollback target. Leave the registration unchanged.")
+        verify_replacement_routes(info, git, url)
         saved = verify(info, previous, git)
         with idle(previous, info):
             pass
@@ -626,13 +630,18 @@ def switch(action, accepted, repo, git, binary, revision):
 
 def apply_switch(action, repo, git, binary, revision, info, plan, staging):
     state = location(info)
+    target = None
+    if action in ("activate", "upgrade"):
+        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
+        if action == "activate":
+            verify_activation_routes(info, git, str(gate_path(target, info["main"])))
+        elif "target_remote" not in plan:
+            verify_replacement_routes(info, git, str(gate_path(target, info["main"])))
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     private(state)
     config = Path(info["main"]) / ".git/config"
     current = Path(info["gate"]).parent.parent if info.get("gate") else None
-    target = None
-    if action in ("activate", "upgrade"):
-        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
+    if target:
         target.parent.mkdir(mode=0o700)
         staging.callback(shutil.rmtree, target.parent)
         target_manifest = stage(target, info, binary, plan)
@@ -647,7 +656,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target = generation(state, info["previous"])
     with config_lock(config) as pending, ExitStack() as stack:
         lock = Path(pending.name)
-        if proposal(action, repo(), git, binary, revision, target) != plan:
+        active = repo()
+        if proposal(action, active, git, binary, revision, target) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
             current_lock = stack.enter_context(idle(current, info))
@@ -707,6 +717,11 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
                 raise ValueError("Pending Git configuration changed during staging")
         elif marker.is_symlink():
             raise ValueError("Unexpected registration marker")
+        elif target:
+            if current:
+                verify_replacement_routes(active, git, url)
+            else:
+                verify_activation_routes(active, git, url)
         if ("branch" in plan
                 and git("symbolic-ref", "refs/remotes/origin/HEAD") != "refs/remotes/origin/" + plan["branch"]):
             raise ValueError("The origin/HEAD branch changed during staging. Review a new preview.")

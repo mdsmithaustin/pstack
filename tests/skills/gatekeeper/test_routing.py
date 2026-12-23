@@ -131,6 +131,76 @@ class Routing(unittest.TestCase):
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse(f.marker.exists())
 
+    def test_legacy_trial_survives_remote_removal(self):
+        """G7-11 A missing legacy remote does not release a trial checkout."""
+        f = self.fixture
+        main = f.repo
+        linked = f.home / "linked"
+        f.git("worktree", "add", "-qb", "linked", linked)
+        home = f.home / "pstack-nm-trial"
+        f.env["NM_HOME"] = str(home)
+        gate = f.gate(home.name)
+        key = hashlib.sha256(os.fsencode(main)).hexdigest()[:12]
+        gate = gate.rename(gate.with_name(key + ".git"))
+        f.git("remote", "set-url", "no-mistakes", gate)
+        database = home / "state.sqlite"
+        with sqlite3.connect(database) as db:
+            db.execute("CREATE TABLE repos(id, working_path, upstream_url)")
+            db.execute("INSERT INTO repos VALUES (?, ?, '')", (key, str(main)))
+        db.close()
+        for f.repo in (main, linked):
+            self.assertEqual(f.call("readiness")["status"], "trial")
+        f.git("remote", "remove", "no-mistakes")
+        config = main / ".git/config"
+        before = config.read_bytes()
+        for storage in ("both", "database"):
+            if storage == "database":
+                gate.rename(home / "saved.git")
+            for f.repo in (main, linked):
+                with self.subTest(storage=storage, repo=f.repo):
+                    self.assertEqual(f.call("readiness")["status"], "conflict")
+                    for args in (("activate",), ("plan", "--endpoint", "push"), ("plan", "--endpoint", "pr")):
+                        hold = f.call(*args, code=2)
+                        self.assertEqual(hold["route"], "hold")
+                        self.assertIn("legacy trial", hold["reason"])
+        self.assertEqual(config.read_bytes(), before)
+        self.assertFalse(f.marker.exists())
+        with sqlite3.connect(database) as db:
+            db.execute("UPDATE repos SET id = 'other', working_path = ?", (str(f.home / "other"),))
+        db.close()
+        self.assertEqual(f.call("readiness")["status"], "off")
+
+    def test_pilot_refuses_rewritten_destination_before_switching(self):
+        """G7-1 A sibling rewrite must leave the original remote and registration intact."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        linked = f.root / "linked"
+        f.git("config", "extensions.worktreeConfig", "true")
+        f.git("worktree", "add", "-qb", "linked", linked)
+        for action in ("activate", "upgrade"):
+            if action == "upgrade":
+                f.change("activate")
+                f.next_build()
+            original = f.config.read_bytes()
+            for rule in ("insteadOf", "pushInsteadOf"):
+                with self.subTest(action=action, rule=rule):
+                    key = "url.other." + rule
+                    if action == "upgrade":
+                        current = f.git("remote", "get-url", "no-mistakes")
+                        f.git("-C", linked, "config", "--worktree", f"url.{current}.{rule}", current)
+                    f.git("-C", linked, "config", "--worktree", key, f.state)
+                    preview = f.call(action)
+                    marker = Path(preview["state"]) / "registered"
+                    result = f.call(action, "--accept", preview["digest"], code=2)
+                    self.assertIn("rewrite", result["reason"])
+                    self.assertEqual(f.config.read_bytes(), original)
+                    self.assertEqual(marker.exists(), action == "upgrade")
+                    self.assertEqual(f.call("readiness")["status"], "managed" if action == "upgrade" else "off")
+                    f.git("-C", linked, "config", "--worktree", "--unset", key)
+                    if action == "upgrade":
+                        f.git("-C", linked, "config", "--worktree", "--unset", f"url.{current}.{rule}")
+
     def test_policy_and_nested_runs(self):
         """G7-11 "Missing components must never trigger an automatic fallback to the other gate."
         """
