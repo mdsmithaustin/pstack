@@ -979,14 +979,24 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
                              Path(local["state"]) / "{generation}/pstack-gatekeeper/repos")
             self.assertIn("generated", edit["generation"])
             self.assertEqual(local["proposed"]["service"], "stopped")
-            created = local["proposed"]["create"]
-            home = Path(local["state"]) / "{generation}/pstack-gatekeeper"
-            self.assertEqual(created["local_config"], str(home / "config.yaml"))
-            self.assertEqual(created["engine"], str(home / "pstack-gatekeeper"))
-            self.assertEqual(created["database"], str(home / "state.sqlite"))
-            self.assertEqual(created["bare_repository"], edit["fetch"])
-            self.assertEqual(created["receive_hooks"], [str(Path(edit["fetch"]) / "hooks" / name)
-                                                       for name in ("pre-receive", "post-receive")])
+            state = root / "pstack/gatekeeper" / hashlib.sha256(os.fsencode(checkout / ".git")).hexdigest()[:16]
+            self.assertEqual(local["state"], str(state))
+            home = state / "{generation}/pstack-gatekeeper"
+            gate = home / "repos" / (hashlib.sha256(os.fsencode(checkout)).hexdigest()[:12] + ".git")
+            self.assertEqual(edit["fetch"], str(gate))
+            created = {
+                "registration": str(state / "registered"),
+                "manifest": str(home.parent / "manifest.json"),
+                "license": str(home / "LICENSE"),
+                "build": str(home / "build"),
+                "lock": str(home / "daemon.lock"),
+                "local_config": str(home / "config.yaml"),
+                "engine": str(home / "pstack-gatekeeper"),
+                "database": str(home / "state.sqlite"),
+                "bare_repository": str(gate),
+                "receive_hooks": [str(gate / "hooks" / name) for name in ("pre-receive", "post-receive")],
+            }
+            self.assertEqual(local["proposed"]["create"], created)
             self.assertFalse(local["proposed"]["intent.publish_intent"])
             self.assertNotIn("ci:", team["diff"])
             override = preview("draft", "--rebase-behind", "--no-carry-review-on-replay")
@@ -1066,23 +1076,38 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(config.read_bytes(), updated)
             self.assertFalse(os.path.lexists(local["state"]))
             self.assertFalse(os.path.lexists(checkout / ".pstack-gatekeeper.yaml"))
+            path = checkout / ".pstack-gatekeeper.yaml"
+            receipt = json.loads((package / "receipt.json").read_bytes())
+            engine = package / "libexec" / receipt["build"] / "pstack-gatekeeper"
+
+            def check_policy(reviewed, *extra):
+                written = path.read_bytes()
+                self.assertEqual(written, b"".join(line[1:] for line in reviewed["diff"].encode().splitlines(True)[3:]))
+                loaded = json.loads(subprocess.check_output([engine, "pstack-check-draft"], input=written,
+                                                            cwd=checkout, env=env, timeout=10))
+                self.assertCountEqual(loaded["protected_paths"], [path.name, *extra])
+                return loaded
+
+            github = preview("draft")
+            preview("draft", "--accept", github["digest"])
+            check_policy(github, ".github/workflows/**", ".github/rulesets/**")
+            path.unlink()
             config.write_bytes(overrides)
             run("git", "remote", "set-url", "origin", origin)
             shim = root / "git"
             race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
             blob = run("git", "rev-parse", "HEAD:mise.toml")
             alternate = dict(env, GIT_INDEX_FILE=str(root / "alternate-index"))
-            policy = checkout / ".pstack-gatekeeper.yaml"
-            run("git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{policy.name}")
-            self.assertEqual(run("git", "ls-files", "--", policy.name), policy.name)
-            self.assertEqual(subprocess.check_output(["git", "ls-files", "--", policy.name],
+            run("git", "update-index", "--add", "--cacheinfo", f"100644,{blob},{path.name}")
+            self.assertEqual(run("git", "ls-files", "--", path.name), path.name)
+            self.assertEqual(subprocess.check_output(["git", "ls-files", "--", path.name],
                                                      cwd=checkout, env=alternate), b"")
             for command, plan in (("draft", team), ("activate", local)):
                 for options in ((), ("--accept", plan["digest"])):
                     self.assertIn("GIT_INDEX_FILE", refuse(command, *options, launch_env=alternate))
-            self.assertFalse(os.path.lexists(policy))
+            self.assertFalse(os.path.lexists(path))
             self.assertFalse(os.path.lexists(local["state"]))
-            run("git", "update-index", "--force-remove", policy.name)
+            run("git", "update-index", "--force-remove", path.name)
 
             def refuse_during_discovery(mutation, restore):
                 shim.write_text(f"""#!/bin/sh
@@ -1106,7 +1131,6 @@ exec "$REAL_GIT" "$@"
             refuse_during_discovery("worktree add -q --detach ../linked", "worktree remove ../linked")
             self.assertEqual(snapshot(), before)
             self.assertFalse(Path(local["state"]).exists())
-            state = Path(local["state"])
             run("git", "worktree", "add", "-q", "--detach", state)
             self.assertIn("outside the checkout", refuse("activate"))
             self.assertEqual(run("git", "status", "--porcelain", cwd=state), "")
@@ -1182,6 +1206,7 @@ exec "$REAL_GIT" "$@"
                 self.assertTrue(destination.is_dir() if key == "bare_repository" else destination.is_file(), key)
                 if key == "local_config":
                     self.assertEqual(actual["local_config"], str(destination))
+            engine = created["engine"].replace("{generation}", activated["generation"])
             generated = Path(actual["local_config"])
             original = generated.read_bytes()
             for key in ci_keys:
@@ -1247,7 +1272,7 @@ exec "$REAL_GIT" "$@"
             refuse(*args, "--appendix", "full", "--accept", draft["digest"])
             saved = snapshot()
             preview(*args, "--accept", draft["digest"])
-            path = checkout / ".pstack-gatekeeper.yaml"
+            check_policy(draft)
             self.assertEqual(path.read_text(), "".join(line[1:] for line in draft["diff"].splitlines(True)[3:]))
             self.assertIn("mise run lint", path.read_text())
             self.assertIn(choices["templates"][0], path.read_text())
@@ -1280,6 +1305,7 @@ exec "$REAL_GIT" "$@"
             self.assertFalse(path.exists())
             refuse("draft", "--no-template", "--accept", imported["digest"])
             preview("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
+            check_policy(imported, "private/**")
             self.assertIn("private/**", path.read_text())
             edited = b"# Local edits after import\nprotected_paths: [custom/**]\n"
             path.write_bytes(edited)
@@ -1310,6 +1336,7 @@ exec "$REAL_GIT" "$@"
                 else:
                     self.assertIn(replacement, reviewed["diff"])
                 preview(*args, "--accept", reviewed["digest"])
+                check_policy(reviewed, "private/**")
                 self.assertEqual(path.read_text(), "".join(line[1:] for line in reviewed["diff"].splitlines(True)[3:]))
                 path.unlink()
             (origin / "mise.toml").write_text('[tasks.lint]\n[tasks.gate-lint]\nrun = ["touch RAN"]\n')
@@ -1322,7 +1349,6 @@ exec "$REAL_GIT" "$@"
             self.assertFalse((checkout / "RAN").exists())
             self.assertEqual(calls.read_bytes(), b"")
 
-            engine = created["engine"].replace("{generation}", activated["generation"])
             for pr, expected in (({"publish_intent": True}, True), ({"publish_intent": False}, False),
                                  ({"publish_intent": None}, False), ({}, False)):
                 (origin / local_upstream.name).write_text(json.dumps({"pr": pr, "protected_paths": ["private/**"]}))
@@ -1331,8 +1357,7 @@ exec "$REAL_GIT" "$@"
                 args = ("draft", "--import-policy", "--no-template")
                 reviewed = preview(*args)
                 preview(*args, "--accept", reviewed["digest"])
-                loaded = json.loads(subprocess.check_output([engine, "pstack-check-draft"], input=path.read_bytes(),
-                                                            cwd=checkout, env=env, timeout=10))
+                loaded = check_policy(reviewed, "private/**")
                 self.assertIs(loaded["pr"]["publish_intent"], expected, pr)
                 self.assertIn("private/**", loaded["protected_paths"])
                 path.unlink()
@@ -1342,6 +1367,7 @@ exec "$REAL_GIT" "$@"
             template = "review\u2028form.md"
             (origin / template).write_text("# Review\n")
             upstream = origin / ".no-mistakes.yaml"
+            (origin / "mise.toml").write_bytes(b"[tasks]\nlint = '\xff'\n")
             upstream.write_text(json.dumps({"commands": {"lint": command}, "protected_paths": [protected],
                                             "pr": {"template": template, "appendix": "full"},
                                             "ci": {"rebase_behind": False}}))
@@ -1357,7 +1383,7 @@ exec "$REAL_GIT" "$@"
             self.assertIn("Approval is stale", refuse(*args, "--accept", suggested["digest"], expected=before))
             reviewed = preview(*args)
             preview(*args, "--accept", reviewed["digest"])
-            self.assertEqual(path.read_bytes(), b"".join(line[1:] for line in reviewed["diff"].encode().splitlines(True)[3:]))
+            check_policy(reviewed, protected)
             upstream.unlink()
             (origin / path.name).write_bytes(path.read_bytes())
             run("git", "add", ".", cwd=origin)
@@ -1393,7 +1419,7 @@ class DraftDiscovery(unittest.TestCase):
                 path.write_text("# Review\n")
             git("-C", root, "add", ".")
             tree = git("-C", root, "write-tree")
-            self.assertCountEqual(discover(git, root, tree)[0], project)
+            self.assertCountEqual(discover(root, tree)[0], project)
             self.assertEqual(calls.read_bytes(), b"")
 
     def test_only_trusted_inputs(self):
@@ -1410,13 +1436,20 @@ class DraftDiscovery(unittest.TestCase):
             sha = git("-C", root, "write-tree")
             (root / "mise.toml").unlink()
             (root / "pull_request_template.md").unlink()
-            self.assertEqual(launcher["discover"](git, root, sha),
+            self.assertEqual(launcher["discover"](root, sha),
                              (["pull_request_template.md"], {"command": "mise run lint", "source": "mise.toml"}))
+            git("-C", root, "config", "core.autocrlf", "false")
+            for blob, expected in ((b'[tasks.lint]\r\nrun = "touch RAN"\r\n', {"command": "mise run lint", "source": "mise.toml"}),
+                                   (b'[tasks.lint]\nrun = "\xff"\n', None)):
+                (root / "mise.toml").write_bytes(blob)
+                git("-C", root, "add", "mise.toml")
+                tree = git("-C", root, "write-tree")
+                self.assertEqual(launcher["discover"](root, tree), (["pull_request_template.md"], expected))
             for invalid in ('"  "', '{}', '{run = ""}', '{run = []}', '{run = ["ok", 1]}'):
                 (root / "mise.toml").write_text(f'[tasks]\nlint = {invalid}\ngate-lint = {invalid}\n')
                 git("-C", root, "add", "mise.toml")
                 tree = git("-C", root, "write-tree")
-                self.assertIsNone(launcher["discover"](git, root, tree)[1])
+                self.assertIsNone(launcher["discover"](root, tree)[1])
             self.assertFalse((root / "RAN").exists())
             self.assertEqual(calls.read_bytes(), b"")
             with self.assertRaises(ValueError):
