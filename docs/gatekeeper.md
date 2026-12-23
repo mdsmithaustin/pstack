@@ -36,10 +36,16 @@ Check `local_config` for the private file. A null path means no home is selected
 | `pr.publish_intent` | `true` | Team. Set false to suppress the generated Intent section across clones. True permits it when local and run choices allow. |
 | `publish_intent` | `false` | Run result only. Even with both permissions true, Gatekeeper omits task instructions. There is no run opt-in. |
 | `pr.appendix` | `"full"` | Team, then local repository override, then local default. Choose `minimal` for a risk line and validation record. Use `collapsed` to fold testing and history where supported, or `full` to show them inline. |
-| `test.evidence.store_in_repo` | `false` | Local. Keep false to save storage and avoid exposing files to repository readers. True writes to a branch such as `pstack-gatekeeper/evidence`. |
+| `test.evidence.store_in_repo` | `false` | Local. Keep false to save storage and avoid exposing files to repository readers. True writes to a separate branch on `origin`. |
 | `test.evidence.attach_media` | `false` | Local. Keep false to avoid exposing recordings and screenshots. True uploads supported media to the host during PR rendering, even with branch storage off. |
 
 Check each evidence `destination` and its audience before sharing.
+For branch storage, `source` identifies who set the upload switch. To trace the branch name,
+check `test.evidence.branch` in `.pstack-gatekeeper.yaml` at `default_commit` first,
+then in the file at `local_config`. The built-in destination is `origin pstack-gatekeeper/evidence`.
+Remove a team override through review or a local override in an editable trial home to inherit again.
+Recheck the destination with `"$launcher" config explain test.evidence.store_in_repo`.
+
 Even with both uploads off, local evidence remains and the PR can include summaries and links.
 Inspect the rendered appendix, attachments, branch, and PR text. Omission cannot redact commits or the diff.
 Restoring false stops future use of that channel. Previous uploads and Git history remain.
@@ -64,6 +70,9 @@ Preview [local activation and team policy separately](integration-build.md#rehea
 Activation adds a private remote for all linked worktrees and leaves the service stopped.
 Check the state path and both destinations. Push and PR must use the same origin.
 Installation alone selects no owner.
+
+Use `draft` only when no team policy exists in the worktree, index, HEAD, or cached default branch.
+For an existing policy, submit edits for separate review.
 
 In a fresh GitHub clone without a template, the starter team draft looks like this.
 
@@ -93,6 +102,12 @@ A one-time `--import-policy` can carry over earlier choices. Review each one and
 ## Undo a choice
 
 - Before approval, leave out `--accept`. No preview changes registration or writes policy.
+- After accepting a draft, run `git status --short -- .pstack-gatekeeper.yaml` from the clone root.
+  Expect `?? .pstack-gatekeeper.yaml`. Compare the file byte for byte with the approved preview’s
+  decoded `diff` additions, stripping the three header lines and one leading `+` per remaining line.
+  Keep the final newline. The approval digest covers the whole preview. If the untracked file matches,
+  move it to an unused private location outside the clone before retrying. If it differs or you cannot
+  verify it, keep it in place and review the edits separately.
 - For a local change, restore the prior value only in an [editable trial home](integration-build.md#inspect-and-recover-a-checkout-offline). Managed `config.yaml` is read-only.
 - For a team change, propose a reviewed edit or revert on the default branch. Removing a key can restore inheritance. Check `config show` again after the cache updates.
 - To stop local use, preview `deactivate` when idle. Keep private history for recovery. Team requirements still apply. Never remove a remote to switch owners.

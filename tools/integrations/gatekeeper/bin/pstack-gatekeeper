@@ -35,13 +35,13 @@ OPTION_HELP = {
     "pr.appendix": ("full",
         "Team, then local repository override, then local default. Choose minimal for a short risk summary "
         "and validation record. The collapsed mode hides detail where supported. The full mode shows testing and history inline "
-        "and uses more space. Check the rendered PR. Preview draft --appendix collapsed or revert the team "
-        "edit. Evidence uploads are independent."),
+        "and uses more space. Check the rendered PR. For a new policy only, preview draft --appendix collapsed. "
+        "Review edits or reverts to existing policy separately. Evidence uploads are independent."),
     "pr.template": ("",
         "Team, then local repository override. Choose a trusted repository-relative file such as "
         ".github/pull_request_template.md for consistent headings. A missing file can block PR creation. "
-        "Check the draft and rendered headings. Preview draft --no-template or revert the edit. An empty "
-        "path uses ordinary formatting."),
+        "Check the draft and rendered headings. For a new policy only, preview draft --no-template. "
+        "Review edits or reverts to existing policy separately. An empty path uses ordinary formatting."),
     "protected_paths": ([],
         "Team list of path patterns. Include .pstack-gatekeeper.yaml to protect the rules. On GitHub add "
         ".github/workflows/** and .github/rulesets/**. A match pauses the whole automatic commit, including "
@@ -54,15 +54,19 @@ OPTION_HELP = {
     "ci.rebase_behind": (False,
         "Team, then local. Leave false to avoid automatic branch rewrites. True lets the GitHub monitor "
         "rebase a green but behind branch after two stable polls, validate and push. This costs a repair "
-        "attempt and more CI. Check the new head and history. Preview draft --rebase-behind or set false "
-        "for future runs."),
+        "attempt and more CI. Check the new head and history. For a new policy only, preview draft --rebase-behind. "
+        "Review existing policy edits separately. Restore false for future runs."),
     "ci.carry_review_on_replay": (False,
         "Team, then local. Leave false for fresh Review after a rebase. True saves review cost only on "
         "proven unchanged replay when rules allow. It never triggers a rebase. Check that validation resumes "
-        "at Test, or at Review after a changed patch. Preview draft --carry-review-on-replay or restore false."),
+        "at Test, or at Review after a changed patch. For a new policy only, preview draft --carry-review-on-replay. "
+        "Review existing policy edits separately. Restore false for future runs."),
     "test.evidence.store_in_repo": (False,
         "Local. Keep false to avoid publishing logs and files to repository readers. True uses a separate "
-        "branch such as pstack-gatekeeper/evidence and consumes storage. Check destination and PR links. "
+        "branch and consumes storage. The source identifies the switch. For the destination, check "
+        "test.evidence.branch in .pstack-gatekeeper.yaml at default_commit, then in local_config, "
+        "then use the built-in pstack-gatekeeper/evidence. Remove the team override by review or "
+        "the local override in an editable trial to inherit again. Check destination and PR links. "
         "Restore false in an editable trial to stop future writes. Git history remains."),
     "test.evidence.attach_media": (False,
         "Local. Keep false to avoid disclosing screenshots or recordings. True uploads supported media to "
@@ -616,7 +620,7 @@ def main():
     if policy and policy["tree_errors"]:
         raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
     result = status(info, policy["requirements"] if policy else ())
-    if isolated:
+    if isolated and args.command == "status":
         result["help"] = "config show"
     if args.command == "recover":
         result["next"] = {

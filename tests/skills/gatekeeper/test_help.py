@@ -79,6 +79,49 @@ class OfflineHelp(unittest.TestCase):
         self.assertEqual(applied["effective"]["ci.rebase_behind"], custom["effective"]["ci.rebase_behind"])
         self.check_help(applied, defaults)
 
+    def test_storage_branch_inherits_independently_of_local_switch(self):
+        key = "test.evidence.store_in_repo"
+        default = self.inspect("config", "show")["effective"][key]
+        self.assertEqual(default["destination"], "origin pstack-gatekeeper/evidence")
+        trial = self.repo.parent / "pstack-gatekeeper-trial"
+        trial.mkdir()
+        self.env["PSTACK_GATEKEEPER_HOME"] = str(trial)
+        (trial / "config.yaml").write_text("test: {evidence: {store_in_repo: false, branch: local/logs}}\n")
+        local = self.inspect("config", "show")["effective"][key]
+        self.assertEqual(local["destination"], "origin local/logs")
+        (self.repo / ".pstack-gatekeeper.yaml").write_text("test: {evidence: {branch: team/logs}}\n")
+        self.revision()
+        detail = self.inspect("config", "explain", key)
+        self.assertEqual(detail["effective"][key], {
+            "value": False, "source": "config.yaml", "scope": "local", "destination": "origin team/logs"})
+        self.assertRegex(detail["guidance"], r"test\.evidence\.branch.*default_commit.*local_config.*pstack-gatekeeper/evidence")
+
+    def test_evidence_audiences_and_run_privacy(self):
+        """The guide's sharing rules distinguish branch readers, host uploads and omitted intent."""
+        storage = self.inspect("config", "explain", "test.evidence.store_in_repo")
+        self.assertIn("publishing logs and files to repository readers", storage["guidance"])
+        media = self.inspect("config", "explain", "test.evidence.attach_media")
+        self.assertRegex(media["guidance"], r"uploads supported media to the host.*even with branch storage off")
+        trial = self.repo.parent / "pstack-gatekeeper-trial"
+        trial.mkdir()
+        self.env["PSTACK_GATEKEEPER_HOME"] = str(trial)
+        (trial / "config.yaml").write_text("intent: {publish_intent: true}\n")
+        (self.repo / ".pstack-gatekeeper.yaml").write_text("pr: {publish_intent: true}\n")
+        self.revision()
+        settings = self.inspect("config", "show")["effective"]
+        for key in ("intent.publish_intent", "pr.publish_intent"):
+            self.assertIs(settings[key]["value"], True)
+        run = self.inspect("config", "explain", "publish_intent")
+        self.assertIs(run["effective"]["publish_intent"]["value"], False)
+        self.assertEqual(run["effective"]["publish_intent"]["scope"], "run")
+        self.assertIn("omits task instructions even when both permissions are true", run["guidance"])
+
+    def test_recover_keeps_its_own_next_step(self):
+        recovery = self.inspect("recover")
+        self.assertEqual(recovery["status"], "off")
+        self.assertIn("No registration to recover", recovery["next"])
+        self.assertNotIn("help", recovery)
+
     def check_help(self, show, defaults):
         self.assertEqual(set(show["help"]), set(defaults))
         for name, command in show["help"].items():
