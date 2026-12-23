@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation } from './publication.mjs'
-import { run, save } from './session.mjs'
+import { prepareSave, run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -334,17 +334,13 @@ export async function launch(dir, target, investigator, commit) {
     return message
   }
   let reservation
-  function ownsReservation() {
-    return reservation && fs.statSync(file(dir), { throwIfNoEntry: false })?.ino === reservation.ino
-  }
   try {
     const record = await receive()
     await commit(async staging => {
       const ready = file(staging + '/old')
-      fs.writeFileSync(ready, JSON.stringify({ ...record, publishing: path.basename(staging) }), { flag: 'wx' })
-      reservation = fs.statSync(ready)
+      reservation = prepareSave(file(dir), JSON.stringify({ ...record, publishing: path.basename(staging) }), ready)
       try {
-        fs.linkSync(ready, file(dir))
+        reservation.commit(true)
       } catch (error) {
         if (error.code === 'EEXIST') throw Error('A listener is already active')
         throw error
@@ -354,7 +350,7 @@ export async function launch(dir, target, investigator, commit) {
       })
       if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
       return async () => {
-        if (!ownsReservation()) throw Error('A listener is already active')
+        if (!reservation.matches(file(dir))) throw Error('A listener is already active')
         if (child.connected) {
           const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
           child.send({ staging }, error => {
@@ -373,11 +369,12 @@ export async function launch(dir, target, investigator, commit) {
     })
     return record
   } catch (error) {
-    if (ownsReservation()) fs.unlinkSync(file(dir))
+    if (reservation?.matches(file(dir))) fs.unlinkSync(file(dir))
     throw error
   } finally {
     if (child.connected) child.disconnect()
     child.unref()
+    reservation?.discard()
   }
 }
 

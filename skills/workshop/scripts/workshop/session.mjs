@@ -65,7 +65,7 @@ function replyAdvice(retry = 'Run next DIR.') {
 
 const root = import.meta.dirname
 const parse = (file) => JSON.parse(read(file))
-function prepareSave(file, text, temp = file + '.new') {
+export function prepareSave(file, text, temp = file + '.new') {
   const fd = fs.openSync(temp, 'wx')
   const { ino } = fs.fstatSync(fd)
   try {
@@ -549,6 +549,16 @@ function finishCleanup(cleanup, staging, assets) {
   verifyPreparation(cleanup, assets, !hasAssets, staging)
   for (const link of [site, path.join(old, 'assets')]) {
     if (fs.lstatSync(link, stat)?.isSymbolicLink()) fs.unlinkSync(link)
+  }
+  const reservation = path.join(old, 'listener.json')
+  const staged = fs.lstatSync(reservation, stat)
+  if (staged) {
+    const live = path.join(path.dirname(cleanup), 'listener.json')
+    const identity = fs.lstatSync(live, stat)
+    if (!staged.isFile() || identity?.dev !== staged.dev || identity.ino !== staged.ino ||
+        parse(reservation).publishing !== path.basename(staging)) throw new ReviewChanged(reservation)
+    verifyEntry(reservation, { identity })
+    fs.unlinkSync(reservation)
   }
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
   if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmSync(assets, { recursive: true })
