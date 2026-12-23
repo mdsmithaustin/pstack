@@ -221,13 +221,14 @@ export function checkOriginal(staging, name, dest, linked = false) {
   return { identity: actual, bytes }
 }
 
-export function verifyProposed(staging, complete = false, assets, matchesSaved) {
+export function verifyOutputs(staging, version, complete = false, assets, matchesSaved) {
+  const references = version === 'old' ? 'original' : 'expected'
   let saved
   for (const name of publicationFiles) {
-    const file = assets && name.startsWith('site/') && !fs.lstatSync(path.join(staging, 'new', 'site'), stat)
-      ? path.join(assets, 'new', path.basename(name)) : path.join(staging, 'new', name)
+    const file = assets && name.startsWith('site/') && !fs.lstatSync(path.join(staging, version, 'site'), stat)
+      ? path.join(assets, version, path.basename(name)) : path.join(staging, version, name)
     const entry = fs.lstatSync(file, stat)
-    const reference = path.join(staging, 'expected', name)
+    const reference = path.join(staging, references, name)
     const expected = fs.lstatSync(reference, stat)
     const temporary = file + '.new'
     const partial = fs.lstatSync(temporary, stat)
@@ -260,7 +261,7 @@ export function switchPublication(staging, from = path.join(staging, 'publish'))
     const original = checkOriginal(staging, name, dest, linked)
     if (name === 'state.json') state = original
   }
-  verifyProposed(staging, true)
+  verifyOutputs(staging, 'new', true)
   if (linked) return fs.renameSync(from, path.join(staging, 'current'))
   try {
     installOutput(from, savedState(staging), state)

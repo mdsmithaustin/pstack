@@ -1191,33 +1191,35 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import path from 'node:path'
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
-      rename(from, to)
-      if (path.basename(from) !== 'publish') return
+      if (path.basename(from) !== 'publish') return rename(from, to)
+      const rollback = process.env.VERSION === 'old'
+      if (!rollback) rename(from, to)
       const staging = path.dirname(to)
       const name = process.env.OUTPUT
       fs.unlinkSync(path.join(path.dirname(staging), name))
-      fs.appendFileSync(path.join(staging, 'expected', name), ' ')
+      fs.appendFileSync(path.join(staging, rollback ? 'original' : 'expected', name), ' ')
       if (process.env.INTERRUPT === 'yes') process.exit(17)
+      if (rollback) throw Error('Publication interrupted')
     }
   `)
-  for (const interrupt of ['yes', 'no']) {
+  for (const version of ['new', 'old']) for (const interrupt of ['yes', 'no']) {
     for (const name of ['brief.md', 'site/snapshot.json', 'site/app.js']) {
       const result = spawnSync(process.execPath, ['--import', changeReference, launcher, 'open', dir], {
-        env: { ...env, OUTPUT: name, INTERRUPT: interrupt }, encoding: 'utf8', timeout: 20000,
+        env: { ...env, OUTPUT: name, INTERRUPT: interrupt, VERSION: version }, encoding: 'utf8', timeout: 20000,
       })
       assert.equal(result.status, interrupt === 'yes' ? 17 : 1, result.stderr)
       if (interrupt === 'no') assert.match(result.stderr, /review changed/i)
       const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
-      const proposed = path.join(staging, 'new', name)
-      const reference = path.join(staging, 'expected', name)
-      const bytes = fs.readFileSync(proposed)
+      const retained = path.join(staging, version, name)
+      const reference = path.join(staging, version === 'old' ? 'original' : 'expected', name)
+      const bytes = fs.readFileSync(retained)
       const saved = fs.readFileSync(dir + '/state.json')
       for (const command of ['open', 'reopen', 'close']) {
         assert.throws(() => workshop(command), /review changed/i)
         assert.equal(fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }), undefined)
         assert.ok(fs.lstatSync(dir + '/state.json').isSymbolicLink())
         assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
-        assert.deepEqual(fs.readFileSync(proposed), bytes)
+        assert.deepEqual(fs.readFileSync(retained), bytes)
         assert.deepEqual(fs.readFileSync(reference), Buffer.concat([bytes, Buffer.from(' ')]))
       }
       fs.writeFileSync(reference, bytes)
@@ -2649,7 +2651,14 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     return fs.readFileSync(file)
   }
-  for (const failure of ['receipt', 'confirmation', 'publication', 'round']) for (const kind of ['direct', 'generated', 'fallback', 'continuation']) {
+  const deliveryFailures = {
+    missing: [404, { error: 'session not found' }],
+    absent: [200, { status: 'missing' }],
+    ended: [409, { status: 'ended' }],
+  }
+  const replies = ['direct', 'generated', 'fallback', 'continuation']
+  const failures = ['receipt', 'confirmation', 'publication', 'round', ...Object.keys(deliveryFailures)]
+  for (const failure of failures) for (const kind of deliveryFailures[failure] ? [...replies, 'illustration'] : replies) {
     const blocked = failure === 'publication'
     const clearing = failure === 'receipt'
     const stateFile = dir + '/state.json'
@@ -2739,13 +2748,26 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
       http.request = (url, options, callback) => {
         if (url.includes('/api/poll?')) {
-          const prompts = [{ uid: 'item', tag: '${kind === 'direct' ? 'layout-warnings' : 'message'}', prompt: 'Explain this choice.' }]
+          const prompts = ${kind === 'illustration'} ? [{ uid: 'item', tag: 'button', prompt: 'Show another example for Q1' }]
+            : [{ uid: 'item', tag: '${kind === 'direct' ? 'layout-warnings' : 'message'}', prompt: 'Explain this choice.' }]
           const body = Buffer.from(JSON.stringify({ status: 'feedback', prompts }))
           const response = Object.assign(Readable.from([body]), { statusCode: 200 })
           response.end = () => callback(response)
           return response
         }
-        if (url.endsWith('/agent-reply')) fs.appendFileSync(${JSON.stringify(deliveries)}, 'post ')
+        if (url.endsWith('/agent-reply')) {
+          fs.appendFileSync(marker, 'post ')
+          const unavailable = ${JSON.stringify(deliveryFailures[failure])}
+          if (unavailable) {
+            const [statusCode, payload] = unavailable
+            const response = Object.assign(Readable.from([Buffer.from(JSON.stringify(payload))]), { statusCode })
+            response.end = () => {
+              fs.appendFileSync(marker, '${failure}')
+              callback(response)
+            }
+            return response
+          }
+        }
         return request(url, options, callback)
       }
       syncBuiltinESMExports()
@@ -2842,7 +2864,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         const stamp = fs.statSync(listenerFile).mtimeMs
         for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
         assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
-      } else for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes('sent'); n++) await delay(50)
+      } else {
+        const outcome = deliveryFailures[failure] ? failure : 'sent'
+        for (let n = 0; n < 100 && !fs.readFileSync(deliveries, 'utf8').includes(outcome); n++) await delay(50)
+      }
     } finally {
       await viewer?.close()
     }
@@ -2858,7 +2883,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     const pending = fs.readFileSync(stateFile)
     const receipt = JSON.parse(pending).receipt
-    const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/ }
+    const expected = { direct: /Layout diagnostics/, generated: /Fixture response/, fallback: /could not produce/, continuation: /Review complete/, illustration: /update this example/ }
     assert.match(receipt, expected[kind])
     if (faults.length) {
       const entries = fs.readFileSync(attempts, 'utf8').trim().split('\n')
@@ -2885,6 +2910,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.deepEqual(fs.readFileSync(stateFile), pending)
     if (blocked) assert.equal(fs.readFileSync(deliveries, 'utf8'), kind === 'direct' ? '' : 'generate ')
     else if (clearing) assert.equal(fs.readFileSync(deliveries, 'utf8'), kind === 'direct' ? 'post sent failed' : 'generate post sent failed')
+    else if (deliveryFailures[failure]) assert.equal(fs.readFileSync(deliveries, 'utf8'), (kind === 'direct' ? 'post ' : 'generate post ') + failure)
     else assert.equal(fs.readFileSync(deliveries, 'utf8'), kind === 'direct' ? 'post sent' : 'generate post sent')
     assert.equal(workshop('pause').listener, null)
     assert.deepEqual(fs.readFileSync(stateFile), pending)

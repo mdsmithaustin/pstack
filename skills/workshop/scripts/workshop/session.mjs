@@ -2,7 +2,7 @@ import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
   checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyPreparation, verifyProposed, verifyPublicationLinks,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyOutputs, verifyPreparation, verifyPublicationLinks,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -576,7 +576,8 @@ function finishPublication(dir, staging, assets) {
     if (!bytes) return (name === 'poteto.md' || name === 'proposal.md') && !outputs.has(name)
     return outputs.get(name)?.equals(bytes)
   }
-  verifyProposed(staging, !!version, hasAssets && assets, linked && matchesSaved)
+  if (version === 'old') verifyOutputs(staging, 'old', true, hasAssets && assets)
+  verifyOutputs(staging, 'new', !!version, hasAssets && assets, linked && matchesSaved)
   for (const folder of [dir, path.join(dir, 'site')]) {
     if (folder !== dir && !fs.lstatSync(folder, { throwIfNoEntry: false })) continue
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -652,7 +653,7 @@ function finishPublication(dir, staging, assets) {
 function removePreparation(staging, assets) {
   const hasAssets = verifyPreparation(staging, assets, true)
   verifyPublicationLinks(staging)
-  verifyProposed(staging, false, hasAssets && assets)
+  verifyOutputs(staging, 'new', false, hasAssets && assets)
   const dir = path.dirname(staging)
   const version = publicationVersion(staging)
   if (fs.existsSync(path.join(staging, 'original'))) {
@@ -684,7 +685,7 @@ function finishCleanup(cleanup, staging, assets) {
   const hasAssets = verifyPreparation(cleanup, assets, true, staging)
   verifyPublicationLinks(cleanup, staging)
   checkPreparationContents(cleanup, staging, hasAssets && assets)
-  verifyProposed(cleanup, false, hasAssets && assets)
+  verifyOutputs(cleanup, 'new', false, hasAssets && assets)
   const stat = { bigint: true, throwIfNoEntry: false }
   const current = path.join(cleanup, 'current')
   const marker = fs.lstatSync(current, stat)
@@ -1742,7 +1743,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         const activate = await claimListener?.(staging)
         function checkChanges() {
           verifyPreparation(staging, assets)
-          if (assets) verifyProposed(staging, true)
+          if (assets) {
+            verifyOutputs(staging, 'old', true)
+            verifyOutputs(staging, 'new', true)
+          }
           for (const { dest, link, name } of changes) {
             const original = checkOriginal(staging, name, dest)
             if (assets) installOutput(link, dest, original)
@@ -1911,9 +1915,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         response = await editorRequest(origin, stateId, origin + route, options, timeout)
         payload = await response.json()
       } catch {
-        if (listener && !replying && !response) return
+        if (listener && !response) return
         payload = null
       }
+      if (replying && response?.ok && payload?.status === 'sent') return payload
+      if (replying && listener) return
       if (response?.status === 404 || payload?.status === 'missing') {
         const advice = replying ? replyAdvice('Run open DIR to resume, then next DIR.') : 'Run open DIR to resume.'
         throw Error('No active Workshop session for this file. ' + advice)
@@ -1925,8 +1931,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       }
       if (response?.status === 409 && payload?.status === 'ended')
         throw Error('Review ended. ' + (replying ? replyAdvice(reopenReply) : 'Reopen only at the operator’s request.'))
-      if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
-      if (replying && listener) return
+      if (!replying && response?.ok && payload) return payload
       const advice = replying
         ? replyAdvice() +
           (cmd === 'writeBrief' ? '' : ' Manual polling, revise DIR and browser brief edits can resend it. Use status DIR or read the saved files without editing.')
