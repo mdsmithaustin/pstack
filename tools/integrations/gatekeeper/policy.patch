@@ -2,7 +2,14 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 index 71aea2e..423e92f 100644
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
-@@ -44,0 +45,14 @@ func main() {
+@@ -44,0 +45,21 @@ func main() {
++	if len(os.Args) == 2 && os.Args[1] == "pstack-check-draft" {
++		if err := checkDraft(); err != nil {
++			fmt.Fprintln(os.Stderr, err)
++			os.Exit(2)
++		}
++		return
++	}
 +	if len(os.Args) == 3 && os.Args[1] == "pstack-draft" {
 +		if err := draftInputs(os.Args[2]); err != nil {
 +			fmt.Fprintln(os.Stderr, err)
@@ -22,7 +29,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,94 @@
 +package main
 +
 +import (
@@ -93,13 +100,29 @@ index 0000000..f928140
 +				return err
 +			}
 +		}
-+		result["import"] = map[string]any{
-+			"protected_paths": team.ProtectedPaths, "commands": map[string]string{"lint": team.Commands.Lint},
-+			"pr": map[string]any{"template": team.PR.Template, "appendix": team.PR.Appendix, "publish_intent": team.PR.PublishIntent},
-+			"ci": map[string]any{"rebase_behind": team.CI.RebaseBehind, "carry_review_on_replay": team.CI.CarryReviewOnReplay},
-+		}
++		result["import"] = draftValues(team)
 +	}
 +	return json.NewEncoder(os.Stdout).Encode(result)
++}
++
++func checkDraft() error {
++	data, err := io.ReadAll(os.Stdin)
++	if err != nil {
++		return err
++	}
++	team, err := config.LoadRepoFromBytes(data)
++	if err != nil {
++		return err
++	}
++	return json.NewEncoder(os.Stdout).Encode(draftValues(team))
++}
++
++func draftValues(team *config.RepoConfig) map[string]any {
++	return map[string]any{
++		"protected_paths": team.ProtectedPaths, "commands": map[string]string{"lint": team.Commands.Lint},
++		"pr": map[string]any{"template": team.PR.Template, "appendix": team.PR.Appendix, "publish_intent": team.PR.PublishIntent},
++		"ci": map[string]any{"rebase_behind": team.CI.RebaseBehind, "carry_review_on_replay": team.CI.CarryReviewOnReplay},
++	}
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
 index dffcc16..e743b78 100644

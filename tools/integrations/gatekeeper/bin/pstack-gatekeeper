@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import stat
 import subprocess
@@ -166,11 +167,17 @@ def enrollment(info, args, binary, git, managed):
         raise ValueError("Resolve the conflicting gate requirements first.")
     proposed = policy["proposed"]
     if args.command == "activate":
-        home = managed.location(info) / "{generation}" / "pstack-gatekeeper"
-        target = str(managed.gate_path(home, info["main"]))
+        state = managed.location(info)
+        home = state / "{generation}" / "pstack-gatekeeper"
+        gate = managed.gate_path(home, info["main"])
         edit = dict(config=str(Path(info["main"]) / ".git/config"), key=managed.REMOTE,
-                    fetch=target, push=target, generation="8 hexadecimal digits generated on acceptance")
-        proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit)
+                    fetch=str(gate), push=str(gate), generation="8 hexadecimal digits generated on acceptance")
+        create = dict(local_config=str(home / "config.yaml"), engine=str(home / "pstack-gatekeeper"),
+                      database=str(home / "state.sqlite"), bare_repository=str(gate),
+                      receive_hooks=[str(gate / "hooks" / name) for name in ("pre-receive", "post-receive")],
+                      license=str(home / "LICENSE"), build=str(home / "build"), lock=str(home / "daemon.lock"),
+                      manifest=str(home.parent / "manifest.json"), registration=str(state / "registered"))
+        proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit, create=create, service="stopped")
     return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
                 checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
                 holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
@@ -210,6 +217,11 @@ def discover(git, root, sha):
                         lint = dict(command="mise run " + task, source="mise.toml")
                         break
     return templates, lint
+
+
+def yaml_scalar(value):
+    return re.sub(r"[\x7f-\x9f\u2028\u2029\ufeff\ufffe\uffff]", lambda match: f"\\u{ord(match[0]):04x}",
+                  json.dumps(value, ensure_ascii=False))
 
 
 def draft(repository, args, binary, git, managed):
@@ -265,10 +277,15 @@ def draft(repository, args, binary, git, managed):
     for key, values in chosen.items():
         lines.append(key + ":")
         if isinstance(values, list):
-            lines.extend("  - " + json.dumps(path, ensure_ascii=False) for path in values)
+            lines.extend("  - " + yaml_scalar(path) for path in values)
         else:
-            lines.extend("  " + name + ": " + json.dumps(value, ensure_ascii=False) for name, value in values.items())
+            lines.extend("  " + name + ": " + yaml_scalar(value) for name, value in values.items())
     body = "\n".join(lines) + "\n"
+    loaded = json.loads(subprocess.check_output([binary, "pstack-check-draft"], cwd=root, input=body.encode(),
+                                                env=offline_env(), timeout=10))
+    expected = dict(chosen, pr={"template": "", **chosen["pr"]}, ci=ci, commands=chosen.get("commands", {"lint": ""}))
+    if loaded != expected:
+        raise ValueError("The draft does not preserve the selected settings.")
     plan["diff"] = f"--- /dev/null\n+++ b/{POLICY}\n@@ -0,0 +1,{len(lines)} @@\n" + "".join("+" + line + "\n" for line in lines)
     plan["digest"] = managed.digest(json.dumps(plan, sort_keys=True).encode())
     if args.accept is None:

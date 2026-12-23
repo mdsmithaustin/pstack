@@ -952,6 +952,15 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(Path(edit["fetch"]).parent,
                              Path(local["state"]) / "{generation}/pstack-gatekeeper/repos")
             self.assertIn("generated", edit["generation"])
+            self.assertEqual(local["proposed"]["service"], "stopped")
+            created = local["proposed"]["create"]
+            home = Path(local["state"]) / "{generation}/pstack-gatekeeper"
+            self.assertEqual(created["local_config"], str(home / "config.yaml"))
+            self.assertEqual(created["engine"], str(home / "pstack-gatekeeper"))
+            self.assertEqual(created["database"], str(home / "state.sqlite"))
+            self.assertEqual(created["bare_repository"], edit["fetch"])
+            self.assertEqual(created["receive_hooks"], [str(Path(edit["fetch"]) / "hooks" / name)
+                                                       for name in ("pre-receive", "post-receive")])
             self.assertFalse(local["proposed"]["intent.publish_intent"])
             self.assertNotIn("ci:", team["diff"])
             override = preview("draft", "--rebase-behind", "--no-carry-review-on-replay")
@@ -1092,7 +1101,17 @@ exec "$REAL_GIT" "$@"
             for flags in ((), ("--push",)):
                 self.assertEqual(run("git", "remote", "get-url", *flags, "--all", "pstack-gatekeeper"), target)
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
-            installed = preview("config", "show")["effective"]
+            actual = preview("config", "show")
+            for key, pattern in created.items():
+                if key == "receive_hooks":
+                    for hook in pattern:
+                        self.assertTrue(os.access(hook.replace("{generation}", activated["generation"]), os.X_OK))
+                    continue
+                destination = Path(pattern.replace("{generation}", activated["generation"]))
+                self.assertTrue(destination.is_dir() if key == "bare_repository" else destination.is_file(), key)
+                if key == "local_config":
+                    self.assertEqual(actual["local_config"], str(destination))
+            installed = actual["effective"]
             for key in ("intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media"):
                 self.assertIs(local["proposed"][key], False, key)
                 self.assertIs(installed[key]["value"], False, key)
@@ -1184,6 +1203,34 @@ exec "$REAL_GIT" "$@"
             refuse("draft", "--no-template", "--lint", "mise run lint")
             confirmed = preview("draft", "--no-template", "--lint", "mise run gate-lint")
             self.assertIn("mise run gate-lint", confirmed["diff"])
+            self.assertFalse((checkout / "RAN").exists())
+
+            command = "touch RAN # before\u0085after"
+            protected = "private\u0085files/**"
+            template = "review\u2028form.md"
+            (origin / template).write_text("# Review\n")
+            upstream = origin / ".no-mistakes.yaml"
+            upstream.write_text(json.dumps({"commands": {"lint": command}, "protected_paths": [protected],
+                                            "pr": {"template": template, "appendix": "full"},
+                                            "ci": {"rebase_behind": False}}))
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "Unicode policy", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            args = ("draft", "--import-policy", "--lint", command)
+            reviewed = preview(*args)
+            preview(*args, "--accept", reviewed["digest"])
+            self.assertEqual(path.read_bytes(), b"".join(line[1:] for line in reviewed["diff"].encode().splitlines(True)[3:]))
+            upstream.unlink()
+            (origin / path.name).write_bytes(path.read_bytes())
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "reviewed policy", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            effective = preview("config", "show")["effective"]
+            self.assertEqual(effective["commands.lint"]["value"], command)
+            self.assertIn(protected, effective["protected_paths"]["value"])
+            self.assertEqual(effective["pr.template"]["value"], template)
+            self.assertEqual(effective["pr.appendix"]["value"], "full")
+            self.assertIs(effective["ci.rebase_behind"]["value"], False)
             self.assertFalse((checkout / "RAN").exists())
 
 
