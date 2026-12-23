@@ -218,31 +218,59 @@ the installed wrapper selects the legacy gate. Follow the
 
 ### Rehearse the switch to the isolated package
 
-Use a disposable clone with a managed PStack pilot and an absolute local path for origin.
-Keep the pilot wrapper, the entire [isolated package](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
-and the same private state directory throughout the test.
+Use a disposable clone with a managed PStack pilot, an absolute local path for
+origin and a cached `origin/HEAD`. Keep the original pilot wrapper
+(`no-mistakes.py`) and its support files, the entire
+[isolated package](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
+and the same private state directory throughout the test. Prepare the pilot
+with a dedicated disposable `XDG_CACHE_HOME`. Keep the packages and private
+state outside that cache so the rollback rehearsal can run with an empty cache.
 Set `launcher` to the absolute path of the isolated package's
-`bin/pstack-gatekeeper`. Unset `PSTACK_GATEKEEPER_HOME`.
+`bin/pstack-gatekeeper`. Use the absolute path of the original pilot wrapper in
+each worktree. Unset `PSTACK_GATEKEEPER_HOME`.
 
-1. Finish pending work and stop the private pilot daemon. Leave the upstream gate alone.
+1. Follow the [idle and custody checks](../../docs/integration-build.md#upgrade-or-roll-back)
+   for the pilot. Record its build, generation and gate path from `readiness`.
 2. In a linked worktree, run `"$launcher" upgrade`. Stop on a nonzero exit.
-   Review the build, both remote names, the affected worktrees and the publication destination.
+   Confirm `status` is `preview`. Review the current and target builds,
+   remote names, gate paths, affected worktrees and publication destination.
+   The preview checks whether Git can restore the exact configuration bytes
+   when switching back. Stop if the preview refuses the configuration.
+   Record `config_sha256` from the upgrade preview and leave the shared Git
+   configuration unedited between the switch and rollback.
 3. Run `"$launcher" upgrade --accept '<digest>'` with the reviewed digest.
    Stop on a nonzero exit. Run `"$launcher" status` in both worktrees.
-   Both calls must succeed and identify `pstack-gatekeeper` as the owner.
-   The old client reports a conflict while the isolated build owns the clone.
+   Both calls must report `managed` with `pstack-gatekeeper` as the owner.
+   Check that the original pilot wrapper's `readiness` reports `conflict` in
+   both worktrees.
 4. Run `"$launcher" recover`. For a retained pilot it recommends rollback only.
-   To restore the pilot, finish work and stop the private isolated daemon.
-   Run `"$launcher" rollback`. Stop on a nonzero exit.
-   Check the previous build and gate path.
+   The isolated launcher refuses deactivation until you restore the pilot.
+   Return branch custody and stop the private isolated daemon using the
+   installed `pstack-gatekeeper` binary in the generation's home, two directory
+   levels above the approved target gate path. Set `PSTACK_GATEKEEPER_HOME` to
+   that home for the engine's `daemon status` and `daemon stop` commands only.
+   Stop on a nonzero exit or if the daemon is still running.
+   Empty the dedicated disposable build cache and disconnect external networking.
+   Run `"$launcher" rollback`.
+   Stop on a nonzero exit or if the status differs from `preview`.
+   Check the previous build and gate path against the original pilot.
    Run `"$launcher" rollback --accept '<digest>'` with the new digest.
-   Stop on a nonzero exit. Verify the original registration with the pilot wrapper.
+   Stop on a nonzero exit. Verify `managed` status and the original generation
+   and gate path with the pilot wrapper's `readiness` in both worktrees.
+   Compare the SHA-256 of the shared Git configuration with the recorded digest.
 5. To deactivate after rollback, use the pilot wrapper's
    [managed lifecycle commands](../../docs/integration-build.md#upgrade-or-roll-back).
-   Check that any team requirement still applies.
+   If a team policy still requires a gate, check that `readiness` reports
+   `required` after deactivation.
 
 The isolated generation starts with fresh history and private settings.
-The pilot keeps its database, settings and receive hooks for rollback.
+The launcher verifies the pilot receipt and installed files, the database
+schema and custody, and the gate and origin routing in every worktree before
+switching. It checks the staged executable, license, configuration and receive
+hooks against the approved build before recording the new receipt. Rollback
+also checks the retained pilot receipt. The pilot keeps its database, settings
+and receive hooks for rollback, which uses that retained generation even with
+an empty build cache.
 The switch leaves team policy in place. A pilot requirement can still block
 publication by the isolated engine.
 
@@ -370,6 +398,13 @@ The fixture also checks registration and hook ownership, refusal to overwrite
 retained trial state, and package removal checks. The trial tests check that
 `daemon stop` removes private daemon sockets before deleting their fixtures.
 If shutdown fails, the tests retain the affected fixture.
+
+The offline upgrade check rebuilds the earlier pilot using retained client
+inputs and its matching build recipe. It upgrades through the isolated package
+launcher, checks the original client's conflict response in both worktrees,
+and rolls back after deleting the disposable build cache. It compares the
+retained pilot files and exact Git configuration before and after restoration,
+then checks that deactivation leaves the team requirement in force.
 
 The trial guide test runs even without retained archives. It prepares a
 disposable clone and records the documented launch with an inert executable.
