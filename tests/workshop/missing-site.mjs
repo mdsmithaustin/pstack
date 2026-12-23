@@ -1038,6 +1038,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   assert.ok(recoveredSequence > committedSequence)
   assertPublishedSequence(recoveredSequence)
   await checkServed(recoveredSequence)
+  const interruptedSnapshot = blocked('open')
+  assert.equal(interruptedSnapshot.status, 1, interruptedSnapshot.stderr)
+  assert.match(interruptedSnapshot.stderr, /snapshot is busy/i)
+  const stagedSnapshot = fs.readdirSync(dir).find(entry => entry.startsWith('resume-'))
+  const snapshotFile = path.join(dir, 'site', 'snapshot.json')
+  fs.writeFileSync(snapshotFile, fs.readFileSync(path.join(dir, stagedSnapshot, 'new', 'site', 'snapshot.json')))
+  assert.equal(workshop('open').url, first.url)
+  assert.equal(fs.existsSync(path.join(dir, stagedSnapshot)), false)
+  assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
   const afterSwitch = preload('after-switch.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
@@ -1049,6 +1058,60 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  for (const [flags, name] of [[[], 'brief.md'], [['--import', denied], 'state.json']]) {
+    const dest = path.join(dir, name)
+    const before = fs.readFileSync(dest)
+    const writer = fs.openSync(dest, 'a')
+    try {
+      const interrupted = spawnSync(process.execPath, [...flags, '--import', afterSwitch, launcher, 'open', dir], {
+        encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(interrupted.status, 17, interrupted.stderr)
+      fs.writeSync(writer, 'Independent edit')
+      const edited = Buffer.concat([before, Buffer.from('Independent edit')])
+      const current = fs.readFileSync(dest)
+      const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+      for (const command of ['open', 'reopen', 'close']) {
+        assert.throws(() => workshop(command), /review changed.*retry/i)
+        assert.deepEqual(fs.readFileSync(dest), current)
+        assert.deepEqual(fs.readFileSync(path.join(staging, 'old', name)), edited)
+        assert.deepEqual(fs.readFileSync(path.join(staging, 'original', name)), before)
+      }
+      if (name === 'brief.md') fs.unlinkSync(dest)
+      else fs.ftruncateSync(writer, before.length)
+      assert.equal(workshop('open').url, first.url)
+      if (name === 'brief.md') {
+        const { ino } = fs.fstatSync(writer)
+        const edit = fs.readdirSync(dir).find(entry => fs.lstatSync(path.join(dir, entry)).ino === ino)
+        assert.ok(edit)
+        assert.deepEqual(fs.readFileSync(path.join(dir, edit)), edited)
+      }
+    } finally {
+      fs.closeSync(writer)
+    }
+  }
+  const partialCleanup = preload('partial-cleanup.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const remove = fs.rmSync
+    fs.rmSync = (folder, options) => {
+      const marker = path.join(folder, 'current')
+      if (options?.recursive && fs.existsSync(marker)) {
+        fs.unlinkSync(marker)
+        process.exit(17)
+      }
+      remove(folder, options)
+    }
+  `)
+  for (const flags of [[], ['--import', denied]]) {
+    const interrupted = spawnSync(process.execPath, [...flags, '--import', partialCleanup, launcher, 'open', dir], {
+      encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(workshop('reopen').key, first.key)
+  }
   const replaceDirectory = preload('replace-directory.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
@@ -1103,6 +1166,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
       fs.renameSync(target, held + '-independent-' + tree + '-' + step)
       fs.renameSync(held, target)
+      fs.utimesSync(listenerFile, new Date(), new Date())
       const resumed = workshop('open', ...route)
       assert.equal(resumed.url, first.url)
       assert.deepEqual(resumed.listener, live)
@@ -1892,12 +1956,12 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const cleanup = preload('cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
-    const remove = fs.rmSync
-    fs.rmSync = (folder, options) => {
-      if (process.env.DESTINATION && options?.recursive && path.basename(folder).startsWith('resume-') &&
+    const rename = fs.renameSync
+    fs.renameSync = (folder, target) => {
+      if (process.env.DESTINATION && path.basename(folder).startsWith('resume-') &&
           fs.lstatSync(path.join(folder, 'current'), { throwIfNoEntry: false })?.isFile())
         throw Error('Portable cleanup interrupted')
-      remove(folder, options)
+      rename(folder, target)
     }
     const readlink = fs.readlinkSync
     fs.readlinkSync = (file, ...args) => {

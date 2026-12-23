@@ -436,14 +436,17 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       const waitForState = ready => waitForJson(stateFile, ready)
       const live = call('status').listener
       const expected = [['Private feedback for hermes'], ['Private feedback for grok']]
+      async function waitForPoll() {
+        const health = new URL('/health', info.url)
+        const signal = AbortSignal.timeout(6500)
+        while (!(await (await fetch(health, { signal })).json()).listeners.length) await p.waitForTimeout(50)
+      }
       for (const direct of [false, true]) {
         if (direct) {
           if (!await button('Queue keep proposal').isVisible()) await button('Review proposal').click()
           await button('Queue keep proposal').click()
         }
-        const health = new URL('/health', info.url)
-        const signal = AbortSignal.timeout(6500)
-        while (!(await (await fetch(health, { signal })).json()).listeners.length) await p.waitForTimeout(50)
+        await waitForPoll()
         const count = state().rounds.length
         const target = direct ? run + '/site/snapshot.json' : stateFile
         const original = fs.readFileSync(target)
@@ -525,6 +528,7 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         assert.deepEqual(fs.readFileSync(deliveries, 'utf8').trim().split('\n').map(line => JSON.parse(line)), expected)
       }
       const unsaved = run + '/feedback-' + (state().rounds.length + 1) + '.json'
+      await waitForPoll()
       fs.mkdirSync(unsaved + '.new')
       await send('Feedback without a saved copy')
       await waitUntil(() => JSON.parse(fs.readFileSync(run + '/listener.json')).warning)
@@ -533,11 +537,14 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       assert.match(stalled.warning, /pause DIR.*could not save polled feedback.*check the conversation.*resend missing feedback/i)
       assert.equal(fs.existsSync(unsaved), false)
       call('pause')
+      fs.rmdirSync(unsaved + '.new')
       env.NODE_OPTIONS = '--import=' + faultListener.href
       const blockedListener = call('open', '--harness', 'grok', '--model', 'test').listener
       delete env.NODE_OPTIONS
       const record = run + '/listener.json'
       fs.mkdirSync(record + '.new')
+      await waitForPoll()
+      fs.mkdirSync(unsaved + '.new')
       await send('Feedback while warnings cannot be saved')
       await waitUntil(() => fs.existsSync(run + '/warning-attempt'))
       const stamp = fs.statSync(record).mtimeMs

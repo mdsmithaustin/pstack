@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 const scripts = path.resolve(import.meta.dirname, '../../skills/workshop/scripts')
 const launcher = scripts + '/workshop.mjs'
 const { cache } = JSON.parse(execFileSync(process.execPath, [launcher, 'readiness']))
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-disconnect-'))
+const temp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'workshop-disconnect-')))
 const dir = temp + '/review'
 const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [launcher, cmd, dir, ...args]))
 const first = workshop('open', scripts + '/workshop/example.json')
@@ -692,13 +692,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     const remove = fs.rmSync
     fs.rmSync = (file, ...args) => {
-      if (process.env.FAIL_CLEANUP && path.basename(file).startsWith('resume-') && fs.existsSync(path.join(file, 'current')))
+      if (process.env.FAIL_CLEANUP && args[0]?.recursive && fs.existsSync(path.join(file, 'current')))
         throw Error('Cleanup unavailable')
       return remove(file, ...args)
     }
     const request = http.request
     http.request = (url, ...args) => {
       if (!url.includes('/api/poll?')) return request(url, ...args)
+      fs.appendFileSync(process.env.POLLS, 'P')
+      if (process.env.OBSTRUCT) fs.writeFileSync(process.env.OBSTRUCT, 'Independent file', { flag: 'wx' })
       const prompts = process.env.POLL === 'pending' ? [{ uid: 'first', tag: 'message', prompt: 'Pending question' }] : []
       const data = JSON.stringify({ status: prompts.length ? 'feedback' : 'ended', prompts })
       const response = Object.assign(Readable.from([Buffer.from(data)]), { statusCode: 200 })
@@ -711,13 +713,22 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     workshop('reopen')
     if (outcome === 'confirmation') install({ ...JSON.parse(fs.readFileSync(stateFile)), receipt: 'Confirmed reply' })
     const before = fs.readFileSync(stateFile)
-    const poll = fail => JSON.parse(execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
-      env: { ...process.env, POLL: outcome, FAIL_CLEANUP: fail ? '1' : '' }, stdio: 'pipe', timeout: 15000,
+    const polls = path.join(temp, 'polls')
+    fs.writeFileSync(polls, '')
+    const poll = (fail, obstruct = '') => JSON.parse(execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+      env: { ...process.env, POLL: outcome, POLLS: polls, OBSTRUCT: obstruct, FAIL_CLEANUP: fail ? '1' : '' }, stdio: 'pipe', timeout: 15000,
     }))
     if (outcome === 'pending') {
       const batch = path.join(dir, 'feedback-' + (JSON.parse(before).rounds.length + 1) + '.json')
       fs.writeFileSync(batch + '.new', 'Independent file')
       assert.throws(() => poll(false), /could not save polled feedback.*check the conversation.*resend missing feedback/i)
+      assert.equal(fs.existsSync(batch), false)
+      assert.equal(fs.readFileSync(batch + '.new', 'utf8'), 'Independent file')
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+      assert.equal(fs.readFileSync(polls, 'utf8'), '')
+      fs.unlinkSync(batch + '.new')
+      assert.throws(() => poll(false, batch + '.new'), /could not save polled feedback.*check the conversation.*resend missing feedback/i)
+      assert.equal(fs.readFileSync(polls, 'utf8'), 'P')
       assert.equal(fs.existsSync(batch), false)
       assert.equal(fs.readFileSync(batch + '.new', 'utf8'), 'Independent file')
       assert.deepEqual(fs.readFileSync(stateFile), before)

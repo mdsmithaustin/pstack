@@ -24,10 +24,11 @@ fs.writeFileSync(stub, `
   syncBuiltinESMExports()
 `)
 
-let shutdown = false
+const shutdowns = []
 const server = createServer((req, res) => {
-  if (req.url === '/shutdown') shutdown = true
-  res.end(JSON.stringify({ app: 'lavish-axi', version: '0.1.1', state_id: shutdown ? 'other' : stateId }))
+  const identity = shutdowns.length ? 'other' : stateId
+  if (req.url === '/shutdown') shutdowns.push([req.method, identity])
+  res.end(JSON.stringify({ app: 'lavish-axi', version: '0.1.1', state_id: shutdowns.length ? 'other' : stateId }))
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 try {
@@ -37,11 +38,11 @@ try {
     WORKSHOP_STATE_ID: stateId, LAVISH_AXI_NO_OPEN: '1', LAVISH_AXI_TELEMETRY: '0',
   }
   for (const args of [['stop', '--port', port], [page, '--reopen']]) {
-    shutdown = false
+    shutdowns.length = 0
     const command = ['--import', pathToFileURL(stub).href, cache + '/editor-transport.mjs', ...args]
     await assert.rejects(promisify(execFile)(process.execPath, command, { env, timeout: 15000 }),
       error => error.code === 74)
-    assert.ok(shutdown)
+    assert.deepEqual(shutdowns, [['POST', stateId]])
   }
   console.log('Older editor lifecycle checks passed.')
 } finally {

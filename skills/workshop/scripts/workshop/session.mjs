@@ -413,6 +413,14 @@ class UnfinishedPublication extends Error {
   }
 }
 
+function retainedEdit(staging, name) {
+  const file = path.join(staging, 'old', name)
+  const entry = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!entry) return
+  if (!entry.isFile()) throw new ReviewChanged(file)
+  if (!fs.readFileSync(file).equals(fs.readFileSync(path.join(staging, 'original', name)))) return file
+}
+
 function finishPublication(dir, staging, assets) {
   verifyPreparation(staging, assets, true)
   const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
@@ -448,6 +456,8 @@ function finishPublication(dir, staging, assets) {
       const source = version === 'new' ? expected : original
       const replacement = fs.lstatSync(source, stat)
       const actual = fs.lstatSync(dest, stat)
+      const edit = !actual && version && retainedEdit(staging, name)
+      if (edit) fs.renameSync(edit, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
       if (actual?.isFile() && replacement?.isFile() && fs.readFileSync(dest).equals(fs.readFileSync(source))) continue
       if (!version) {
         if (replacement) throw new ReviewChanged(dest)
@@ -477,13 +487,31 @@ function finishPublication(dir, staging, assets) {
       pruneSnapshots(path.join(dir, 'site'), captureHashes(saved))
     }
   }
-  if (assets && verifyPreparation(staging, assets, true)) fs.rmSync(assets, { recursive: true, force: true })
-  removePreparation(staging)
+  removePreparation(staging, assets)
 }
 
-function removePreparation(staging) {
+function removePreparation(staging, assets) {
+  const hasAssets = verifyPreparation(staging, assets, true)
+  const dir = path.dirname(staging)
+  const version = publicationVersion(staging)
+  if (fs.existsSync(path.join(staging, 'original'))) {
+    for (const name of publicationFiles) {
+      const edit = retainedEdit(staging, name)
+      if (!edit) continue
+      const expected = path.join(staging, 'expected', name)
+      const identity = fs.lstatSync(path.join(dir, name), { bigint: true, throwIfNoEntry: false })
+      if (version !== 'new' || !identity?.isFile() || !fs.existsSync(expected)) throw new ReviewChanged(edit)
+      verifyEntry(edit, { identity, bytes: fs.readFileSync(expected) })
+    }
+  }
+  if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
   verifyPreparation(staging)
-  fs.rmSync(staging, { recursive: true })
+  if (!version) return fs.rmSync(staging, { recursive: true })
+  const id = read(path.join(staging, 'preparing'))
+  const cleanup = path.join(dir, '.cleanup-' + randomUUID())
+  fs.renameSync(staging, cleanup)
+  if (preparationId(cleanup, staging) !== id) throw new ReviewChanged(cleanup)
+  fs.rmSync(cleanup, { recursive: true })
 }
 
 function preparePublication(dir) {
@@ -2056,6 +2084,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     let feedback
     if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
     else {
+      function unsaved(error) {
+        const message = 'Could not save polled feedback. Resolve the file error. ' + pollAdvice
+        if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
+        throw Error(message + ' ' + error.message, { cause: error })
+      }
+      const temp = feedbackFile + '.new'
+      if (fs.lstatSync(temp, { throwIfNoEntry: false })) return unsaved(Error('File exists: ' + temp))
       const seconds = z.coerce
         .number()
         .int()
@@ -2083,9 +2118,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       try {
         save(feedbackFile, JSON.stringify(feedback, null, 2), true)
       } catch (error) {
-        const message = 'Could not save polled feedback. Resolve the file error. ' + pollAdvice
-        if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
-        throw Error(message + ' ' + error.message, { cause: error })
+        return unsaved(error)
       }
     }
     const reviews = [],
