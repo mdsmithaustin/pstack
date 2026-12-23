@@ -337,8 +337,9 @@ parallel implementation in this repository.
 
 The [guide ledger](promises/README.md) and maintained corpora
 describe existing checks. Deferred ledger cases are recorded coverage plans,
-not verified promises. The current audit reports them without failing solely
-because they are deferred. The ledger's static category is not runtime proof.
+not verified promises. The [ledger audit](promises/README.md#what-the-audit-enforces)
+reports them without failing solely because they are deferred. The ledger's
+static category is not runtime proof.
 
 The [closed efficiency pilot](results/2026-11-08-eval-efficiency.md) and other
 historical comparisons retain their limits. This framework authorizes no fresh
@@ -355,7 +356,7 @@ measured cost of the mode.
 
 The suite principles above are settled. Follow-up must define representative
 new-work and evolution cases, PR observations, thresholds, harness coverage and
-cadence, and complete cost accounting. The source-level assessment identifies
+cadence, and complete cost accounting. The [historical source-level assessment](https://github.com/mdsmithaustin/pstack/blob/0ae10c2e01007d405c796dd12f1b09f9c5864338/evals/suite-alignment-audit.md) identifies
 implementation candidates; it does not authorize removing a promise or assert
 that an existing workflow is ineffective. Existing procedure coverage does not
 settle these outcome questions.

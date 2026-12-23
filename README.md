@@ -10,6 +10,8 @@ This independent community port of [Poteto’s Cursor plugin](https://github.com
 
 Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture what matters to you and which decisions you’re leaving to the agent. You don’t need to write a technical spec.
 
+See [working records](./skills/anyharness/references/task-records.md) for where PStack saves briefs, plans and logs and how it hands them off.
+
 [Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply.
 
 ![Start with /poteto-mode and describe your goal. Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. If verification reveals unclear intent, return to alignment. If more evidence is needed, revisit the playbook. Once the outcome is established, stop at the authorized endpoint. Learning informs future work.](./docs/guide/images/trust-loop.svg)
