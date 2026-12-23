@@ -155,6 +155,36 @@ function checkConflictCopies(review, staging, target, original) {
   }
 }
 
+const editProposal = preload('edit-proposed.mjs', `
+  import fs from 'node:fs'
+  import path from 'node:path'
+  for (const method of ['linkSync', 'symlinkSync']) {
+    const link = fs[method]
+    fs[method] = (from, to, ...args) => {
+      link(from, to, ...args)
+      if (path.basename(to) === 'current')
+        fs.writeFileSync(path.join(path.dirname(to), 'new', process.env.PROPOSED), 'Independent edit')
+    }
+  }
+`)
+function refuseProposal(review, name, args, flags = []) {
+  const state = path.join(review, 'state.json')
+  const before = fs.readFileSync(state)
+  const result = spawnSync(process.execPath, [...flags, '--import', editProposal, launcher, ...args], {
+    env: { ...env, PROPOSED: name }, encoding: 'utf8', timeout: 20000,
+  })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /review changed.*retry/i)
+  const staging = path.join(review, fs.readdirSync(review).find(entry => entry.startsWith('resume-')))
+  const output = path.join(staging, 'new', name)
+  const expected = fs.readFileSync(path.join(staging, 'expected', name))
+  assert.notEqual(expected.toString(), 'Independent edit')
+  assert.equal(fs.readFileSync(output, 'utf8'), 'Independent edit')
+  assert.deepEqual(fs.readFileSync(path.join(staging, 'original', 'state.json')), before)
+  assert.deepEqual(fs.readFileSync(state), before)
+  fs.writeFileSync(output, expected)
+}
+
 async function checkPublicationConflicts() {
   const intervene = preload('edit-during-copy.mjs', `
     import fs from 'node:fs'
@@ -187,7 +217,7 @@ async function checkPublicationConflicts() {
     }
     fs.writeFileSync = (file, ...args) => {
       write(file, ...args)
-      if (process.env.MODE === 'prepare' && typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html')))
+      if (process.env.MODE === 'prepare' && typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new')))
         fs.appendFileSync(dest, ' ')
     }
     fs.copyFileSync = (source, file, ...args) => {
@@ -245,6 +275,8 @@ async function checkPublicationConflicts() {
     assert.throws(() => run('revise', review, proposal), /review changed.*r1\.json/i)
     assert.deepEqual(fs.readFileSync(round), prepared)
     fs.renameSync(round + '.held', round)
+    refuseProposal(review, 'brief.md', ['revise', review, proposal])
+    info = run('open', review)
     for (const [mode, target] of [['prepare', state], ['prepare', dest], ['link', dest]]) {
       const saved = fs.readFileSync(state)
       const bytes = fs.readFileSync(target)
@@ -782,8 +814,6 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         process.exit(17)
       }
       write(file, ...args)
-      if (typeof file === 'string' && file.endsWith(path.join('new', 'state.json')) &&
-          process.env.STEP === 'state') process.exit(17)
     }
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
@@ -793,6 +823,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const rename = fs.renameSync
     fs.renameSync = (from, to) => {
       rename(from, to)
+      if (to.endsWith(path.join('new', 'state.json')) && process.env.STEP === 'state') process.exit(17)
       if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
     }
   `)
@@ -804,7 +835,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
   for (const step of ['state', 'prepared', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
-    'new/brief.md', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {
+    'new/state.json', 'new/brief.md', 'new/site/app.js', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {
     const before = fs.readFileSync(dir + '/state.json')
     const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
       env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
@@ -827,7 +858,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (copies) assert.deepEqual(recoveryCopies(staging), copies)
       assert.ok(fs.existsSync(path.join(staging, 'preparing')))
       fs.unlinkSync(independent)
-      if (copies) for (const name of ['brief.md', 'site/index.html']) {
+      for (const name of copies ? ['brief.md', 'site/index.html', 'site/app.js'] : ['state.json']) {
         const output = path.join(staging, 'new', name)
         const reference = path.join(staging, 'expected', name)
         const expected = fs.readFileSync(reference)
@@ -836,7 +867,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
           assert.throws(() => workshop(command), /review changed/i)
           assert.equal(fs.readFileSync(output, 'utf8'), 'Independent edit')
           assert.deepEqual(fs.readFileSync(reference), expected)
-          assert.deepEqual(recoveryCopies(staging), copies)
+          if (copies) assert.deepEqual(recoveryCopies(staging), copies)
           assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
         }
         fs.writeFileSync(output, expected)
@@ -918,6 +949,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  for (const [name, flags] of [['state.json', []], ['site/app.js', ['--import', denied]]]) {
+    refuseProposal(dir, name, ['open', dir], flags)
+    assert.equal(workshop('open').url, first.url)
+  }
   const interruptedCleanup = preload('displaced-link.mjs', `
     import fs from 'node:fs'
     const { linkSync, unlinkSync } = fs

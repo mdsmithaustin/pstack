@@ -130,6 +130,8 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      replace('    eventReconnectDelayMs = 500;', `    if (liveEventFailures && !ended) refreshWorkshop(true).catch(() => {});
+    eventReconnectDelayMs = 500;`)
       // Check the local listener only across gaps in the editor's long poll.
       replace(
         'function setAgentPresence(state) {',
@@ -272,11 +274,14 @@ function renderPresence(state) {`,
   patch(
     'chrome-client.js',
     reload,
-    `async function refreshWorkshop(){
+    `async function refreshWorkshop(reconnected=false){
   const response=await fetch('/artifact/'+encodeURIComponent(key)+'/snapshot.json',{cache:'no-store'});
   if(!response.ok)throw Error('Could not read workshop revision');
   const snapshot=await response.json();
-  if(snapshot.sequence<=workshopSeq)return;
+  const restored=snapshot.restoredRevision;
+  if(snapshot.sequence<workshopSeq)return;
+  if((reconnected||snapshot.sequence===workshopSeq)&&
+     (!restored||restored.to!==snapshot.key||restored.sequence!==snapshot.sequence))return;
   workshopSeq=snapshot.sequence;
   postToFrame({type:'workshop-update',snapshot});
   if(snapshot.streaming)return;

@@ -369,7 +369,13 @@ function App({ resume }) {
       if (ev.source !== window.parent || ev.origin !== location.origin || ev.data?.type !== 'workshop-update')
         return
       const next = ev.data.snapshot
-      if (!next || next.sequence <= d.sequence) return
+      if (!next || next.sequence < d.sequence) return
+      if (next.sequence === d.sequence) {
+        const restored = next.restoredRevision
+        if (!restored || !d.workspace || next.workspace !== d.workspace || next.key === d.key ||
+            restored.from !== d.key || restored.to !== next.key || restored.sequence !== d.sequence) return
+        document.querySelector('#payload').textContent = json(next)
+      }
       const result = reconcile({ saved, m, widgets, example }, next)
       const savedDetails = [...document.querySelectorAll('details')].map((el) => [
         el.closest('[id]').id,

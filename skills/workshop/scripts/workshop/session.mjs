@@ -2,7 +2,7 @@ import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
   checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyPreparation, verifyPublicationLinks,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyPreparation, verifyProposed, verifyPublicationLinks,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -526,15 +526,12 @@ function finishPublication(dir, staging, assets) {
 function removePreparation(staging, assets) {
   const hasAssets = verifyPreparation(staging, assets, true)
   verifyPublicationLinks(staging)
+  verifyProposed(staging, false, hasAssets && assets)
   const dir = path.dirname(staging)
   const version = publicationVersion(staging)
   if (fs.existsSync(path.join(staging, 'original'))) {
     for (const name of publicationFiles) {
       const expected = path.join(staging, 'expected', name)
-      if (!version && fs.existsSync(expected)) {
-        const changed = retainedEdit(staging, name, 'new')
-        if (changed) throw new ReviewChanged(changed)
-      }
       const edit = retainedEdit(staging, name, 'old')
       if (!edit) continue
       const identity = fs.lstatSync(path.join(dir, name), { bigint: true, throwIfNoEntry: false })
@@ -561,6 +558,7 @@ function finishCleanup(cleanup, staging, assets) {
   const hasAssets = verifyPreparation(cleanup, assets, true, staging)
   verifyPublicationLinks(cleanup, staging)
   checkPreparationContents(cleanup, staging, hasAssets && assets)
+  verifyProposed(cleanup, false, hasAssets && assets)
   const stat = { bigint: true, throwIfNoEntry: false }
   const current = path.join(cleanup, 'current')
   const marker = fs.lstatSync(current, stat)
@@ -652,7 +650,7 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
     const entry = fs.lstatSync(root, stat)
     if (!entry) continue
     if (!entry.isDirectory()) throw new ReviewChanged(root)
-    const files = version === 'original' || (version === 'expected' && cleanup === staging)
+    const files = version === 'original' || (['expected', 'new'].includes(version) && cleanup === staging)
       ? publicationFiles.flatMap(name => [name, name + '.new']) : publicationFiles
     const site = path.join(root, 'site')
     const outputs = files.filter(name => name.startsWith('site/')).map(name => path.basename(name))
@@ -1395,8 +1393,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const original = originals.get(name)
       if (!original && text === undefined) return
       if (text !== undefined) {
-        fs.writeFileSync(next, text)
         reference(path.join(staging, 'expected', name), text)
+        reference(next, text)
       }
       if (original) {
         reference(path.join(staging, 'original', name), original.bytes)
@@ -1454,7 +1452,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       warning = options.stateOnly + ' Cleanup pending. Run open DIR to finish cleanup. ' + error.message
     }
   }
-  function render({ preview, step = 0, restore, stage, install = restore } = {}) {
+  function render({ preview, step = 0, restore, restoredRevision, stage, install = restore } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
@@ -1512,6 +1510,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       last,
       rounds,
       sequence: state.sequence,
+      restoredRevision,
       label,
       followUp: state.followUp,
       grill: state.grill,
@@ -1850,6 +1849,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const saved = stopped && JSON.parse(read(stateFile), moduleStore(dir).unpack)
       if (sameReview(saved)) {
         const refreshRevision = !sameRevision(state, saved)
+        const previous = state
         state = saved
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))
@@ -1862,6 +1862,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           }
           restoreSite(dir, state, null, install => render({
             restore: install,
+            restoredRevision: previous.sequence === state.sequence && previous.workspace === state.workspace
+              ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined,
             stage(dest, text) {
               if (revisionFiles.includes(dest)) install(dest, Buffer.from(text), originals.get(path.relative(dir, dest)))
             },

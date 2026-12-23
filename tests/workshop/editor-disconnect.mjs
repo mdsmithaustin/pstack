@@ -581,14 +581,26 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.unlinkSync(stateFile + '.earlier')
       fs.writeFileSync(stateFile, openState)
     }
-    await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
-      { env: { ...process.env, REPLACE: 'revision' }, timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
-    const updated = Buffer.from(JSON.stringify({ ...JSON.parse(openState), key: revisedKey }))
-    await stillListening(updated)
-    assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
-    assert.equal(workshop('status').key, revisedKey)
     const restored = await chromium.launch({ executablePath: process.env.CHROME })
     try {
+      const original = await restored.newPage()
+      original.setDefaultTimeout(6500)
+      await original.goto(first.url)
+      const frame = original.frameLocator('#artifact')
+      const originalPayload = frame.locator('#payload')
+      assert.equal(JSON.parse(await originalPayload.textContent()).key, JSON.parse(openState).key)
+      const draft = original.locator('#chatInput')
+      await draft.fill('Original unsent text')
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
+        { env: { ...process.env, REPLACE: 'revision' }, timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+      const updated = Buffer.from(JSON.stringify({ ...JSON.parse(openState), key: revisedKey }))
+      await stillListening(updated)
+      assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+      assert.equal(workshop('status').key, revisedKey)
+      const artifact = await (await originalPayload.elementHandle()).ownerFrame()
+      await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key, revisedKey)
+      assert.equal(original.url(), first.url)
+      assert.equal(await draft.inputValue(), 'Original unsent text')
       const page = await restored.newPage()
       page.setDefaultTimeout(6500)
       await page.goto(first.url)
@@ -599,6 +611,17 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         { signal: AbortSignal.timeout(3000) })).json()
       assert.equal(snapshot.key, revisedKey)
       assert.equal(snapshot.sequence, JSON.parse(updated).sequence)
+      assert.deepEqual(JSON.parse(await originalPayload.textContent()), snapshot)
+      await original.evaluate(async saved => {
+        const frame = document.querySelector('#artifact').contentWindow
+        for (const change of [
+          { key: saved.restoredRevision.from, restoredRevision: undefined },
+          { key: 'unrelated' },
+          { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
+        ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }, snapshot)
+      assert.deepEqual(JSON.parse(await originalPayload.textContent()), snapshot)
       assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
       for (const command of ['open', 'reopen']) {
         const reused = workshop(command)
@@ -609,6 +632,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
         assert.equal(await chat.inputValue(), 'Unsent draft')
       }
+      await page.close()
+      await frame.getByRole('button', { name: 'Edit brief', exact: true }).first().click()
+      await frame.locator('.ProseMirror').press('End')
+      await original.keyboard.insertText(' Restored edit.')
+      install({ ...JSON.parse(updated), receipt: undefined })
+      const saving = original.waitForResponse(response => response.url() === endpoint + '/brief', { timeout: 15000 })
+      await frame.getByRole('button', { name: 'Save draft', exact: true }).click()
+      const response = await saving
+      assert.equal(response.request().postDataJSON().key, revisedKey)
+      assert.equal(response.status(), 200)
+      assert.match(JSON.parse(fs.readFileSync(stateFile)).brief, /Restored edit\./)
+      assert.equal(await draft.inputValue(), 'Original unsent text')
+      fs.unlinkSync(path.join(dir, 'r' + (JSON.parse(updated).rounds.length + 1) + '.json'))
     } finally {
       await restored.close()
     }
@@ -770,6 +806,11 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import { syncBuiltinESMExports } from 'node:module'
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
+      if (process.env.EDIT_PROPOSED && path.basename(to) === 'current') {
+        link(from, to)
+        fs.writeFileSync(from, 'Independent edit')
+        return
+      }
       if (!process.env.FAIL_CLEANUP && path.basename(to) === 'current') throw Error('EISDIR: cannot link staged state')
       return link(from, to)
     }
@@ -820,6 +861,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
     assert.deepEqual(fs.readFileSync(stateFile), before)
+    if (outcome === 'ended') {
+      assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+        env: { ...process.env, POLL: outcome, POLLS: polls, EDIT_PROPOSED: '1' }, stdio: 'pipe', timeout: 15000,
+      }), /review changed.*retry/i)
+      const folder = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-')))
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+      assert.deepEqual(fs.readFileSync(folder + '/original/state.json'), before)
+      assert.equal(fs.readFileSync(folder + '/new/state.json', 'utf8'), 'Independent edit')
+      const expected = fs.readFileSync(folder + '/expected/state.json')
+      assert.equal(JSON.parse(expected).ended, true)
+      fs.writeFileSync(folder + '/new/state.json', expected)
+      workshop('open')
+    }
     if (outcome === 'pending') {
       const batch = path.join(dir, 'feedback-' + (JSON.parse(before).rounds.length + 1) + '.json')
       const saved = fs.readFileSync(batch)

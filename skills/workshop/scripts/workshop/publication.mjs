@@ -221,6 +221,20 @@ export function checkOriginal(staging, name, dest, linked = false) {
   return { identity: actual, bytes }
 }
 
+export function verifyProposed(staging, complete = false, assets) {
+  for (const name of publicationFiles) {
+    const file = assets && name.startsWith('site/') && !fs.lstatSync(path.join(staging, 'new', 'site'), stat)
+      ? path.join(assets, 'new', path.basename(name)) : path.join(staging, 'new', name)
+    const entry = fs.lstatSync(file, stat)
+    const reference = path.join(staging, 'expected', name)
+    const expected = fs.lstatSync(reference, stat)
+    if (!entry && (!complete || !expected)) continue
+    if (!entry?.isFile() || !expected?.isFile() || (entry.dev === expected.dev && entry.ino === expected.ino) ||
+        !fs.readFileSync(file).equals(fs.readFileSync(reference)))
+      throw new ReviewChanged(file)
+  }
+}
+
 export function switchPublication(staging, from = path.join(staging, 'publish')) {
   const linked = fs.lstatSync(from).isSymbolicLink()
   verifyPreparation(staging, linked && path.join(path.dirname(staging), 'site', path.basename(staging)))
@@ -232,6 +246,7 @@ export function switchPublication(staging, from = path.join(staging, 'publish'))
     const original = checkOriginal(staging, name, dest, linked)
     if (name === 'state.json') state = original
   }
+  verifyProposed(staging, true)
   if (linked) return fs.renameSync(from, path.join(staging, 'current'))
   try {
     installOutput(from, savedState(staging), state)

@@ -438,7 +438,7 @@ console.log(JSON.stringify(action
           return fd
         }
         fs.renameSync = (from, to) => {
-          if (from === record) replace(fs.existsSync(${JSON.stringify(run + '/pause')}) ? 'release' : 'install')
+          if (from === record && fs.existsSync(${JSON.stringify(run + '/pause')})) replace('release')
           return renameSync(from, to)
         }
         fs.futimesSync = (fd, ...args) => {
@@ -447,6 +447,19 @@ console.log(JSON.stringify(action
         }
         const link = fs.linkSync
         fs.linkSync = (from, to) => {
+          if (listener && from === record + '.new') {
+            replace('install')
+            const interrupted = ${JSON.stringify(run + '/interrupt-warning')}
+            if (fs.existsSync(interrupted)) {
+              fs.mkdirSync(to)
+              try {
+                return link(from, to)
+              } finally {
+                fs.rmdirSync(to)
+                fs.writeFileSync(interrupted, fs.readFileSync(record))
+              }
+            }
+          }
           const block = ${JSON.stringify(block)}
           if (listener && path.basename(to) === 'current' && fs.existsSync(block)) {
             const { receipt, followUp } = JSON.parse(fs.readFileSync(from))
@@ -589,17 +602,19 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       await waitForPoll()
       fs.mkdirSync(unsaved + '.new')
       await send('Feedback without a saved copy')
-      await waitUntil(() => JSON.parse(fs.readFileSync(run + '/listener.json')).warning)
+      const record = run + '/listener.json'
+      const warningFiles = () => fs.readdirSync(run).filter(name => name.startsWith('listener.json.warning-'))
+      await waitUntil(() => call('status').listener.warning)
       const stalled = call('status').listener
       assert.equal(stalled.pid, live.pid)
       assert.match(stalled.warning, /pause DIR.*could not save polled feedback.*check the conversation.*resend missing feedback/i)
       assert.equal(fs.existsSync(unsaved), false)
       call('pause')
+      assert.deepEqual(warningFiles(), [])
       fs.rmdirSync(unsaved + '.new')
       env.NODE_OPTIONS = '--import=' + faultListener.href
       const blockedListener = call('open', '--harness', 'grok', '--model', 'test').listener
       delete env.NODE_OPTIONS
-      const record = run + '/listener.json'
       fs.mkdirSync(record + '.new')
       await waitForPoll()
       fs.mkdirSync(unsaved + '.new')
@@ -612,6 +627,25 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
       assert.equal(call('pause').listener, null)
       fs.rmdirSync(record + '.new')
       fs.rmdirSync(unsaved + '.new')
+      env.NODE_OPTIONS = '--import=' + faultListener.href
+      const interruptedListener = call('open', '--harness', 'grok', '--model', 'test').listener
+      delete env.NODE_OPTIONS
+      await waitForPoll()
+      const interrupted = run + '/interrupt-warning'
+      const owner = fs.statSync(record)
+      fs.writeFileSync(interrupted, '')
+      fs.mkdirSync(unsaved + '.new')
+      await send('Feedback during warning installation')
+      await waitUntil(() => fs.statSync(interrupted).size > 0)
+      assert.deepEqual(fs.readFileSync(interrupted), fs.readFileSync(record))
+      assert.equal(fs.statSync(record).ino, owner.ino)
+      await waitUntil(() => fs.statSync(record).mtimeMs > owner.mtimeMs)
+      assert.deepEqual(call('status').listener, interruptedListener)
+      assert.equal(call('close').listener, null)
+      assert.deepEqual(warningFiles(), [])
+      fs.unlinkSync(interrupted)
+      fs.rmdirSync(unsaved + '.new')
+      call('reopen')
       for (const step of ['feedback', 'warning', 'install', 'renew', 'release']) {
         env.NODE_OPTIONS = '--import=' + faultListener.href
         call('open', '--harness', 'grok', '--model', 'test')
@@ -625,13 +659,15 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         try {
           await send('Feedback during listener replacement')
           if (step === 'release') {
-            await waitUntil(() => JSON.parse(fs.readFileSync(record)).warning)
+            await waitUntil(() => call('status').listener.warning)
             fs.writeFileSync(run + '/pause', String(JSON.parse(fs.readFileSync(record)).pid))
           }
           await waitUntil(() => !fs.existsSync(unsaved + '.new'))
           assert.equal(fs.readFileSync(record, 'utf8'), replacement)
           assert.equal(fs.statSync(record).ino, original.ino)
           assert.equal(fs.statSync(record).mtimeMs, original.mtimeMs)
+          assert.deepEqual(call('status').listener, JSON.parse(replacement))
+          assert.deepEqual(warningFiles(), [])
           assert.equal(fs.existsSync(unsaved), false)
         } finally {
           if (fs.existsSync(record) && fs.readFileSync(record, 'utf8') === replacement) fs.unlinkSync(record)

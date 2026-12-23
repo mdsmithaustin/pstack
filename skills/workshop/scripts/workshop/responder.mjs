@@ -19,6 +19,7 @@ import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
 const file = (dir) => dir + '/listener.json'
+const warningFile = (dir, pid, entry) => file(dir) + `.warning-${pid}-${entry.dev}-${entry.ino}-${entry.birthtimeNs}`
 const stop = (dir) => dir + '/pause'
 const names = ['codex', 'claude-code', 'fx', 'pi', 'hermes', 'grok']
 
@@ -266,14 +267,25 @@ async function generate(target, input, signal, prompt = instruction) {
 }
 
 export function listener(dir) {
-  let record
+  let record, fd
   try {
-    record = JSON.parse(fs.readFileSync(file(dir)))
+    fd = fs.openSync(file(dir), 'r')
+    record = JSON.parse(fs.readFileSync(fd))
     if (record.publishing && publicationVersion(path.join(dir, record.publishing)) === 'old') return null
     delete record.publishing
+    if (!record.warning) {
+      const warning = warningFile(dir, record.pid, fs.fstatSync(fd, { bigint: true }))
+      try {
+        if (fs.lstatSync(warning, { throwIfNoEntry: false })?.isFile()) record.warning = fs.readFileSync(warning, 'utf8')
+      } catch (error) {
+        if (error.code !== 'ENOENT' && !recoverableWrite(error)) throw error
+      }
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
   try {
     process.kill(record.pid, 0)
@@ -408,6 +420,8 @@ async function listen(dir, target) {
     matches = fileMatches(fs.lstatSync(file(dir)).ino, JSON.stringify(record))
     process.send(record)
   }
+  const warning = warningFile(dir, record.pid, fs.lstatSync(file(dir), { bigint: true }))
+  let notice
   let renewed = Date.now()
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
@@ -473,17 +487,12 @@ async function listen(dir, target) {
       if (request.event === 'unsaved') {
         try {
           if (!matches(file(dir))) break
-          const warning = prepareSave(file(dir), JSON.stringify({ ...record, warning: request.warning }))
+          notice = prepareSave(warning, request.warning, file(dir) + '.new')
           try {
             if (!matches(file(dir))) break
-            takeFile(file(dir), matches, {
-              install() {
-                warning.commit(true)
-                matches = warning.matches
-              },
-            })
+            notice.commit(true)
           } finally {
-            warning.discard()
+            notice.discard()
           }
         } catch {}
         if (!signal.aborted) await once(signal, 'abort')
@@ -632,6 +641,7 @@ async function listen(dir, target) {
     controller.abort()
     clearInterval(watch)
     if (matches(file(dir))) takeFile(file(dir), matches, { restoreReplacement: true })
+    if (notice?.matches(warning)) takeFile(warning, notice.matches, { restoreReplacement: true })
   }
 }
 
