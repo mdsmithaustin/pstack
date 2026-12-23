@@ -325,6 +325,19 @@ def draft(repository, args, binary, git, managed):
     return dict(action="draft", status="written", path=str(output))
 
 
+def pilot_compatibility(git, optional_git, folder, remote):
+    selectors = r"^(includeif\.hasconfig:|remote\.pushdefault$|branch\..+\.(remote|pushremote)$)"
+    settings = optional_git("-C", folder, "config", "--null", "--get-regexp", selectors)
+    for setting in (settings or "").split("\0"):
+        key, _, value = setting.partition("\n")
+        if key.startswith("includeif.hasconfig:"):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+        if value == remote:
+            raise ValueError(f"Git still selects {remote}. Review the branch and push settings before switching.")
+    if git("-C", folder, "ls-tree", "--full-tree", "HEAD", "--", POLICY):
+        raise ValueError("The pilot cannot enforce this team policy. Leave the registration unchanged.")
+
+
 def main():
     removal_scope = ("Removal checks cover the current checkout and selected state directory. "
                      "Isolated builds also check PSTACK_GATEKEEPER_HOME. No files are deleted.")
@@ -436,16 +449,28 @@ def main():
                     return conflict("Invalid pilot registration marker.")
                 pilot = SimpleNamespace(**runpy.run_path(str(ROOT / "libexec/no-mistakes/pilot.py")))
                 pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
+        switching = pilot and args.command in ("upgrade", "rollback")
+        if switching:
+            remote = "no-mistakes" if args.command == "upgrade" else "pstack-gatekeeper"
+            checks = [pool.submit(pilot_compatibility, git, optional_git, folder, remote) for folder in worktrees]
+            checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
         shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
             return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
-        if (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
+        if not switching and (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
         if enroll:
             info["enrollment"] = preview.result()
+        elif switching:
+            info = checkout.result()
+            for check in checks:
+                check.result()
+            default = info["policy"]["default_commit"]
+            if not default or git("ls-tree", "--full-tree", default, "--", POLICY):
+                raise ValueError("Cannot verify pilot compatibility with the cached default branch policy.")
         elif isolated and not lifecycle:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
         else:
@@ -503,7 +528,7 @@ def main():
         return dict(info, worktrees=worktrees)
 
     def repository():
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             return inspect_checkout(pool)
 
     if args.command == "draft":

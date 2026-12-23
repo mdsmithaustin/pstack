@@ -229,6 +229,12 @@ Set `launcher` to the absolute path of the isolated package's
 `bin/pstack-gatekeeper`. Use the absolute path of the original pilot wrapper in
 each worktree. Unset `PSTACK_GATEKEEPER_HOME`.
 
+Leave the pilot in place if any worktree or the cached default branch requires
+`.pstack-gatekeeper.yaml`. The older client cannot enforce that policy after
+deactivation. Keep team policy intact. Resolve any branch or push setting that
+still selects the remote you plan to retire before you request a preview.
+If a command stops early, follow [interrupted switch recovery](#recover-an-interrupted-switch).
+
 1. Follow the [idle and custody checks](../../docs/integration-build.md#upgrade-or-roll-back)
    for the pilot. Record its build, generation and gate path from `readiness`.
 2. In a linked worktree, run `"$launcher" upgrade`. Stop on a nonzero exit.
@@ -254,14 +260,16 @@ each worktree. Unset `PSTACK_GATEKEEPER_HOME`.
    Run `"$launcher" rollback`.
    Stop on a nonzero exit or if the status differs from `preview`.
    Check the previous build and gate path against the original pilot.
+   Save both remote names and gate paths from this preview too.
    Run `"$launcher" rollback --accept '<digest>'` with the new digest.
    Stop on a nonzero exit. Verify `managed` status and the original generation
    and gate path with the pilot wrapper's `readiness` in both worktrees.
    Compare the SHA-256 of the shared Git configuration with the recorded digest.
 5. To deactivate after rollback, use the pilot wrapper's
    [managed lifecycle commands](../../docs/integration-build.md#upgrade-or-roll-back).
-   If a team policy still requires a gate, check that `readiness` reports
-   `required` after deactivation.
+   If `.no-mistakes.yaml` still requires a gate, check both worktrees after
+   deactivation. The pilot wrapper's `readiness` and the isolated launcher's
+   `status` must both report `required`.
 
 The isolated generation starts with fresh history and private settings.
 The launcher verifies the pilot receipt and installed files, the database
@@ -273,6 +281,29 @@ and receive hooks for rollback, which uses that retained generation even with
 an empty build cache.
 The switch leaves team policy in place. A pilot requirement can still block
 publication by the isolated engine.
+
+### Recover an interrupted switch
+
+Stop publication. Keep both packages, both generations and their markers.
+An error can occur before or after Git replaces the shared configuration.
+In every worktree, run the pilot wrapper's `readiness` and the isolated
+launcher's `status`. Run `git remote` to identify the remaining gate remote.
+Check its fetch and push destinations with `git remote get-url --all NAME`
+and `git remote get-url --push --all NAME`. Substitute that remote for `NAME`.
+
+- If only `no-mistakes` remains, both URLs must match the saved pilot gate.
+  The pilot must report `managed` with the original generation and gate path.
+  The isolated launcher reports `conflict`.
+- If only `pstack-gatekeeper` remains, both URLs must match the saved isolated
+  gate. The launcher must report `managed` with owner `pstack-gatekeeper`.
+  The pilot reports `conflict`.
+
+If the approved destination owns every worktree, verify the completed change
+instead of repeating it. If the original owner still controls every worktree,
+review a fresh preview before retrying. A hard stop can leave a shared Git
+lock or a worktree lock behind. If any check fails, a lock remains or
+the worktrees disagree, leave the files in place and investigate with the
+operator. Never delete a lock, marker or remote to force a retry.
 
 ## Build the isolated engine for disposable trials
 

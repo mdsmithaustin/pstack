@@ -207,7 +207,20 @@ Check `holds` even on exit zero. An unverifiable configured `origin` produces a 
 
 At run start and recovery, the isolated engine checks policy against the trusted default revision and the run's head. At run start it rechecks the default revision even when the checkout has an older cached revision. Invalid trusted policy blocks run start and recovery. Feature-branch policy cannot select a new trusted lint command or PR template. `publish_intent` is always false for new runs, even when both intent settings allow publication. `test.evidence.store_in_repo` and `test.evidence.attach_media` default to false and require local opt-in. An upstream requirement blocks Gatekeeper publication, including evidence branch storage when Push, PR, and CI are skipped. Private validation with valid competing policies can proceed and resume after a restart when Push, PR, and CI are skipped and evidence branch storage is off.
 
-For an upgraded pilot, follow the [rollback procedure in the isolated upgrade rehearsal](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package). For a fresh isolated registration, follow the [idle and custody checks](#upgrade-or-roll-back) before previewing deactivation.
+For an upgraded pilot, follow the [rollback procedure in the isolated upgrade rehearsal](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package).
+
+If an upgrade or rollback stops early, pause publication. Keep both generations and their registration files. In each worktree, compare the pilot wrapper's `readiness` and `"$launcher" status` with the saved preview. Check the effective fetch and push URLs against the recorded gate paths. A successful switch can precede an error. The inactive client reports `conflict`. Follow [interrupted switch recovery](../tools/integrations/gate.md#recover-an-interrupted-switch) before you retry. A hard stop can leave a Git lock behind. Keep the registration unchanged if the clients disagree about the owner or a lock remains.
+
+For a fresh isolated registration, confirm that `"$launcher" status` reports `managed` and owner `pstack-gatekeeper` in every worktree. Check that `git remote get-url --all pstack-gatekeeper` and `git remote get-url --push --all pstack-gatekeeper` each return the same single absolute gate path. Confirm the path matches the approved registration and generation. Stop on a mismatch or a failed command.
+
+Use the directory two levels above that bare repository as `home`. The engine is `"$home/pstack-gatekeeper"`. Return branch custody and finish all work before stopping the private daemon.
+
+```sh
+PSTACK_GATEKEEPER_HOME="$home" "$home/pstack-gatekeeper" daemon status
+PSTACK_GATEKEEPER_HOME="$home" "$home/pstack-gatekeeper" daemon stop
+```
+
+Stop on a nonzero exit or if the daemon remains active. Preview deactivation with the isolated launcher.
 
 ```sh
 "$launcher" deactivate

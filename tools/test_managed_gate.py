@@ -708,3 +708,115 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertEqual(quoted, str(gate.parents[1] / "pstack-gatekeeper"))
         self.change("rollback")
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_matching_pilot_needs_no_cached_default(self):
+        self.change("activate")
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        previous = self.config.read_bytes()
+        self.assertEqual(self.call("upgrade")["status"], "unchanged")
+        self.next_build()
+        self.assertIn("origin/HEAD", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(previous, self.config.read_bytes())
+
+    def test_transition_refuses_remote_selectors_across_worktrees(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        for action, source in (("upgrade", "no-mistakes"), ("rollback", "pstack-gatekeeper")):
+            preview = self.call(action)
+            for key, scope in (("branch.main.remote", "--local"), ("branch.topic.pushRemote", "--worktree"),
+                               ("remote.pushDefault", "--worktree")):
+                with self.subTest(action=action, key=key):
+                    self.git("-C", linked, "config", scope, key, source)
+                    previous = self.config.read_bytes()
+                    for args in ((), ("--accept", preview["digest"])):
+                        self.assertIn("still selects", self.call(action, *args, code=2)["reason"])
+                        self.assertEqual(previous, self.config.read_bytes())
+                        self.assertEqual(source, self.git("-C", linked, "config", key))
+                    self.git("-C", linked, "config", scope, "--unset", key)
+            self.change(action)
+
+    def test_transition_holds_both_worktree_locks_through_replacement(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        script = """
+import os, runpy, subprocess, sys
+linked = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+def switch(src, dst):
+    for folder in (".", linked):
+        result = subprocess.run(["git", "-C", folder, "config", "--worktree", "remote.pushDefault", "origin"],
+                                capture_output=True, timeout=10)
+        if result.returncode and b"config.worktree" in result.stderr:
+            print("writer blocked", file=sys.stderr)
+    replace(src, dst)
+os.replace = switch
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            approval = self.call(action)["digest"]
+            lock = Path(self.git("-C", linked, "rev-parse", "--absolute-git-dir")) / "config.worktree.lock"
+            lock.write_text("other writer")
+            previous = self.config.read_bytes()
+            self.assertIn("lock every Git worktree", self.call(action, "--accept", approval, code=2)["reason"])
+            self.assertEqual(lock.read_text(), "other writer")
+            self.assertEqual(self.config.read_bytes(), previous)
+            lock.unlink()
+            result = subprocess.run([sys.executable, "-IB", "-c", script, linked, self.wrapper, action,
+                                     "--accept", approval], cwd=self.repo, env=self.env,
+                                    text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stderr.count("writer blocked"), 2)
+            for folder in (linked, self.repo):
+                self.git("-C", folder, "config", "--worktree", "test.writable", "true")
+
+    def test_switch_writer_exit_releases_only_its_worktree_locks(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        script = """
+import os, runpy, subprocess, sys
+mode = sys.argv.pop(1)
+sys.argv.pop(0)
+popen = subprocess.Popen
+def launch(command, **kwargs):
+    if mode == "failed" and kwargs.get("stdin") == subprocess.PIPE and command[0] == sys.executable:
+        command = [sys.executable, "-IB", "-c", "raise SystemExit(1)"]
+    return popen(command, **kwargs)
+subprocess.Popen = launch
+replace = os.replace
+def swap(src, dst):
+    replace(src, dst)
+    with open("other.pid", "w") as pid:
+        process = popen([sys.executable, "-IB", "-c", "import time; time.sleep(15)"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=False)
+        print(process.pid, file=pid)
+    os._exit(86)
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            before = self.config.read_bytes()
+            approval = self.call(action)["digest"]
+            for mode in ("failed", "exit"):
+                result = subprocess.run([sys.executable, "-IB", "-c", script, mode, self.wrapper, action,
+                                         "--accept", approval], cwd=self.repo, env=self.env,
+                                        text=True, capture_output=True, timeout=30)
+                if mode == "failed":
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("lock every Git worktree", json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                else:
+                    self.assertEqual(result.returncode, 86, result.stdout + result.stderr)
+                    self.assertNotEqual(self.config.read_bytes(), before)
+                    for folder in (self.repo, linked):
+                        self.git("-C", folder, "config", "--worktree", "test.next", action)
+                    os.kill(int((self.repo / "other.pid").read_text()), 0)

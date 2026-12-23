@@ -79,7 +79,7 @@ diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/gate/vacant.go
-@@ -0,0 +1,208 @@
+@@ -0,0 +1,215 @@
 +package gate
 +
 +import (
@@ -142,6 +142,13 @@ new file mode 100644
 +				return err
 +			}
 +			pilot = filepath.Join(pilotDir, "pstack-nm", "repos", repoID(root)+".git")
++			for _, name := range []string{"pre-receive", "post-receive"} {
++				hook := filepath.Join(pilot, "hooks", name)
++				effective, err := git.RunRaw(ctx, pilot, "rev-parse", "--path-format=absolute", "--git-path", "hooks/"+name)
++				if err != nil || string(effective) != hook+"\n" || syscall.Access(hook, 1) != nil {
++					return fmt.Errorf("invalid effective pilot hook: %s", name)
++				}
++			}
 +			if err := checkOrigin(ctx, pilot, origin); err != nil {
 +				return err
 +			}

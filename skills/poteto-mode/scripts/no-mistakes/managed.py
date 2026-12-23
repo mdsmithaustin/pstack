@@ -1,4 +1,5 @@
 """Private, versioned no-mistakes registrations. Git's local remote selects the active version."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from functools import partial
 import hashlib
@@ -12,6 +13,7 @@ import signal
 import sqlite3
 import stat
 import subprocess
+import sys
 import tempfile
 
 # Review custody rules against each new upstream schema before permitting a switch.
@@ -180,10 +182,15 @@ def publication(info, git):
     if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
             or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
         raise ValueError("Expected one credential-free origin")
-    for root in {info["root"], info["main"], *info.get("worktrees", ())}:
-        if (git("-C", root, "config", "--null", "--get-all", "remote.origin.url") != literal + "\0"
-                or git("-C", root, "remote", "get-url", "--all", "origin") != literal
-                or git("-C", root, "remote", "get-url", "--push", "--all", "origin") != literal):
+    roots = {info["root"], info["main"], *info.get("worktrees", ())}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        checks = []
+        for root in roots:
+            raw = pool.submit(git, "-C", root, "config", "--null", "--get-all", "remote.origin.url")
+            checks.append((raw, literal + "\0"))
+            for flags in ((), ("--push",)):
+                checks.append((pool.submit(git, "-C", root, "remote", "get-url", *flags, "--all", "origin"), literal))
+        if any(check.result() != expected for check, expected in checks):
             raise ValueError("Expected matching origin fetch and push URLs across worktrees")
     return dict(push=literal, pr=literal)
 
@@ -235,23 +242,27 @@ def verify(info, home, git):
     if record.is_symlink() or not record.is_file() or record.stat().st_nlink != 1 or record.stat().st_size > 16384:
         raise ValueError("Missing or invalid generation manifest")
     manifest = json.loads(record.read_text())
-    target = publication(info, git)
-    if (not isinstance(manifest, dict) or manifest.get("schema") != 1 or manifest.get("main") != info["main"]
-            or manifest.get("origin") != digest(target["push"].encode()) or manifest.get("generation") != home.parent.name
-            or manifest.get("files") != verify_files(home, info["main"])
-            or manifest.get("build") != (home / "build").read_text()):
-        raise ValueError("Managed registration, origin or installed files changed")
+    files = verify_files(home, info["main"])
     gate = gate_path(home, info["main"])
     if "worktrees" in info:
         if os.path.lexists(gate / "commondir"):
             raise ValueError("Unexpected managed gate directory redirect.")
         verify_configs((gate / "config", gate / "config.worktree"))
     bare = "--git-dir=" + str(gate)
-    if (git(bare, "config", "--get", "core.hooksPath") != str(gate / "hooks")
-            or git(bare, "config", "--bool", "--get", "receive.advertisePushOptions") != "true"
-            or git(bare, "rev-parse", "--is-bare-repository") != "true"
-            or any(digest(git(bare, "remote", "get-url", *flags, "--all", "origin").encode()) != manifest["origin"]
-                   for flags in ((), ("--push",)))):
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        destination = pool.submit(publication, info, git)
+        hooks = pool.submit(git, bare, "config", "--get", "core.hooksPath")
+        advertise = pool.submit(git, bare, "config", "--bool", "--get", "receive.advertisePushOptions")
+        repository = pool.submit(git, bare, "rev-parse", "--is-bare-repository")
+        urls = [pool.submit(git, bare, "remote", "get-url", *flags, "--all", "origin") for flags in ((), ("--push",))]
+        target = destination.result()
+    if (not isinstance(manifest, dict) or manifest.get("schema") != 1 or manifest.get("main") != info["main"]
+            or manifest.get("origin") != digest(target["push"].encode()) or manifest.get("generation") != home.parent.name
+            or manifest.get("files") != files
+            or manifest.get("build") != (home / "build").read_text()):
+        raise ValueError("Managed registration, origin or installed files changed")
+    if (hooks.result() != str(gate / "hooks") or advertise.result() != "true" or repository.result() != "true"
+            or any(digest(url.result().encode()) != manifest["origin"] for url in urls)):
         raise ValueError("Unexpected managed gate settings or push destination")
     db = home / "state.sqlite"
     if db.is_symlink() or not db.is_file() or db.stat().st_nlink != 1:
@@ -444,11 +455,6 @@ def proposal(action, info, git, binary, revision, staged=None):
         with idle(current, info):
             pass
     if action in ("activate", "upgrade"):
-        if revision not in CUSTODY_SCHEMAS:
-            raise ValueError("Review the target revision and database custody rules before staging.")
-        if not info["policy"]["default_commit"]:
-            raise ValueError("Resolve the local origin/HEAD before activating or upgrading.")
-        branch = git("symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
         if not binary.is_file() or binary.parent.is_symlink() or not os.access(binary, os.X_OK):
             raise ValueError("Prepare the pinned build first, then preview the operation again.")
         preview["license_sha256"] = file_hash(binary.with_name("LICENSE"))
@@ -457,6 +463,11 @@ def proposal(action, info, git, binary, revision, staged=None):
                     or file_hash(current / "LICENSE") != preview["license_sha256"]):
                 raise ValueError("The same build identifier has different contents. Reject this build.")
             return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
+        if revision not in CUSTODY_SCHEMAS:
+            raise ValueError("Review the target revision and database custody rules before staging.")
+        if not info["policy"]["default_commit"]:
+            raise ValueError("Resolve the local origin/HEAD before activating or upgrading.")
+        branch = git("symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
         preview.update(branch=branch, revision=revision, build=binary.parent.name, binary_sha256=file_hash(binary),
                        config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
         if info.get("from_pilot"):
@@ -512,7 +523,7 @@ def proposal(action, info, git, binary, revision, staged=None):
 
 @contextmanager
 def config_lock(config):
-    lock = config.with_name("config.lock")
+    lock = config.with_name(config.name + ".lock")
     def interrupt(signum, frame):
         raise InterruptedError("Interrupted while changing the managed registration")
 
@@ -527,6 +538,42 @@ def config_lock(config):
                 signal.signal(sig, handler)
             if lock.exists() and os.path.samestat(os.fstat(stream.fileno()), lock.lstat()):
                 lock.unlink()
+
+
+def lock_identity(entry):
+    return [entry.st_dev, entry.st_ino]
+
+
+def hold_worktree_locks():
+    with ExitStack() as locks:
+        try:
+            streams = [locks.enter_context(config_lock(Path(path))) for path in sys.argv[2:]]
+        except OSError:
+            return
+        print(json.dumps([lock_identity(os.fstat(f.fileno())) for f in streams]), flush=True)
+        sys.stdin.buffer.read(1)
+
+
+@contextmanager
+def lock_worktrees(git, folders):
+    paths = [Path(git("-C", folder, "rev-parse", "--absolute-git-dir")) / "config.worktree" for folder in folders]
+    command = 'import runpy,sys; runpy.run_path(sys.argv[1])["hold_worktree_locks"]()'
+    with subprocess.Popen([sys.executable, "-IB", "-c", command, __file__, *paths],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as owner:
+        ready = owner.stdout.readline()
+        if not ready:
+            raise ValueError("Cannot lock every Git worktree. Keep the registration unchanged.")
+        expected = json.loads(ready)
+
+        def check():
+            current = [lock_identity(path.with_suffix(".worktree.lock").lstat()) for path in paths]
+            if owner.poll() is not None or current != expected:
+                raise ValueError("Git worktree lock changed during staging")
+
+        check()
+        yield check
+    if owner.returncode:
+        raise ValueError("Check the worktree locks and active registration before continuing.")
 
 
 def switch(action, accepted, repo, git, binary, revision):
@@ -595,6 +642,7 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         os.fsync(pending.fileno())
         marker = state / "registered"
         if "target_remote" in plan:
+            check_locks = stack.enter_context(lock_worktrees(git, plan["worktrees"]))
             active = repo()
             if (active["status"] != "managed" or active["gate"] != plan["current_gate"]
                     or active["worktrees"] != plan["worktrees"] or active["publication"] != plan["publication"]
@@ -628,6 +676,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())
                 or file_hash(config) != plan["config_sha256"]):
             raise ValueError("Git configuration or lock changed during staging")
+        if "target_remote" in plan:
+            check_locks()
         if not target:
             marker.unlink(missing_ok=True)
         # Once replacement starts, even an interrupt must leave the target intact.

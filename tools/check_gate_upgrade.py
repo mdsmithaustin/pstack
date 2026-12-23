@@ -330,6 +330,24 @@ def isolated_round_trip(previous, pilot, package):
                     or snapshot() != history):
                 raise ValueError("Rejected staging changed the registration or retained data")
 
+        bare = Path(old["gate"])
+        for name in ("pre-receive", "post-receive"):
+            hook = bare / "hooks" / name
+            mode = stat.S_IMODE(hook.stat().st_mode)
+            hook.chmod(mode & ~0o111)
+            reject_stage("invalid effective pilot hook: " + name)
+            if os.access(hook, os.X_OK):
+                raise ValueError("Rejected staging changed the pilot hook permissions")
+            hook.chmod(mode)
+        settings = bare / "config.worktree"
+        saved_settings = settings.read_bytes()
+        run("git", "config", "--worktree", "core.hooksPath", root / "unused", cwd=bare)
+        changed = settings.read_bytes()
+        reject_stage("invalid effective pilot hook: pre-receive")
+        if settings.read_bytes() != changed:
+            raise ValueError("Rejected staging changed pilot hook routing")
+        settings.write_bytes(saved_settings)
+
         for foreign in ("https://example.invalid/project", "example.invalid:project", str(root / "other.git")):
             run("git", "remote", "set-url", "origin", foreign)
             reject_stage("absolute local pilot origin")
@@ -369,6 +387,27 @@ def isolated_round_trip(previous, pilot, package):
         run("git", "remote", "remove", "pstack-gatekeeper")
         if config.read_bytes() != original:
             raise ValueError("The refusal fixtures changed the pilot's Git settings")
+        blob = run("git", "rev-parse", "HEAD:" + policy.name).strip()
+        tree = subprocess.check_output(["git", "mktree"], cwd=main, env=env, text=True, timeout=10,
+                                       input=f"100644 blob {blob}\t.pstack-gatekeeper.yaml\n").strip()
+        incompatible = run("git", "-c", "user.name=fixture", "-c", "user.email=fixture",
+                           "commit-tree", tree, "-m", "isolated policy").strip()
+
+        def reject_policy(action):
+            routes = config.read_bytes()
+            for ref in ("refs/heads/main", "refs/heads/topic", "refs/remotes/origin/main"):
+                previous = run("git", "rev-parse", ref).strip()
+                run("git", "update-ref", ref, incompatible, previous)
+                for checkout in (main, linked):
+                    result = subprocess.run([sys.executable, "-IB", launcher, action], cwd=checkout, env=env,
+                                            text=True, capture_output=True, timeout=30)
+                    if (result.returncode != 2 or "policy" not in json.loads(result.stdout)["reason"]
+                            or config.read_bytes() != routes or snapshot() != history
+                            or run("git", "rev-parse", ref).strip() != incompatible):
+                        raise ValueError(f"Failed to preserve the registration under incompatible policy at {ref}")
+                run("git", "update-ref", ref, previous, incompatible)
+
+        reject_policy("upgrade")
         upgraded = change(launcher, "upgrade", linked)
         if upgraded["build"] != receipt["build"] or upgraded["status"] != "managed":
             raise ValueError("Unexpected isolated build")
@@ -384,11 +423,18 @@ def isolated_round_trip(previous, pilot, package):
             if "branch-publication.v1" not in inventory or gate.stem not in inventory:
                 raise ValueError("Missing installed branch inventory")
         shutil.rmtree(cache)
+        reject_policy("rollback")
         restored = change(launcher, "rollback", main)
         if (restored["generation"] != old["generation"] or config.read_bytes() != original
                 or snapshot() != history or call(client, "readiness")["gate"] != old["gate"]):
             raise ValueError("Rollback changed the pilot or its registration")
+        for checkout in (main, linked):
+            owner = call(client, "readiness", cwd=checkout)
+            if owner["status"] != "managed" or owner["gate"] != old["gate"] or owner["generation"] != old["generation"]:
+                raise ValueError("The restored pilot does not own every worktree")
         change(client, "deactivate", linked)
         if (config.read_bytes() != before or call(client, "readiness")["status"] != "required"
                 or call(launcher, "status")["status"] != "required" or snapshot() != history):
             raise ValueError("Deactivation changed pilot history or lost the team requirement")
+        if call(client, "readiness", cwd=main)["status"] != "required" or call(launcher, "status", cwd=main)["status"] != "required":
+            raise ValueError("The main checkout lost the team requirement after deactivation")
