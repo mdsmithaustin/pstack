@@ -340,9 +340,14 @@ def stage(home, info, binary, preview):
     if info.get("from_pilot"):
         command.extend((info["generation"], preview["current_manifest"]))
     subprocess.run(command, env=env, cwd=info["main"], timeout=45, check=True)
+    files = verify_files(home, info["main"])
+    for name, expected in ((exe.name, preview["binary_sha256"]), ("LICENSE", preview["license_sha256"]),
+                           ("config.yaml", preview["config_policy"]), ("build", digest(preview["build"].encode()))):
+        if files[name] != expected:
+            raise ValueError("Staged file differs from the approved preview: " + name)
     record = dict(schema=1, main=info["main"], generation=home.parent.name, previous=info.get("generation"),
                   build=preview["build"], revision=preview["revision"], origin=info["origin_hash"],
-                  files=verify_files(home, info["main"]))
+                  files=files)
     if info.get("from_pilot"):
         record["pilot_manifest"] = preview["current_manifest"]
         (home.parent / "registered").touch(exist_ok=False)
@@ -603,6 +608,9 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
                 raise ValueError("Pending Git configuration changed during staging")
         elif marker.is_symlink():
             raise ValueError("Unexpected registration marker")
+        if ("branch" in plan
+                and git("symbolic-ref", "refs/remotes/origin/HEAD") != "refs/remotes/origin/" + plan["branch"]):
+            raise ValueError("The origin/HEAD branch changed during staging. Review a new preview.")
         if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())
                 or file_hash(config) != plan["config_sha256"]):
             raise ValueError("Git configuration or lock changed during staging")

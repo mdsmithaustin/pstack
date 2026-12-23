@@ -585,3 +585,55 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                         path.write_bytes(saved)
             self.change(action)
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_upgrade_refuses_staged_file_and_default_branch_changes(self):
+        self.change("activate")
+        pilot = self.wrapper
+        original = self.config.read_bytes()
+        gate = self.git("remote", "get-url", "no-mistakes")
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        launcher = self.isolated_launcher()
+        self.wrapper = launcher
+        plan = self.call("upgrade")
+        script = """
+import os, pathlib, runpy, subprocess, sys
+change = sys.argv.pop(1)
+sys.argv.pop(0)
+run = subprocess.run
+fsync = os.fsync
+def stage(args, **kwargs):
+    result = run(args, **kwargs)
+    if args[1] == "pstack-stage" and change != "branch":
+        path = pathlib.Path(args[0]).with_name(change)
+        path.write_bytes(path.read_bytes() + b" ")
+    return result
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if change == "branch" and lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        run(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], check=True)
+subprocess.run = stage
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for change in ("pstack-gatekeeper", "LICENSE", "config.yaml", "build", "branch"):
+            with self.subTest(change=change):
+                result = subprocess.run([sys.executable, "-IB", "-c", script, change, launcher,
+                                         "upgrade", "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                reason = json.loads(result.stdout)["reason"]
+                if change == "branch":
+                    self.assertIn("origin/HEAD branch changed", reason)
+                    self.assertEqual(self.git("symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/trunk")
+                else:
+                    self.assertIn("Staged file differs from the approved preview: " + change, reason)
+                self.assertEqual(self.config.read_bytes(), original)
+                self.assertFalse(Path(plan["target_gate"]).parents[2].exists())
+                self.wrapper = pilot
+                self.assertEqual(self.call("readiness")["gate"], gate)
+        self.wrapper = launcher
+        self.assertEqual(self.call("upgrade")["branch"], "trunk")
+        self.change("upgrade")
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)
