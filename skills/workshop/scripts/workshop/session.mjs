@@ -487,7 +487,7 @@ function finishPublication(dir, staging, assets) {
       const prior = actual && checkOriginal(staging, name, dest)
       if (replacement?.isFile()) {
         const install = path.join(staging, path.basename(name))
-        if (prior && fs.lstatSync(install, stat)?.isFile() && !fs.readFileSync(install).equals(fs.readFileSync(source)))
+        if (fs.lstatSync(install, stat)?.isFile() && !fs.readFileSync(install).equals(fs.readFileSync(source)))
           fs.renameSync(install, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
         else releaseInstallation(install, source)
         fs.copyFileSync(source, install, fs.constants.COPYFILE_EXCL)

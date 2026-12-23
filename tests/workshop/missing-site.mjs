@@ -197,7 +197,7 @@ async function checkPublicationConflicts() {
         fs.appendFileSync(dest, ' ')
     }
     fs.copyFileSync = (source, file, ...args) => {
-      if (path.basename(file) === 'snapshot.json' && path.basename(path.dirname(file)).startsWith('resume-')) {
+      if (path.basename(file) === path.basename(dest) && path.basename(path.dirname(file)).startsWith('resume-')) {
         if (process.env.MODE === 'partial') {
           write(file, 'partial')
           throw Error('Interrupted copy')
@@ -293,6 +293,22 @@ async function checkPublicationConflicts() {
     assert.equal(fs.readFileSync(dest + '.new', 'utf8'), 'Unrelated file')
     fs.rmdirSync(state + '.new')
     fs.unlinkSync(dest + '.new')
+    for (const name of ['site/index.html', 'proposal.md']) {
+      const target = path.join(review, name)
+      fs.unlinkSync(target)
+      revise('Recover ' + name)
+      assert.match(interrupt('partial', target), /review was saved.*Interrupted copy/i)
+      const staging = path.join(review, fs.readdirSync(review).find(entry => entry.startsWith('resume-')))
+      const expected = fs.readFileSync(path.join(staging, 'expected', name))
+      assert.equal(fs.existsSync(target), false)
+      assert.equal(fs.readFileSync(path.join(staging, path.basename(name)), 'utf8'), 'partial')
+      run('close', review)
+      assert.deepEqual(fs.readFileSync(target), expected)
+      const displaced = fs.readdirSync(review).find(entry => entry.startsWith(path.basename(name) + '.displaced-'))
+      assert.equal(fs.readFileSync(path.join(review, displaced), 'utf8'), 'partial')
+      assert.equal(fs.existsSync(staging), false)
+      info = run('reopen', review)
+    }
     for (const recovery of [false, true]) {
       for (const mode of ['edit', 'missing', 'replace', 'displace']) {
         const title = 'Updated ' + randomUUID()
