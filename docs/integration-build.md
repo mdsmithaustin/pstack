@@ -209,7 +209,7 @@ At run start and recovery, the isolated engine checks policy against the trusted
 
 For an upgraded pilot, follow the [rollback procedure in the isolated upgrade rehearsal](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package).
 
-If an upgrade or rollback stops early, pause publication. Keep both generations and their registration files. In each worktree, compare the pilot wrapper's `readiness` and `"$launcher" status` with the saved preview. Check the effective fetch and push URLs against the recorded gate paths. A successful switch can precede an error. The inactive client reports `conflict`. Follow [interrupted switch recovery](../tools/integrations/gate.md#recover-an-interrupted-switch) before you retry. A hard stop can leave a Git lock behind. Keep the registration unchanged if the clients disagree about the owner or a lock remains.
+If an isolated upgrade or rollback stops early, follow [interrupted switch recovery](../tools/integrations/gate.md#recover-an-interrupted-switch) before you retry.
 
 For a fresh isolated registration, confirm that `"$launcher" status` reports `managed` and owner `pstack-gatekeeper` in every worktree. Check that `git remote get-url --all pstack-gatekeeper` and `git remote get-url --push --all pstack-gatekeeper` each return the same single absolute gate path. Confirm the path matches the approved registration and generation. Stop on a mismatch or a failed command.
 

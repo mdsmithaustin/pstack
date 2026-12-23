@@ -229,12 +229,14 @@ Set `launcher` to the absolute path of the isolated package's
 `bin/pstack-gatekeeper`. Use the absolute path of the original pilot wrapper in
 each worktree. Unset `PSTACK_GATEKEEPER_HOME`.
 
-Leave the pilot in place if any worktree or the cached default branch requires
-`.pstack-gatekeeper.yaml`. The older client cannot enforce that policy after
-deactivation. Keep team policy intact. Before previewing upgrade or rollback, check
-shared Git settings and each worktree's settings. Stop if `branch.*.remote`,
-`branch.*.pushRemote` or `remote.pushDefault` selects either `no-mistakes` or
-`pstack-gatekeeper`. Switching could activate or strand that selection.
+Both upgrade and rollback require a readable cached default branch. The launcher
+refuses either switch if `.pstack-gatekeeper.yaml` exists at the cached default
+commit or at HEAD in any worktree. The older client cannot enforce that policy.
+Keep team policy intact. The launcher also refuses either switch if shared Git
+settings or any worktree's settings contain an `includeIf.hasconfig:` include,
+or if `branch.*.remote`, `branch.*.pushRemote` or `remote.pushDefault` selects
+either `no-mistakes` or `pstack-gatekeeper`. A switch could activate or strand
+that selection.
 If a command stops early, follow [interrupted switch recovery](#recover-an-interrupted-switch).
 
 1. Follow the [idle and custody checks](../../docs/integration-build.md#upgrade-or-roll-back)
@@ -247,10 +249,10 @@ If a command stops early, follow [interrupted switch recovery](#recover-an-inter
    Record `config_sha256` from the upgrade preview and leave the shared Git
    configuration unedited between the switch and rollback.
 3. Run `"$launcher" upgrade --accept '<digest>'` with the reviewed digest.
-   Stop on a nonzero exit. Run `"$launcher" status` in both worktrees.
-   Both calls must report `managed` with `pstack-gatekeeper` as the owner.
+   Stop on a nonzero exit. Run `"$launcher" status` in every worktree.
+   Each call must report `managed` with `pstack-gatekeeper` as the owner.
    Check that the original pilot wrapper's `readiness` reports `conflict` in
-   both worktrees.
+   every worktree.
 4. Run `"$launcher" recover`. For a retained pilot it recommends rollback only.
    The isolated launcher refuses deactivation until you restore the pilot.
    Return branch custody and stop the private isolated daemon using the
@@ -265,22 +267,26 @@ If a command stops early, follow [interrupted switch recovery](#recover-an-inter
    Save both remote names and gate paths from this preview too.
    Run `"$launcher" rollback --accept '<digest>'` with the new digest.
    Stop on a nonzero exit. Verify `managed` status and the original generation
-   and gate path with the pilot wrapper's `readiness` in both worktrees.
+   and gate path with the pilot wrapper's `readiness` in every worktree.
    Compare the SHA-256 of the shared Git configuration with the recorded digest.
 5. To deactivate after rollback, use the pilot wrapper's
    [managed lifecycle commands](../../docs/integration-build.md#upgrade-or-roll-back).
-   If `.no-mistakes.yaml` still requires a gate, check both worktrees after
+   If `.no-mistakes.yaml` still requires a gate, check every worktree after
    deactivation. The pilot wrapper's `readiness` and the isolated launcher's
    `status` must both report `required`.
 
 The isolated generation starts with fresh history and private settings.
 The launcher verifies the pilot receipt and installed files, the database
 schema and custody, and the gate and origin routing in every worktree before
-switching. It checks the staged executable, license, configuration and receive
-hooks against the approved build before recording the new receipt. Rollback
-also checks the retained pilot receipt. The pilot keeps its database, settings
-and receive hooks for rollback, which uses that retained generation even with
-an empty build cache.
+switching. Both previews check the effective fetch and push routes of the
+proposed gate in every worktree. The launcher checks the staged executable,
+license, configuration and receive hooks against the approved build before
+recording the new receipt. Immediately before replacing the shared Git
+configuration, it holds the shared and worktree Git configuration locks and
+rechecks both generations, their receipts, custody and target routing. Upgrade
+also rechecks the approved `origin/HEAD` branch. The pilot keeps its database,
+settings and receive hooks for rollback, which uses that retained generation
+even with an empty build cache.
 The switch leaves team policy in place. A pilot requirement can still block
 publication by the isolated engine.
 
