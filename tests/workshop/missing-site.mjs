@@ -825,6 +825,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.renameSync = (from, to) => {
       if (process.env.STEP === 'unrenamed' && from.endsWith('/new/brief.md.new')) process.exit(17)
       rename(from, to)
+      if (process.env.STEP.startsWith('complete:') && to.endsWith('/' + process.env.STEP.slice(9))) process.exit(17)
       if (to.endsWith(path.join('new', 'state.json')) && process.env.STEP === 'state') process.exit(17)
       if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
     }
@@ -835,6 +836,40 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/preparing', 'unrelated')
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
+  }
+  for (const [step, command] of [
+    ['original/state.json', 'open'], ['original/site/snapshot.json', 'reopen'],
+    ['expected/brief.md', 'close'], ['expected/site/index.html', 'open'],
+    ['complete:expected/state.json', 'reopen'], ['complete:expected/site/app.js', 'close'],
+    ['complete:original/brief.md', 'open'], ['complete:original/site/snapshot.json', 'reopen'],
+  ]) {
+    const result = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 17, result.stderr)
+    const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+    const complete = step.startsWith('complete:')
+    const [version, ...parts] = step.replace(/^complete:/, '').split('/')
+    const reference = path.join(staging, version, ...parts) + (complete ? '' : '.new')
+    const written = fs.readFileSync(reference)
+    if (!complete) assert.equal(written.length, 5)
+    assert.equal(fs.existsSync(path.join(staging, version === 'original' ? 'old' : 'new', ...parts)), false)
+    const edit = Buffer.from('Independent ' + randomUUID())
+    fs.unlinkSync(reference)
+    fs.writeFileSync(reference, edit)
+    if (complete && version === 'original') {
+      assert.throws(() => workshop(command), /review changed/i)
+      assert.deepEqual(fs.readFileSync(reference), edit)
+      assert.deepEqual(fs.readFileSync(path.join(dir, ...parts)), written)
+      fs.writeFileSync(reference, written)
+    }
+    const { ino } = fs.statSync(reference, { bigint: true })
+    workshop(command)
+    assert.equal(fs.existsSync(staging), false)
+    const displaced = fs.readdirSync(dir).find(name => name.includes('.displaced-') && fs.lstatSync(path.join(dir, name), { bigint: true }).ino === ino)
+    assert.ok(displaced)
+    assert.deepEqual(fs.readFileSync(path.join(dir, displaced)), complete && version === 'original' ? written : edit)
+    if (command === 'close') assert.equal(workshop('reopen').url, first.url)
   }
   for (const step of ['state', 'prepared', 'unrenamed', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
     'new/state.json', 'new/brief.md', 'new/site/app.js', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {

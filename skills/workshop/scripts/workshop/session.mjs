@@ -612,12 +612,8 @@ function finishPublication(dir, staging, assets) {
         for (const retained of ['old', 'new']) {
           const edit = retainedEdit(staging, name, retained)
           if (!edit) continue
-          const displaced = path.join(dir, path.basename(name) + '.displaced-')
-          if (retained === 'old') {
-            if (!fs.lstatSync(original, stat)?.isFile()) throw new ReviewChanged(original)
-            fs.linkSync(original, displaced + randomUUID())
-          }
-          fs.renameSync(edit, displaced + randomUUID())
+          if (retained === 'old' && !fs.lstatSync(original, stat)?.isFile()) throw new ReviewChanged(original)
+          fs.renameSync(edit, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
         }
       }
       if (actual?.isFile() && replacement?.isFile() && fs.readFileSync(dest).equals(fs.readFileSync(source))) continue
@@ -687,6 +683,18 @@ function removePreparation(staging, assets) {
   finishCleanup(cleanup, staging, hasAssets && assets)
 }
 
+function discardOutput(file, identity, bytes, reference) {
+  const copy = reference && fs.lstatSync(reference, { bigint: true })
+  if (copy && (!copy.isFile() || (copy.dev === identity.dev && copy.ino === identity.ino)))
+    throw new ReviewChanged(reference)
+  verifyEntry(file, { identity, bytes })
+  fs.unlinkSync(file)
+  if (copy) {
+    verifyEntry(reference, { identity: copy, bytes })
+    fs.unlinkSync(reference)
+  }
+}
+
 function finishCleanup(cleanup, staging, assets) {
   const hasAssets = verifyPreparation(cleanup, assets, true, staging)
   verifyPublicationLinks(cleanup, staging)
@@ -727,9 +735,7 @@ function finishCleanup(cleanup, staging, assets) {
           bytes = fs.readFileSync(path.join(cleanup, 'expected', name))
         }
         verifyPreparation(cleanup, assets, !hasAssets, staging)
-        verifyEntry(file, { identity, bytes })
-        if (changed) fs.linkSync(reference, path.join(path.dirname(cleanup), path.basename(name) + '.displaced-' + randomUUID()))
-        fs.unlinkSync(file)
+        discardOutput(file, identity, bytes, !changed && reference)
       }
       if (folder !== root) fs.rmdirSync(folder)
     }
@@ -774,7 +780,13 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
       if (!names.includes(name) || !fs.lstatSync(file).isFile()) throw new ReviewChanged(file)
       if (discard) {
         verifyPreparation(cleanup, undefined, false, staging)
-        fs.unlinkSync(file)
+        const [version, ...parts] = path.relative(cleanup, file).split(path.sep)
+        if (version === 'original' || version === 'expected') {
+          fs.renameSync(file, path.join(path.dirname(cleanup), version + '-' + name + '.displaced-' + randomUUID()))
+        } else if ((version === 'old' || version === 'new') && !name.endsWith('.new')) {
+          const reference = path.join(cleanup, version === 'old' ? 'original' : 'expected', ...parts)
+          discardOutput(file, fs.lstatSync(file, { bigint: true }), fs.readFileSync(reference), reference)
+        } else fs.unlinkSync(file)
       }
     }
     if (discard) fs.rmdirSync(root)
