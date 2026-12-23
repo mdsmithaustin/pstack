@@ -1257,7 +1257,16 @@
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4803,7 +4660,73 @@
+@@ -4764,2 +4621,3 @@
+ let eventReconnectDelayMs = 500;
++let liveEventsOpened = false;
+ function connectLiveEvents() {
+@@ -4768,2 +4626,4 @@
+   socket.addEventListener("open", () => {
++    if (liveEventsOpened && !ended) refreshWorkshop();
++    liveEventsOpened = true;
+     eventReconnectDelayMs = 500;
+@@ -4803,7 +4663,73 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -1335,6 +1344,10 @@
 +}
 +events.set("reload", () => refreshWorkshop());
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));
+@@ -4821,2 +4747,3 @@
+   noteAgentReply(entry.text);
++  if (!ended) refreshWorkshop();
+ });
 --- a/src/server.js
 +++ b/src/server.js
 @@ -50,9 +50,3 @@

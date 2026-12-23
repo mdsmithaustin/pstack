@@ -132,6 +132,10 @@ export function editor(dir) {
     if (file === 'chrome-client.js') {
       replace('    eventReconnectDelayMs = 500;', `    if (liveEventFailures && !ended) events.get("reload")();
     eventReconnectDelayMs = 500;`)
+      replace(
+        '  noteAgentReply(entry.text);',
+        '  noteAgentReply(entry.text);\n  if (!ended) events.get("reload")();',
+      )
       // Check the local listener only across gaps in the editor's long poll.
       replace(
         'function setAgentPresence(state) {',
