@@ -691,6 +691,7 @@ function discardOutput(file, identity, bytes, reference) {
   fs.unlinkSync(file)
   if (copy) {
     verifyEntry(reference, { identity: copy, bytes })
+    if (fs.lstatSync(file + '.new', { throwIfNoEntry: false })) throw new ReviewChanged(file + '.new')
     fs.unlinkSync(reference)
   }
 }
@@ -774,7 +775,9 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
     const entry = fs.lstatSync(root, stat)
     if (!entry) return
     if (!entry.isDirectory()) throw new ReviewChanged(root)
-    for (const name of fs.readdirSync(root)) {
+    const entries = fs.readdirSync(root)
+    if (discard) entries.sort((a, b) => Number(b.endsWith('.new')) - Number(a.endsWith('.new')))
+    for (const name of entries) {
       if (children.includes(name)) continue
       const file = path.join(root, name)
       const identity = fs.lstatSync(file, { bigint: true })

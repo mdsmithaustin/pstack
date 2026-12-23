@@ -901,6 +901,50 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.ok(retained)
     assert.equal(fs.readFileSync(path.join(dir, retained), 'utf8'), 'Independent partial')
   }
+  const interruptDisplacement = preload('interrupt-displacement.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { readdirSync, renameSync } = fs
+    fs.readdirSync = (folder, ...args) => {
+      const entries = readdirSync(folder, ...args)
+      return folder === path.dirname(process.env.OUTPUT) ? entries.sort() : entries
+    }
+    fs.renameSync = (from, to) => {
+      if (from === process.env.OUTPUT) process.exit(18)
+      renameSync(from, to)
+    }
+  `)
+  for (const [name, command, linked] of [
+    ['brief.md', 'open', true], ['site/snapshot.json', 'reopen', true],
+    ['state.json', 'close', false], ['site/index.html', 'open', false],
+  ]) {
+    const before = fs.readFileSync(dir + '/state.json')
+    const firstStop = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: (linked ? 'complete:' : '') + 'new/' + name }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(firstStop.status, 17, firstStop.stderr)
+    const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-') && entry !== 'resume-unused'))
+    const output = path.join(staging, 'new', name)
+    const reference = path.join(staging, 'expected', name)
+    const bytes = fs.readFileSync(reference)
+    const temporary = output + '.new'
+    const identity = fs.statSync(temporary, { bigint: true })
+    const secondStop = spawnSync(process.execPath, ['--import', interruptDisplacement, launcher, command, dir], {
+      env: { ...env, OUTPUT: temporary }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(secondStop.status, 18, secondStop.stderr)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    assert.deepEqual(fs.readFileSync(reference), bytes)
+    assert.deepEqual(fs.readFileSync(temporary), linked ? bytes : bytes.subarray(0, 5))
+    if (linked) assert.equal(fs.statSync(output, { bigint: true }).ino, identity.ino)
+    else assert.equal(fs.existsSync(output), false)
+    const recovered = workshop(command)
+    assert.equal(fs.existsSync(staging), false)
+    const retained = fs.readdirSync(dir).find(entry => entry.includes('.displaced-') && fs.lstatSync(path.join(dir, entry), { bigint: true }).ino === identity.ino)
+    assert.ok(retained)
+    assert.deepEqual(fs.readFileSync(path.join(dir, retained)), linked ? bytes : bytes.subarray(0, 5))
+    assert.equal((command === 'close' ? workshop('reopen') : recovered).url, first.url)
+  }
   for (const [step, command] of [
     ['original/state.json', 'open'], ['original/site/snapshot.json', 'reopen'],
     ['expected/brief.md', 'close'], ['expected/site/index.html', 'open'],
