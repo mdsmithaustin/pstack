@@ -337,13 +337,20 @@ def stage(home, info, binary, preview):
     env.update(NM_HOME=str(home), GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_TEMPLATE_DIR="",
                NO_MISTAKES_TELEMETRY="0")
     command = [exe, "pstack-stage", preview["branch"]]
+    expected = {exe.name: preview["binary_sha256"], "LICENSE": preview["license_sha256"],
+                "config.yaml": preview["config_policy"], "build": digest(preview["build"].encode())}
     if info.get("from_pilot"):
+        scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\0")
+        hooks = gate_path(home, info["main"]).relative_to(home) / "hooks"
+        for name, script in zip(("pre-receive", "post-receive"), scripts, strict=True):
+            expected[str(hooks / name)] = digest(script)
         command.extend((info["generation"], preview["current_manifest"]))
     subprocess.run(command, env=env, cwd=info["main"], timeout=45, check=True)
     files = verify_files(home, info["main"])
-    for name, expected in ((exe.name, preview["binary_sha256"]), ("LICENSE", preview["license_sha256"]),
-                           ("config.yaml", preview["config_policy"]), ("build", digest(preview["build"].encode()))):
-        if files[name] != expected:
+    if info.get("from_pilot") and files.keys() != expected.keys():
+        raise ValueError("Unexpected staged receipt files")
+    for name, approved in expected.items():
+        if files[name] != approved:
             raise ValueError("Staged file differs from the approved preview: " + name)
     record = dict(schema=1, main=info["main"], generation=home.parent.name, previous=info.get("generation"),
                   build=preview["build"], revision=preview["revision"], origin=info["origin_hash"],

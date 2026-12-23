@@ -363,10 +363,17 @@ db.commit()
         binary = engine / "pstack-gatekeeper"
         binary.write_text(self.binary.read_text().replace("NM_HOME", "PSTACK_GATEKEEPER_HOME").replace(
             "if sys.argv[1] == 'pstack-check':",
-            """if sys.argv[1] == 'pstack-policy':
+            """if sys.argv[1] == 'pstack-hook-scripts':
+    assert pathlib.Path(sys.argv[0]).parents[1].name == 'libexec'
+    sys.stdout.buffer.write(b'pre-receive\\0post-receive')
+    sys.exit(0)
+if sys.argv[1] == 'pstack-policy':
     print('{"tree_errors":[],"requirements":[]}')
     sys.exit(0)
-if sys.argv[1] == 'pstack-check':"""))
+if sys.argv[1] == 'pstack-check':""") + """
+for name in ('pre-receive', 'post-receive'):
+    (bare / 'hooks' / name).write_bytes(name.encode())
+""")
         binary.chmod(0o700)
         pack = runpy.run_path(str(Path(__file__).parent / "integrations/gatekeeper/package-gatekeeper.py"))["package"]
         with patch.dict(pack.__globals__, SCRIPTS=self.wrapper.parent):
@@ -637,3 +644,44 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.change("upgrade")
         self.change("rollback")
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_upgrade_rejects_changed_hooks_before_receipt(self):
+        self.change("activate")
+        pilot = self.owner()
+        original = self.config.read_bytes()
+        history = (pilot / "state.sqlite").read_bytes()
+        launcher = self.isolated_launcher()
+        script = """
+import pathlib, runpy, subprocess, sys
+hook = pathlib.Path(sys.argv.pop(1))
+sys.argv.pop(0)
+run = subprocess.run
+def stage(args, **kwargs):
+    result = run(args, **kwargs)
+    if args[1] == "pstack-stage":
+        hook.write_bytes(hook.read_bytes() + b"changed")
+    return result
+subprocess.run = stage
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        self.wrapper = launcher
+        plan = self.call("upgrade")
+        target = Path(plan["target_gate"])
+        for name in ("pre-receive", "post-receive"):
+            with self.subTest(hook=name):
+                hook = target / "hooks" / name
+                result = subprocess.run([sys.executable, "-IB", "-c", script, hook, launcher,
+                                         "upgrade", "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                reason = json.loads(result.stdout)["reason"]
+                self.assertIn("Staged file differs from the approved preview", reason)
+                self.assertIn("hooks/" + name, reason)
+                self.assertFalse(target.parents[2].exists())
+                self.assertEqual(self.config.read_bytes(), original)
+                self.assertEqual(self.owner(), pilot)
+                self.assertEqual((pilot / "state.sqlite").read_bytes(), history)
+        self.change("upgrade")
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual((pilot / "state.sqlite").read_bytes(), history)
