@@ -38,6 +38,8 @@ Full setup registers agents at user scope. For project registration, the [regist
 
 Anyharness checks Claude Code's task tools and Codex's plan tool. When one is off, setup shows you the exact setting and writes it only if you say yes. For Codex, check the reported `multi_agent_v2` and `multi_agent` settings before approving a change.
 
+For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](../gatekeeper.md) before approving activation or team policy.
+
 ## Model settings
 
 Only `anyharness-models.md` controls delegation. During an [upgrade](../../README.md#upgrading-a-global-installation), full `/setup-pstack` checks for `pstack-models.md` in both `~/.agents/` and the project's `.agents/` before running Anyharness. Review the [current role names and model formats](../../skills/anyharness/examples/anyharness-models.md) for each directory separately. Specify an effort for each bare model name.

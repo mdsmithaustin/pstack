@@ -187,6 +187,16 @@ The packaged inspection checks the checkout paths and requires readable regular 
 
 When inspecting an initialized private trial, set `PSTACK_GATEKEEPER_HOME` to the absolute trial home. Inspection checks routing across linked worktrees. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. Existing pilot routing or disputed ownership results in `conflict` or `hold`. If the trial remote is missing but its bare repository or registration remains in the selected home, inspection reports `conflict`. Verify the retained state and restore its original routing before publication. Keep the trial package at its original path after initialization because the hooks refer to its engine.
 
+For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](gatekeeper.md) before approving activation or team policy.
+
+To check the installed isolated package against the guide, run this command at the PStack source root. Set `launcher` to the absolute path of the isolated launcher first.
+
+```sh
+PSTACK_GATEKEEPER_LAUNCHER="$launcher" python3 -m unittest -v tests/skills/gatekeeper/test_help.py
+```
+
+A nonzero exit, a skip, or zero tests leaves verification incomplete.
+
 In a disposable checkout, set `launcher` to the isolated package launcher. Run `"$launcher" config show` before activation. Use `"$launcher" config explain ci.rebase_behind` for one setting. Both commands work offline and leave the proposed edits unapplied. The `local_config` field identifies the selected `config.yaml`, or is null if no private home is selected.
 
 Read `requirements` for the policy filenames found at HEAD and the cached `origin/HEAD`. Either `.pstack-gatekeeper.yaml` or `.no-mistakes.yaml` can require a gate in an unregistered clone. Finding both filenames across these revisions produces a conflicting-requirements hold. Requirements found in readable trees remain visible even if trusted settings are invalid or another tree is unreadable. The isolated `status` and `recover` commands also recognize either requirement. A missing cached default branch can leave an unregistered checkout at `off` when HEAD has no policy. Unreadable policy trees cause `status` and `recover` to hold even in a registered trial.
