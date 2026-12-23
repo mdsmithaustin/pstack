@@ -323,7 +323,7 @@ class DecisionLogPromises(Sandbox):
         self.assertEqual(audit[0], header)
         self.assertEqual(audit[1].split("\t")[1:], ["start", "began", "new run", "agent a1", "open"])
         skill = (SKILLS / "show-me-your-work/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("Keep it at `.audit/<task-slug>/decisions.tsv` in the checkout you work in, and leave it out of git.", skill)
+        self.assertIn("Keep it at `.audit/<task-slug>/decisions.tsv` in the lead’s retained checkout and leave it out of Git.", skill)
         self.assertEqual(self.run_cmd(["bash", LOG_SH, "decisions.tsv", "only", "three"], expect=1).stdout, "")
 
 

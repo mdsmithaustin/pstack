@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Workshop
 
-Work from the original request and current brief. Keep its revision, sources, prior answers, delegated choices and open questions together. An example illustrates the task unless the operator makes it the task.
+Work from the original request and current brief. When saving a session or a brief, follow [working records](../anyharness/references/task-records.md). Keep its revision, sources, prior answers, delegated choices and open questions together. An example illustrates the task unless the operator makes it the task.
 
 For an interview, read and apply [Matt Pocock’s Grilling](references/grilling.md) directly. Use this bundled reference even when a separate Grilling skill is installed. Stay within the caller’s scope and permissions. Ask only about choices that change the outcome. The lead handles unavailable checks. Preserve corrections in the operator’s words.
 

@@ -1047,7 +1047,7 @@
   },
   "decision-log-local-by-default": {
    "check": "static",
-   "claim": "The decision log stays uncommitted by default and is committed only when the work is ambitious enough that a reviewer needs it.",
+   "claim": "The decision log stays local for review, even on ambitious projects.",
    "evidence": [
     {
      "file": "skills/show-me-your-work/SKILL.md",
@@ -1055,7 +1055,7 @@
     },
     {
      "file": "skills/show-me-your-work/SKILL.md",
-     "quote": "Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result."
+     "quote": "Give authorized reviewers access to the trail without committing it."
     }
    ],
    "harness_sensitive": false,
@@ -1065,7 +1065,7 @@
   },
   "decision-log-tsv-columns-and-path": {
    "check": "script",
-   "claim": "log.sh writes a TSV with the header ts, phase, decision, why, evidence, result, and the skill keeps it at decisions.tsv or .audit/<task-slug>.tsv.",
+   "claim": "log.sh writes a TSV with the header ts, phase, decision, why, evidence, result. The skill keeps it at .audit/<task-slug>/decisions.tsv.",
    "harness_sensitive": false,
    "owners": [
     "skills/show-me-your-work/scripts/log.sh",
@@ -2725,7 +2725,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
-     "quote": "Commit uncommitted edits as one clear `wip:` commit on the current branch so nothing is lost."
+     "quote": "Leave working records and unrelated edits out. Commit the task changes as one clear `wip:` commit on the current branch so nothing is lost."
     },
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
@@ -4182,6 +4182,57 @@
    ],
    "scenario": "why-then-how-run"
   },
+  "working-records-local-by-default": {
+   "check": "static",
+   "claim": "Keep saved task records local by default and hand off a readable revision without requiring a shared service or committing a plan.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "A tracker or design tool is optional."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Give each authorized owner a readable copy of the relevant source and its revision, including acceptance status."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Before committing, inspect the staged diff."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Before publishing, inspect the full change against its base."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
+     "quote": "Default to `.audit/<task-slug>/plan.md`"
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/research.md",
+     "quote": "default to `.audit/<task-slug>/research.md`"
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "Keep briefs, plans, research, reviews and logs in ignored `.audit/<task-slug>/` by default."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/alignment.md",
+     "quote": "When saving, follow [working records](../../anyharness/references/task-records.md)."
+    },
+    {
+     "file": "skills/workshop/SKILL.md",
+     "quote": "When saving a session or a brief, follow [working records](../anyharness/references/task-records.md)."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/anyharness/references/task-records.md",
+    "skills/poteto-mode/SKILL.md",
+    "skills/poteto-mode/playbooks/alignment.md",
+    "skills/poteto-mode/playbooks/multi-phase-plan.md",
+    "skills/poteto-mode/playbooks/research.md",
+    "skills/workshop/SKILL.md"
+   ]
+  },
   "worklist-falls-back-to-numbered-list": {
    "check": "live",
    "claim": "When the structured task tool is off, poteto-mode requires the same worklist as a numbered list with states in chat. Retained runs show inconsistent compliance.",
@@ -5497,6 +5548,15 @@
    ],
    "text": "The UI bullet above hides a real requirement."
   },
+  "1d781d6dc933": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "Saved plans, briefs and research default to the local, Git-ignored `.audit/<task-slug>/` directory."
+  },
   "1d7e92d5286e": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",
@@ -6177,11 +6237,16 @@
    "text": "Confirm discovery in your installed version."
   },
   "2dac5d5b6b16": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "1d781d6dc933",
+    "c14adbe8b4e1",
+    "9eda831e7fdb",
+    "a9e3d25b4355"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "For a project that spans many days, you can commit the plan to the repo for a while so other agents see the work in progress."
   },
@@ -10616,6 +10681,15 @@
    ],
    "text": "Next: [Set up pstack](./01-setup.md)."
   },
+  "9eda831e7fdb": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "For example, give the next owner a private copy of the accepted brief and its revision if their worktree cannot read yours."
+  },
   "9f0e608eebc1": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -11045,6 +11119,15 @@
     "upstream"
    ],
    "text": "Prompt plainly, watch where agents fail, and add a skill or a check when the same failure shows up twice."
+  },
+  "a9e3d25b4355": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "Keep the plan out of commits and put verified behavior in the maintained guide."
   },
   "a9e537532361": {
    "class": "cursor-only",
@@ -11990,6 +12073,15 @@
     "upstream"
    ],
    "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) works from a worktree, rebases the work into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready."
+  },
+  "c14adbe8b4e1": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "You can work without an issue tracker or a design tool."
   },
   "c19a8e5553df": {
    "class": "promise",
@@ -14610,11 +14702,16 @@
    "text": "Approve the plan before starting a run."
   },
   "fe99bd246dda": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "1d781d6dc933",
+    "c14adbe8b4e1",
+    "9eda831e7fdb",
+    "a9e3d25b4355"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Delete it when the work lands."
   },

@@ -110,7 +110,9 @@ For a migration, state the bar in the prompt:
 /poteto-mode plan the migration of our ui library to the new styling system. small verifiable PRs, each with visual regression checks. the result must match the original exactly, bugs included.
 ```
 
-"bugs included" keeps the migration from quietly fixing things on the way, which would make the old and new output impossible to compare. For a project that spans many days, you can commit the plan to the repo for a while so other agents see the work in progress. Delete it when the work lands.
+"bugs included" keeps the migration from quietly fixing things on the way, which would make the old and new output impossible to compare.
+
+Saved plans, briefs and research default to the local, Git-ignored `.audit/<task-slug>/` directory. You can work without an issue tracker or a design tool. For example, give the next owner a private copy of the accepted brief and its revision if their worktree cannot read yours. Keep the plan out of commits and put verified behavior in the maintained guide.
 
 ## How much design work does a task deserve?
 

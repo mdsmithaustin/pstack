@@ -2,7 +2,7 @@
 
 When another playbook calls Opening a PR, use the caller's worklist. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 
-Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Never commit to trunk. Rebase into small, landable commits.
+Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Check the staged diff before each commit and the base-to-head diff before publication for [working records](../../anyharness/references/task-records.md). Never commit to trunk. Rebase into small, landable commits.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 
@@ -14,7 +14,7 @@ Keep unrelated work out of the work location. When no worktree can be made and t
 bun "<installed skills root>/poteto-mode/scripts/pr-diff-cost.ts" <base-ref> <head-ref>
 ```
 
-Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post the swarm report or arena synthesis note as a PR comment, leaving out any security, privacy, auth, data, or permission-boundary finding, and link it from `## Verification`. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or repository sets the format, and fix each failure.
+Attach videos or screenshots that prove a claim, following any attachment rule in the repository's `AGENTS.md` or PR template. After the PR opens, post only the authorized summary of the swarm report or arena synthesis as a PR comment, leaving out any security, privacy, auth, data, or permission-boundary finding, and link it from `## Verification` when shared. Before publishing, run the command below, and the same script with `body <file>`, adding `--no-headings` when the user or repository sets the format, and fix each failure.
 
 ```sh
 python3 "<installed skills root>/poteto-mode/scripts/check-writing.py" title "<title>"
