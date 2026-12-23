@@ -908,14 +908,16 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
 
             def snapshot():
                 return ((checkout / ".git/config").read_bytes(), run("git", "status", "--porcelain"),
-                        run("git", "show-ref"), run("git", "show-ref", cwd=origin))
+                        run("git", "show-ref"), run("git", "show-ref", cwd=origin),
+                        run("git", "symbolic-ref", "HEAD"), run("git", "ls-files", "--stage"))
 
-            def refuse(*args):
-                before = snapshot()
-                result = subprocess.run([launcher, *args], env=env, cwd=checkout, capture_output=True, timeout=60)
+            def refuse(*args, expected=None, launch_env=env):
+                before = snapshot() if expected is None else expected
+                result = subprocess.run([launcher, *args], env=launch_env, cwd=checkout, capture_output=True, timeout=60)
                 self.assertEqual(result.returncode, 2, result)
                 self.assertEqual(json.loads(result.stdout)["route"], "hold")
                 self.assertEqual(snapshot(), before)
+                return json.loads(result.stdout)["reason"]
 
             run("git", "init", "-qb", "main", origin, cwd=root)
             (origin / "mise.toml").write_text('[tasks.lint]\nrun = "touch RAN"\n')
@@ -928,6 +930,7 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             run("git", "remote", "set-url", "origin", origin)
             refuse("activate", "--pr-target", "https://github.com/parent/project")
             refuse("draft", "--lint", "touch RAN")
+            run("git", "branch", "other")
             before = snapshot()
             local = preview("activate")
             team = preview("draft")
@@ -947,6 +950,29 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(snapshot(), before)
             refuse("activate", "--accept", team["digest"])
             refuse("draft", "--accept", local["digest"])
+            shim = root / "git"
+            race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
+            blob = run("git", "rev-parse", "HEAD:mise.toml")
+            for mutation, restore in (
+                ("symbolic-ref HEAD refs/heads/other", "symbolic-ref HEAD refs/heads/main"),
+                (f"update-index --add --cacheinfo 100644,{blob},.pstack-gatekeeper.yaml",
+                 "update-index --force-remove .pstack-gatekeeper.yaml"),
+            ):
+                shim.write_text(f"""#!/bin/sh
+set -e
+if [ "$3" = ls-tree ] && [ "$4" = -rz ]; then
+    "$REAL_GIT" {mutation}
+fi
+exec "$REAL_GIT" "$@"
+""")
+                shim.chmod(0o755)
+                run("git", *mutation.split())
+                expected = snapshot()
+                run("git", *restore.split())
+                approval = preview("draft")["digest"]
+                refuse("draft", "--accept", approval, expected=expected, launch_env=race_env)
+                run("git", *restore.split())
+            self.assertEqual(snapshot(), before)
             self.assertFalse(Path(local["state"]).exists())
             self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
@@ -957,6 +983,12 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             refuse("draft", "--accept", team["digest"])
             refuse("draft", "--no-template", "--accept", preview("draft")["digest"])
             stale = preview("draft")
+            run("git", "commit", "--allow-empty", "-qm", "unrelated", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            fresh = preview("draft")
+            self.assertNotEqual(stale["default_commit"], fresh["default_commit"])
+            self.assertEqual(stale["diff"].encode(), fresh["diff"].encode())
+            self.assertIn("Approval is stale", refuse("draft", "--accept", stale["digest"]))
             templates = origin / ".github/PULL_REQUEST_TEMPLATE"
             templates.mkdir(parents=True)
             for name in ("a.md", "b.md"):
@@ -965,7 +997,7 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             run("git", "add", ".", cwd=origin)
             run("git", "commit", "-qm", "templates", cwd=origin)
             run("git", "fetch", "-q", "origin")
-            refuse("draft", "--accept", stale["digest"])
+            refuse("draft", "--accept", fresh["digest"])
             choices = preview("draft")
             self.assertEqual(choices["templates"], [str((templates / name).relative_to(origin))
                                                     for name in ("a.md", "b.md")])
