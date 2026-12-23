@@ -945,6 +945,13 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(local["worktrees"], [str(checkout)])
             self.assertEqual(local["branch"], "main")
             self.assertEqual(local["proposed"]["owner"], "pstack-gatekeeper")
+            edit = local["proposed"]["add_remote"]
+            self.assertEqual(edit["config"], str(checkout / ".git/config"))
+            self.assertEqual(edit["key"], "remote.pstack-gatekeeper.url")
+            self.assertEqual(edit["fetch"], edit["push"])
+            self.assertEqual(Path(edit["fetch"]).parent,
+                             Path(local["state"]) / "{generation}/pstack-gatekeeper/repos")
+            self.assertIn("generated", edit["generation"])
             self.assertFalse(local["proposed"]["intent.publish_intent"])
             self.assertNotIn("ci:", team["diff"])
             override = preview("draft", "--rebase-behind", "--no-carry-review-on-replay")
@@ -1077,7 +1084,13 @@ exec "$REAL_GIT" "$@"
                     self.assertFalse(os.path.lexists(state))
             run("git", "worktree", "remove", linked)
             self.assertEqual(snapshot(), before)
-            self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
+            activated = preview("activate", "--accept", local["digest"])
+            self.assertEqual(activated["status"], "managed")
+            self.assertRegex(activated["generation"], r"^[0-9a-f]{8}$")
+            target = edit["fetch"].replace("{generation}", activated["generation"])
+            self.assertEqual(run("git", "config", "--file", edit["config"], "--get-all", edit["key"]), target)
+            for flags in ((), ("--push",)):
+                self.assertEqual(run("git", "remote", "get-url", *flags, "--all", "pstack-gatekeeper"), target)
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
             installed = preview("config", "show")["effective"]
             for key in ("intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media"):
@@ -1143,6 +1156,27 @@ exec "$REAL_GIT" "$@"
             self.assertIn("private/**", path.read_text())
             refuse("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
             path.unlink()
+            (origin / ".no-mistakes.yaml").write_text(
+                "protected_paths: [private/**]\npr: {template: deleted.md}\nci: {rebase_behind: false}\n")
+            run("git", "commit", "-qam", "missing upstream template", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            refuse("draft", "--import-policy")
+            refuse("draft", "--import-policy", "--template", "deleted.md")
+            replacement = choices["templates"][0]
+            for selection in (("--no-template",), ("--template", replacement)):
+                args = ("draft", "--import-policy", *selection)
+                reviewed = preview(*args)
+                self.assertEqual(reviewed["imported"]["pr"]["template"], "deleted.md")
+                self.assertNotIn("deleted.md", reviewed["diff"])
+                self.assertIn("private/**", reviewed["diff"])
+                self.assertIn("rebase_behind: false", reviewed["diff"])
+                if selection == ("--no-template",):
+                    self.assertNotIn("template:", reviewed["diff"])
+                else:
+                    self.assertIn(replacement, reviewed["diff"])
+                preview(*args, "--accept", reviewed["digest"])
+                self.assertEqual(path.read_text(), "".join(line[1:] for line in reviewed["diff"].splitlines(True)[3:]))
+                path.unlink()
             (origin / "mise.toml").write_text('[tasks.lint]\n[tasks.gate-lint]\nrun = ["touch RAN"]\n')
             run("git", "commit", "-qam", "fallback lint", cwd=origin)
             run("git", "fetch", "-q", "origin")

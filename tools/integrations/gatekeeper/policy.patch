@@ -22,7 +22,7 @@ new file mode 100644
 index 0000000..f928140
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,78 @@
 +package main
 +
 +import (
@@ -68,6 +68,7 @@ index 0000000..f928140
 +func draftInputs(sha string) error {
 +	var in struct {
 +		Templates []string
++		Template  *string
 +		Import    bool
 +	}
 +	if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
@@ -86,8 +87,11 @@ index 0000000..f928140
 +		if err != nil {
 +			return err
 +		}
-+		if _, err := steps.LoadTrustedPRTemplate(ctx, ".", sha, team.PR.Template); err != nil {
-+			return err
++		original := team.PR.Template
++		if original != "" && (in.Template == nil || *in.Template == original) && !slices.Contains(valid, original) {
++			if _, err := steps.LoadTrustedPRTemplate(ctx, ".", sha, original); err != nil {
++				return err
++			}
 +		}
 +		result["import"] = map[string]any{
 +			"protected_paths": team.ProtectedPaths, "commands": map[string]string{"lint": team.Commands.Lint},

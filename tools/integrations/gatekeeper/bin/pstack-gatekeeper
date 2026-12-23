@@ -166,7 +166,11 @@ def enrollment(info, args, binary, git, managed):
         raise ValueError("Resolve the conflicting gate requirements first.")
     proposed = policy["proposed"]
     if args.command == "activate":
-        proposed = dict(proposed["local"], owner="pstack-gatekeeper")
+        home = managed.location(info) / "{generation}" / "pstack-gatekeeper"
+        target = str(managed.gate_path(home, info["main"]))
+        edit = dict(config=str(Path(info["main"]) / ".git/config"), key=managed.REMOTE,
+                    fetch=target, push=target, generation="8 hexadecimal digits generated on acceptance")
+        proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit)
     return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
                 checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
                 holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
@@ -221,7 +225,8 @@ def draft(repository, args, binary, git, managed):
     templates, lint = discover(git, root, sha)
     inputs = json.loads(subprocess.check_output(
         [binary, "pstack-draft", sha], cwd=root, timeout=15,
-        input=json.dumps({"templates": templates, "import": args.import_policy}).encode(),
+        input=json.dumps({"templates": templates, "import": args.import_policy,
+                          "template": "" if args.no_template else args.template}).encode(),
         env=offline_env()))
     templates = inputs["templates"]
     imported = inputs.get("import", {})
@@ -233,7 +238,7 @@ def draft(repository, args, binary, git, managed):
     if args.lint is not None and (not lint or args.lint != lint["command"]):
         raise ValueError("Confirm the exact lint command from the trusted branch.")
     template = args.template
-    if template is not None and template not in templates and template != pr.get("template"):
+    if template is not None and (not template or template not in templates and template != pr.get("template")):
         raise ValueError("Select a valid template from the trusted default branch.")
     plan.update(action="draft", status="preview", state=str(managed.location(info)), head=info["head"],
                 generation=info.get("generation"), branch=git("symbolic-ref", "refs/remotes/origin/HEAD"),
