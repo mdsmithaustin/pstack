@@ -32,10 +32,19 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     await graph.getByText('Retry').first().waitFor()
     const chat = page.locator('#chatInput')
     await chat.fill('Unsent draft')
-    for (const action of ['Resend', 'Retry', 'Resend', 'Reconnect']) {
+    for (const action of ['Resend', 'Retry', 'Resend', 'Reconnect', 'Recover']) {
       const { key, url } = run('open')
       assert.equal(url, first.url)
-      missReload = action === 'Reconnect'
+      missReload = action === 'Reconnect' || action === 'Recover'
+      disconnected = false
+      let unavailable = false
+      if (action === 'Recover') {
+        await page.route('**/snapshot.json', route => {
+          if (!disconnected || unavailable) return route.continue()
+          unavailable = true
+          return route.fulfill({ status: 503 })
+        })
+      }
       const changes = ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, action])
       fs.writeFileSync(dir + '/edit.json', JSON.stringify({ key, changes, reply: 'Rename to ' + action }))
       assert.equal(run('revise', dir + '/edit.json').proposal, true)
@@ -44,6 +53,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         assert.equal(page.url(), first.url)
       }
       await graph.getByText(action).first().waitFor()
+      if (action === 'Recover') assert.ok(unavailable)
       assert.equal(await chat.inputValue(), 'Unsent draft')
       console.log('Live graph shows', action, 'and kept the unsent draft.')
     }

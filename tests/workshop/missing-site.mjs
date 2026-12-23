@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import { createServer } from 'node:http'
 import os from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import path from 'node:path'
@@ -1186,6 +1187,34 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  for (const flags of [[], ['--import', denied]]) {
+    for (const changed of ['old', 'original']) {
+      const interrupted = spawnSync(process.execPath, [...flags, '--import', afterSwitch, launcher, 'open', dir], {
+        encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(interrupted.status, 17, interrupted.stderr)
+      const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+      const copies = new Map()
+      for (const name of ['brief.md', 'site/snapshot.json', 'site/app.js']) {
+        fs.unlinkSync(path.join(dir, name))
+        fs.appendFileSync(path.join(staging, changed, name), 'Independent edit')
+        for (const version of ['old', 'original']) {
+          const copy = path.join(staging, version, name)
+          copies.set(fs.statSync(copy, { bigint: true }).ino, fs.readFileSync(copy))
+        }
+      }
+      assert.equal(workshop('open').url, first.url)
+      for (const entry of fs.readdirSync(dir)) {
+        if (!entry.includes('.displaced-')) continue
+        const copy = path.join(dir, entry)
+        const { ino } = fs.lstatSync(copy, { bigint: true })
+        if (!copies.has(ino)) continue
+        assert.deepEqual(fs.readFileSync(copy), copies.get(ino))
+        copies.delete(ino)
+      }
+      assert.equal(copies.size, 0)
+    }
+  }
   const changeReference = preload('change-reference.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
@@ -3067,6 +3096,33 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   }
   assert.equal(workshop('pause').listener, null)
   await checkPublicationConflicts()
+  const retained = path.join(temp, 'unconfirmed')
+  fs.mkdirSync(retained)
+  const identity = createHash('sha256').update(path.join(retained, 'runtime', 'state.json')).digest('hex').slice(0, 16)
+  for (const outcome of ['refused', 'reset', 'accepted', 'unrelated']) {
+    const posts = []
+    const server = createServer((req, res) => {
+      if (req.method === 'POST') {
+        posts.push(req.url)
+        if (outcome === 'reset') return req.socket.destroy()
+        res.writeHead(outcome === 'accepted' ? 200 : 503).end()
+      } else res.end(JSON.stringify({ app: 'lavish-axi', state_id: outcome === 'unrelated' ? 'other' : identity }))
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const origin = 'http://127.0.0.1:' + server.address().port
+      const failure = Error('Primary failure')
+      const cleanup = Error('Close failed')
+      await assert.rejects(withReview(retained, retained, origin, () => { throw cleanup }, async () => { throw failure }),
+        error => error instanceof AggregateError && error.errors[0] === failure && error.errors[1] === cleanup && error.errors.length === 3)
+      assert.deepEqual(posts, outcome === 'unrelated' ? [] : ['/shutdown'])
+      assert.ok(fs.existsSync(retained))
+      assert.ok((await request(origin + '/health')).ok)
+    } finally {
+      await new Promise(resolve => server.close(resolve))
+    }
+  }
+  fs.rmdirSync(retained)
   const isolated = path.join(temp, 'cleanup')
   const fixture = JSON.parse(execFileSync(process.execPath, [launcher, 'open', isolated, scripts + '/workshop/example.json']))
   const primary = Error('Fixture failed')

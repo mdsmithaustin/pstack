@@ -130,7 +130,7 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
-      replace('    eventReconnectDelayMs = 500;', `    if (liveEventFailures && !ended) refreshWorkshop().catch(() => {});
+      replace('    eventReconnectDelayMs = 500;', `    if (liveEventFailures && !ended) events.get("reload")();
     eventReconnectDelayMs = 500;`)
       // Check the local listener only across gaps in the editor's long poll.
       replace(

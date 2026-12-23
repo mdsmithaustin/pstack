@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { editorRequest } from '../../skills/workshop/scripts/workshop/editor-request.mjs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { editorRequest, freshHealth } from '../../skills/workshop/scripts/workshop/editor-request.mjs'
 
 function stateId(dir) {
   const runtime = path.join(fs.realpathSync(path.dirname(dir)), path.basename(dir), 'state.json')
@@ -24,6 +25,21 @@ export function stopFixture(cache, dir, port) {
   })
 }
 
+class CleanupFailure extends AggregateError {}
+
+async function confirmStopped(origin) {
+  for (let n = 0; n <= 60; n++) {
+    try {
+      await freshHealth(origin)
+    } catch (error) {
+      if (error.code === 'ECONNREFUSED') return
+      if (error.code !== 'ECONNRESET') throw error
+    }
+    if (n < 60) await delay(50)
+  }
+  throw Error('Fixture editor still reachable')
+}
+
 export async function withReview(root, dir, url, close, test) {
   const id = stateId(dir + '/runtime')
   const origin = 'http://127.0.0.1:' + new URL(url).port
@@ -33,16 +49,19 @@ export async function withReview(root, dir, url, close, test) {
   } catch (error) {
     failure = error
   }
+  let closeError
   try {
-    close()
+    try {
+      await close()
+    } catch (error) {
+      closeError = error
+      const response = await editorRequest(origin, id, origin + '/shutdown', { method: 'POST' }, 3000)
+      if (!response.ok) throw Error('Fixture shutdown failed with HTTP ' + response.status)
+    }
+    await confirmStopped(origin)
+    if (!(failure instanceof CleanupFailure)) fs.rmSync(root, { recursive: true, force: true })
   } catch (error) {
-    failure ??= error
-    await editorRequest(origin, id, origin + '/shutdown', { method: 'POST' }, 3000).catch(() => {})
+    throw new CleanupFailure([failure, closeError, error].filter(Boolean), 'Workshop fixture cleanup failed')
   }
-  try {
-    fs.rmSync(root, { recursive: true, force: true })
-  } catch (error) {
-    failure ??= error
-  }
-  if (failure) throw failure
+  if (failure || closeError) throw failure || closeError
 }
