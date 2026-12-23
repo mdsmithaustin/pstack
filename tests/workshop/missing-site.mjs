@@ -216,10 +216,20 @@ async function checkPublicationConflicts() {
       }
       return link(from, to)
     }
+    const open = fs.openSync
+    let walkthrough
+    fs.openSync = (file, ...args) => {
+      const fd = open(file, ...args)
+      if (args[0] === 'wx' && typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new'))) walkthrough = fd
+      return fd
+    }
     fs.writeFileSync = (file, ...args) => {
       write(file, ...args)
-      if (process.env.MODE === 'prepare' && typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new')))
+      if (process.env.MODE === 'prepare' && (file === walkthrough ||
+          (typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new'))))) {
+        walkthrough = undefined
         fs.appendFileSync(dest, ' ')
+      }
     }
     fs.copyFileSync = (source, file, ...args) => {
       if (path.basename(file) === path.basename(dest) && path.basename(path.dirname(file)).startsWith('resume-')) {
@@ -796,9 +806,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (process.env.STEP === 'prepared' && path.basename(to) === 'current') process.exit(17)
       return symlinkSync(from, to, ...args)
     }
-    let marker
+    let marker, target
     fs.openSync = (file, ...args) => {
       const fd = openSync(file, ...args)
+      if (args[0] === 'wx' && typeof file === 'string' && file.endsWith('/' + process.env.STEP + '.new')) target = fd
       if (typeof file === 'string' && file.endsWith('/site-owner.new')) marker = fd
       return fd
     }
@@ -809,25 +820,25 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         if (process.env.STEP !== 'owner-error') process.exit(17)
         throw Object.assign(Error('Interrupted ownership write'), { code: 'ENOSPC' })
       }
-      if (typeof file === 'string' && ['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix)) &&
-          (file.endsWith(process.env.STEP) || file.endsWith(process.env.STEP + '.new'))) {
+      if (['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix)) &&
+          (file === target || (typeof file === 'string' && (file.endsWith(process.env.STEP) || file.endsWith(process.env.STEP + '.new'))))) {
         write(file, Buffer.from(args[0]).subarray(0, 5))
         process.exit(17)
       }
       write(file, ...args)
     }
-    const link = fs.linkSync
-    fs.linkSync = (from, to) => {
-      link(from, to)
-      if (path.basename(to) === ({ old: 'current', new: 'publish' })[process.env.STEP]) process.exit(17)
-    }
-    const rename = fs.renameSync
-    fs.renameSync = (from, to) => {
-      if (process.env.STEP === 'unrenamed' && from.endsWith('/new/brief.md.new')) process.exit(17)
-      rename(from, to)
-      if (process.env.STEP.startsWith('complete:') && to.endsWith('/' + process.env.STEP.slice(9))) process.exit(17)
-      if (to.endsWith(path.join('new', 'state.json')) && process.env.STEP === 'state') process.exit(17)
-      if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
+    for (const method of ['renameSync', 'linkSync']) {
+      const install = fs[method]
+      fs[method] = (from, to) => {
+        if (process.env.STEP === 'unrenamed' && from.endsWith('/new/brief.md.new')) process.exit(17)
+        if (process.env.STEP.startsWith('collision:') && to.endsWith('/' + process.env.STEP.slice(10)))
+          write(to, 'Independent destination', { flag: 'wx' })
+        install(from, to)
+        if (path.basename(to) === ({ old: 'current', new: 'publish' })[process.env.STEP]) process.exit(17)
+        if (process.env.STEP.startsWith('complete:') && to.endsWith('/' + process.env.STEP.slice(9))) process.exit(17)
+        if (to.endsWith(path.join('new', 'state.json')) && process.env.STEP === 'state') process.exit(17)
+        if (path.basename(from) === 'site' && path.basename(to) === process.env.STEP) process.exit(17)
+      }
     }
   `)
   const folders = [dir, dir + '/site']
@@ -836,6 +847,59 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/preparing', 'unrelated')
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
+  }
+  for (const version of ['expected', 'new', 'original']) for (const name of ['state.json', 'site/snapshot.json']) {
+    const before = fs.readFileSync(dir + '/state.json')
+    const result = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: 'collision:' + version + '/' + name }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /review changed/i)
+    const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-') && entry !== 'resume-unused'))
+    const dest = path.join(staging, version, name)
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'Independent destination')
+    const prepared = fs.readFileSync(dest + '.new')
+    assert.ok(prepared.length)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    fs.unlinkSync(dest)
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(fs.existsSync(staging), false)
+  }
+  const replacePartial = preload('replace-partial.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { readFileSync, readdirSync } = fs
+    const output = process.env.OUTPUT
+    let checked = false
+    fs.readFileSync = (file, ...args) => {
+      const bytes = readFileSync(file, ...args)
+      if (file === output) checked = true
+      return bytes
+    }
+    fs.readdirSync = (folder, ...args) => {
+      if (checked && folder === path.dirname(output)) {
+        fs.readdirSync = readdirSync
+        if (process.env.REPLACE) fs.renameSync(output, process.env.REPLACE)
+        fs.writeFileSync(output, 'Independent partial')
+      }
+      return readdirSync(folder, ...args)
+    }
+  `)
+  for (const name of ['brief.md', 'site/app.js']) {
+    const result = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: 'new/' + name }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 17, result.stderr)
+    const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-') && entry !== 'resume-unused'))
+    const output = path.join(staging, 'new', name + '.new')
+    const prior = new Set(fs.readdirSync(dir))
+    const recovered = JSON.parse(execFileSync(process.execPath, ['--import', replacePartial, launcher, 'open', dir], {
+      env: { ...env, OUTPUT: output, REPLACE: name === 'brief.md' ? path.join(temp, 'held-partial') : '' }, timeout: 20000,
+    }))
+    assert.equal(recovered.url, first.url)
+    const retained = fs.readdirSync(dir).find(entry => !prior.has(entry) && entry.includes(path.basename(output) + '.displaced-'))
+    assert.ok(retained)
+    assert.equal(fs.readFileSync(path.join(dir, retained), 'utf8'), 'Independent partial')
   }
   for (const [step, command] of [
     ['original/state.json', 'open'], ['original/site/snapshot.json', 'reopen'],

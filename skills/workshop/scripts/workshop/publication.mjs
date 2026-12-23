@@ -232,7 +232,8 @@ export function verifyOutputs(staging, version, complete = false, assets, matche
     const expected = fs.lstatSync(reference, stat)
     const temporary = file + '.new'
     const partial = fs.lstatSync(temporary, stat)
-    if (partial && (complete || entry || !partial.isFile() || !expected?.isFile() ||
+    if (partial && (complete || (entry && (partial.dev !== entry.dev || partial.ino !== entry.ino)) ||
+        !partial.isFile() || !expected?.isFile() ||
         (partial.dev === expected.dev && partial.ino === expected.ino) ||
         !fs.readFileSync(temporary).equals(fs.readFileSync(reference).subarray(0, Number(partial.size)))))
       throw new ReviewChanged(temporary)

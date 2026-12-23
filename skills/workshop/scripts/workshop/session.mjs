@@ -790,12 +790,12 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
             continue
           }
         }
-        if (backup || version === 'original' || version === 'expected') {
+        if (backup || version === 'original' || version === 'expected' || name.endsWith('.new')) {
           fs.renameSync(file, path.join(path.dirname(cleanup), version + '-' + name + '.displaced-' + randomUUID()))
-        } else if ((version === 'old' || version === 'new') && !name.endsWith('.new')) {
+        } else {
           const reference = path.join(cleanup, version === 'old' ? 'original' : 'expected', ...parts)
           discardOutput(file, identity, fs.readFileSync(reference), reference)
-        } else fs.unlinkSync(file)
+        }
       }
     }
     if (discard) fs.rmdirSync(root)
@@ -1539,8 +1539,20 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     for (const version of ['old', 'new', 'original', 'expected'])
       fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
     function reference(file, bytes) {
-      fs.writeFileSync(file + '.new', bytes, { flag: 'wx' })
-      fs.renameSync(file + '.new', file)
+      const temp = file + '.new'
+      const fd = fs.openSync(temp, 'wx')
+      let identity
+      try {
+        identity = fs.fstatSync(fd, { bigint: true })
+        fs.writeFileSync(fd, bytes)
+      } finally {
+        fs.closeSync(fd)
+      }
+      const prepared = { identity, bytes: Buffer.from(bytes) }
+      verifyEntry(temp, prepared)
+      installOutput(temp, file)
+      verifyEntry(file, prepared)
+      discardOutput(temp, identity, prepared.bytes)
     }
     return function stage(dest, text) {
       const name = path.relative(dir, dest)
