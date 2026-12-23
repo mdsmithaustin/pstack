@@ -532,3 +532,56 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                     remote = plan["target_remote"].split(".")[1]
                     self.assertEqual(self.git("remote", "get-url", remote), plan["target_gate"])
         self.assertEqual(self.config.read_bytes(), original)
+
+    def test_pilot_switch_rechecks_generations_before_replacement(self):
+        self.change("activate")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+        script = """
+import os, pathlib, runpy, subprocess, sys
+gate = pathlib.Path(sys.argv[1])
+change = sys.argv[2]
+del sys.argv[:3]
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        if change == "pushurl":
+            subprocess.run(["git", "-C", gate, "config", "remote.origin.pushurl", "/other.git"], check=True)
+        else:
+            path = gate.parents[2] / "manifest.json" if change == "receipt" else gate / "hooks" / change
+            path.write_bytes(path.read_bytes() + b" ")
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            before = self.config.read_bytes()
+            for side, change, reason in (
+                ("target", "pushurl", "push destination"),
+                ("target", "pre-receive", "installed files changed"),
+                ("target", "post-receive", "installed files changed"),
+                ("target", "receipt", "Target receipt changed"),
+                ("current", "receipt", "Gate registration changed"),
+            ):
+                with self.subTest(action=action, side=side, change=change):
+                    plan = self.call(action)
+                    gate = Path(plan[side + "_gate"])
+                    path = gate / "config" if change == "pushurl" else gate / "hooks" / change
+                    if change == "receipt":
+                        path = gate.parents[2] / "manifest.json"
+                    saved = path.read_bytes() if path.exists() else None
+                    result = subprocess.run([sys.executable, "-IB", "-c", script, gate, change, self.wrapper,
+                                             action, "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                            capture_output=True)
+                    self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                    self.assertIn(reason, json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                    if change == "pushurl":
+                        self.assertEqual(self.git("-C", gate, "config", "remote.origin.pushurl"), "/other.git")
+                    else:
+                        self.assertTrue(path.read_bytes().endswith(b" "))
+                    if saved is not None:
+                        path.write_bytes(saved)
+            self.change(action)
+        self.assertEqual(self.config.read_bytes(), original)

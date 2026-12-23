@@ -286,32 +286,38 @@ def idle(home, info):
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("The managed daemon is running. Finish its work and stop it before switching.") from None
-        for name in ("socket", "daemon.pid", "held-pushes.jsonl", "state.sqlite-wal", "state.sqlite-journal"):
-            path = home / name
-            if path.is_symlink() or (path.exists() and (name in ("socket", "daemon.pid") or path.stat().st_size)):
-                raise ValueError("Check pending gate state before switching: " + name)
-        try:
-            uri = (home / "state.sqlite").as_uri() + "?mode=ro&immutable=1"
-            with closing(sqlite3.connect(uri, uri=True)) as db:
-                revision = json.loads((home.parent / "manifest.json").read_text())["revision"]
-                tables = db.execute("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
-                if digest(json.dumps(tables).encode()) != CUSTODY_SCHEMAS.get(revision):
-                    raise ValueError("Unrecognized gate database schema. Verify custody rules before switching.")
-                rows = db.execute("SELECT id, working_path, upstream_url FROM repos").fetchall()
-                if (len(rows) != 1 or rows[0][:2] != (gate_path(home, info["main"]).stem, info["main"])
-                        or digest(rows[0][2].encode()) != info["origin_hash"]):
-                    raise ValueError("Database registration does not match this checkout")
-                # Match branchsync.unpublishedPipelineHead as well as active monitors and pushes.
-                pending = db.execute("""SELECT id, branch FROM runs WHERE status IS NULL OR push_active IS NULL OR status NOT IN
-                    ('completed','failed','cancelled','checks_passed','handed_off')
-                    OR push_active != 0 OR (custody_returned_at IS NULL AND submitted_head_sha IS NOT NULL AND
-                        (head_sha != COALESCE(last_pushed_sha, submitted_head_sha)
-                         OR (last_pushed_sha IS NULL AND terminal_head_verified_at IS NULL))) LIMIT 1""").fetchone()
-                if pending:
-                    raise ValueError(f"Resolve custody for run {pending[0]!r} on {pending[1]!r} before switching.")
-        except sqlite3.Error as error:
-            raise ValueError("Cannot verify managed gate state") from error
-        yield
+        check_idle(home, info, stream)
+        yield stream
+
+
+def check_idle(home, info, stream):
+    if not os.path.samestat(os.fstat(stream.fileno()), (home / "daemon.lock").lstat()):
+        raise ValueError("Managed daemon lock changed during staging")
+    for name in ("socket", "daemon.pid", "held-pushes.jsonl", "state.sqlite-wal", "state.sqlite-journal"):
+        path = home / name
+        if path.is_symlink() or (path.exists() and (name in ("socket", "daemon.pid") or path.stat().st_size)):
+            raise ValueError("Check pending gate state before switching: " + name)
+    try:
+        uri = (home / "state.sqlite").as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            revision = json.loads((home.parent / "manifest.json").read_text())["revision"]
+            tables = db.execute("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
+            if digest(json.dumps(tables).encode()) != CUSTODY_SCHEMAS.get(revision):
+                raise ValueError("Unrecognized gate database schema. Verify custody rules before switching.")
+            rows = db.execute("SELECT id, working_path, upstream_url FROM repos").fetchall()
+            if (len(rows) != 1 or rows[0][:2] != (gate_path(home, info["main"]).stem, info["main"])
+                    or digest(rows[0][2].encode()) != info["origin_hash"]):
+                raise ValueError("Database registration does not match this checkout")
+            # Match branchsync.unpublishedPipelineHead as well as active monitors and pushes.
+            pending = db.execute("""SELECT id, branch FROM runs WHERE status IS NULL OR push_active IS NULL OR status NOT IN
+                ('completed','failed','cancelled','checks_passed','handed_off')
+                OR push_active != 0 OR (custody_returned_at IS NULL AND submitted_head_sha IS NOT NULL AND
+                    (head_sha != COALESCE(last_pushed_sha, submitted_head_sha)
+                     OR (last_pushed_sha IS NULL AND terminal_head_verified_at IS NULL))) LIMIT 1""").fetchone()
+            if pending:
+                raise ValueError(f"Resolve custody for run {pending[0]!r} on {pending[1]!r} before switching.")
+    except sqlite3.Error as error:
+        raise ValueError("Cannot verify managed gate state") from error
 
 
 def stage(home, info, binary, preview):
@@ -340,7 +346,9 @@ def stage(home, info, binary, preview):
     if info.get("from_pilot"):
         record["pilot_manifest"] = preview["current_manifest"]
         (home.parent / "registered").touch(exist_ok=False)
-    (home.parent / "manifest.json").write_text(json.dumps(record, sort_keys=True))
+    receipt = json.dumps(record, sort_keys=True).encode()
+    (home.parent / "manifest.json").write_bytes(receipt)
+    return digest(receipt)
 
 
 def sync_directory(path):
@@ -362,6 +370,11 @@ def sync_generation(folder):
             with path.open("rb") as stream:
                 os.fsync(stream.fileno())
     sync_directory(folder)
+
+
+def verify_gate_origin(git, gate, publication):
+    if git("-C", gate, "config", "--null", "--get-all", "remote.origin.url") != publication["push"] + "\0":
+        raise ValueError("Gate origin differs from the checkout.")
 
 
 def switch_remote(git, config, source, destination, url):
@@ -463,8 +476,7 @@ def proposal(action, info, git, binary, revision, staged=None):
         preview["effect"] = "Remove only the managed remote. Keep private data and any team requirement."
     if pilot:
         gate = preview["current_gate"] if info.get("from_pilot") else preview["target_gate"]
-        if git("-C", gate, "config", "--null", "--get-all", "remote.origin.url") != destination["push"] + "\0":
-            raise ValueError("Pilot origin differs from the checkout.")
+        verify_gate_origin(git, gate, destination)
         source, target_key = preview["current_remote"], preview["target_remote"]
         verify_activation_routes(info, git, preview["target_gate"], target_key)
         with tempfile.TemporaryDirectory() as tmp:
@@ -520,13 +532,14 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
         target.parent.mkdir(mode=0o700)
         staging.callback(shutil.rmtree, target.parent)
-        stage(target, info, binary, plan)
+        target_manifest = stage(target, info, binary, plan)
         verify(info, target, git)
         sync_generation(target.parent)
         for folder in (state, state.parent, state.parent.parent, state.parent.parent.parent):
             sync_directory(folder)
     elif "target_gate" in plan:
         target = Path(plan["target_gate"]).parent.parent
+        target_manifest = plan["target_manifest"]
     elif action == "rollback" and info["previous"]:
         target = generation(state, info["previous"])
     with config_lock(config) as pending, ExitStack() as stack:
@@ -534,12 +547,12 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         if proposal(action, repo(), git, binary, revision, target) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
-            stack.enter_context(idle(current, info))
+            current_lock = stack.enter_context(idle(current, info))
         restoring = action == "rollback" and "target_gate" in plan
         if target:
             verify_target = info["pilot"].verify if restoring else verify
             verify_target(info, target, git)
-            stack.enter_context(idle(target, info))
+            target_lock = stack.enter_context(idle(target, info))
         if file_hash(config) != plan["config_sha256"] or publication(info, git) != plan["publication"]:
             raise ValueError("Git settings changed during staging")
         if not info.get("from_pilot"):
@@ -564,13 +577,27 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         marker = state / "registered"
         if "target_remote" in plan:
             active = repo()
-            if (active["status"] != "managed" or active["gate"] != info["gate"]
-                    or active["worktrees"] != plan["worktrees"]):
+            if (active["status"] != "managed" or active["gate"] != plan["current_gate"]
+                    or active["worktrees"] != plan["worktrees"] or active["publication"] != plan["publication"]
+                    or active["head"] != plan["head"] or active["branch"] != plan["checkout_branch"]
+                    or active["policy"] != plan["policy"] or active["receipt"] != plan["receipt"]
+                    or file_hash(current.parent / "manifest.json") != plan["current_manifest"]):
                 raise ValueError("Gate registration changed during staging")
-            if not restoring:
-                entry = (target.parent / "registered").lstat()
-                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-                    raise ValueError("Invalid staged registration marker")
+            verify_gate_origin(git, active["gate"], plan["publication"])
+            check_idle(current, info, current_lock)
+            try:
+                verify_target(active, target, git)
+                verify_gate_origin(git, url, plan["publication"])
+                if file_hash(target.parent / "manifest.json") != target_manifest:
+                    raise ValueError("Target receipt changed during staging")
+                check_idle(target, info, target_lock)
+                if not restoring:
+                    entry = (target.parent / "registered").lstat()
+                    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+                        raise ValueError("Invalid staged registration marker")
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                staging.pop_all()
+                raise
             verify_activation_routes(active, git, url, plan["target_remote"])
             if file_hash(lock) != plan["target_config_sha256"]:
                 raise ValueError("Pending Git configuration changed during staging")
