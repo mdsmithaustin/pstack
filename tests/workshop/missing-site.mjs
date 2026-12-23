@@ -743,10 +743,32 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const payload = (await page.text()).match(/<script[^>]* id="payload">([^<]+)<\/script>/)[1]
     assert.equal(JSON.parse(payload).sequence, sequence)
   }
+  function recoveryCopies(folder) {
+    return ['original', 'expected'].map(version => fs.readFileSync(path.join(folder, version, 'state.json')))
+  }
+  function checkReplacement(folder, name) {
+    const file = path.join(folder, name)
+    const held = path.join(temp, 'held-link')
+    const copies = recoveryCopies(folder)
+    const linked = fs.lstatSync(file).isSymbolicLink()
+    fs.renameSync(file, held)
+    if (linked) fs.symlinkSync(temp, file, 'dir')
+    else fs.copyFileSync(held, file)
+    const replacement = fs.lstatSync(file)
+    assert.throws(() => workshop('open'), /review changed/i)
+    assert.equal(fs.lstatSync(file).ino, replacement.ino)
+    assert.deepEqual(recoveryCopies(folder), copies)
+    fs.unlinkSync(file)
+    fs.renameSync(held, file)
+  }
   const preparation = preload('preparation.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { openSync, writeFileSync: write } = fs
+    const { openSync, writeFileSync: write, symlinkSync } = fs
+    fs.symlinkSync = (from, to, ...args) => {
+      if (process.env.STEP === 'prepared' && path.basename(to) === 'current') process.exit(17)
+      return symlinkSync(from, to, ...args)
+    }
     let marker
     fs.openSync = (file, ...args) => {
       const fd = openSync(file, ...args)
@@ -787,7 +809,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(folder + '/resume-unused/current', 'old')
     fs.writeFileSync(folder + '/resume-unused/transaction', fs.realpathSync(folder + '/resume-unused'))
   }
-  for (const step of ['state', 'old', 'new', 'original/state.json', 'original/site/snapshot.json', 'owner-exit', 'owner-error', 'owner-partial']) {
+  for (const step of ['state', 'prepared', 'old', 'new', 'original/state.json', 'original/site/snapshot.json', 'owner-exit', 'owner-error', 'owner-partial']) {
     const before = fs.readFileSync(dir + '/state.json')
     const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
       env: { ...env, STEP: step }, encoding: 'utf8', timeout: 20000,
@@ -796,12 +818,18 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     if (step === 'owner-error') assert.match(interrupted.stderr, /Interrupted ownership write/)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
     assertPublishedSequence(JSON.parse(before).sequence)
-    if (step === 'state') {
+    if (step === 'old') {
       const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      for (const name of ['old/assets', 'new/assets', 'current', 'publish']) checkReplacement(staging, name)
+    }
+    if (step === 'state' || step === 'prepared') {
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      const copies = step === 'prepared' && recoveryCopies(staging)
       const independent = path.join(staging, 'new', 'site', 'independent')
       fs.writeFileSync(independent, 'Keep')
       assert.throws(() => workshop('open'), /review changed.*independent/i)
       assert.equal(fs.readFileSync(independent, 'utf8'), 'Keep')
+      if (copies) assert.deepEqual(recoveryCopies(staging), copies)
       assert.ok(fs.existsSync(path.join(staging, 'preparing')))
       fs.unlinkSync(independent)
     }
@@ -1083,6 +1111,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  {
+    const interrupted = spawnSync(process.execPath, ['--import', denied, '--import', afterSwitch, launcher, 'open', dir], {
+      encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+    for (const name of ['publish', 'current']) checkReplacement(staging, name)
+    assert.equal(workshop('open').url, first.url)
+  }
   for (const [flags, name] of [[[], 'brief.md'], [['--import', denied], 'state.json']]) {
     const dest = path.join(dir, name)
     const before = fs.readFileSync(dest)
@@ -1237,10 +1274,13 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const copy = path.join(dir, '.cleanup-' + randomUUID())
     fs.cpSync(owned, copy, { recursive: true, verbatimSymlinks: true })
     fs.writeFileSync(path.join(copy, 'independent'), 'Keep')
+    const copies = recoveryCopies(owned)
+    if (!flags.length) for (const name of ['old/site', 'new/site']) checkReplacement(owned, name)
     const independent = path.join(owned, 'independent')
     fs.writeFileSync(independent, 'Recovery copy')
     assert.throws(() => workshop('reopen'), /review changed.*independent/i)
     assert.equal(fs.readFileSync(independent, 'utf8'), 'Recovery copy')
+    assert.deepEqual(recoveryCopies(owned), copies)
     assert.ok(fs.existsSync(path.join(owned, 'preparing')))
     fs.unlinkSync(independent)
     assert.equal(workshop('open').url, first.url)

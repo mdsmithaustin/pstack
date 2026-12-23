@@ -628,16 +628,16 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   fs.writeFileSync(fault, `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { writeFileSync, rmSync, unlinkSync } = fs
+    const { writeFileSync, unlinkSync } = fs
     fs.writeFileSync = (file, ...args) => {
       writeFileSync(file, ...args)
       if (typeof file === 'string' && path.basename(file) === 'preparing') throw Error('Interrupted preparation')
     }
-    fs.rmSync = (file, ...args) => {
-      if (path.basename(file).startsWith('resume-')) throw Error('Guard removal failed')
-      return rmSync(file, ...args)
-    }
     fs.unlinkSync = (file, ...args) => {
+      if (file === process.env.GUARD) {
+        writeFileSync(process.env.GUARD_FAULT, file, { flag: 'wx' })
+        throw Error('Guard removal failed')
+      }
       if (process.env.BLOCK_LOCK && path.basename(file) === 'session.lock') throw Error('Lock removal failed')
       return unlinkSync(file, ...args)
     }
@@ -660,9 +660,13 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       assert.equal(fs.existsSync(pause), false)
       assert.deepEqual(workshop('status').listener, current)
       assert.deepEqual(fs.readFileSync(stateFile), before)
+      const marker = path.join(dir, guard, 'preparing')
+      const injected = path.join(temp, guard + '.fault')
       const closed = JSON.parse(execFileSync(process.execPath, [...command, 'close', dir], {
-        env: { ...process.env, BLOCK_LOCK: stallListener ? '1' : '' }, timeout: 20000,
+        env: { ...process.env, GUARD: marker, GUARD_FAULT: injected, BLOCK_LOCK: stallListener ? '1' : '' }, timeout: 20000,
       }))
+      assert.equal(fs.readFileSync(injected, 'utf8'), marker)
+      assert.ok(fs.existsSync(marker))
       assert.equal(closed.ended, true)
       assert.match(closed.warning, /review closed.*recovery guard cleanup pending.*status DIR.*close DIR/i)
       assert.equal(fs.existsSync(path.join(dir, guard)), true)

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { publicationVersion, readOutput, switchPublication, verifyPreparation } from './publication.mjs'
+import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
 import { matchesPending, prepareSave, recoverableWrite, run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
@@ -362,6 +362,7 @@ export async function launch(dir, target, investigator, commit) {
         }
         if (publicationVersion(staging) === 'new') return
         verifyPreparation(staging)
+        verifyPublicationLinks(staging)
         fs.rmSync(staging + '/publish', { force: true })
         if (publicationVersion(staging) !== 'new')
           throw Error('Workshop listener failed to start. Retry this command.')

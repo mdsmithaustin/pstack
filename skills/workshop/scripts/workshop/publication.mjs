@@ -48,6 +48,38 @@ export function verifyPreparation(staging, assets, allowMissing = false, destina
   return true
 }
 
+export function verifyPublicationLinks(folder, staging = folder) {
+  const current = fs.lstatSync(path.join(folder, 'current'), stat)
+  for (const name of ['current', 'publish']) {
+    const file = path.join(folder, name)
+    const entry = name === 'current' ? current : fs.lstatSync(file, stat)
+    if (!entry) continue
+    if (current && current.isSymbolicLink() !== entry.isSymbolicLink()) throw new ReviewChanged(file)
+    if (entry.isSymbolicLink()) {
+      const target = path.resolve(folder, fs.readlinkSync(file))
+      if (target !== path.join(folder, 'new') && !(name === 'current' && target === path.join(folder, 'old')))
+        throw new ReviewChanged(file)
+    } else {
+      const identity = fs.lstatSync(path.join(folder, 'new', 'state.json'), stat)
+      if (!identity?.isFile()) throw new ReviewChanged(file)
+      verifyEntry(file, { identity })
+    }
+  }
+  for (const version of ['old', 'new']) {
+    const root = path.join(folder, version)
+    const entry = fs.lstatSync(root, stat)
+    if (!entry) continue
+    if (!entry.isDirectory()) throw new ReviewChanged(root)
+    for (const name of ['site', 'assets']) {
+      const file = path.join(root, name)
+      const link = fs.lstatSync(file, stat)
+      if (!link || (name === 'site' && link.isDirectory())) continue
+      const target = path.join(path.dirname(staging), 'site', path.basename(staging), version)
+      if (!link.isSymbolicLink() || path.resolve(root, fs.readlinkSync(file)) !== target) throw new ReviewChanged(file)
+    }
+  }
+}
+
 export function verifyEntry(file, original) {
   const entry = fs.lstatSync(file, stat)
   if (!entry || entry.dev !== original.identity.dev || entry.ino !== original.identity.ino ||
@@ -192,6 +224,7 @@ export function checkOriginal(staging, name, dest, linked = false) {
 export function switchPublication(staging, from = path.join(staging, 'publish')) {
   const linked = fs.lstatSync(from).isSymbolicLink()
   verifyPreparation(staging, linked && path.join(path.dirname(staging), 'site', path.basename(staging)))
+  verifyPublicationLinks(staging)
   let state
   for (const name of publicationFiles) {
     if (!fs.existsSync(path.join(staging, 'original', name)) && !fs.existsSync(path.join(staging, 'expected', name))) continue
