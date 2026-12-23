@@ -40,9 +40,18 @@ export function verifyPreparation(staging, assets, allowMissing = false, destina
   const preparing = path.join(staging, 'preparing')
   if (!fs.lstatSync(preparing, stat)?.isFile() || fs.readFileSync(preparing, 'utf8') !== preparationId(staging, destination))
     throw new ReviewChanged(staging)
+  const marker = path.join(staging, 'site-owner')
+  if (allowMissing) {
+    const folder = path.join(path.dirname(destination), 'site', path.basename(destination))
+    const owner = preparationId(path.join(staging, 'assets'), folder) ?? (assets && preparationId(assets))
+    if (owner) for (const file of [marker, marker + '.new']) {
+      const entry = fs.lstatSync(file, stat)
+      if (entry && (!entry.isFile() || !fs.readFileSync(file).equals(Buffer.from(owner).subarray(0, Number(entry.size)))))
+        throw new ReviewChanged(file)
+    }
+  }
   if (!assets) return
   if (allowMissing && !fs.lstatSync(assets, stat)) return false
-  const marker = path.join(staging, 'site-owner')
   if (!fs.lstatSync(marker, stat)?.isFile() || fs.readFileSync(marker, 'utf8') !== preparationId(assets))
     throw new ReviewChanged(assets)
   return true

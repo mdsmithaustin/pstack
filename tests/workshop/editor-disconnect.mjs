@@ -73,7 +73,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
   }
   const pending = Buffer.from(JSON.stringify({ ...JSON.parse(saved), receipt: 'Review updated.' }))
-  const verified = new WeakSet()
+  const socketHealth = new WeakMap()
+  const expectedId = JSON.parse(health).state_id
   let partial = false
   let stall = false
   let identity = health
@@ -87,7 +88,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const server = createServer((req, res) => {
     const route = req.url.split('?')[0]
     if (route !== '/health' || req.method !== 'GET') {
-      requests.push([req.method, route, verified.has(req.socket)])
+      const probe = socketHealth.get(req.socket)
+      requests.push([req.method, route, probe?.status === 200 && probe.stateId === expectedId])
       if (afterReply === 'missing') return res.writeHead(404).end(JSON.stringify({ error: 'session not found' }))
       if (afterReply === 'absent') return res.end(JSON.stringify({ status: 'missing' }))
       if (afterReply === 'ended') return res.writeHead(409).end(JSON.stringify({ status: 'ended' }))
@@ -111,9 +113,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       return req.socket.destroy()
     }
     if (disappear) server.close()
-    verified.add(req.socket)
     res.writeHead(status, { 'Content-Type': 'application/json', Connection: partial ? 'keep-alive' : 'close' })
     if (stall && !partial) return res.write('{"app":')
+    socketHealth.set(req.socket, { status, stateId: JSON.parse(identity).state_id })
     res.end(identity)
   })
   const listen = () => new Promise((resolve, reject) => server.once('error', reject).listen(Number(port), '127.0.0.1', resolve))
@@ -413,6 +415,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     for (let n = 0; n < 60 && requests.length < 2; n++) await delay(50)
     assert.ok(requests.length >= 2)
     await stillListening(before)
+    for (const request of requests.splice(0)) assert.deepEqual(request, ['GET', '/api/poll', true])
     identity = JSON.stringify({ ...JSON.parse(health), state_id: 'other' })
     const start = probes
     await stillListening(before)

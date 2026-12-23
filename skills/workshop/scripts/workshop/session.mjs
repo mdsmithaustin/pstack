@@ -675,7 +675,7 @@ function removePreparation(staging, assets) {
       if (!publicationFiles.some(file => path.basename(file) === name) && !/^[a-f0-9]{64}\.png$/.test(name)) continue
       fs.renameSync(path.join(staging, name), path.join(dir, name + '.displaced-' + randomUUID()))
     }
-    if (hasAssets && verifyPreparation(staging, assets)) fs.rmdirSync(assets)
+    if (hasAssets) removeSiteAssets(staging, staging, assets)
     return checkPreparationContents(staging, staging, undefined, true)
   }
   const cleanup = path.join(dir, '.cleanup-' + randomUUID())
@@ -694,6 +694,16 @@ function discardOutput(file, identity, bytes, reference) {
     if (fs.lstatSync(file + '.new', { throwIfNoEntry: false })) throw new ReviewChanged(file + '.new')
     fs.unlinkSync(reference)
   }
+}
+
+function removeSiteAssets(cleanup, staging, assets) {
+  const marker = path.join(cleanup, 'site-owner')
+  const identity = fs.lstatSync(marker, { bigint: true })
+  const owner = preparationId(assets)
+  if (!owner) throw new ReviewChanged(assets)
+  verifyPreparation(cleanup, assets, false, staging)
+  fs.rmdirSync(assets)
+  discardOutput(marker, identity, Buffer.from(owner))
 }
 
 function finishCleanup(cleanup, staging, assets) {
@@ -765,7 +775,7 @@ function finishCleanup(cleanup, staging, assets) {
     fs.unlinkSync(reservation)
   }
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
-  if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmdirSync(assets)
+  if (hasAssets) removeSiteAssets(cleanup, staging, assets)
   checkPreparationContents(cleanup, staging, undefined, true)
 }
 
@@ -837,7 +847,8 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
     } else if (!entry.isFile() || !['site-owner', 'site-owner.new'].includes(name)) throw new ReviewChanged(file)
     if (discard) {
       verifyPreparation(cleanup, undefined, false, staging)
-      fs.unlinkSync(file)
+      if (entry.isSymbolicLink()) fs.unlinkSync(file)
+      else fs.renameSync(file, path.join(path.dirname(cleanup), name + '.displaced-' + randomUUID()))
     }
   }
   if (!discard) return
@@ -1833,10 +1844,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         } catch (error) {
           if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code) || error.syscall !== 'symlink') throw error
           verifyPublicationLinks(staging)
-          if (assets) {
-            verifyPreparation(staging, assets)
-            fs.rmdirSync(assets)
-          }
+          if (assets) removeSiteAssets(staging, staging, assets)
           assets = undefined
           for (const name of ['current', 'publish']) fs.rmSync(path.join(staging, name), { force: true })
           fs.linkSync(path.join(staging, 'new', 'state.json'), current)

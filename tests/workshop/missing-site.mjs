@@ -1035,6 +1035,25 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         fs.writeFileSync(output, expected)
       }
     }
+    if (step === 'owner-exit') {
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      const copies = recoveryCopies(staging)
+      const partial = fs.readFileSync(staging + '/site-owner.new')
+      fs.unlinkSync(staging + '/site-owner.new')
+      for (const name of ['site-owner.new', 'site-owner']) {
+        const marker = path.join(staging, name)
+        const edit = Buffer.from('Independent ' + randomUUID())
+        fs.writeFileSync(marker, edit, { flag: 'wx' })
+        for (const command of ['open', 'reopen', 'close']) {
+          assert.throws(() => workshop(command), /review changed.*site-owner/i)
+          assert.deepEqual(fs.readFileSync(marker), edit)
+          assert.deepEqual(recoveryCopies(staging), copies)
+          assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+        }
+        fs.unlinkSync(marker)
+      }
+      fs.writeFileSync(staging + '/site-owner.new', partial)
+    }
     let unowned
     if (step === 'owner-partial') {
       const name = fs.readdirSync(dir).find(entry => entry.startsWith('resume-') && entry !== 'resume-unused')
