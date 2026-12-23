@@ -1,8 +1,10 @@
 import { stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import { createServer } from 'node:http'
+import { connect } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright'
@@ -18,6 +20,16 @@ const dir = temp + '/review'
 const workshop = (cmd, ...args) => JSON.parse(execFileSync(process.execPath, [launcher, cmd, dir, ...args]))
 const first = workshop('open', scripts + '/workshop/example.json')
 const { origin, port } = new URL(first.url)
+async function assertStopped() {
+  await assert.rejects(fetch(origin + '/health'))
+  const socket = connect({ host: '127.0.0.1', port })
+  try {
+    await assert.rejects(once(socket, 'connect', { signal: AbortSignal.timeout(3000) }), { code: 'ECONNREFUSED' })
+  } finally {
+    socket.destroy()
+  }
+}
+
 await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   // On e50de193 an active poll looked like an interrupted request.
   const query = new URLSearchParams({ file: dir + '/site/index.html', owner: 'reviewer', timeoutMs: '15000' })
@@ -747,7 +759,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       const committed = fs.readFileSync(stateFile)
       assert.equal(JSON.parse(committed).ended, true)
       assert.equal(JSON.parse(committed).receipt, waiting.receipt)
-      await assert.rejects(fetch(origin + '/health'))
+      await assertStopped()
       const retried = workshop('close')
       assert.equal(retried.ended, true)
       assert.equal(retried.listener, null)
@@ -774,7 +786,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const committed = fs.readFileSync(stateFile)
     assert.equal(JSON.parse(committed).ended, true)
     assert.equal(JSON.parse(committed).receipt, waiting.receipt)
-    await assert.rejects(fetch(origin + '/health'))
+    await assertStopped()
     assert.deepEqual(workshop('close'), closed)
     assert.deepEqual(fs.readFileSync(stateFile), committed)
     assert.equal(fs.readFileSync(pause, 'utf8'), String(stalled.pid))

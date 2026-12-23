@@ -15,17 +15,34 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
   try {
     const page = await browser.newPage()
     page.setDefaultTimeout(6500)
+    let missReload = false
+    let disconnected = false
+    await page.routeWebSocket('**/events/**', socket => {
+      const server = socket.connectToServer()
+      server.onMessage(message => {
+        if (!missReload || JSON.parse(message).type !== 'reload') return socket.send(message)
+        if (disconnected) return
+        disconnected = true
+        void socket.close()
+        void server.close()
+      })
+    })
     await page.goto(first.url)
     const graph = page.frameLocator('#artifact').locator('.graph svg')
     await graph.getByText('Retry').first().waitFor()
     const chat = page.locator('#chatInput')
     await chat.fill('Unsent draft')
-    for (const action of ['Resend', 'Retry', 'Resend']) {
+    for (const action of ['Resend', 'Retry', 'Resend', 'Reconnect']) {
       const { key, url } = run('open')
       assert.equal(url, first.url)
+      missReload = action === 'Reconnect'
       const changes = ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, action])
       fs.writeFileSync(dir + '/edit.json', JSON.stringify({ key, changes, reply: 'Rename to ' + action }))
       assert.equal(run('revise', dir + '/edit.json').proposal, true)
+      if (missReload) {
+        await page.waitForResponse(response => response.url().endsWith('/snapshot.json') && disconnected)
+        assert.equal(page.url(), first.url)
+      }
       await graph.getByText(action).first().waitFor()
       assert.equal(await chat.inputValue(), 'Unsent draft')
       console.log('Live graph shows', action, 'and kept the unsent draft.')

@@ -1717,7 +1717,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       })
     }
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
-    if (!session?.url || session.status !== 'opened')
+    if (!session?.url || (existing ? session.status !== 'opened' : session.status === 'ended'))
       throw Error('Review ended. Reopen only at the operator’s request.')
     if (existing && state.url && state.url !== session.url)
       throw Error('Workshop session changed. Reopen the directory.')
