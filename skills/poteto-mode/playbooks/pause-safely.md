@@ -6,7 +6,10 @@
 2. **Nothing irreversible.** Take no irreversible action to pause. No PR and no push unless you already had one out.
 3. **Durable.** Make the work durable.
    - Leave working records and unrelated edits out. Commit the task changes as one clear `wip:` commit on the current branch so nothing is lost. If the tree is broken, say so in the commit body in one line.
-   - If `git commit` fails, as it does where `.git` is read-only, save the work outside the checkout in two files. Run both commands from the repository root (`cd "$(git rev-parse --show-toplevel)"`), because `git ls-files` lists only the current directory. Write tracked changes, staged and unstaged, including deletions, with `git diff --binary HEAD > <patch>`. Archive untracked files with `git ls-files -z -o --exclude-standard | tar --null -T - -czf <tarball>`. Put both paths in the resume note.
+   - If the commit fails, save only the same task changes in private recovery files outside the checkout. From the repository root, select exact relative filenames, including both sides of renames. Leave out private records and unrelated edits. If they share a file with task edits, hold recovery for resolution. Skip empty lists.
+     - For tracked changes including staged additions, unstaged edits and deletions, use `git --literal-pathspecs diff --binary HEAD -- <tracked-files> > <patch>`.
+     - For untracked files, use `git --literal-pathspecs ls-files -z -o --exclude-standard -- <untracked-files> | tar -czf <tarball> --no-recursion --null -T -`.
+   - For each recovery file created, inspect the patch contents and inventory (`git apply --stat <patch>`) and archive inventory (`tar -tzf <tarball>`) against the intended changes before listing their paths in the resume note. If a recovery command fails or the contents differ from the task scope, keep the checkout intact and report the gap instead of handing off an incomplete or mixed checkpoint. Hand off authorized [working records](../../anyharness/references/task-records.md) separately.
 4. **Resume note written.** Write the resume note off-context.
    - Capture intent, what you were doing, progress and what's verified, current state, next steps, key files, and gotchas.
    - Record the role each delegate ran on.

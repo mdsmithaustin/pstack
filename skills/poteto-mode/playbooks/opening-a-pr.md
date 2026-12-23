@@ -2,7 +2,7 @@
 
 When another playbook calls Opening a PR, use the caller's worklist. Short of a pull request, stop at the endpoint: always commit, push only for a pushed branch, and name the branch in the reply.
 
-Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Check the staged diff before each commit and the base-to-head diff before publication for [working records](../../anyharness/references/task-records.md). Never commit to trunk. Rebase into small, landable commits.
+Keep unrelated work out of the work location. When no worktree can be made and the checkout holds unrelated changes, or branching there fails, stop and report. Check the staged diff before each commit. Before every push, gate submission or PR update, check the complete base-to-head diff and each outgoing commit for [working records](../../anyharness/references/task-records.md). Hold publication for unresolved records or incomplete checks. Never commit to trunk. Rebase into small, landable commits.
 
 **Titles.** `type(scope): subject`, naming a real symbol when one carries the change.
 

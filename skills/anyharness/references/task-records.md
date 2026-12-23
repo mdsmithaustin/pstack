@@ -6,6 +6,8 @@ Respect read-only tasks. In Git, check that each destination is untracked and ig
 
 A tracker or design tool is optional. Use it only within the authorized audience and scope. If unavailable, fall back to `.audit/<task-slug>/` and report any unsent update. Never publish a private record just to make a handoff work. Give each authorized owner a readable copy of the relevant source and its revision, including acceptance status. Another worktree or sandbox may lack your files. Confirm access before retiring the original.
 
-Before committing, inspect the staged diff. Before publishing, inspect the full change against its base. Keep working records out of Git by default, including on feature branches. Acceptance, a long project or a need for review does not change this. Preserve other people's files and flag any already staged or committed records for resolution.
+Before committing, inspect the staged diff. Before publishing, inspect the full change against its base. Inspect each outgoing commit too, including merges and records later deleted (`git log --root --diff-merges=first-parent -p <base>..<head>`, or the full history of the head for a first publication without a base). Hold the commit or publication for resolution if a working record was added or updated, or the check is incomplete. Deleting a record already on the base is valid. Preserve other people's files and do not rewrite published history.
+
+Keep working records out of Git by default, including on feature branches. Acceptance, a long project or a need for review does not change this.
 
 Version maintained instructions, contracts, tests and other requested repository deliverables. They must work without access to private paths or drafts. A published result may cite historical evidence for provenance when readers can use the result independently.
