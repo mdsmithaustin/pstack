@@ -401,6 +401,11 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
             if (mode === 'continuation' ? followUp?.kind === 'review' : receipt || mode === 'all') {
               fs.appendFileSync(${JSON.stringify(attempts)}, JSON.stringify(receipt || 'pending') + '\\n')
               fs.mkdirSync(to)
+              try {
+                return link(from, to)
+              } finally {
+                fs.rmdirSync(to)
+              }
             }
           }
           return link(from, to)
