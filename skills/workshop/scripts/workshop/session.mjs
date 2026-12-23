@@ -341,7 +341,12 @@ function restoreSite(dir, state, guard, restore) {
     const temp = path.join(staging, path.basename(dest))
     fs.writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 })
     const identity = fs.statSync(temp, { bigint: true })
-    installOutput(temp, dest, original)
+    try {
+      installOutput(temp, dest, original)
+    } finally {
+      verifyEntry(temp, { identity, bytes: Buffer.from(bytes) })
+      fs.unlinkSync(temp)
+    }
     return identity
   }
   try {
@@ -422,6 +427,13 @@ function retainedEdit(staging, name, version) {
   if (!fs.existsSync(reference) || !fs.readFileSync(file).equals(fs.readFileSync(reference))) return file
 }
 
+function releaseInstallation(file, source, identity = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })) {
+  if (!identity) return
+  if (!identity.isFile() || !fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new ReviewChanged(file)
+  verifyEntry(file, { identity, bytes: fs.readFileSync(source) })
+  fs.unlinkSync(file)
+}
+
 function finishPublication(dir, staging, assets) {
   verifyPreparation(staging, assets, true)
   const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
@@ -475,12 +487,16 @@ function finishPublication(dir, staging, assets) {
       const prior = actual && checkOriginal(staging, name, dest)
       if (replacement?.isFile()) {
         const install = path.join(staging, path.basename(name))
-        fs.rmSync(install, { force: true })
+        if (prior && fs.lstatSync(install, stat)?.isFile() && !fs.readFileSync(install).equals(fs.readFileSync(source)))
+          fs.renameSync(install, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
+        else releaseInstallation(install, source)
         fs.copyFileSync(source, install, fs.constants.COPYFILE_EXCL)
+        const identity = fs.lstatSync(install, { bigint: true })
+        verifyEntry(install, { identity, bytes: fs.readFileSync(source) })
         if (!actual) fs.mkdirSync(path.dirname(dest), { recursive: true })
         if (publicationVersion(staging) !== version) throw new ReviewChanged(dest)
         installOutput(install, dest, prior)
-        fs.unlinkSync(install)
+        releaseInstallation(install, source, identity)
       } else if (!replacement && (name === 'poteto.md' || name === 'proposal.md')) {
         if (actual) installOutput(undefined, dest, prior)
       } else throw Error('Missing staged file for ' + dest)
@@ -511,6 +527,10 @@ function removePreparation(staging, assets) {
   }
   verifyPreparation(staging)
   if (!version && !fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })) {
+    for (const name of fs.readdirSync(staging)) {
+      if (!publicationFiles.some(file => path.basename(file) === name) && !/^[a-f0-9]{64}\.png$/.test(name)) continue
+      fs.renameSync(path.join(staging, name), path.join(dir, name + '.displaced-' + randomUUID()))
+    }
     if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
     return fs.rmSync(staging, { recursive: true })
   }
@@ -524,6 +544,9 @@ function finishCleanup(cleanup, staging, assets) {
   const stat = { bigint: true, throwIfNoEntry: false }
   const current = path.join(cleanup, 'current')
   const marker = fs.lstatSync(current, stat)
+  const source = publicationVersion(cleanup) === 'old' ? 'original' : 'expected'
+  for (const name of publicationFiles)
+    releaseInstallation(path.join(cleanup, path.basename(name)), path.join(cleanup, source, name))
   if (marker?.isFile()) verifyEntry(current, { identity: marker, bytes: fs.readFileSync(path.join(cleanup, 'expected', 'state.json')) })
   if (marker?.isFile() || marker?.isSymbolicLink()) fs.rmSync(current)
   else if (marker?.isDirectory() && !fs.readdirSync(current).length) fs.rmdirSync(current)
@@ -584,6 +607,7 @@ function finishCleanup(cleanup, staging, assets) {
   for (const name of fs.readdirSync(cleanup)) {
     if (name === 'preparing' || name === 'current') continue
     verifyPreparation(cleanup, undefined, false, staging)
+    if (publicationFiles.some(file => path.basename(file) === name)) throw new ReviewChanged(path.join(cleanup, name))
     fs.rmSync(path.join(cleanup, name), { recursive: true })
   }
   verifyPreparation(cleanup, undefined, false, staging)
@@ -1024,44 +1048,43 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (!matchesPending(packet, pending)) throw new ReviewChanged(stateFile)
       return inspectExchange(dir, pending, mode).packet
     }
-    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2))
+    const reply = stem + '.json'
+    if (!currentPacket(saved, 'exchange')) {
+      if (fs.lstatSync(reply, { throwIfNoEntry: false }) && !fs.readdirSync(dir).some(name =>
+        /^request\.json\.[a-f0-9-]{36}$/.test(name) && matchingPacket(exchangeText(path.join(dir, name)), saved.pending)))
+        throw new ExchangeConflict(path.basename(reply))
+      installExchange(file, JSON.stringify(packet, null, 2))
+    }
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
       currentPacket()
-      if (!fs.existsSync(stem + '.json')) {
+      if (!fs.existsSync(reply)) {
         await delay(250)
         continue
       }
-      const response = read(stem + '.json')
-      try {
-        const value = JSON.parse(response)
-        if (typeof value === 'string') throw Error('Expected a reply object')
-        return await session('reply', dir, value, stateFile, links, plan, { currentPacket })
-      } catch (error) {
-        // A receipt can fail after the proposal has been saved. Never reapply it.
-        if (error instanceof ReviewChanged || parse(stateFile).pending?.key !== request.key) throw error
-        const previous = exchangeText(file)
-        currentPacket()
-        const reply = stem + '.json'
-        const rejected = stem + '.rejected.json'
-        const text = JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2)
-        installExchange(file, text, commit => {
-          function install(claimed) {
-            currentPacket(readState(), 'exchange')
-            if (exchangeText(reply) !== response) throw new ExchangeConflict(path.basename(reply))
-            if (exchangeText(rejected) !== response) {
-              const archive = fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected
-              fs.linkSync(reply, archive)
-              if (exchangeText(archive) !== response) throw new ExchangeConflict(path.basename(reply))
-            }
-            commit()
-            if (exchangeText(claimed) !== previous) throw new ExchangeConflict(path.basename(file))
+      const response = read(reply)
+      const result = await session('reply', dir, response, stateFile, links, plan, { currentPacket, exchange: true })
+      if (!result.validation) return result
+      const previous = exchangeText(file)
+      currentPacket()
+      const rejected = stem + '.rejected.json'
+      const text = JSON.stringify({ ...packet, error: result.validation }, null, 2)
+      installExchange(file, text, commit => {
+        function install(claimed) {
+          currentPacket(readState(), 'exchange')
+          if (exchangeText(reply) !== response) throw new ExchangeConflict(path.basename(reply))
+          if (exchangeText(rejected) !== response) {
+            const archive = fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected
+            fs.linkSync(reply, archive)
+            if (exchangeText(archive) !== response) throw new ExchangeConflict(path.basename(reply))
           }
-          takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
-        })
-        if (exchangeText(reply) === response)
-          takeExchange(reply, claimed => read(claimed) === response, { restoreReplacement: true })
-      }
+          commit()
+          if (exchangeText(claimed) !== previous) throw new ExchangeConflict(path.basename(file))
+        }
+        takeExchange(file, claimed => matchingPacket(previous, saved.pending) && exchangeText(claimed) === previous, { install })
+      })
+      if (exchangeText(reply) === response)
+        takeExchange(reply, claimed => read(claimed) === response, { restoreReplacement: true })
     }
     return { ...request, event: 'awaiting file reply', error: currentPacket().error }
   } catch (error) {
@@ -1081,7 +1104,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket } = {}) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket, exchange } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
@@ -2435,93 +2458,100 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     return status('poll')
   }
   if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
-  const response = answer.parse(typeof arg === 'string' ? parse(arg) : arg)
-  if (status().key !== response.key) throw Error('Stale revision')
-  const pending = state.pending
-  if (cmd === 'revise' ? !!pending : !pending)
-    throw Error('Use reply for pending feedback and revise for a new proposal')
-  if (
-    pending?.feedback.some((x) => x.prompt.startsWith('Focused grill · ')) &&
-    (response.changes.length || response.briefEdit)
-  )
-    throw Error('Focused grill is discussion only. Reply with a question or advice and no edits.')
-  if (pending?.feedback.some(illustrationTarget) && (response.changes.length || response.briefEdit))
-    throw Error('Example annotations cannot edit the interview or brief.')
-  let model = pending?.model || current()
-  if (response.chart || response.view) {
-    const item = pending?.feedback[0]
-    const focus = item?.focus && JSON.parse(item.focus)
-    if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
-        focus?.revision !== state.key || focus.focus !== 'Interview' || focus.question !== focus.focused ||
-        !ready(model).some(q => q.id === focus.question) || item.prompt.startsWith('Focused grill · ') ||
-        response.changes.length || response.answers || response.outcomes || response.briefEdit)
-      throw Error('Show a chart only for a focused question, separately from answers and edits.')
-    const visual = exampleAt(model, focus)
-    if (visual || response.view) {
-      const view = response.view ?? 'States'
-      const supported = visual?.kind && formats(visual).includes(view)
-      const reply = supported ? focus.question + ' · ' + view + '. Your answer stays unchanged.' :
-        'This example has no ' + view + ' view. You can request a different example.'
-      return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
-        undefined, supported ? { display: { id: focus.question, view, tab: focus.tab } } : undefined)
-    }
-    const reply = 'State chart added under ' + focus.question + '. ' + response.reply
-    return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
-      undefined, { chart: response.chart })
-  }
-  if (response.answers) {
-    const item = pending?.feedback[0]
-    if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
-        item.attachments?.length || illustrationTarget(item) || item.prompt.startsWith('Focused grill · ') ||
-        response.changes.length || response.briefEdit || response.outcomes)
-      throw Error('Record answers only from a conversation reply, separately from edits.')
-    if (item.focus && JSON.parse(item.focus).revision !== state.key) throw Error('Stale answer')
-    const changes = response.answers.map(({ id, quote, option }) => {
-      if (!item.prompt.includes(quote)) throw Error('Preserve the participant’s exact words.')
-      const q = ready(model).find(q => q.id === id)
-      return option ? { pick: id, answer: q?.options.indexOf(option) } : { pick: id, other: quote }
-    })
-    model = recordAnswers(model, changes)
-    const textPicks = changes.map(c => c.pick)
-    const summary = ready(model).filter(q => textPicks.includes(q.id))
-      .map(q => q.id + ' · ' + (q.other ?? choice(q))).join('\n')
-    return finish(model, summary + '\n' + response.reply, [...pending.outcomes,
-      { uid: item.uid, verdict: 'Proposed', reason: response.reply }], undefined, { textPicks })
-  }
-  if (response.changes.length) model = apply(model, response.changes)
-  if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
-  if (cmd === 'preview') {
-    publish({ preview: model, step: response.changes.length })
-    return status()
-  }
-  if (response.briefEdit) {
-    if (state.briefEdit) throw Error('Review the current wording proposal before requesting another.')
-    const updated = replacement(state.brief, response.briefEdit, model)
+  try {
+    const value = exchange ? JSON.parse(arg) : typeof arg === 'string' ? parse(arg) : arg
+    if (exchange && typeof value === 'string') throw Error('Expected a reply object')
+    const response = answer.parse(value)
+    if (status().key !== response.key) throw Error('Stale revision')
+    const pending = state.pending
+    if (cmd === 'revise' ? !!pending : !pending)
+      throw Error('Use reply for pending feedback and revise for a new proposal')
     if (
-      response.briefEdit.basis &&
-      !model.questions
-        .find((q) => q.id === response.briefEdit.question)
-        ?.options.includes(response.briefEdit.basis)
+      pending?.feedback.some((x) => x.prompt.startsWith('Focused grill · ')) &&
+      (response.changes.length || response.briefEdit)
     )
-      throw Error('Use an exact option label for the proposed wording.')
-    model = structuredClone(model)
-    invalidate(model, state.brief, updated)
+      throw Error('Focused grill is discussion only. Reply with a question or advice and no edits.')
+    if (pending?.feedback.some(illustrationTarget) && (response.changes.length || response.briefEdit))
+      throw Error('Example annotations cannot edit the interview or brief.')
+    let model = pending?.model || current()
+    if (response.chart || response.view) {
+      const item = pending?.feedback[0]
+      const focus = item?.focus && JSON.parse(item.focus)
+      if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
+          focus?.revision !== state.key || focus.focus !== 'Interview' || focus.question !== focus.focused ||
+          !ready(model).some(q => q.id === focus.question) || item.prompt.startsWith('Focused grill · ') ||
+          response.changes.length || response.answers || response.outcomes || response.briefEdit)
+        throw Error('Show a chart only for a focused question, separately from answers and edits.')
+      const visual = exampleAt(model, focus)
+      if (visual || response.view) {
+        const view = response.view ?? 'States'
+        const supported = visual?.kind && formats(visual).includes(view)
+        const reply = supported ? focus.question + ' · ' + view + '. Your answer stays unchanged.' :
+          'This example has no ' + view + ' view. You can request a different example.'
+        return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
+          undefined, supported ? { display: { id: focus.question, view, tab: focus.tab } } : undefined)
+      }
+      const reply = 'State chart added under ' + focus.question + '. ' + response.reply
+      return finish(model, reply, [...pending.outcomes, { uid: item.uid, verdict: 'Explained', reason: reply }],
+        undefined, { chart: response.chart })
+    }
+    if (response.answers) {
+      const item = pending?.feedback[0]
+      if (cmd !== 'reply' || pending?.feedback.length !== 1 || item.tag !== 'message' ||
+          item.attachments?.length || illustrationTarget(item) || item.prompt.startsWith('Focused grill · ') ||
+          response.changes.length || response.briefEdit || response.outcomes)
+        throw Error('Record answers only from a conversation reply, separately from edits.')
+      if (item.focus && JSON.parse(item.focus).revision !== state.key) throw Error('Stale answer')
+      const changes = response.answers.map(({ id, quote, option }) => {
+        if (!item.prompt.includes(quote)) throw Error('Preserve the participant’s exact words.')
+        const q = ready(model).find(q => q.id === id)
+        return option ? { pick: id, answer: q?.options.indexOf(option) } : { pick: id, other: quote }
+      })
+      model = recordAnswers(model, changes)
+      const textPicks = changes.map(c => c.pick)
+      const summary = ready(model).filter(q => textPicks.includes(q.id))
+        .map(q => q.id + ' · ' + (q.other ?? choice(q))).join('\n')
+      return finish(model, summary + '\n' + response.reply, [...pending.outcomes,
+        { uid: item.uid, verdict: 'Proposed', reason: response.reply }], undefined, { textPicks })
+    }
+    if (response.changes.length) model = apply(model, response.changes)
+    if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
+    if (cmd === 'preview') {
+      publish({ preview: model, step: response.changes.length })
+      return status()
+    }
+    if (response.briefEdit) {
+      if (state.briefEdit) throw Error('Review the current wording proposal before requesting another.')
+      const updated = replacement(state.brief, response.briefEdit, model)
+      if (
+        response.briefEdit.basis &&
+        !model.questions
+          .find((q) => q.id === response.briefEdit.question)
+          ?.options.includes(response.briefEdit.basis)
+      )
+        throw Error('Use an exact option label for the proposed wording.')
+      model = structuredClone(model)
+      invalidate(model, state.brief, updated)
+    }
+    const outcomes =
+      response.outcomes ||
+      pending?.feedback.map(({ uid }) => ({
+        uid,
+        reason: response.reply,
+        verdict: response.changes.length || response.briefEdit ? 'Proposed' : 'Explained',
+      })) ||
+      []
+    const ids = pending?.feedback.map((r) => r.uid) || []
+    if (outcomes.length !== ids.length || ids.some((uid) => !outcomes.some((o) => o.uid === uid)))
+      throw Error('Reply once per feedback UID')
+    if (response.briefEdit) {
+      state.briefEdit = response.briefEdit
+      const q = model.questions.find((q) => q.id === response.briefEdit.question)
+      if (q) state.editBasis = { basis: response.briefEdit.basis || choice(q), prompt: q.prompt }
+    }
+    return finish(model, response.reply, [...(pending?.outcomes || []), ...outcomes])
+  } catch (error) {
+    if (!exchange) throw error
+    return { validation: error.message.slice(0, 500) }
   }
-  const outcomes =
-    response.outcomes ||
-    pending?.feedback.map(({ uid }) => ({
-      uid,
-      reason: response.reply,
-      verdict: response.changes.length || response.briefEdit ? 'Proposed' : 'Explained',
-    })) ||
-    []
-  const ids = pending?.feedback.map((r) => r.uid) || []
-  if (outcomes.length !== ids.length || ids.some((uid) => !outcomes.some((o) => o.uid === uid)))
-    throw Error('Reply once per feedback UID')
-  if (response.briefEdit) {
-    state.briefEdit = response.briefEdit
-    const q = model.questions.find((q) => q.id === response.briefEdit.question)
-    if (q) state.editBasis = { basis: response.briefEdit.basis || choice(q), prompt: q.prompt }
-  }
-  return finish(model, response.reply, [...(pending?.outcomes || []), ...outcomes])
 }

@@ -945,6 +945,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.deepEqual(fs.readFileSync(design), pendingDesign)
     if (mode !== 'timeout') {
       assert.equal(fs.readFileSync(replyFile, 'utf8'), reply)
+      fs.renameSync(packet, packet + '.saved')
+      fs.renameSync(design, design + '.saved')
+      assert.throws(() => workshop('exchange', '1'), /exchange conflict.*exchange-.*retry/i)
+      assert.equal(fs.readFileSync(replyFile, 'utf8'), reply)
+      assert.equal(fs.readFileSync(stateFile, 'utf8'), edited)
+      assert.equal(fs.existsSync(packet), false)
+      fs.unlinkSync(design)
+      fs.renameSync(design + '.saved', design)
+      fs.renameSync(packet + '.saved', packet)
       fs.unlinkSync(replyFile)
     }
     fs.writeFileSync(stateFile, pendingBytes)
@@ -972,6 +981,27 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   workshop('open')
   assert.equal(fs.existsSync(design), false)
   assert.equal(workshop('next', '1').replyPending, undefined)
+  {
+    const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+    fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Check retry' }]))
+    const { key } = workshop('exchange', '1')
+    const saved = fs.readFileSync(packet)
+    const reply = dir + '/exchange-' + key + '.json'
+    const bytes = JSON.stringify({ key, changes: [], reply: 'Saved after retry.' })
+    fs.writeFileSync(reply, bytes)
+    const round = dir + '/r' + n + '.json'
+    fs.mkdirSync(round)
+    try {
+      assert.throws(() => workshop('exchange', '1'), /EISDIR/)
+      assert.deepEqual(fs.readFileSync(packet), saved)
+      assert.equal(fs.readFileSync(reply, 'utf8'), bytes)
+      assert.equal(JSON.parse(fs.readFileSync(stateFile)).pending.key, key)
+    } finally {
+      fs.rmdirSync(round)
+    }
+    assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
+    assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
+  }
   for (const target of [packet, design]) {
     const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
     fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Check access' }]))

@@ -1158,6 +1158,31 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(workshop('open').url, first.url)
     assert.equal(fs.existsSync(cleanup), false)
   }
+  {
+    const dest = path.join(dir, 'site', 'snapshot.json')
+    const interrupted = spawnSync(process.execPath, ['--import', denied, launcher, 'open', dir], {
+      env: { ...process.env, INTERRUPT_AFTER: 'snapshot.json' }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    const published = fs.readFileSync(dest)
+    const writer = fs.openSync(dest, 'a')
+    try {
+      fs.copyFileSync(dest, dest + '.replacement', fs.constants.COPYFILE_EXCL)
+      fs.renameSync(dest + '.replacement', dest)
+      fs.writeSync(writer, 'Detached edit')
+      for (const command of ['open', 'reopen', 'close']) {
+        assert.throws(() => workshop(command), /review changed.*snapshot\.json/i)
+        const retained = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('.cleanup-')))
+        assert.deepEqual(fs.readFileSync(dest), published)
+        assert.deepEqual(fs.readFileSync(path.join(retained, 'expected', 'site', 'snapshot.json')), published)
+        assert.deepEqual(fs.readFileSync(path.join(retained, 'snapshot.json')), Buffer.concat([published, Buffer.from('Detached edit')]))
+      }
+      fs.ftruncateSync(writer, published.length)
+    } finally {
+      fs.closeSync(writer)
+    }
+    assert.equal(workshop('open').url, first.url)
+  }
   const partialCleanup = preload('partial-cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
