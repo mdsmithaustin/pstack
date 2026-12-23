@@ -957,6 +957,21 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             self.assertEqual(snapshot(), before)
             refuse("activate", "--accept", team["digest"])
             refuse("draft", "--accept", local["digest"])
+            trial = root / "pstack-gatekeeper-trial"
+            trial.mkdir()
+            config = trial / "config.yaml"
+            overrides = b"ci: {rebase_behind: true}\npr: {appendix: full}\n"
+            config.write_bytes(overrides)
+            selected = dict(env, PSTACK_GATEKEEPER_HOME=str(trial))
+            settings = json.loads(subprocess.check_output([launcher, "config", "show"], cwd=checkout,
+                                                         env=selected, timeout=60))
+            self.assertEqual(settings["local_config"], str(config))
+            self.assertTrue(settings["effective"]["ci.rebase_behind"]["value"])
+            self.assertEqual(settings["effective"]["pr.appendix"]["value"], "full")
+            for options in ((), ("--accept", local["digest"])):
+                self.assertIn("PSTACK_GATEKEEPER_HOME", refuse("activate", *options, launch_env=selected))
+            self.assertEqual(config.read_bytes(), overrides)
+            self.assertFalse(os.path.lexists(local["state"]))
             shim = root / "git"
             race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
             blob = run("git", "rev-parse", "HEAD:mise.toml")
@@ -1004,6 +1019,7 @@ exec "$REAL_GIT" "$@"
             self.assertIn("outside the checkout", refuse("activate", launch_env=dict(env, XDG_STATE_HOME=str(linked))))
             refuse_during_discovery("-C ../linked config --worktree remote.origin.pushurl ../other",
                                     "-C ../linked config --worktree --unset remote.origin.pushurl")
+            retained = state / "retained"
             for rule in ("insteadOf", "pushInsteadOf"):
                 key = "url.https://other.invalid/." + rule
                 run("git", "config", "--worktree", key, state, cwd=linked)
@@ -1013,7 +1029,6 @@ exec "$REAL_GIT" "$@"
                 self.assertFalse((state / "registered").exists())
                 self.assertFalse(os.path.lexists(state))
                 state.mkdir(mode=0o700, parents=True)
-                retained = state / "retained"
                 retained.write_bytes(b"existing state")
                 self.assertIn("rewrite", refuse("activate", "--accept", approval))
                 self.assertEqual(list(state.iterdir()), [retained])
@@ -1021,6 +1036,32 @@ exec "$REAL_GIT" "$@"
                 retained.unlink()
                 state.rmdir()
                 run("git", "config", "--worktree", "--unset", key, cwd=linked)
+            key = "url.https://other.invalid/.pushInsteadOf"
+            shim.write_text("""#!/bin/sh
+set -e
+if [ "$1" = worktree ] && [ "$2" = list ] && [ -f .git/config.lock ] && [ -d "$STATE" ]; then
+    "$REAL_GIT" -C ../linked config --worktree "$KEY" "$STATE"
+fi
+exec "$REAL_GIT" "$@"
+""")
+            late = dict(race_env, KEY=key, STATE=str(state))
+            for existing in (False, True):
+                if existing:
+                    state.mkdir(mode=0o700)
+                    retained.write_bytes(b"existing state")
+                run("git", "config", "--worktree", key, state, cwd=linked)
+                expected = snapshot()
+                run("git", "config", "--worktree", "--unset", key, cwd=linked)
+                approval = preview("activate")["digest"]
+                self.assertIn("rewrite", refuse("activate", "--accept", approval, expected=expected, launch_env=late))
+                run("git", "config", "--worktree", "--unset", key, cwd=linked)
+                if existing:
+                    self.assertEqual(list(state.iterdir()), [retained])
+                    self.assertEqual(retained.read_bytes(), b"existing state")
+                    retained.unlink()
+                    state.rmdir()
+                else:
+                    self.assertFalse(os.path.lexists(state))
             run("git", "worktree", "remove", linked)
             self.assertEqual(snapshot(), before)
             self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
@@ -1080,6 +1121,15 @@ exec "$REAL_GIT" "$@"
             preview("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
             self.assertIn("private/**", path.read_text())
             refuse("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
+            path.unlink()
+            (origin / "mise.toml").write_text('[tasks.lint]\n[tasks.gate-lint]\nrun = ["touch RAN"]\n')
+            run("git", "commit", "-qam", "fallback lint", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            self.assertEqual(preview("draft", "--no-template")["lint"]["command"], "mise run gate-lint")
+            refuse("draft", "--no-template", "--lint", "mise run lint")
+            confirmed = preview("draft", "--no-template", "--lint", "mise run gate-lint")
+            self.assertIn("mise run gate-lint", confirmed["diff"])
+            self.assertFalse((checkout / "RAN").exists())
 
 
 class DraftDiscovery(unittest.TestCase):
@@ -1097,6 +1147,11 @@ class DraftDiscovery(unittest.TestCase):
             (root / "pull_request_template.md").unlink()
             self.assertEqual(launcher["discover"](git, root, sha),
                              (["pull_request_template.md"], {"command": "mise run lint", "source": "mise.toml"}))
+            for invalid in ('"  "', '{}', '{run = ""}', '{run = []}', '{run = ["ok", 1]}'):
+                (root / "mise.toml").write_text(f'[tasks]\nlint = {invalid}\ngate-lint = {invalid}\n')
+                git("-C", root, "add", "mise.toml")
+                tree = git("-C", root, "write-tree")
+                self.assertIsNone(launcher["discover"](git, root, tree)[1])
             self.assertFalse((root / "RAN").exists())
             with self.assertRaises(ValueError):
                 launcher["enrollment"]({"status": "conflict", "reason": "disputed"}, None, None, git, None)

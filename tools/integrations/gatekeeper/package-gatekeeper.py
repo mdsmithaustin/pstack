@@ -120,7 +120,14 @@ def stage_adapter(source, destination, build):
         text = text.replace(create, choose + '''
     if action == "activate":
         verify_activation_routes(info, git, str(gate_path(target, info["main"])))
-''' + create)
+    missing = []
+    for directory in (state, *state.parents):
+        if directory.exists():
+            break
+        missing.append(directory)
+    for directory in reversed(missing):
+        directory.mkdir(mode=0o700)
+        staging.callback(directory.rmdir)''')
         text = text.replace(rewrite, '''if action == "activate":
                     verify_activation_routes(info, git, url)
                 elif git("ls-remote", "--get-url", url) != url:''')
