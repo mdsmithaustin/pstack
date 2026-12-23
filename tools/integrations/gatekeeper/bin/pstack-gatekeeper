@@ -19,6 +19,69 @@ ROOT = Path(__file__).absolute().parents[1]
 TARGETS = {("Linux", "x86_64"): ("linux", "amd64"), ("Darwin", "arm64"): ("darwin", "arm64")}
 
 
+OPTION_HELP = {
+    "intent.publish_intent": (False,
+        "Local. Keep false to withhold private instructions from the PR writer. True permits sharing only if "
+        "team and run allow it. Review and Test still use the instructions. Check publish_intent and inspect the "
+        "PR for details copied from commits. Restore false in an editable trial."),
+    "pr.publish_intent": (True,
+        "Team. Choose false to omit the Intent section across clones. True permits publication only "
+        "if local and run choices allow it. Check publish_intent and the PR body. Revert the team edit to "
+        "restore inheritance. Earlier disclosures remain visible."),
+    "publish_intent": (False,
+        "Run result only. PStack Gatekeeper omits task instructions even when both permissions are true. "
+        "This reduces disclosure but cannot redact the diff or commits. Check the PR body. There is no "
+        "run opt-in to undo. For example, both permissions true still yield false."),
+    "pr.appendix": ("full",
+        "Team, then local repository override, then local default. Choose minimal for a short risk summary "
+        "and validation record. The collapsed mode hides detail where supported. The full mode shows testing and history inline "
+        "and uses more space. Check the rendered PR. For a new policy only, preview draft --appendix collapsed. "
+        "Review edits or reverts to existing policy separately. Evidence uploads are independent. "
+        "Full and collapsed appendices can include text from local logs even with both uploads off."),
+    "pr.template": ("",
+        "Team, then local repository override. Choose a trusted repository-relative file such as "
+        ".github/pull_request_template.md for consistent headings. A missing file can block PR creation. "
+        "For a new policy, draft --no-template omits the team key. A local repository override can still "
+        "select a template. After all overrides resolve, an empty path uses ordinary formatting. "
+        "Run config explain pr.template to check the effective path and source. Check the draft and "
+        "rendered headings. Review edits or reverts to existing policy separately."),
+    "protected_paths": ([],
+        "Team list of path patterns. Include .pstack-gatekeeper.yaml to protect the rules. On GitHub add "
+        ".github/workflows/** and .github/rulesets/**. A match pauses the whole automatic commit, including "
+        "unrelated edits. Inspect the named path and remaining changes before retrying. Restore the previous "
+        "list by team review. An empty list adds no protections."),
+    "commands.lint": ("",
+        "Team shell command in the validation worktree. Confirm an existing check such as mise run lint for "
+        "consistent results. Preview discovery never runs it. Review its source and runtime cost, then check "
+        "the Lint exit status. Remove the team key to return to agent checks without a fixed command."),
+    "ci.rebase_behind": (False,
+        "Team, then local. Leave false to avoid automatic branch rewrites. True lets the GitHub monitor "
+        "rebase a green but behind branch after two stable polls, validate and push. This costs a repair "
+        "attempt and more CI. Check the new head and history. For a new policy only, preview draft --rebase-behind. "
+        "Review existing policy edits separately. Restore false for future runs."),
+    "ci.carry_review_on_replay": (False,
+        "Team, then local. Leave false for fresh Review after a rebase. True saves review cost only on "
+        "proven unchanged replay when rules allow. It never triggers a rebase. Check that validation resumes "
+        "at Test, or at Review after a changed patch. For a new policy only, preview draft --carry-review-on-replay. "
+        "Review existing policy edits separately. Restore false for future runs."),
+    "test.evidence.store_in_repo": (False,
+        "Local. Keep false to avoid publishing logs and files to repository readers on a separate branch. "
+        "True enables branch storage, which uses repository space and requires a supported GitHub URL. "
+        "The destination shows the configured branch even when no upload occurs. Check the branch and PR "
+        "links to confirm an upload. The source identifies the switch. For the destination, check "
+        "test.evidence.branch in .pstack-gatekeeper.yaml at default_commit, then in local_config, "
+        "then use the built-in pstack-gatekeeper/evidence. Remove the team override by review or "
+        "the local override in an editable trial to inherit again. Restore false in an editable trial to stop future branch writes. "
+        "Git history remains. The PR can include inline text even with both uploads off. "
+        "Review the appendix for log contents before sharing."),
+    "test.evidence.attach_media": (False,
+        "Local. Keep false to avoid disclosing screenshots or recordings. True uploads supported media to "
+        "the host when rendering the PR even with branch storage off. Check destination and attachments. "
+        "Review the appendix for inline log text even with both uploads off. "
+        "Restore false in an editable trial to stop future uploads. Existing files remain."),
+}
+
+
 def checked_bytes(path):
     if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
         raise ValueError("Unsafe package path. Restore the package from trusted inputs.")
@@ -144,6 +207,8 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
         if key not in options:
             raise ValueError("Unknown setting. See config show for available keys.")
         result["effective"] = {key: options[key]}
+        fallback, guidance = OPTION_HELP[key]
+        result.update(fallback=fallback, guidance=guidance)
         if key in ("ci.rebase_behind", "ci.carry_review_on_replay"):
             if options[key]["scope"] == "team" and options[key]["value"] == "unknown":
                 result["change"] = "Restore the cached default branch or correct its policy, then check the setting again."
@@ -157,6 +222,9 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
                 result["change"] = "Edit config.yaml in the trial home. Team policy takes precedence."
             else:
                 result["change"] = "Propose a team policy change on the default branch."
+    result["help"] = {name: f"config explain {name}" for name in result["effective"]}
+    result["trial"] = ("Isolated trials only. Managed config.yaml is read-only. Change local preferences only "
+                       "in an editable trial home. Team changes need separate review on the default branch.")
     return result
 
 
@@ -194,7 +262,7 @@ def enrollment(info, args, binary, git, managed):
                       license=str(home / "LICENSE"), build=str(home / "build"), lock=str(home / "daemon.lock"),
                       manifest=str(home.parent / "manifest.json"), registration=str(state / "registered"))
         proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit, create=create, service="stopped")
-    return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
+    return dict(help=policy["help"], trial=policy["trial"], owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
                 checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
                 local_config_sha256=policy["local_config_sha256"],
                 holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
@@ -342,14 +410,21 @@ def main():
     removal_scope = ("Removal checks cover the current checkout and selected state directory. "
                      "Isolated builds also check PSTACK_GATEKEEPER_HOME. No files are deleted.")
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
-        epilog="Keep the package for recovery even if you remove the optional skill. "
+        epilog="For isolated trial settings outside a checkout, use config explain --help. Keep the package for recovery even if you remove the optional skill. "
                + removal_scope)
     parser.add_argument("--version", action="store_true", help="Show the verified local build.")
     commands = parser.add_subparsers(dest="command")
     config = commands.add_parser("config", help="Inspect isolated trial policy offline.")
     choices = config.add_subparsers(dest="action", required=True)
     choices.add_parser("show", help="Show effective settings, sources, proposals and holds.")
-    choices.add_parser("explain", help="Show the source and scope of one setting.").add_argument("key")
+    reference = "\n\n".join(
+        f"{name} (fallback {json.dumps(value)})\n{guidance}"
+        for name, (value, guidance) in OPTION_HELP.items())
+    explain = choices.add_parser("explain", help="Show the source and scope of one setting.",
+        description="Isolated trials only. Run config explain KEY inside a checkout for its effective value "
+                    "and source. Managed config.yaml is read-only.",
+        formatter_class=argparse.RawDescriptionHelpFormatter, epilog=reference)
+    explain.add_argument("key", metavar="KEY")
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
     commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
@@ -360,6 +435,8 @@ def main():
         command.add_argument("--accept", metavar="DIGEST", help="Apply this exact reviewed preview.")
     activate = commands.add_parser("activate", help="Preview local registration in an isolated trial.", allow_abbrev=False)
     team = commands.add_parser("draft", help="Preview a new team policy in an isolated trial.", allow_abbrev=False)
+    for command in (config, activate, team):
+        command.epilog = "Isolated trials only. Before approval use config show and config explain KEY."
     for command in (activate, team):
         command.add_argument("--accept", metavar="DIGEST")
         command.add_argument("--pr-target", help="Require this exact PR destination.")
@@ -550,6 +627,8 @@ def main():
     if policy and policy["tree_errors"]:
         raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
     result = status(info, policy["requirements"] if policy else ())
+    if isolated and args.command == "status":
+        result["help"] = "config show"
     if args.command == "recover":
         result["next"] = {
             "managed": ("Preview rollback to the retained pilot. Review the effect before passing --accept DIGEST."

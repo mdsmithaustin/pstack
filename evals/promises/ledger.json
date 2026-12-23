@@ -12181,6 +12181,14 @@
    ],
    "text": "Start your prompts to the coordinator with `/poteto-mode`, and the subagents it spawns follow the playbooks."
   },
+  "c359025067f9": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](../gatekeeper.md) before approving activation or team policy."
+  },
   "c374ce62b8ae": {
    "class": "promise",
    "file": "10-recipes-and-pitfalls.md",

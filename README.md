@@ -87,6 +87,8 @@ Keep a separate copy of local edits. Compare changed files with the source at Ga
 
 Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. For offline status and recovery without the shortcut, see the [local Gatekeeper package](./docs/integration-build.md#build-and-use-the-local-gatekeeper-package). [Migration remains blocked](./docs/stock-handoff-probe.md).
 
+For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](./docs/gatekeeper.md) before approving activation or team policy.
+
 For explicit run and recovery requests through the shortcut, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
 - Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
