@@ -364,7 +364,12 @@ def sync_generation(folder):
     sync_directory(folder)
 
 
-def proposal(action, info, git, binary, revision):
+def switch_remote(git, config, source, destination, url):
+    git("config", "--file", str(config), "--rename-section", source.removesuffix(".url"), destination.removesuffix(".url"))
+    git("config", "--file", str(config), destination, url)
+
+
+def proposal(action, info, git, binary, revision, staged=None):
     if os.name != "posix" or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
         raise ValueError("Run lifecycle operations from the host's POSIX checkout")
     status = info["status"]
@@ -423,11 +428,16 @@ def proposal(action, info, git, binary, revision):
         preview.update(branch=branch, revision=revision, build=binary.parent.name, binary_sha256=file_hash(binary),
                        config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
         if info.get("from_pilot"):
-            preview.update(target_remote=REMOTE, effect="Upgrade to PStack Gatekeeper and retain the pilot history for rollback.")
+            if staged is None:
+                retained = sorted(path.name for path in state.glob("????????"))
+                name = digest(json.dumps([preview, retained], sort_keys=True).encode())[:8]
+                staged = generation(state, name)
+            preview.update(target_remote=REMOTE, target_generation=staged.parent.name,
+                           target_gate=str(gate_path(staged, info["main"])),
+                           effect="Upgrade to PStack Gatekeeper and retain the pilot history for rollback.")
     elif action == "rollback" and pilot:
         previous = pilot.generation(pilot.location(info), info["previous"])
         url = str(gate_path(previous, info["main"]))
-        verify_activation_routes(info, git, url, pilot.REMOTE)
         saved = pilot.verify(info, previous, git)
         if file_hash(previous.parent / "manifest.json") != info["pilot_manifest"]:
             raise ValueError("The retained pilot receipt changed. Leave the registration unchanged.")
@@ -455,6 +465,16 @@ def proposal(action, info, git, binary, revision):
         gate = preview["current_gate"] if info.get("from_pilot") else preview["target_gate"]
         if git("-C", gate, "config", "--null", "--get-all", "remote.origin.url") != destination["push"] + "\0":
             raise ValueError("Pilot origin differs from the checkout.")
+        source, target_key = preview["current_remote"], preview["target_remote"]
+        verify_activation_routes(info, git, preview["target_gate"], target_key)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / "config"
+            shutil.copyfile(config, copy)
+            switch_remote(git, copy, source, target_key, preview["target_gate"])
+            preview["target_config_sha256"] = file_hash(copy)
+            switch_remote(git, copy, target_key, source, preview["current_gate"])
+            if file_hash(copy) != preview["config_sha256"]:
+                raise ValueError("Git cannot restore the exact configuration. Keep this registration unchanged.")
     preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())
     return preview
 
@@ -497,7 +517,7 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
     current = Path(info["gate"]).parent.parent if info.get("gate") else None
     target = None
     if action in ("activate", "upgrade"):
-        target = generation(state, secrets.token_hex(4))
+        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
         target.parent.mkdir(mode=0o700)
         staging.callback(shutil.rmtree, target.parent)
         stage(target, info, binary, plan)
@@ -511,11 +531,11 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target = generation(state, info["previous"])
     with config_lock(config) as pending, ExitStack() as stack:
         lock = Path(pending.name)
-        if proposal(action, repo(), git, binary, revision) != plan:
+        if proposal(action, repo(), git, binary, revision, target) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
             stack.enter_context(idle(current, info))
-        restoring = "target_gate" in plan
+        restoring = action == "rollback" and "target_gate" in plan
         if target:
             verify_target = info["pilot"].verify if restoring else verify
             verify_target(info, target, git)
@@ -530,11 +550,9 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
             if target:
                 url = str(gate_path(target, info["main"]))
                 if "target_remote" in plan:
-                    verify_activation_routes(info, git, url, plan["target_remote"])
-                    source = plan["current_remote"].removesuffix(".url")
-                    destination = plan["target_remote"].removesuffix(".url")
-                    git("config", "--file", str(copy), "--rename-section", source, destination)
-                git("config", "--file", str(copy), plan.get("target_remote", REMOTE), url)
+                    switch_remote(git, copy, plan["current_remote"], plan["target_remote"], url)
+                else:
+                    git("config", "--file", str(copy), REMOTE, url)
                 if git("ls-remote", "--get-url", url) != url:
                     raise ValueError("Git would rewrite the managed URL")
             else:
@@ -546,12 +564,16 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         marker = state / "registered"
         if "target_remote" in plan:
             active = repo()
-            if active["status"] != "managed" or active["gate"] != info["gate"]:
+            if (active["status"] != "managed" or active["gate"] != info["gate"]
+                    or active["worktrees"] != plan["worktrees"]):
                 raise ValueError("Gate registration changed during staging")
             if not restoring:
                 entry = (target.parent / "registered").lstat()
                 if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
                     raise ValueError("Invalid staged registration marker")
+            verify_activation_routes(active, git, url, plan["target_remote"])
+            if file_hash(lock) != plan["target_config_sha256"]:
+                raise ValueError("Pending Git configuration changed during staging")
         elif marker.is_symlink():
             raise ValueError("Unexpected registration marker")
         if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())

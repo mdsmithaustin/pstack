@@ -112,7 +112,7 @@ def stage_adapter(source, destination, build):
         create = "    state.mkdir(parents=True, exist_ok=True, mode=0o700)"
         choose = '''    target = None
     if action in ("activate", "upgrade"):
-        target = generation(state, secrets.token_hex(4))'''
+        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))'''
         if any(text.count(fragment) != 1 for fragment in (boundary, rewrite, create, choose)):
             raise ValueError("Lifecycle routing changed. Review the isolated package.")
         text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')

@@ -459,3 +459,76 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.assertEqual(self.config.read_bytes(), original)
         self.wrapper = pilot
         self.assertEqual(self.call("readiness")["gate"], gate)
+
+    def test_pilot_switch_refuses_lossy_git_edits(self):
+        self.change("activate")
+        self.wrapper = self.isolated_launcher()
+        for action, remote in (("upgrade", "no-mistakes"), ("rollback", "pstack-gatekeeper")):
+            gate = self.git("remote", "get-url", remote).encode()
+            original = self.config.read_bytes()
+            annotated = original.replace(gate, gate + b" # keep this registration comment")
+            self.config.write_bytes(annotated)
+            self.assertEqual(self.git("remote", "get-url", remote).encode(), gate)
+            self.assertIn("restore the exact configuration", self.call(action, code=2)["reason"])
+            self.assertEqual(self.config.read_bytes(), annotated)
+            self.config.write_bytes(original)
+            self.change(action)
+
+    def test_pilot_switch_rechecks_linked_routes_before_replacement(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+        script = """
+import os, pathlib, runpy, subprocess, sys
+linked, key, url = sys.argv[1:4]
+del sys.argv[:4]
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        subprocess.run(["git", "-C", linked, "config", "--worktree", key, url], check=True)
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            plan = self.call(action)
+            before = self.config.read_bytes()
+            for key in ("url.other.pushInsteadOf", "url.other.insteadOf"):
+                with self.subTest(action=action, key=key):
+                    result = subprocess.run([sys.executable, "-IB", "-c", script, linked, key, plan["target_gate"],
+                                             self.wrapper, action, "--accept", plan["digest"]],
+                                            cwd=self.repo, env=self.env, capture_output=True)
+                    self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                    self.assertIn("rewrite", json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                    self.assertEqual(self.git("-C", linked, "config", "--worktree", key), plan["target_gate"])
+                    self.assertIn("rewrite", self.call(action, code=2)["reason"])
+                    self.git("-C", linked, "config", "--worktree", "--unset", key)
+            terminate = """
+import os, runpy, signal, sys
+point = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+def swap(src, dst):
+    if point == "after":
+        replace(src, dst)
+    os.kill(os.getpid(), signal.SIGTERM)
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+            for point in ("before", "after"):
+                result = subprocess.run([sys.executable, "-IB", "-c", terminate, point, self.wrapper, action,
+                                         "--accept", plan["digest"]], cwd=self.repo, env=self.env, capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                self.assertFalse(self.config.with_name("config.lock").exists())
+                if point == "before":
+                    self.assertEqual(self.config.read_bytes(), before)
+                    plan = self.call(action)
+                else:
+                    remote = plan["target_remote"].split(".")[1]
+                    self.assertEqual(self.git("remote", "get-url", remote), plan["target_gate"])
+        self.assertEqual(self.config.read_bytes(), original)
