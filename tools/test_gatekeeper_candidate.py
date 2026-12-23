@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from check_gate_upgrade import WRAPPER, verify_profiles, verify_skills
 
@@ -260,6 +261,17 @@ class PolicyFixtureCleanup(unittest.TestCase):
                 self.assertTrue((trial.home / "state.sqlite").exists())
                 self.addCleanup(shutil.rmtree, trial.root)
                 self.assertIn(str(trial.root), str(caught.exception.__notes__))
+
+
+def record_mise(root):
+    folder = root / "recorders"
+    folder.mkdir()
+    mise = folder / "mise"
+    calls = folder / "mise.calls"
+    calls.write_bytes(b"")
+    mise.write_text('#!/bin/sh\necho "$@" >> "$0.calls"\nexit 1\n')
+    mise.chmod(0o755)
+    return str(folder) + os.pathsep + os.environ["PATH"], calls
 
 
 @unittest.skipUnless(MEDIA, "Set PSTACK_GATE_MEDIA to the retained archives")
@@ -894,7 +906,8 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             root = Path(directory).resolve()
             origin, checkout = root / "origin", root / "clone"
-            env = dict(HOME=str(root), XDG_STATE_HOME=str(root), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file",
+            path, calls = record_mise(root)
+            env = dict(HOME=str(root), XDG_STATE_HOME=str(root), PATH=path, GIT_ALLOW_PROTOCOL="file",
                        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                        GIT_AUTHOR_NAME="fixture", GIT_COMMITTER_NAME="fixture",
                        GIT_AUTHOR_EMAIL="fixture@example.org", GIT_COMMITTER_EMAIL="fixture@example.org")
@@ -1014,6 +1027,24 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
                 self.assertIn("PSTACK_GATEKEEPER_HOME", refuse("activate", *options, launch_env=selected))
             self.assertEqual(config.read_bytes(), overrides)
             self.assertFalse(os.path.lexists(local["state"]))
+            run("git", "remote", "set-url", "origin", "https://github.com/example/project.git")
+            masked = (b"pr: {appendix: full}\nrepository_overrides:\n"
+                      b"  https://github.com/example/project:\n    pr: {appendix: minimal}\n")
+            updated = masked.replace(b"full", b"collapsed")
+            config.write_bytes(masked)
+            original = json.loads(subprocess.check_output([launcher, "draft"], cwd=checkout, env=selected, timeout=60))
+            config.write_bytes(updated)
+            revised = json.loads(subprocess.check_output([launcher, "draft"], cwd=checkout, env=selected, timeout=60))
+            self.assertEqual(original["current_settings"]["pr.appendix"]["value"], "minimal")
+            for field in ("local_config", "current_settings", "diff"):
+                self.assertEqual(original[field], revised[field])
+            self.assertNotEqual(original["digest"], revised["digest"])
+            self.assertIn("Approval is stale", refuse("draft", "--accept", original["digest"], launch_env=selected))
+            self.assertEqual(config.read_bytes(), updated)
+            self.assertFalse(os.path.lexists(local["state"]))
+            self.assertFalse(os.path.lexists(checkout / ".pstack-gatekeeper.yaml"))
+            config.write_bytes(overrides)
+            run("git", "remote", "set-url", "origin", origin)
             shim = root / "git"
             race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
             blob = run("git", "rev-parse", "HEAD:mise.toml")
@@ -1184,6 +1215,7 @@ exec "$REAL_GIT" "$@"
             self.assertIn(choices["templates"][0], path.read_text())
             self.assertEqual(snapshot(), (saved[0], "?? " + path.name, *saved[2:]))
             self.assertFalse((checkout / "RAN").exists())
+            self.assertEqual(calls.read_bytes(), b"")
             edited = b"# Local edits after drafting\r\n"
             path.write_bytes(edited)
             refuse(*args, "--accept", draft["digest"])
@@ -1245,6 +1277,7 @@ exec "$REAL_GIT" "$@"
             confirmed = preview("draft", "--no-template", "--lint", "mise run gate-lint")
             self.assertIn("mise run gate-lint", confirmed["diff"])
             self.assertFalse((checkout / "RAN").exists())
+            self.assertEqual(calls.read_bytes(), b"")
 
             engine = created["engine"].replace("{generation}", activated["generation"])
             for pr, expected in (({"publish_intent": True}, True), ({"publish_intent": False}, False),
@@ -1288,6 +1321,7 @@ exec "$REAL_GIT" "$@"
             self.assertEqual(effective["pr.appendix"]["value"], "full")
             self.assertIs(effective["ci.rebase_behind"]["value"], False)
             self.assertFalse((checkout / "RAN").exists())
+            self.assertEqual(calls.read_bytes(), b"")
 
 
 class DraftDiscovery(unittest.TestCase):
@@ -1297,6 +1331,8 @@ class DraftDiscovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             git("-C", root, "init", "-q")
+            search_path, calls = record_mise(root / ".git")
+            self.enterContext(patch.dict(os.environ, PATH=search_path))
             project = ["Pull_Request_Template.md", "PULL_REQUEST_TEMPLATE/Root.MD",
                        "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE/Docs.md",
                        ".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template/Feature.md"]
@@ -1309,6 +1345,7 @@ class DraftDiscovery(unittest.TestCase):
             git("-C", root, "add", ".")
             tree = git("-C", root, "write-tree")
             self.assertCountEqual(discover(git, root, tree)[0], project)
+            self.assertEqual(calls.read_bytes(), b"")
 
     def test_only_trusted_inputs(self):
         launcher = runpy.run_path(str(RECIPE.parent / "gatekeeper/bin/pstack-gatekeeper"))
@@ -1316,6 +1353,8 @@ class DraftDiscovery(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             git("-C", root, "init", "-q")
+            search_path, calls = record_mise(root / ".git")
+            self.enterContext(patch.dict(os.environ, PATH=search_path))
             (root / "mise.toml").write_text('[tasks.lint]\nrun = "touch RAN"\n')
             (root / "pull_request_template.md").write_text("# Test")
             git("-C", root, "add", ".")
@@ -1330,5 +1369,6 @@ class DraftDiscovery(unittest.TestCase):
                 tree = git("-C", root, "write-tree")
                 self.assertIsNone(launcher["discover"](git, root, tree)[1])
             self.assertFalse((root / "RAN").exists())
+            self.assertEqual(calls.read_bytes(), b"")
             with self.assertRaises(ValueError):
                 launcher["enrollment"]({"status": "conflict", "reason": "disputed"}, None, None, git, None)

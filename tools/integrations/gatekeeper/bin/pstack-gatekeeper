@@ -95,6 +95,12 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
+
+    def config_hash():
+        return managed.file_hash(config) if config and config.exists() else None
+
+    if enroll:
+        fingerprint = config_hash()
     with ThreadPoolExecutor(max_workers=1) as pool:
         policy = pool.submit(read_policy, info, binary, config, remote)
         if enroll:
@@ -109,6 +115,9 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
                 verified = False
         result = policy.result()
         if enroll:
+            if fingerprint != config_hash():
+                raise ValueError("Local configuration changed during preview.")
+            result["local_config_sha256"] = fingerprint
             result["publication"] = destination
     local = status(info, result["requirements"])
     if local["status"] not in ("off", "managed") and not (enroll and local["status"] == "required"):
@@ -180,6 +189,7 @@ def enrollment(info, args, binary, git, managed):
         proposed = dict(proposed["local"], owner="pstack-gatekeeper", add_remote=edit, create=create, service="stopped")
     return dict(owner=policy["owner"], worktrees=info["worktrees"], checkout=info["root"],
                 checkout_branch=info["branch"], current_settings=policy["effective"], local_config=policy["local_config"],
+                local_config_sha256=policy["local_config_sha256"],
                 holds=policy["holds"], requirements=policy["requirements"], receipt=RECEIPT,
                 choices={k: v for k, v in vars(args).items() if k != "accept"},
                 proposed=proposed, publication=destination)
