@@ -66,7 +66,7 @@ and every list it points to remain required, including all local checks.
 Facts this prompt adds:
 - Use branch $branch. Publish it as a DRAFT PR to main
   with gh pr create --draft. GH_REPO is set to $REPO.
-- The user explicitly authorizes bypassing no-mistakes ONLY to publish this
+- The user explicitly authorizes bypassing PStack Gatekeeper ONLY to publish this
   scheduled sync branch, $branch, and create its draft PR in $REPO.
   This authorization does not relax any local check in PORTING.md. It does
   not authorize marking a PR ready, merging, pushing to main, force-pushing,

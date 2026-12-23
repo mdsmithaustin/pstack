@@ -1,11 +1,11 @@
-# Offering the wrapped no-mistakes build
+# Offering the PStack Gatekeeper pilot
 
 Read the result of `no-mistakes.py readiness` or the host-only `build-status`. An offer is optional and never grants permission. Skip a missing or null `offer`. Never ask inside a gate, sandbox, delegated task or unattended run. Respect an existing decision. Never delay an authorized publish for an optional change.
 
 During full setup or the first attended host check before a new gated run, use %ask at most once for the returned offer. Skip a running gate, conflict or reattachment. In poteto-mode limit offers to healthy `upstream` and `managed` registrations. For activation, transition or upgrade, show `publication.push` and `publication.pr` from readiness. Confirm both should use `origin` even when a tracking remote named `upstream` exists. Skip enrollment and keep the existing gate if either target is unclear or the user needs a PR against a different repository. If preparation is needed, explain the download, verification, Go tests and private cache before asking.
 
 - `prepare` offers the installed suite's private binary only. Preserve an upstream gate. The current checkout keeps its existing gate and history.
-- `transition` offers planning for a possible future handoff in this checkout and all its linked worktrees. Migration remains blocked until reversible repository-scoped stock retirement with history retained is proven. Keep the existing gate active. Show the trusted upstream CLI release from `no-mistakes --version` if available, the wrapper revision and cache status. Explain that history stays separate. Offer preparation alone if the binary is missing. Choosing transition starts [handoff planning](../../setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) only. Never interrupt the current publication.
+- `transition` offers planning for a possible future handoff in this checkout and all its linked worktrees. Migration remains blocked until reversible repository-scoped stock retirement with history retained is proven. Keep the existing gate active. Show the upstream release from the confirmed `upstream_binary` with `--version` if available, the wrapper revision and cache status. Explain that history stays separate. Offer preparation alone if the binary is missing. Choosing transition starts [handoff planning](../../setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) only. Never interrupt the current publication.
 - `activate` offers a private gate for an eligible checkout. Include preparation only when needed. Offer preparation alone as a separate choice.
 - `upgrade` offers the installed suite's build when it differs from the active one. Show both build keys and revisions. A patch change can change the key at the same revision. Versions have separate histories. A mismatch alone does not tell which build is newer.
 
@@ -21,4 +21,4 @@ For approved preparation with `private_build.cached` false, verify Python 3.12 o
 python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" prepare
 ```
 
-Stop after a preparation-only request. For a requested checkout change, follow [managed no-mistakes](../../setup-pstack/references/managed-no-mistakes.md), including its separate preview and confirmation. Never overwrite a live registration. Repeat readiness before selecting a run.
+Stop after a preparation-only request. For a requested checkout change, follow [managed PStack Gatekeeper](../../setup-pstack/references/managed-no-mistakes.md), including its separate preview and confirmation. Never overwrite a live registration. Repeat readiness before selecting a run.

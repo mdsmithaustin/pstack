@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       revision:
-        description: Full no-mistakes commit (leave empty for the pin)
+        description: Full upstream gate commit (leave empty for the pin)
         type: string
       sha256:
         description: SHA-256 of that commit's codeload tar.gz archive
@@ -47,6 +47,8 @@ jobs:
           python3 tools/probe-subagent-install.py | tee "$RUNNER_TEMP/installs.json"
       - name: Check selective Gatekeeper installs
         run: npm exec --yes --package=skills@1.11.0 -- python3 -m unittest -v tests/skills/gatekeeper/test_install.py
+      - name: Check PStack Gatekeeper routing
+        run: python3 -m unittest -v tests/skills/gatekeeper/test_routing.py
       - name: Replay patches and verify the installed integrations
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

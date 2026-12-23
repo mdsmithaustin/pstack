@@ -8,11 +8,13 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # PStack Gatekeeper
 
-Use only on explicit request. After the adapter, run this command alone before any inspection or compatibility check. Wait for its result.
+Use only on explicit request. If a dependency is missing or incompatible, stop. Explain how to restore the missing link or install matching Gatekeeper, Poteto Mode, and Anyharness skills together. Preserve local edits.
+
+After the adapter, run this command alone before any inspection or compatibility check. Wait for its result.
 
 `python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" readiness`
 
-Append `--brief-gated` when the brief requires a gate. Leave registration and setup unchanged.
+Append `--brief-gated` when the brief requires a gate. Leave registration and setup unchanged. Only for an explicit disposable trial, append `--launcher "/absolute/package/bin/pstack-gatekeeper"`. Use the trusted path the operator supplied. On failure, stop without trying another gate.
 
 Next, run only this check. It verifies both local references without searching installed skills or comparing versions.
 
@@ -20,7 +22,7 @@ Next, run only this check. It verifies both local references without searching i
 
 If the check cannot run or exits nonzero, report readiness and the error. Stop without committing, running gate commands or inspecting other skills.
 
-Only after a match, follow [gated publish](../poteto-mode/references/gated-publish.md) for the requested operation. Consult the upstream skill only if readiness confirms an `upstream` registration.
+Only after a match, follow [gated publish](../poteto-mode/references/gated-publish.md) for the requested operation. Leave upstream identification to that procedure.
 
 - For a check or an unspecified action, report readiness and current branch custody where available. Stop there.
 - For a run, confirm the intended endpoint before launch. A request to validate alone grants no publication authority.

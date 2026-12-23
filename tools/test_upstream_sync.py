@@ -424,7 +424,7 @@ class UpstreamSync(unittest.TestCase):
         prompt = (self.root / "received-prompt").read_text()
         branch = self.git("branch", "--show-current", cwd=Path((self.root / "agent-cwd").read_text()))
         self.assertIn(f"scheduled sync branch, {branch}, and create its draft PR", prompt)
-        self.assertIn("user explicitly authorizes bypassing no-mistakes ONLY", prompt)
+        self.assertIn("user explicitly authorizes bypassing PStack Gatekeeper ONLY", prompt)
         self.assertIn("does not relax any local check", prompt)
         self.assertIn("not authorize marking a PR ready, merging, pushing to main, force-pushing", prompt)
 

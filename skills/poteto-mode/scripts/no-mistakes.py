@@ -189,7 +189,7 @@ def policy_at(commit):
 
 
 def repository(brief=False, *, worktrees=None):
-    if "NO_MISTAKES_GATE" in os.environ:
+    if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
         return dict(status="outer-run", reason="Stay within the assigned gate step.")
     try:
         root = git("rev-parse", "--show-toplevel")
@@ -218,7 +218,7 @@ def repository(brief=False, *, worktrees=None):
     if "SANDBOX_NAME" in os.environ:
         return dict(info, status="host", reason="Return the branch and head to the gated host.")
     if not remote:
-        return dict(info, status="required", reason="Gate required. Missing no-mistakes remote.")
+        return dict(info, status="required", reason="Gate required. Missing local registration.")
     fetch = git("remote", "get-url", "--all", "no-mistakes")
     push = git("remote", "get-url", "--push", "--all", "no-mistakes")
     raw = git("config", "--get-all", "remote.no-mistakes.url")
@@ -235,7 +235,7 @@ def repository(brief=False, *, worktrees=None):
     home = Path(os.environ.get("NM_HOME") or Path.home() / ".no-mistakes")
     if (not home.is_absolute() or home.is_symlink() or gate.is_symlink() or gate.parent.is_symlink()
             or gate.parent.resolve() != home.resolve() / "repos"):
-        return dict(info, status="conflict", reason="Gate path and active no-mistakes home disagree.")
+        return dict(info, status="conflict", reason="Gate path and upstream home disagree.")
     if (not (gate / "HEAD").is_file() or not (gate / "objects").is_dir()
             or (gate / "hooks").is_symlink() or (gate / "HEAD").is_symlink()):
         return dict(info, status="conflict", reason="Local gate repository is missing or incomplete.")
@@ -282,7 +282,7 @@ def build_status():
 
 
 def wrapper_offer(build, info=None):
-    if "NO_MISTAKES_GATE" in os.environ or "SANDBOX_NAME" in os.environ or not build["tools"]["git"]:
+    if not build["tools"]["git"] or {"NO_MISTAKES_GATE", "PSTACK_GATEKEEPER_GATE", "SANDBOX_NAME"} & os.environ.keys():
         return None
     scope = () if info else ("--global",)
     preference = optional_git("config", *scope, "--get", "pstack.noMistakesOffer")
@@ -301,12 +301,59 @@ def wrapper_offer(build, info=None):
     return None
 
 
+def launcher_status(args):
+    launcher = args.launcher
+    if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
+        return dict(status="outer-run", reason="Stay within the assigned gate step.")
+    if "SANDBOX_NAME" in os.environ:
+        return dict(status="host", reason="Check PStack Gatekeeper on the host.")
+    if (not launcher.is_absolute() or launcher.resolve() != launcher or launcher.name != "pstack-gatekeeper"
+            or not launcher.is_file() or launcher.stat().st_nlink != 1 or not os.access(launcher, os.X_OK)):
+        raise ValueError("Restore the trusted PStack Gatekeeper package and supply its absolute launcher path.")
+    try:
+        result = json.loads(subprocess.check_output([launcher, "status"], timeout=30))
+    except subprocess.CalledProcessError as error:
+        raise ValueError(json.loads(error.output)["reason"]) from error
+    if result["status"] == "off" and args.brief_gated:
+        result.update(status="required", reason="The brief requires a gate.")
+    return dict(result, launcher=str(launcher), route="hold", offer=None)
+
+
+def pilot_repository(brief=False, *, inspect=False):
+    info = repository(brief)
+    if info["status"] in ("outer-run", "host", "conflict"):
+        return info
+    adapter = managed()
+    root, worktrees, common = adapter.verify_checkout(git)
+    if len(worktrees) > 1 and not adapter.routes_agree(git, optional_git, root, worktrees, common):
+        return dict(status="conflict", reason="Gate routing differs across worktrees.")
+    info["worktrees"] = worktrees
+    if info["main"]:
+        state = adapter.location(info)
+        if info["status"] != "managed" and os.path.lexists(state / "registered"):
+            return dict(status="conflict", reason="Restore the registered PStack Gatekeeper remote before proceeding.")
+        marker = state.parent.with_name("gatekeeper") / state.name / "registered"
+        if os.path.lexists(marker):
+            return dict(status="conflict", reason="Use the isolated PStack Gatekeeper launcher for recovery.")
+    if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+        return dict(status="conflict", reason="Check the trial remote with the isolated PStack Gatekeeper launcher.")
+    for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
+        if git("ls-tree", "--full-tree", ref, "--", ".pstack-gatekeeper.yaml"):
+            status = "off" if inspect and info["status"] == "off" else "conflict"
+            return dict(status=status, route="hold", worktrees=worktrees,
+                        reason="The installed pilot cannot enforce PStack Gatekeeper trial policy.")
+    return info
+
+
 def readiness(args):
-    info = repository(args.brief_gated)
-    if info["status"] in ("outer-run", "host"):
+    info = pilot_repository(args.brief_gated, inspect=True)
+    if info["status"] in ("outer-run", "host", "conflict") or info.get("route") == "hold":
         return info
     info["private_build"] = build_status()
-    info["upstream_cli"] = bool(upstream_binary(info))
+    binary = upstream_binary(info) if info["status"] == "upstream" else None
+    info["upstream_cli"] = bool(binary)
+    if binary:
+        info["upstream_binary"] = binary
     warnings = []
     if info["status"] in ("off", "required", "upstream") and info["origin"] and info["main"]:
         try:
@@ -485,12 +532,12 @@ def snapshot(text):
     return result
 
 
-def plan(args):
-    if "NO_MISTAKES_GATE" in os.environ:
+def plan(args, checkout=None):
+    if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
         return dict(route="outer-run", reason="Stay within the assigned gate step.")
     if args.endpoint == "local":
         return dict(route="pstack", reason="Local work keeps the existing review.")
-    info = repository(args.brief_gated)
+    info = (checkout or repository)(args.brief_gated)
     status = info["status"]
     if status == "host":
         return dict(route=status, reason=info["reason"])
@@ -542,9 +589,10 @@ def upstream_binary(info):
     resolved = Path(binary).resolve()
     if any(path and Path(path).resolve() in resolved.parents for path in (info["root"], info.get("main"))):
         return None
-    if resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes"):
+    if (resolved.name == "pstack-gatekeeper" or resolved.parent.name == "pstack-nm"
+            or resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes")):
         return None
-    return binary
+    return str(resolved)
 
 
 def supports_handoff(binary):
@@ -745,6 +793,7 @@ def main():
     audit = subs.add_parser("readiness", allow_abbrev=False, help="Check this repository without contacting a gate or fetching.")
     preview = subs.add_parser("plan", allow_abbrev=False, help="Select one review route. No run starts.")
     for command in (audit, preview):
+        command.add_argument("--launcher", type=Path, help="Absolute path to the trusted trial launcher. No publication.")
         command.add_argument("--brief-gated", action="store_true")
         command.add_argument("--harness", choices=HARNESS)
         command.add_argument("--provider", choices=tuple(PROVIDERS.values()))
@@ -776,15 +825,19 @@ def main():
             build = build_status()
             result = dict(private_build=build, offer=wrapper_offer(build))
         elif args.command == "prepare":
-            if "NO_MISTAKES_GATE" in os.environ:
+            if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
                 raise ValueError("Do not prepare a trial inside a validation step")
             result = dict(binary=str(prepare()), revision=REV)
         elif args.command in lifecycle:
-            result = managed().switch(args.command, args.accept, repository, git, runtime() / "no-mistakes", REV)
+            result = managed().switch(args.command, args.accept, pilot_repository, git, runtime() / "no-mistakes", REV)
+        elif args.command in ("readiness", "plan") and args.launcher:
+            result = launcher_status(args)
+            if args.command == "plan":
+                result.update(route="hold", reason="Disposable trials cannot publish. " + result["reason"])
         elif args.command == "readiness":
             result = readiness(args)
         elif args.command == "plan":
-            result = plan(args)
+            result = plan(args, pilot_repository)
         else:
             data = json.loads(sys.stdin.read() if args.export == "-" else Path(args.export).read_text(encoding="utf-8"))
             result = metrics(data) if args.command == "measure" else inspect(args, data)
@@ -793,7 +846,7 @@ def main():
         print(json.dumps({"route": "hold", "reason": str(error)}))
         return 2
     print(json.dumps(result, indent=2))
-    return 0
+    return 2 if args.command == "plan" and result.get("route") == "hold" else 0
 
 
 if __name__ == "__main__":
