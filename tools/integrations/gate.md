@@ -239,7 +239,11 @@ For a launcher alongside this engine, follow the
 with `--isolated`.
 
 Use a fresh disposable clone of a local bare origin. The isolated engine
-uses the PStack names in the [naming contract](../../docs/pstack-builds-plan.md#what-changes-for-an-operator).
+uses `pstack-gatekeeper` for its executable and local remote,
+`.pstack-gatekeeper.yaml` for team policy and `PSTACK_GATEKEEPER_*` for
+environment settings. It keeps private refs under `refs/pstack-gatekeeper/`
+and abandoned tags under `refs/tags/pstack-gatekeeper/abandoned/`.
+See the [isolation rules](gatekeeper/isolate.py) for the exact substitutions.
 Select a private absolute `PSTACK_GATEKEEPER_HOME` ending in
 `pstack-gatekeeper-trial`. Keep the socket path shorter than 104 bytes on
 macOS or 108 bytes on Linux, including the path through any parent symlink.
@@ -326,8 +330,10 @@ The offline Gatekeeper suite also checks independent verifier settings and
 builds the isolated package. Its paired trial fixture initializes the pilot
 and isolated engine in separate homes with a local origin, delivers identical
 commits through both Git receive hooks, and checks completed validation runs
-with publication skipped. It compares five timed delivery pairs against the
-[shared performance budget](../../docs/pstack-builds-plan.md#rules-for-every-pr).
+with publication skipped. The [delivery test](../test_offline_gate.py) times five
+pairs. The isolated median must stay within the larger of 20% or 100 ms
+above the pilot median. The [cached policy test](../test_gatekeeper_candidate.py)
+uses the same limit for offline inspection relative to readiness.
 The fixture also checks registration and hook ownership, refusal to overwrite
 retained trial state, and package removal checks. The trial tests check that
 `daemon stop` removes private daemon sockets before deleting their fixtures.

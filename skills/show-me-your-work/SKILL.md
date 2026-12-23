@@ -1,6 +1,6 @@
 ---
 name: show-me-your-work
-description: "Keep a reviewable decision trail for explicit requests, unattended work, or loop runs: a TSV log with one row per decision (what, why, evidence, result). Local by default; commit it when a reviewer needs the trail to trust the result. Use for /show-me-your-work, unattended or loop runs, or work a human reviews after stepping away."
+description: "Keep a reviewable decision trail for explicit requests, unattended work, or loop runs: a TSV log with one row per decision (what, why, evidence, result). Keep the log local and share authorized evidence for review. Use for /show-me-your-work, unattended or loop runs, or work a human reviews after stepping away."
 disable-model-invocation: true
 ---
 
@@ -47,9 +47,9 @@ A run is one agent conversation, including its later turns and any summary of it
 
 ## Where it lives
 
-By default the log is a working artifact, not committed. Keep it at `.audit/<task-slug>/decisions.tsv` in the checkout you work in, and leave it out of git.
+By default the log is a working artifact, not committed. Keep it at `.audit/<task-slug>/decisions.tsv` in the lead’s retained checkout and leave it out of Git.
 
-Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result.
+If you cannot access that checkout, hand your local rows back to the lead before cleanup. Follow [working records](../anyharness/references/task-records.md). Give authorized reviewers access to the trail without committing it.
 
 ## Rules
 
@@ -79,7 +79,7 @@ Every reply for a run that produced a trail ends with an "Attention" section. Le
 
 ## Reviewing the trail
 
-Read top to bottom, follow the evidence pointers, spot-check. GitHub renders a committed TSV as a table. `column -s$'\t' -t decisions.tsv` renders it in a terminal.
+Read top to bottom, follow the evidence pointers, spot-check. From the task directory, `column -s$'\t' -t decisions.tsv` renders it in a terminal.
 
 ## Composing this skill
 

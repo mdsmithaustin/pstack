@@ -11,11 +11,9 @@ thresholds and their implementation remain open.
 Agreed on 2026-11-08 through the evaluation and suite discussions. This document
 records the accepted decisions, not the interview transcript. Approval of these
 principles is not approval of every existing workflow, delegation step, or review
-cost. The [suite alignment assessment](suite-alignment-audit.md) maps these
-decisions to existing mechanisms and distinguishes gaps from missing evidence.
+cost.
 
-Two principles were added on 2026-11-10 after that assessment was applied to
-one playbook only. [Scope and rule ownership](#scope-and-rule-ownership) and
+Two principles were added on 2026-11-10. [Scope and rule ownership](#scope-and-rule-ownership) and
 [Lead model floor and subtraction](#lead-model-floor-and-subtraction) record
 them. Both are agreed design intent. Neither has runtime evidence yet.
 
@@ -88,10 +86,7 @@ Design for the floor with one structure, not a branch per model tier.
   from what a playbook loads must take one small change.
 
 This floor is a design target. No evaluation in this repository establishes
-that Mode meets it. Structural choices made toward it rest on
-published research, vendor guidance, and this repository's prior results, as
-the [suite alignment assessment](suite-alignment-audit.md#reassessment-on-2026-11-10)
-records. Report the floor as unverified until targeted evidence exists.
+that Mode meets it. Report the floor as unverified until targeted evidence exists.
 
 ### Operating principles
 
@@ -340,10 +335,11 @@ parallel implementation in this repository.
 
 ## Current coverage and remaining decisions
 
-The [coverage audit](coverage-audit.md), guide ledger, and maintained corpora
+The [guide ledger](promises/README.md) and maintained corpora
 describe existing checks. Deferred ledger cases are recorded coverage plans,
-not verified promises. The current audit reports them without failing solely
-because they are deferred. The ledger's static category is not runtime proof.
+not verified promises. The [ledger audit](promises/README.md#what-the-audit-enforces)
+reports them without failing solely because they are deferred. The ledger's
+static category is not runtime proof.
 
 The [closed efficiency pilot](results/2026-11-08-eval-efficiency.md) and other
 historical comparisons retain their limits. This framework authorizes no fresh
@@ -360,7 +356,7 @@ measured cost of the mode.
 
 The suite principles above are settled. Follow-up must define representative
 new-work and evolution cases, PR observations, thresholds, harness coverage and
-cadence, and complete cost accounting. The source-level assessment identifies
+cadence, and complete cost accounting. The [historical source-level assessment](https://github.com/mdsmithaustin/pstack/blob/0ae10c2e01007d405c796dd12f1b09f9c5864338/evals/suite-alignment-audit.md) identifies
 implementation candidates; it does not authorize removing a promise or assert
 that an existing workflow is ineffective. Existing procedure coverage does not
 settle these outcome questions.

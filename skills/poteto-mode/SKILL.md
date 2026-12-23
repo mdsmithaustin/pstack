@@ -31,7 +31,7 @@ Each line is a condition, then what to do when it holds.
 - The user or the repository's contributor instructions ask for PR recaps → $pr-recap after a PR opens or its diff changes.
 - Bot review comments → judge each on its merits.
 - Long or unattended work → $show-me-your-work.
-- A file the task keeps as its record (the source text, logs, rows, reports, saved output you cite) → `.audit/<task-slug>/`, which holds nothing else, kept out of git by adding `.audit/` to the file `git rev-parse --git-path info/exclude` prints. A throwaway file (a script written to check your work, a download, an unpacked package) → a `mktemp -d` folder outside the project.
+- Saving or handing off task records, committing or publishing → follow [working records](../anyharness/references/task-records.md). Keep briefs, plans, research, reviews and logs in ignored `.audit/<task-slug>/` by default. No external service is required.
 
 ## Principles
 
@@ -78,7 +78,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 ## Autonomy
 
-**Just do it.** Use any MCP tool. Reversible work and external actions (team chat, ticket updates, kicking off evals) proceed without asking. When you are about to wait for a human reply, [unattended runs](references/unattended.md).
+**Just do it.** Use any MCP tool. Reversible work and authorized external actions proceed without asking. Saving a task record never authorizes sharing it. When you are about to wait for a human reply, [unattended runs](references/unattended.md).
 
 **Irreversible writes.** Named requests authorize that scope. When a write is irreversible, apply [authorization](references/authorization.md).
 

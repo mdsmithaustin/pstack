@@ -14,6 +14,6 @@ Read the whole transcript. Locate it in this workspace's transcript store per [t
 
 Keep a finding only if it will still hold in six months, would change what a future agent does, and routes to a skill the session used. Read that skill first and drop what it already says clearly. Drop one-offs and details that drift, such as SHAs, versions and counts. A skill that should have fired gets its description tuned. What a lint, script or check could enforce goes to the backlog, not into prose. When the user approves a skill change, follow [Authoring or modifying a skill](../poteto-mode/playbooks/authoring-a-skill.md).
 
-Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill. File ordinary Backlog items without waiting. Report a security, privacy, auth, data, or permission-boundary finding to the operator directly, never in a public tracker, issue, PR, or comment.
+Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill. Keep ordinary Backlog items in the reply or [working records](../anyharness/references/task-records.md). File them only in an authorized tracker. Report a security, privacy, auth, data, or permission-boundary finding to the operator directly, never in a public tracker, issue, PR, or comment.
 
 Never open a PR or push.
