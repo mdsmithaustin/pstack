@@ -150,7 +150,9 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
                 result["change"] = "Managed config.yaml is read-only. Propose a team policy change on the default branch."
             elif local["status"] == "conflict":
                 result["change"] = "Resolve the registration conflict before changing settings."
-            elif options[key]["scope"] != "team" and root and root.name == "pstack-gatekeeper-trial":
+            elif (options[key]["scope"] != "team" and root and root.name == "pstack-gatekeeper-trial"
+                  and (os.access(config, os.W_OK) if config.exists()
+                       else root.is_dir() and os.access(root, os.W_OK | os.X_OK))):
                 result["change"] = "Edit config.yaml in the trial home. Team policy takes precedence."
             else:
                 result["change"] = "Propose a team policy change on the default branch."

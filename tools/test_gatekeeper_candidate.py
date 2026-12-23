@@ -1011,9 +1011,26 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             ci_keys = ("ci.rebase_behind", "ci.carry_review_on_replay")
             for key in ci_keys:
                 self.assertIn("team policy", preview("config", "explain", key)["change"])
-                trial_info = json.loads(subprocess.check_output([launcher, "config", "explain", key],
-                                                                cwd=checkout, env=selected, timeout=60))
-                self.assertIn("Edit config.yaml", trial_info["change"])
+
+            def check_trial_advice(editable):
+                for key in ci_keys:
+                    trial_info = json.loads(subprocess.check_output([launcher, "config", "explain", key],
+                                                                    cwd=checkout, env=selected, timeout=60))
+                    self.assertEqual("Edit config.yaml" in trial_info["change"], editable, trial_info)
+                    if not editable:
+                        self.assertIn("team policy", trial_info["change"])
+
+            check_trial_advice(True)
+            config.chmod(0o400)
+            check_trial_advice(False)
+            config.unlink()
+            check_trial_advice(True)
+            trial.chmod(0o500)
+            try:
+                check_trial_advice(False)
+            finally:
+                trial.chmod(0o700)
+            config.write_bytes(overrides)
             self.assertTrue(settings["effective"]["ci.rebase_behind"]["value"])
             self.assertEqual(settings["effective"]["pr.appendix"]["value"], "full")
             second = root / "other" / trial.name
@@ -1331,7 +1348,13 @@ exec "$REAL_GIT" "$@"
             run("git", "add", ".", cwd=origin)
             run("git", "commit", "-qm", "Unicode policy", cwd=origin)
             run("git", "fetch", "-q", "origin")
+            before = snapshot()
+            suggested = preview("draft", "--import-policy")
+            self.assertEqual(suggested["lint"], {"command": command, "source": upstream.name})
+            self.assertNotIn("lint:", suggested["diff"])
+            self.assertEqual(snapshot(), before)
             args = ("draft", "--import-policy", "--lint", command)
+            self.assertIn("Approval is stale", refuse(*args, "--accept", suggested["digest"], expected=before))
             reviewed = preview(*args)
             preview(*args, "--accept", reviewed["digest"])
             self.assertEqual(path.read_bytes(), b"".join(line[1:] for line in reviewed["diff"].encode().splitlines(True)[3:]))
