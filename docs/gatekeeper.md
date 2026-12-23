@@ -37,18 +37,21 @@ Check `local_config` for the path to the private `config.yaml`. A null path mean
 | `pr.publish_intent` | `true` | Team. Set false to suppress the generated Intent section across clones. True permits it when local and run choices allow. |
 | `publish_intent` | `false` | Run result only. Even with both permissions true, Gatekeeper omits task instructions. There is no run opt-in. |
 | `pr.appendix` | `"full"` | Team, then local repository override, then local default. Choose `minimal` for a risk line and validation record. Use `collapsed` to fold testing and history where supported, or `full` to show them inline. |
-| `test.evidence.store_in_repo` | `false` | Local. Keep false to save storage and avoid exposing files to repository readers. True writes to a separate branch on `origin`. |
+| `test.evidence.store_in_repo` | `false` | Local. Keep false to save storage and keep files off the evidence branch. Publishing logs and files to repository readers on that branch requires a supported GitHub URL for `origin`. True enables this upload. |
 | `test.evidence.attach_media` | `false` | Local. Keep false to avoid exposing recordings and screenshots. True uploads supported media to the host during PR rendering, even with branch storage off. |
 
-Check each evidence `destination` and its audience before sharing.
+Check each evidence `destination` and its audience before sharing. This field shows the configured destination even when no upload occurs.
+To confirm an upload, check the actual branch or attachments and the PR links.
 For branch storage, `source` identifies who set the upload switch. To trace the branch name,
 check `test.evidence.branch` in `.pstack-gatekeeper.yaml` at `default_commit` first,
 then in the file at `local_config`. The built-in destination is `origin pstack-gatekeeper/evidence`.
 Remove a team override through review or a local override in an editable trial home to inherit again.
 Recheck the destination with `"$launcher" config explain test.evidence.store_in_repo`.
 
-Even with both uploads off, local evidence remains and the PR can include summaries and links.
-Inspect the rendered appendix, attachments, branch, and PR text. Omission cannot redact commits or the diff.
+The two switches control branch storage and media attachments only.
+The PR can include inline text even with both uploads off.
+For example, a `full` or `collapsed` appendix can show the contents of a local log alongside summaries and links.
+Review the rendered appendix, including collapsed sections, before sharing. Omission cannot redact commits or the diff.
 Restoring false stops future use of that channel. Previous uploads and Git history remain.
 
 ## Decide what runs

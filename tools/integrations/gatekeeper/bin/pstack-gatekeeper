@@ -36,7 +36,8 @@ OPTION_HELP = {
         "Team, then local repository override, then local default. Choose minimal for a short risk summary "
         "and validation record. The collapsed mode hides detail where supported. The full mode shows testing and history inline "
         "and uses more space. Check the rendered PR. For a new policy only, preview draft --appendix collapsed. "
-        "Review edits or reverts to existing policy separately. Evidence uploads are independent."),
+        "Review edits or reverts to existing policy separately. Evidence uploads are independent. "
+        "Full and collapsed appendices can include text from local logs even with both uploads off."),
     "pr.template": ("",
         "Team, then local repository override. Choose a trusted repository-relative file such as "
         ".github/pull_request_template.md for consistent headings. A missing file can block PR creation. "
@@ -62,15 +63,19 @@ OPTION_HELP = {
         "at Test, or at Review after a changed patch. For a new policy only, preview draft --carry-review-on-replay. "
         "Review existing policy edits separately. Restore false for future runs."),
     "test.evidence.store_in_repo": (False,
-        "Local. Keep false to avoid publishing logs and files to repository readers. True uses a separate "
-        "branch and consumes storage. The source identifies the switch. For the destination, check "
+        "Local. Keep false to avoid publishing logs and files to repository readers on a separate branch. "
+        "True enables branch storage, which uses repository space and requires a supported GitHub URL. "
+        "The destination shows the configured branch even when no upload occurs. Check the branch and PR "
+        "links to confirm an upload. The source identifies the switch. For the destination, check "
         "test.evidence.branch in .pstack-gatekeeper.yaml at default_commit, then in local_config, "
         "then use the built-in pstack-gatekeeper/evidence. Remove the team override by review or "
-        "the local override in an editable trial to inherit again. Check destination and PR links. "
-        "Restore false in an editable trial to stop future writes. Git history remains."),
+        "the local override in an editable trial to inherit again. Restore false in an editable trial to stop future branch writes. "
+        "Git history remains. The PR can include inline text even with both uploads off. "
+        "Review the appendix for log contents before sharing."),
     "test.evidence.attach_media": (False,
         "Local. Keep false to avoid disclosing screenshots or recordings. True uploads supported media to "
         "the host when rendering the PR even with branch storage off. Check destination and attachments. "
+        "Review the appendix for inline log text even with both uploads off. "
         "Restore false in an editable trial to stop future uploads. Existing files remain."),
 }
 

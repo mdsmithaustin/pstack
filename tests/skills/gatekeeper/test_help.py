@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 GUIDE = ROOT / "docs/gatekeeper.md"
@@ -100,6 +101,8 @@ class OfflineHelp(unittest.TestCase):
         """The guide's sharing rules distinguish branch readers, host uploads and omitted intent."""
         storage = self.inspect("config", "explain", "test.evidence.store_in_repo")
         self.assertIn("publishing logs and files to repository readers", storage["guidance"])
+        self.assertIn("requires a supported GitHub URL", storage["guidance"])
+        self.assertIn("PR can include inline text even with both uploads off", storage["guidance"])
         media = self.inspect("config", "explain", "test.evidence.attach_media")
         self.assertRegex(media["guidance"], r"uploads supported media to the host.*even with branch storage off")
         trial = self.repo.parent / "pstack-gatekeeper-trial"
@@ -158,30 +161,31 @@ class OfflineHelp(unittest.TestCase):
                 self.assertIn(f"{name} (fallback {json.dumps(defaults[name])})\n{detail['guidance']}", self.reference)
 
 
+def navigation(page):
+    script = """
+        const links = [], headings = [];
+        const html = Bun.markdown.html(await Bun.stdin.text(), {headings: {ids: true}});
+        new HTMLRewriter()
+            .on("a[href]", {element(a) { links.push(a.getAttribute("href")); }})
+            .on("[id]", {element(h) {
+                if (/^h[1-6]$/.test(h.tagName)) headings.push(h.getAttribute("id"));
+            }})
+            .transform(html);
+        console.log(JSON.stringify([links, headings]));
+    """
+    return json.loads(subprocess.check_output(
+        ["bun", "-e", script], input=page.read_text(), text=True, timeout=15))
+
+
 class GuideLinks(unittest.TestCase):
     def test_rendered_setup_and_trial_navigation(self):
         """Only rendered links and headings count toward the guide's navigation contract."""
-        def navigation(page):
-            script = """
-                const links = [], headings = [];
-                const html = Bun.markdown.html(await Bun.stdin.text(), {headings: {ids: true}});
-                new HTMLRewriter()
-                    .on("a[href]", {element(a) { links.push(a.getAttribute("href")); }})
-                    .on("[id]", {element(h) {
-                        if (/^h[1-6]$/.test(h.tagName)) headings.push(h.getAttribute("id"));
-                    }})
-                    .transform(html);
-                console.log(JSON.stringify([links, headings]));
-            """
-            return json.loads(subprocess.check_output(
-                ["bun", "-e", script], input=page.read_text(), text=True, timeout=15))
-
         build = ROOT / "docs/integration-build.md"
         pages = (ROOT / "README.md", build, ROOT / "docs/guide/01-setup.md")
         rendered = {page: navigation(page) for page in pages}
         for page, (links, _) in rendered.items():
             with self.subTest(page=page):
-                destinations = [(page.parent / link).resolve() for link in links if link.endswith("gatekeeper.md")]
+                destinations = [(page.parent / link).resolve(strict=True) for link in links if link.endswith("gatekeeper.md")]
                 self.assertIn(GUIDE, destinations)
 
         links, _ = navigation(GUIDE)
@@ -193,11 +197,15 @@ class GuideLinks(unittest.TestCase):
                 self.assertIn(anchor, build_headings)
 
     def test_guide_links(self):
-        for page in ("README.md", "docs/integration-build.md", "docs/guide/01-setup.md"):
-            path = ROOT / page
-            links = re.findall(r"\]\(([^)]*gatekeeper\.md)\)", path.read_text())
-            self.assertIn(GUIDE, [(path.parent / link).resolve(strict=True) for link in links])
-        for link in re.findall(r"\]\(([^)]+)\)", GUIDE.read_text()):
-            file, anchor = link.split("#")
-            headings = re.findall(r"^#+ (.*)$", (GUIDE.parent / file).read_text(), re.M)
-            self.assertIn(anchor, [title.lower().replace(" ", "-") for title in headings])
+        links, _ = navigation(GUIDE)
+        for link in links:
+            url = urlsplit(link)
+            if url.scheme or url.netloc:
+                continue
+            with self.subTest(link=link):
+                target = GUIDE.parent / unquote(url.path) if url.path else GUIDE
+                self.assertTrue(target.resolve().is_relative_to(ROOT))
+                self.assertTrue(target.is_file())
+                if url.fragment:
+                    _, headings = navigation(target)
+                    self.assertIn(unquote(url.fragment), headings)
