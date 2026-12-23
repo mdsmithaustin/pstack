@@ -740,7 +740,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     const remove = fs.rmSync
     fs.rmSync = (file, ...args) => {
-      if (process.env.FAIL_CLEANUP && args[0]?.recursive && fs.existsSync(path.join(file, 'current')))
+      if (process.env.FAIL_CLEANUP && ((args[0]?.recursive && fs.existsSync(path.join(file, 'current'))) ||
+          (path.basename(file) === 'current' && path.basename(path.dirname(file)).startsWith('.cleanup-'))))
         throw Error('Cleanup unavailable')
       return remove(file, ...args)
     }

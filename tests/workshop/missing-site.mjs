@@ -1120,11 +1120,53 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.closeSync(writer)
     }
   }
+  const detached = preload('detached-writer.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (!path.basename(to).startsWith('.cleanup-')) return
+      const dest = process.env.OUTPUT
+      const writer = fs.openSync(dest, 'a')
+      try {
+        fs.copyFileSync(dest, dest + '.replacement', fs.constants.COPYFILE_EXCL)
+        rename(dest + '.replacement', dest)
+        fs.writeSync(writer, 'Detached edit')
+      } finally {
+        fs.closeSync(writer)
+      }
+    }
+  `)
+  for (const [flags, name] of [[[], 'brief.md'], [[], 'site/index.html'], [['--import', denied], 'state.json']]) {
+    const dest = path.join(dir, name)
+    const result = spawnSync(process.execPath, [...flags, '--import', detached, launcher, 'open', dir], {
+      env: { ...process.env, OUTPUT: dest }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(result.status, 1, result.stderr)
+    assert.match(result.stderr, /review changed/i)
+    const cleanup = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('.cleanup-')))
+    const proposed = path.join(cleanup, 'new', name)
+    const published = fs.readFileSync(dest)
+    for (const command of ['open', 'reopen', 'close']) {
+      assert.throws(() => workshop(command), /review changed/i)
+      assert.deepEqual(fs.readFileSync(dest), published)
+      assert.deepEqual(fs.readFileSync(path.join(cleanup, 'expected', name)), published)
+      assert.deepEqual(fs.readFileSync(proposed), Buffer.concat([published, Buffer.from('Detached edit')]))
+    }
+    fs.truncateSync(proposed, published.length)
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(fs.existsSync(cleanup), false)
+  }
   const partialCleanup = preload('partial-cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
     const remove = fs.rmSync
     fs.rmSync = (folder, options) => {
+      if (path.basename(folder) === 'current' && path.basename(path.dirname(folder)).startsWith('.cleanup-')) {
+        remove(folder, options)
+        process.exit(17)
+      }
       const marker = path.join(folder, 'current')
       if (options?.recursive && fs.existsSync(marker)) {
         fs.unlinkSync(marker)
@@ -1150,6 +1192,26 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.readFileSync(path.join(copy, 'independent'), 'utf8'), 'Keep')
     fs.rmSync(copy, { recursive: true })
     assert.equal(workshop('reopen').key, first.key)
+  }
+  const lastMarker = preload('last-marker.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const unlink = fs.unlinkSync
+    fs.unlinkSync = file => {
+      if (path.basename(file) === 'preparing' && path.basename(path.dirname(file)).startsWith('.cleanup-'))
+        process.exit(17)
+      unlink(file)
+    }
+  `)
+  for (const flags of [[], ['--import', denied]]) {
+    const interrupted = spawnSync(process.execPath, [...flags, '--import', lastMarker, launcher, 'open', dir], {
+      encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    const owned = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('.cleanup-')))
+    assert.deepEqual(fs.readdirSync(owned), ['preparing'])
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(fs.existsSync(owned), false)
   }
   const replaceDirectory = preload('replace-directory.mjs', `
     import fs from 'node:fs'

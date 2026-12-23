@@ -413,12 +413,13 @@ class UnfinishedPublication extends Error {
   }
 }
 
-function retainedEdit(staging, name) {
-  const file = path.join(staging, 'old', name)
+function retainedEdit(staging, name, version) {
+  const file = path.join(staging, version, name)
   const entry = fs.lstatSync(file, { throwIfNoEntry: false })
   if (!entry) return
   if (!entry.isFile()) throw new ReviewChanged(file)
-  if (!fs.readFileSync(file).equals(fs.readFileSync(path.join(staging, 'original', name)))) return file
+  const reference = path.join(staging, version === 'old' ? 'original' : 'expected', name)
+  if (!fs.existsSync(reference) || !fs.readFileSync(file).equals(fs.readFileSync(reference))) return file
 }
 
 function finishPublication(dir, staging, assets) {
@@ -456,8 +457,12 @@ function finishPublication(dir, staging, assets) {
       const source = version === 'new' ? expected : original
       const replacement = fs.lstatSync(source, stat)
       const actual = fs.lstatSync(dest, stat)
-      const edit = !actual && version && retainedEdit(staging, name)
-      if (edit) fs.renameSync(edit, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
+      if (!actual && version) {
+        for (const retained of ['old', 'new']) {
+          const edit = retainedEdit(staging, name, retained)
+          if (edit) fs.renameSync(edit, path.join(dir, path.basename(name) + '.displaced-' + randomUUID()))
+        }
+      }
       if (actual?.isFile() && replacement?.isFile() && fs.readFileSync(dest).equals(fs.readFileSync(source))) continue
       if (!version) {
         if (replacement) throw new ReviewChanged(dest)
@@ -496,7 +501,7 @@ function removePreparation(staging, assets) {
   const version = publicationVersion(staging)
   if (fs.existsSync(path.join(staging, 'original'))) {
     for (const name of publicationFiles) {
-      const edit = retainedEdit(staging, name)
+      const edit = retainedEdit(staging, name, 'old')
       if (!edit) continue
       const expected = path.join(staging, 'expected', name)
       const identity = fs.lstatSync(path.join(dir, name), { bigint: true, throwIfNoEntry: false })
@@ -517,36 +522,46 @@ function removePreparation(staging, assets) {
 function finishCleanup(cleanup, staging, assets) {
   const hasAssets = verifyPreparation(cleanup, assets, true, staging)
   const stat = { bigint: true, throwIfNoEntry: false }
-  const old = path.join(cleanup, 'old')
-  const site = path.join(old, 'site')
-  const folders = [old, site]
-  if (hasAssets) folders.push(path.join(assets, 'old'))
-  for (const folder of folders) {
-    const entry = fs.lstatSync(folder, stat)
-    if (!entry || (folder === site && entry.isSymbolicLink())) continue
-    if (!entry.isDirectory()) throw new ReviewChanged(folder)
-    for (const name of publicationFiles) {
-      if ((folder === old) !== (path.dirname(name) === '.')) continue
-      const file = path.join(folder, path.basename(name))
-      const identity = fs.lstatSync(file, stat)
-      if (!identity) continue
-      if (!identity.isFile()) throw new ReviewChanged(file)
-      const dest = path.join(path.dirname(cleanup), name)
-      const actual = fs.lstatSync(dest, stat)
-      const shared = actual?.dev === identity.dev && actual.ino === identity.ino
-      const original = fs.readFileSync(path.join(cleanup, 'original', name))
-      const bytes = shared && !fs.readFileSync(file).equals(original)
-        ? fs.readFileSync(path.join(cleanup, 'expected', name)) : original
-      verifyPreparation(cleanup, assets, !hasAssets, staging)
-      verifyEntry(file, { identity, bytes })
-      fs.unlinkSync(file)
+  const current = path.join(cleanup, 'current')
+  const marker = fs.lstatSync(current, stat)
+  if (marker?.isFile()) verifyEntry(current, { identity: marker, bytes: fs.readFileSync(path.join(cleanup, 'expected', 'state.json')) })
+  if (marker) fs.rmSync(current)
+  for (const version of ['old', 'new']) {
+    const root = path.join(cleanup, version)
+    const site = path.join(root, 'site')
+    const folders = [root, site]
+    if (hasAssets) folders.push(path.join(assets, version))
+    for (const folder of folders) {
+      const entry = fs.lstatSync(folder, stat)
+      if (!entry || (folder === site && entry.isSymbolicLink())) continue
+      if (!entry.isDirectory()) throw new ReviewChanged(folder)
+      for (const name of publicationFiles) {
+        if ((folder === root) !== (path.dirname(name) === '.')) continue
+        const file = path.join(folder, path.basename(name))
+        const identity = fs.lstatSync(file, stat)
+        if (!identity) continue
+        if (!identity.isFile()) throw new ReviewChanged(file)
+        const reference = path.join(cleanup, version === 'old' ? 'original' : 'expected', name)
+        if (!fs.lstatSync(reference, stat)?.isFile()) throw new ReviewChanged(file)
+        let bytes = fs.readFileSync(reference)
+        if (version === 'old' && !fs.readFileSync(file).equals(bytes)) {
+          const actual = fs.lstatSync(path.join(path.dirname(cleanup), name), stat)
+          if (actual?.dev !== identity.dev || actual.ino !== identity.ino) throw new ReviewChanged(file)
+          bytes = fs.readFileSync(path.join(cleanup, 'expected', name))
+        }
+        verifyPreparation(cleanup, assets, !hasAssets, staging)
+        verifyEntry(file, { identity, bytes })
+        fs.unlinkSync(file)
+      }
+      if (folder !== root) fs.rmdirSync(folder)
     }
-    if (folder !== old) fs.rmdirSync(folder)
+    verifyPreparation(cleanup, assets, !hasAssets, staging)
+    for (const link of [site, path.join(root, 'assets')]) {
+      if (fs.lstatSync(link, stat)?.isSymbolicLink()) fs.unlinkSync(link)
+    }
+    if (version === 'new' && fs.lstatSync(root, stat)) fs.rmdirSync(root)
   }
-  verifyPreparation(cleanup, assets, !hasAssets, staging)
-  for (const link of [site, path.join(old, 'assets')]) {
-    if (fs.lstatSync(link, stat)?.isSymbolicLink()) fs.unlinkSync(link)
-  }
+  const old = path.join(cleanup, 'old')
   const reservation = path.join(old, 'listener.json')
   const staged = fs.lstatSync(reservation, stat)
   if (staged) {
@@ -564,9 +579,15 @@ function finishCleanup(cleanup, staging, assets) {
     fs.unlinkSync(reservation)
   }
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
-  if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmSync(assets, { recursive: true })
+  if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmdirSync(assets)
+  for (const name of fs.readdirSync(cleanup)) {
+    if (name === 'preparing') continue
+    verifyPreparation(cleanup, undefined, false, staging)
+    fs.rmSync(path.join(cleanup, name), { recursive: true })
+  }
   verifyPreparation(cleanup, undefined, false, staging)
-  fs.rmSync(cleanup, { recursive: true })
+  fs.unlinkSync(path.join(cleanup, 'preparing'))
+  fs.rmdirSync(cleanup)
 }
 
 function* completedCleanups(dir) {
