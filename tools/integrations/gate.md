@@ -231,8 +231,10 @@ each worktree. Unset `PSTACK_GATEKEEPER_HOME`.
 
 Leave the pilot in place if any worktree or the cached default branch requires
 `.pstack-gatekeeper.yaml`. The older client cannot enforce that policy after
-deactivation. Keep team policy intact. Resolve any branch or push setting that
-still selects the remote you plan to retire before you request a preview.
+deactivation. Keep team policy intact. Before previewing upgrade or rollback, check
+shared Git settings and each worktree's settings. Stop if `branch.*.remote`,
+`branch.*.pushRemote` or `remote.pushDefault` selects either `no-mistakes` or
+`pstack-gatekeeper`. Switching could activate or strand that selection.
 If a command stops early, follow [interrupted switch recovery](#recover-an-interrupted-switch).
 
 1. Follow the [idle and custody checks](../../docs/integration-build.md#upgrade-or-roll-back)

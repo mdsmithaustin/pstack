@@ -325,15 +325,15 @@ def draft(repository, args, binary, git, managed):
     return dict(action="draft", status="written", path=str(output))
 
 
-def pilot_compatibility(git, optional_git, folder, remote):
+def pilot_compatibility(git, optional_git, folder):
     selectors = r"^(includeif\.hasconfig:|remote\.pushdefault$|branch\..+\.(remote|pushremote)$)"
     settings = optional_git("-C", folder, "config", "--null", "--get-regexp", selectors)
     for setting in (settings or "").split("\0"):
         key, _, value = setting.partition("\n")
         if key.startswith("includeif.hasconfig:"):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
-        if value == remote:
-            raise ValueError(f"Git still selects {remote}. Review the branch and push settings before switching.")
+        if value in ("no-mistakes", "pstack-gatekeeper"):
+            raise ValueError(f"Git still selects {value}. Review the branch and push settings before switching.")
     if git("-C", folder, "ls-tree", "--full-tree", "HEAD", "--", POLICY):
         raise ValueError("The pilot cannot enforce this team policy. Leave the registration unchanged.")
 
@@ -451,8 +451,7 @@ def main():
                 pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
         switching = pilot and args.command in ("upgrade", "rollback")
         if switching:
-            remote = "no-mistakes" if args.command == "upgrade" else "pstack-gatekeeper"
-            checks = [pool.submit(pilot_compatibility, git, optional_git, folder, remote) for folder in worktrees]
+            checks = [pool.submit(pilot_compatibility, git, optional_git, folder) for folder in worktrees]
             checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
         shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",

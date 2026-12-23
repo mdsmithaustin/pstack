@@ -1,5 +1,6 @@
 """Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
 from contextlib import closing
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -726,15 +727,20 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.wrapper = self.isolated_launcher()
         for action, source in (("upgrade", "no-mistakes"), ("rollback", "pstack-gatekeeper")):
             preview = self.call(action)
-            for key, scope in (("branch.main.remote", "--local"), ("branch.topic.pushRemote", "--worktree"),
-                               ("remote.pushDefault", "--worktree")):
-                with self.subTest(action=action, key=key):
-                    self.git("-C", linked, "config", scope, key, source)
+            keys = ("branch.main.remote", "branch.topic.pushRemote", "remote.pushDefault")
+            scopes = ("--local", "--worktree")
+            remotes = ("no-mistakes", "pstack-gatekeeper")
+            routing = self.git("-C", linked, "remote", "-v")
+            self.assertIn(source, self.git("-C", linked, "remote").splitlines())
+            for key, scope, selected in product(keys, scopes, remotes):
+                with self.subTest(action=action, key=key, scope=scope, selected=selected):
+                    self.git("-C", linked, "config", scope, key, selected)
                     previous = self.config.read_bytes()
                     for args in ((), ("--accept", preview["digest"])):
-                        self.assertIn("still selects", self.call(action, *args, code=2)["reason"])
+                        self.assertIn(f"still selects {selected}", self.call(action, *args, code=2)["reason"])
                         self.assertEqual(previous, self.config.read_bytes())
-                        self.assertEqual(source, self.git("-C", linked, "config", key))
+                        self.assertEqual(selected, self.git("-C", linked, "config", key))
+                        self.assertEqual(routing, self.git("-C", linked, "remote", "-v"))
                     self.git("-C", linked, "config", scope, "--unset", key)
             self.change(action)
 
