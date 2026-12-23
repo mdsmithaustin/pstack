@@ -903,8 +903,18 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             def run(*args, cwd=checkout):
                 return subprocess.check_output(args, env=env, cwd=cwd, text=True, timeout=60).strip()
 
+            local_upstream = checkout / ".no-mistakes.yaml"
+            upstream_index = None
+
+            def check_upstream():
+                if upstream_index is not None:
+                    self.assertEqual(local_upstream.read_bytes(), working)
+                    self.assertEqual(run("git", "ls-files", "--stage", "--", local_upstream.name), upstream_index)
+
             def preview(*args):
-                return json.loads(run(launcher, *args))
+                result = json.loads(run(launcher, *args))
+                check_upstream()
+                return result
 
             linked = root / "linked"
 
@@ -923,6 +933,7 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
                 self.assertEqual(result.returncode, 2, result)
                 self.assertEqual(json.loads(result.stdout)["route"], "hold")
                 self.assertEqual(snapshot(), before)
+                check_upstream()
                 return json.loads(result.stdout)["reason"]
 
             run("git", "init", "-qb", "main", origin, cwd=root)
@@ -938,6 +949,8 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             refuse("draft", "--lint", "touch RAN")
             run("git", "branch", "other")
             run("git", "config", "extensions.worktreeConfig", "true")
+            run("git", "remote", "add", "archive", root / "archive.git")
+            run("git", "config", "fixture.keep", "unrelated setting")
             before = snapshot()
             local = preview("activate")
             team = preview("draft")
@@ -1093,13 +1106,17 @@ exec "$REAL_GIT" "$@"
                     self.assertFalse(os.path.lexists(state))
             run("git", "worktree", "remove", linked)
             self.assertEqual(snapshot(), before)
+            config_before = run("git", "config", "--null", "--list").split("\0")
             activated = preview("activate", "--accept", local["digest"])
             self.assertEqual(activated["status"], "managed")
             self.assertRegex(activated["generation"], r"^[0-9a-f]{8}$")
             target = edit["fetch"].replace("{generation}", activated["generation"])
+            self.assertCountEqual(run("git", "config", "--null", "--list").split("\0"),
+                                  [*config_before, edit["key"] + "\n" + target])
             self.assertEqual(run("git", "config", "--file", edit["config"], "--get-all", edit["key"]), target)
             for flags in ((), ("--push",)):
                 self.assertEqual(run("git", "remote", "get-url", *flags, "--all", "pstack-gatekeeper"), target)
+                self.assertEqual(run("git", "remote", "get-url", *flags, "--all", "origin"), str(origin))
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
             actual = preview("config", "show")
             for key, pattern in created.items():
@@ -1173,6 +1190,14 @@ exec "$REAL_GIT" "$@"
             self.assertEqual(path.read_bytes(), edited)
 
             path.unlink()
+            staged = b"protected_paths: [staged/**]\n"
+            working = b"protected_paths: [working/**]\r\n"
+            local_upstream.write_bytes(staged)
+            run("git", "add", local_upstream.name)
+            upstream_index = run("git", "ls-files", "--stage", "--", local_upstream.name)
+            self.assertEqual(subprocess.check_output(["git", "show", ":" + local_upstream.name],
+                                                     cwd=checkout, env=env), staged)
+            local_upstream.write_bytes(working)
             (origin / ".no-mistakes.yaml").write_text(
                 "protected_paths: [private/**]\npr: {appendix: full}\nci: {rebase_behind: false}\n")
             run("git", "add", ".", cwd=origin)
@@ -1220,6 +1245,21 @@ exec "$REAL_GIT" "$@"
             confirmed = preview("draft", "--no-template", "--lint", "mise run gate-lint")
             self.assertIn("mise run gate-lint", confirmed["diff"])
             self.assertFalse((checkout / "RAN").exists())
+
+            engine = created["engine"].replace("{generation}", activated["generation"])
+            for pr, expected in (({"publish_intent": True}, True), ({"publish_intent": False}, False),
+                                 ({"publish_intent": None}, False), ({}, False)):
+                (origin / local_upstream.name).write_text(json.dumps({"pr": pr, "protected_paths": ["private/**"]}))
+                run("git", "commit", "-qam", "import publication choice", cwd=origin)
+                run("git", "fetch", "-q", "origin")
+                args = ("draft", "--import-policy", "--no-template")
+                reviewed = preview(*args)
+                preview(*args, "--accept", reviewed["digest"])
+                loaded = json.loads(subprocess.check_output([engine, "pstack-check-draft"], input=path.read_bytes(),
+                                                            cwd=checkout, env=env, timeout=10))
+                self.assertIs(loaded["pr"]["publish_intent"], expected, pr)
+                self.assertIn("private/**", loaded["protected_paths"])
+                path.unlink()
 
             command = "touch RAN # before\u0085after"
             protected = "private\u0085files/**"
