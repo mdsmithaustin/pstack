@@ -236,7 +236,9 @@ publication, CI update, evidence, archive, recovery ref, and socket path
 checks in addition to the candidate's eight-package test requirement.
 For a launcher alongside this engine, follow the
 [local package instructions](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
-with `--isolated`.
+with `--isolated`. To rehearse local registration and optional team policy
+through the launcher, use the [separate approval workflow](../../docs/integration-build.md#rehearse-activation-and-team-policy-separately).
+The initialization below is for direct engine trials.
 
 Use a fresh disposable clone of a local bare origin. The isolated engine
 uses `pstack-gatekeeper` for its executable and local remote,
