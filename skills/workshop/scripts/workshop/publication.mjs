@@ -73,7 +73,7 @@ function* displacements(dir) {
     const claimed = dest + '.displaced-' + id
     const actual = fs.lstatSync(claimed, stat)
     if (actual && (String(actual.dev) !== dev || String(actual.ino) !== ino)) throw new ReviewChanged(dest)
-    yield { dest, claimed: actual && claimed, linked: actual?.isSymbolicLink(), owner }
+    yield { dest, claimed: actual && claimed, identity: actual, owner }
   }
 }
 
@@ -83,10 +83,11 @@ export function hasDisplacement(dir) {
 
 export function recoverOutputs(dir) {
   const retained = [...displacements(dir)]
-  for (const { dest, claimed, linked } of retained) {
+  for (const { dest, claimed, identity } of retained) {
     if (!claimed) continue
     if (!fs.lstatSync(dest, stat)) linkEntry(claimed, dest)
-    else if (!linked) continue
+    else if (!identity.isSymbolicLink()) continue
+    verifyEntry(claimed, { identity })
     fs.unlinkSync(claimed)
   }
   return retained.map(entry => entry.owner)
@@ -140,6 +141,7 @@ export function installOutput(from, dest, original) {
   const { dev, ino } = original.identity
   const lock = path.join(dir, 'session.lock')
   const owner = lock + `.displaced-${id}.${dev}.${ino}.${base}`
+  const witness = fs.lstatSync(lock, { bigint: true })
   fs.linkSync(lock, owner)
   try {
     fs.renameSync(dest, claimed)
@@ -148,7 +150,10 @@ export function installOutput(from, dest, original) {
       if (from) linkEntry(from, dest)
     } catch (error) {
       try {
+        const restored = fs.lstatSync(claimed, { bigint: true })
         linkEntry(claimed, dest)
+        verifyEntry(claimed, { identity: restored })
+        if (!restored.isSymbolicLink()) verifyEntry(dest, { identity: restored })
       } catch {
         throw new ReviewChanged(dest + ' (preserved ' + claimed + ')')
       }
@@ -156,13 +161,17 @@ export function installOutput(from, dest, original) {
       if (error instanceof ReviewChanged) throw new ReviewChanged(dest)
       throw error
     }
+    verifyEntry(claimed, original)
     fs.unlinkSync(claimed)
   } catch (error) {
     if (error.code === 'EEXIST' || error.code === 'ENOENT') throw new ReviewChanged(dest)
     throw error
   } finally {
     const displaced = fs.lstatSync(claimed, stat)
-    if (!displaced || (!displaced.isSymbolicLink() && fs.lstatSync(dest, stat))) fs.unlinkSync(owner)
+    if (!displaced || ((displaced.dev !== dev || displaced.ino !== ino) && fs.lstatSync(dest, stat))) {
+      verifyEntry(owner, { identity: witness })
+      fs.unlinkSync(owner)
+    }
   }
 }
 

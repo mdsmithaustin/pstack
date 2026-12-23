@@ -82,14 +82,11 @@ export function prepareSave(file, text, temp = file + '.new') {
       if (matches(temp)) fs.unlinkSync(temp)
     },
     matches,
-    commit(exclusive, original, beforeReplace) {
+    commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
       if (original) installOutput(temp, file, original)
       else if (exclusive) fs.linkSync(temp, file)
-      else {
-        beforeReplace?.()
-        fs.renameSync(temp, file)
-      }
+      else fs.renameSync(temp, file)
     },
   }
 }
@@ -555,9 +552,15 @@ function finishCleanup(cleanup, staging, assets) {
   if (staged) {
     const live = path.join(path.dirname(cleanup), 'listener.json')
     const identity = fs.lstatSync(live, stat)
-    if (!staged.isFile() || identity?.dev !== staged.dev || identity.ino !== staged.ino ||
-        parse(reservation).publishing !== path.basename(staging)) throw new ReviewChanged(reservation)
-    verifyEntry(reservation, { identity })
+    if (!staged.isFile() || identity?.dev !== staged.dev || identity.ino !== staged.ino) return
+    const bytes = fs.readFileSync(reservation)
+    try {
+      if (JSON.parse(bytes)?.publishing !== path.basename(staging)) return
+    } catch (error) {
+      if (error instanceof SyntaxError) return
+      throw error
+    }
+    verifyEntry(reservation, { identity, bytes })
     fs.unlinkSync(reservation)
   }
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
@@ -651,7 +654,7 @@ function reclaimSession(lock, ino, pid) {
     const owner = resumeLock(lock, pid)
     if (owns(owner, ino)) fs.unlinkSync(owner)
     fs.unlinkSync(lock)
-    for (const witness of witnesses) fs.unlinkSync(witness)
+    for (const witness of witnesses) if (owns(witness, ino)) fs.unlinkSync(witness)
   } finally {
     fs.unlinkSync(claim)
   }
@@ -691,11 +694,46 @@ class ExchangeConflict extends Error {
   }
 }
 
-function installExchange(file, text, replace) {
+const errorLimit = 500
+
+function updateRequest(file, text, currentPacket) {
+  const conflict = new ExchangeConflict(path.basename(file))
+  let fd
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_NOFOLLOW)
+    const identity = fs.fstatSync(fd, { bigint: true })
+    if (!identity.isFile()) throw conflict
+    const before = fs.readFileSync(fd)
+    function checkRequest() {
+      const entry = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
+      if (entry?.dev !== identity.dev || entry.ino !== identity.ino) throw conflict
+      currentPacket()
+    }
+    const after = Buffer.from(text)
+    const output = Buffer.alloc(Math.max(before.length, after.length), 32)
+    after.copy(output)
+    let offset = 0
+    while (offset < before.length && before[offset] === output[offset]) offset++
+    const size = output.length - offset
+    checkRequest()
+    if (size && fs.writeSync(fd, output, offset, size, offset) !== size) throw conflict
+    checkRequest()
+  } catch (error) {
+    if (['ENOENT', 'ELOOP', 'EISDIR'].includes(error.code)) throw conflict
+    throw error
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+function installExchange(file, text, currentPacket) {
   let prepared
   try {
     prepared = prepareSave(file, text)
-    prepared.commit(!replace, undefined, replace)
+    if (currentPacket) {
+      if (!prepared.matches(file + '.new')) throw new ReviewChanged(file + '.new')
+      updateRequest(file, text, currentPacket)
+    } else prepared.commit(true)
   } catch (error) {
     if (error.code === 'EEXIST') throw new ExchangeConflict(path.basename(prepared ? file : file + '.new'))
     throw error
@@ -993,7 +1031,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       if (!matchesPending(packet, pending)) throw new ReviewChanged(stateFile)
       return inspectExchange(dir, pending, mode).packet
     }
-    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2))
+    if (!currentPacket(saved, 'exchange')) installExchange(file, JSON.stringify(packet, null, 2) + ' '.repeat(6 * errorLimit + 16))
     const deadline = Date.now() + 1000 * Number(arg || 90)
     while (Date.now() < deadline) {
       currentPacket()
@@ -1013,7 +1051,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         const rejected = stem + '.rejected.json'
         takeExchange(stem + '.json', saved => read(saved) === response, saved =>
           fs.linkSync(saved, fs.existsSync(rejected) ? rejected + '.' + randomUUID() : rejected))
-        installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, 500) }, null, 2),
+        installExchange(file, JSON.stringify({ ...packet, error: error.message.slice(0, errorLimit) }, null, 2),
           currentPacket)
       }
     }

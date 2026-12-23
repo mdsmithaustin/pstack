@@ -293,6 +293,28 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const startListener = () => JSON.parse(execFileSync(process.execPath, [launcher, 'reopen', dir, '--harness', 'grok'], {
     env: { ...process.env, PATH: temp, HOME: temp, XDG_CACHE_HOME: cacheRoot }, timeout: 20000,
   }))
+  const interruptReservation = pathToFileURL(path.join(temp, 'interrupt-reservation.mjs'))
+  fs.writeFileSync(interruptReservation, `
+    import fs from 'node:fs'
+    const link = fs.linkSync
+    fs.linkSync = (from, to) => {
+      if (to === ${JSON.stringify(dir + '/listener.json')}) process.exit(17)
+      return link(from, to)
+    }
+  `)
+  assert.throws(() => execFileSync(process.execPath, ['--import', interruptReservation.href, launcher, 'reopen', dir, '--harness', 'grok'], {
+    env: { ...process.env, PATH: temp, HOME: temp, XDG_CACHE_HOME: cacheRoot }, timeout: 20000,
+  }), error => error.status === 17)
+  const staging = fs.readdirSync(dir).find(name => name.startsWith('resume-'))
+  const reservation = fs.readFileSync(path.join(dir, staging, 'old/listener.json'))
+  assert.equal(fs.existsSync(dir + '/listener.json'), false)
+  assert.equal(workshop('close').ended, true)
+  const abandoned = fs.readdirSync(dir).find(name => name.startsWith('.cleanup-'))
+  const retained = path.join(dir, abandoned, 'old/listener.json')
+  assert.deepEqual(fs.readFileSync(retained), reservation)
+  assert.equal(workshop('close').ended, true)
+  assert.deepEqual(fs.readFileSync(retained), reservation)
+  fs.unlinkSync(retained)
   const active = startListener()
   assert.equal(active.url, first.url)
   const waiting = JSON.parse(fs.readFileSync(stateFile))
@@ -576,6 +598,32 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     if (server.listening) await new Promise(resolve => server.close(resolve))
     if (fs.existsSync(listener)) workshop('pause')
   }
+  const lateClose = pathToFileURL(path.join(temp, 'late-close.mjs'))
+  fs.writeFileSync(lateClose, `
+    import fs from 'node:fs'
+    const link = fs.linkSync
+    fs.linkSync = (from, to) => {
+      link(from, to)
+      if (to === ${JSON.stringify(stateFile)}) fs.writeSync(3, 'Independent edit')
+    }
+  `)
+  const priorState = fs.readFileSync(stateFile)
+  const writer = fs.openSync(stateFile, 'a')
+  try {
+    const closed = JSON.parse(execFileSync(process.execPath, ['--import', lateClose.href, launcher, 'close', dir], {
+      stdio: ['ignore', 'pipe', 'pipe', writer], timeout: 20000,
+    }))
+    assert.equal(closed.ended, true)
+    assert.match(closed.warning, /backup cleanup pending/i)
+    const displaced = fs.readdirSync(dir).find(name => name.startsWith('state.json.displaced-'))
+    const copy = path.join(dir, displaced)
+    assert.deepEqual(fs.readFileSync(copy), Buffer.concat([priorState, Buffer.from('Independent edit')]))
+    assert.equal(workshop('close').ended, true)
+    assert.deepEqual(fs.readFileSync(copy), Buffer.concat([priorState, Buffer.from('Independent edit')]))
+    fs.unlinkSync(copy)
+  } finally {
+    fs.closeSync(writer)
+  }
   const fault = pathToFileURL(path.join(temp, 'cleanup.mjs'))
   fs.writeFileSync(fault, `
     import fs from 'node:fs'
@@ -765,8 +813,18 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const exchangeRace = pathToFileURL(path.join(temp, 'exchange-race.mjs'))
   fs.writeFileSync(exchangeRace, `
     import fs from 'node:fs'
-    const { linkSync, renameSync, unlinkSync } = fs
+    const { linkSync, renameSync, unlinkSync, openSync, writeSync } = fs
     const target = process.env.TARGET
+    let request
+    fs.openSync = (file, flags, ...args) => {
+      const fd = openSync(file, flags, ...args)
+      if (file === target && (flags & fs.constants.O_RDWR)) request = fd
+      return fd
+    }
+    fs.writeSync = (fd, ...args) => {
+      if (fd === request) replace(target)
+      return writeSync(fd, ...args)
+    }
     function replace(file) {
       if (!process.env.CLAIM && file === target && fs.existsSync(target + '.incoming')) renameSync(target + '.incoming', target)
     }

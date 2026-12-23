@@ -369,6 +369,7 @@ export async function launch(dir, target, investigator, commit) {
     })
     return record
   } catch (error) {
+    reservation?.discard()
     if (reservation?.matches(file(dir))) fs.unlinkSync(file(dir))
     throw error
   } finally {
