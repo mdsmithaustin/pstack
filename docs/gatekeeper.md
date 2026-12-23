@@ -2,7 +2,8 @@
 
 Use the [isolated package](integration-build.md#build-and-use-the-local-gatekeeper-package) in a disposable clone only.
 Set `launcher` to the absolute path of its `bin/pstack-gatekeeper`.
-The [installed pilot for real repositories](integration-build.md#manage-a-private-gate) uses a separate policy and lacks these commands.
+The [installed pilot for real repositories](integration-build.md#manage-a-private-gate) uses a separate policy.
+The `config`, `activate` and `draft` operations in this guide require the isolated package.
 Keep the existing owner if another gate manages the clone.
 
 ## Read the preview
@@ -17,16 +18,16 @@ Run these checks in the clone. They work offline before activation.
 "$launcher" config explain ci.rebase_behind
 ```
 
-Stop on a nonzero exit. Check the owner and linked worktrees in `status`.
+Stop on a nonzero exit. Check the returned status, owner and linked worktrees. Follow the `help` value in `status` to `config show`.
 Read `holds` before acting. Check each `effective` value, its `source`, and its `scope`.
-Use the `help` entry for any key with the same launcher.
+The `help` map gives the command for each setting. Run it with the same launcher to see the setting's `fallback` and `guidance` alongside its effective value.
 An unknown value has a reason in `source`. Restore the missing or invalid inputs before deciding.
 The fallback applies when no preference applies. The `proposed` values are suggestions for a fresh setup.
 
 The team file is `.pstack-gatekeeper.yaml` on the cached default branch at `default_commit`.
 A feature branch can require a gate but cannot authorize its own settings.
 A stale cache can give a different answer than a later run.
-Check `local_config` for the private file. A null path means no home is selected.
+Check `local_config` for the path to the private `config.yaml`. A null path means no home is selected.
 
 ## Decide what to share
 
@@ -67,6 +68,7 @@ The index and worktree remain available. Hosting permissions stay unchanged.
 ## Compare choices before approval
 
 Preview [local activation and team policy separately](integration-build.md#rehearse-activation-and-team-policy-separately).
+Both previews include `current_settings` and the per-setting `help` map. Explain the current settings before comparing them with `proposed` in activation or `diff` in a complete team draft.
 Activation adds a private remote for all linked worktrees and leaves the service stopped.
 Check the state path and both destinations. Push and PR must use the same origin.
 Installation alone selects no owner.
@@ -74,7 +76,7 @@ Installation alone selects no owner.
 Use `draft` only when no team policy exists in the worktree, index, HEAD, or cached default branch.
 For an existing policy, submit edits for separate review.
 
-In a fresh GitHub clone without a template, the starter team draft looks like this.
+In a fresh disposable clone with a GitHub origin URL and no template, the offline starter team draft looks like this.
 
 ```yaml
 pr:

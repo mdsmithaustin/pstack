@@ -189,7 +189,7 @@ When inspecting an initialized private trial, set `PSTACK_GATEKEEPER_HOME` to th
 
 For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](gatekeeper.md) before approving activation or team policy.
 
-To check the installed isolated package against the guide, run this command at the PStack source root. Set `launcher` to the absolute path of the isolated launcher first.
+To check the isolated package against the guide, run this command at the PStack source root. Set `launcher` to the absolute path of the isolated launcher first. Keep `bun` on `PATH` for the rendered navigation checks.
 
 ```sh
 PSTACK_GATEKEEPER_LAUNCHER="$launcher" python3 -m unittest -v tests/skills/gatekeeper/test_help.py
@@ -197,11 +197,9 @@ PSTACK_GATEKEEPER_LAUNCHER="$launcher" python3 -m unittest -v tests/skills/gatek
 
 A nonzero exit, a skip, or zero tests leaves verification incomplete.
 
-In a disposable checkout, set `launcher` to the isolated package launcher. Run `"$launcher" config show` before activation. Use `"$launcher" config explain ci.rebase_behind` for one setting. Both commands work offline and leave the proposed edits unapplied. The `local_config` field identifies the selected `config.yaml`, or is null if no private home is selected.
-
 Read `requirements` for the policy filenames found at HEAD and the cached `origin/HEAD`. Either `.pstack-gatekeeper.yaml` or `.no-mistakes.yaml` can require a gate in an unregistered clone. Finding both filenames across these revisions produces a conflicting-requirements hold. Requirements found in readable trees remain visible even if trusted settings are invalid or another tree is unreadable. The isolated `status` and `recover` commands also recognize either requirement. A missing cached default branch can leave an unregistered checkout at `off` when HEAD has no policy. Unreadable policy trees cause `status` and `recover` to hold even in a registered trial.
 
-Read `status` and `owner` for local registration, `effective` for resolved settings, and `proposed` for suggested edits. Team settings come from `.pstack-gatekeeper.yaml` on the cached default branch. Each effective setting reports its `value`, `source`, and `scope`. Unknown values include the reason in `source`. An unavailable cached default branch, invalid trusted policy, or malformed local configuration can leave dependent settings unknown while other settings remain known. If trusted policy is unavailable, restore it before choosing which file to edit.
+An unavailable cached default branch, invalid trusted policy, or malformed local configuration can leave dependent settings unknown while other settings remain known. If trusted policy is unavailable, restore it before choosing which file to edit.
 
 For `ci.rebase_behind` and `ci.carry_review_on_replay`, check the registration before changing settings.
 
