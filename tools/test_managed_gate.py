@@ -363,16 +363,22 @@ db.commit()
         binary = engine / "pstack-gatekeeper"
         binary.write_text(self.binary.read_text().replace("NM_HOME", "PSTACK_GATEKEEPER_HOME").replace(
             "if sys.argv[1] == 'pstack-check':",
-            """if sys.argv[1] == 'pstack-hook-scripts':
+            """import shlex
+command = shlex.quote(sys.argv[0])
+if command == sys.argv[0]:
+    command = "'" + command + "'"
+def hook(name):
+    return (name + " PSTACK_GATEKEEPER_BIN=" + command).encode()
+if sys.argv[1] == 'pstack-hook-scripts':
     assert pathlib.Path(sys.argv[0]).parents[1].name == 'libexec'
-    sys.stdout.buffer.write(b'pre-receive\\0post-receive')
+    sys.stdout.buffer.write(hook('pre-receive') + b'\\0' + hook('post-receive'))
     sys.exit(0)
 if sys.argv[1] == 'pstack-policy':
     print('{"tree_errors":[],"requirements":[]}')
     sys.exit(0)
 if sys.argv[1] == 'pstack-check':""") + """
 for name in ('pre-receive', 'post-receive'):
-    (bare / 'hooks' / name).write_bytes(name.encode())
+    (bare / 'hooks' / name).write_bytes(hook(name))
 """)
         binary.chmod(0o700)
         pack = runpy.run_path(str(Path(__file__).parent / "integrations/gatekeeper/package-gatekeeper.py"))["package"]
@@ -685,3 +691,20 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.change("rollback")
         self.assertEqual(self.config.read_bytes(), original)
         self.assertEqual((pilot / "state.sqlite").read_bytes(), history)
+
+    def test_upgrade_quotes_package_and_staged_hook_paths(self):
+        self.env["XDG_STATE_HOME"] = str(self.root / "s' x")
+        self.change("activate")
+        original = self.config.read_bytes()
+        launcher = self.isolated_launcher()
+        package = launcher.parents[1].rename(self.root / "operator's package")
+        self.wrapper = package / "bin" / launcher.name
+        self.change("upgrade")
+        gate = Path(self.git("remote", "get-url", "pstack-gatekeeper"))
+        for name in ("pre-receive", "post-receive"):
+            script = (gate / "hooks" / name).read_text()
+            command = script.split(" PSTACK_GATEKEEPER_BIN=", 1)[1]
+            quoted = subprocess.check_output(["sh", "-c", "printf %s " + command], env=self.env, text=True)
+            self.assertEqual(quoted, str(gate.parents[1] / "pstack-gatekeeper"))
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)

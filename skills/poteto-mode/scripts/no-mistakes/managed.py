@@ -320,6 +320,10 @@ def check_idle(home, info, stream):
         raise ValueError("Cannot verify managed gate state") from error
 
 
+def hook_command(path):
+    return b"'" + os.fsencode(path).replace(b"'", b"'\"'\"'") + b"'"
+
+
 def stage(home, info, binary, preview):
     home.mkdir(mode=0o700)
     exe = home / "no-mistakes"
@@ -342,8 +346,11 @@ def stage(home, info, binary, preview):
     if info.get("from_pilot"):
         scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\0")
         hooks = gate_path(home, info["main"]).relative_to(home) / "hooks"
+        package_command, staged_command = hook_command(binary), hook_command(exe)
         for name, script in zip(("pre-receive", "post-receive"), scripts, strict=True):
-            expected[str(hooks / name)] = digest(script)
+            if script.count(package_command) != 1:
+                raise ValueError("Expected one package executable in the " + name + " hook")
+            expected[str(hooks / name)] = digest(script.replace(package_command, staged_command))
         command.extend((info["generation"], preview["current_manifest"]))
     subprocess.run(command, env=env, cwd=info["main"], timeout=45, check=True)
     files = verify_files(home, info["main"])
