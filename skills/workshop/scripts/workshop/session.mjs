@@ -377,6 +377,10 @@ async function checkResumePort(dir, port, wasLive) {
   return live
 }
 
+function sameRevision(state, other) {
+  return state.key === other?.key && state.sequence === other?.sequence
+}
+
 async function canResume(dir, guard, wasLive) {
   const state = parse(dir + '/state.json')
   const file = dir + '/site/index.html'
@@ -388,7 +392,7 @@ async function canResume(dir, guard, wasLive) {
   if (!fs.lstatSync(snapshot, { throwIfNoEntry: false })?.isFile()) return false
   const data = read(snapshot)
   try {
-    if (JSON.parse(data)?.sequence !== state.sequence) return false
+    if (!sameRevision(state, JSON.parse(data))) return false
   } catch (error) {
     if (error instanceof SyntaxError) return false
     throw error
@@ -407,7 +411,7 @@ async function canResume(dir, guard, wasLive) {
     if (!siteBytes(dir, 'index.html')?.equals(page) || siteBytes(dir, 'snapshot.json')?.toString() !== data ||
         !hasSiteAssets(dir, saved)) throw new ReviewChanged(dir + '/site')
   }
-  return parse(dir + '/state.json').sequence === state.sequence
+  return sameRevision(state, parse(dir + '/state.json'))
 }
 
 async function confirmReview({ dir, port, origin, key, stateId }) {
@@ -1812,10 +1816,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const live = !disconnected && await checkPort(dir, state.port)
     const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port
     const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
+    const revisionFiles = [site + '/snapshot.json', file]
     let prepared
     try {
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
+      if (wasOpen) for (const dest of revisionFiles) {
+        if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isFile()) capture(dest)
+      }
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -1841,10 +1849,24 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
       const saved = stopped && JSON.parse(read(stateFile), moduleStore(dir).unpack)
       if (sameReview(saved)) {
+        const refreshRevision = !sameRevision(state, saved)
         state = saved
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
+        if (refreshRevision) {
+          if (!sameRevision(state, parse(stateFile))) throw new ReviewChanged(stateFile)
+          for (const dest of revisionFiles) {
+            const original = originals.get(path.relative(dir, dest))
+            if (original) verifyEntry(dest, original)
+          }
+          restoreSite(dir, state, null, install => render({
+            restore: install,
+            stage(dest, text) {
+              if (revisionFiles.includes(dest)) install(dest, Buffer.from(text), originals.get(path.relative(dir, dest)))
+            },
+          }))
+        }
       }
       throw error
     }

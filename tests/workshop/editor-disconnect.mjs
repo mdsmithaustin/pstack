@@ -587,8 +587,34 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     await stillListening(updated)
     assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
     assert.equal(workshop('status').key, revisedKey)
+    const restored = await chromium.launch({ executablePath: process.env.CHROME })
+    try {
+      const page = await restored.newPage()
+      page.setDefaultTimeout(6500)
+      await page.goto(first.url)
+      const payload = page.frameLocator('#artifact').locator('#payload')
+      const chat = page.locator('#chatInput')
+      await chat.fill('Unsent draft')
+      const snapshot = await (await fetch(first.url.replace('/session/', '/artifact/') + '/snapshot.json',
+        { signal: AbortSignal.timeout(3000) })).json()
+      assert.equal(snapshot.key, revisedKey)
+      assert.equal(snapshot.sequence, JSON.parse(updated).sequence)
+      assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
+      for (const command of ['open', 'reopen']) {
+        const reused = workshop(command)
+        assert.equal(reused.url, first.url)
+        assert.equal(reused.key, revisedKey)
+        assert.deepEqual(reused.listener, active.listener)
+        assert.deepEqual(fs.readFileSync(stateFile), updated)
+        assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
+        assert.equal(await chat.inputValue(), 'Unsent draft')
+      }
+    } finally {
+      await restored.close()
+    }
     fs.writeFileSync(stateFile, openState)
     assert.deepEqual(workshop('open').listener, active.listener)
+    assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).key, JSON.parse(openState).key)
     const closed = workshop('close')
     assert.equal(closed.ended, true)
     assert.equal('warning' in closed, false)
