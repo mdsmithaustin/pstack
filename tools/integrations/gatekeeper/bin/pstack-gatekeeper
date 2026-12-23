@@ -196,8 +196,11 @@ def discover(git, root, sha):
     return templates, lint
 
 
-def draft(info, args, binary, git, managed):
-    plan = info["enrollment"]
+def draft(repository, args, binary, git, managed):
+    info = repository()
+    if info["status"] not in ("off", "managed"):
+        raise ValueError(info["reason"])
+    plan = info["enrollment"].copy()
     root = Path(info["root"])
     output = root / POLICY
     if POLICY in plan["requirements"] or os.path.lexists(output) or git("-C", root, "ls-files", "--", POLICY):
@@ -255,7 +258,8 @@ def draft(info, args, binary, git, managed):
         return plan
     if args.accept != plan["digest"]:
         raise ValueError("Approval is stale. Review the new team diff.")
-    if (git("symbolic-ref", "refs/remotes/origin/HEAD") != plan["branch"]
+    if (repository() != info
+            or git("symbolic-ref", "refs/remotes/origin/HEAD") != plan["branch"]
             or git("rev-parse", "--verify", "refs/remotes/origin/HEAD") != sha
             or git("rev-parse", "--verify", "HEAD") != info["head"]
             or managed.file_hash(Path(info["main"]) / ".git/config") != plan["config_sha256"]
@@ -415,10 +419,7 @@ def main():
             return inspect_checkout(pool)
 
     if args.command == "draft":
-        info = repository()
-        if info["status"] not in ("off", "managed"):
-            raise ValueError(info["reason"])
-        print(json.dumps(draft(info, args, binary, adapter["git"], managed), indent=2))
+        print(json.dumps(draft(repository, args, binary, adapter["git"], managed), indent=2))
         return
     if lifecycle:
         os.umask(0o077)

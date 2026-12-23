@@ -906,10 +906,16 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             def preview(*args):
                 return json.loads(run(launcher, *args))
 
+            linked = root / "linked"
+
             def snapshot():
+                sibling = (run("git", "status", "--porcelain", cwd=linked),
+                           run("git", "ls-files", "--stage", cwd=linked),
+                           run("git", "config", "--list", cwd=linked)) if linked.exists() else None
                 return ((checkout / ".git/config").read_bytes(), run("git", "status", "--porcelain"),
                         run("git", "show-ref"), run("git", "show-ref", cwd=origin),
-                        run("git", "symbolic-ref", "HEAD"), run("git", "ls-files", "--stage"))
+                        run("git", "symbolic-ref", "HEAD"), run("git", "ls-files", "--stage"),
+                        run("git", "worktree", "list", "--porcelain"), sibling)
 
             def refuse(*args, expected=None, launch_env=env):
                 before = snapshot() if expected is None else expected
@@ -931,6 +937,7 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             refuse("activate", "--pr-target", "https://github.com/parent/project")
             refuse("draft", "--lint", "touch RAN")
             run("git", "branch", "other")
+            run("git", "config", "extensions.worktreeConfig", "true")
             before = snapshot()
             local = preview("activate")
             team = preview("draft")
@@ -953,11 +960,8 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             shim = root / "git"
             race_env = dict(env, PATH=str(root) + os.pathsep + env["PATH"], REAL_GIT=shutil.which("git"))
             blob = run("git", "rev-parse", "HEAD:mise.toml")
-            for mutation, restore in (
-                ("symbolic-ref HEAD refs/heads/other", "symbolic-ref HEAD refs/heads/main"),
-                (f"update-index --add --cacheinfo 100644,{blob},.pstack-gatekeeper.yaml",
-                 "update-index --force-remove .pstack-gatekeeper.yaml"),
-            ):
+
+            def refuse_during_discovery(mutation, restore):
                 shim.write_text(f"""#!/bin/sh
 set -e
 if [ "$3" = ls-tree ] && [ "$4" = -rz ]; then
@@ -972,8 +976,31 @@ exec "$REAL_GIT" "$@"
                 approval = preview("draft")["digest"]
                 refuse("draft", "--accept", approval, expected=expected, launch_env=race_env)
                 run("git", *restore.split())
+
+            refuse_during_discovery("symbolic-ref HEAD refs/heads/other", "symbolic-ref HEAD refs/heads/main")
+            refuse_during_discovery(f"update-index --add --cacheinfo 100644,{blob},.pstack-gatekeeper.yaml",
+                                    "update-index --force-remove .pstack-gatekeeper.yaml")
+            refuse_during_discovery("worktree add -q --detach ../linked", "worktree remove ../linked")
             self.assertEqual(snapshot(), before)
             self.assertFalse(Path(local["state"]).exists())
+            state = Path(local["state"])
+            run("git", "worktree", "add", "-q", "--detach", state)
+            self.assertIn("outside the checkout", refuse("activate"))
+            self.assertEqual(run("git", "status", "--porcelain", cwd=state), "")
+            run("git", "worktree", "remove", state)
+            run("git", "worktree", "add", "-q", "--detach", linked)
+            self.assertIn("outside the checkout", refuse("activate", launch_env=dict(env, XDG_STATE_HOME=str(linked))))
+            refuse_during_discovery("-C ../linked config --worktree remote.origin.pushurl ../other",
+                                    "-C ../linked config --worktree --unset remote.origin.pushurl")
+            for rule in ("insteadOf", "pushInsteadOf"):
+                key = "url.https://other.invalid/." + rule
+                run("git", "config", "--worktree", key, state, cwd=linked)
+                approval = preview("activate")["digest"]
+                self.assertIn("rewrite", refuse("activate", "--accept", approval))
+                self.assertFalse((state / "registered").exists())
+                run("git", "config", "--worktree", "--unset", key, cwd=linked)
+            run("git", "worktree", "remove", linked)
+            self.assertEqual(snapshot(), before)
             self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
             self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
             self.assertEqual(snapshot()[1:], before[1:])

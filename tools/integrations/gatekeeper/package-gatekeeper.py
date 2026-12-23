@@ -107,6 +107,19 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
+        boundary = 'any(Path(p).resolve() in state.parents for p in (info["root"], info["main"]))'
+        rewrite = 'if git("ls-remote", "--get-url", url) != url:'
+        if text.count(boundary) != 1 or text.count(rewrite) != 1:
+            raise ValueError("Lifecycle routing changed. Review the isolated package.")
+        text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')
+        text = text.replace(rewrite, '''if action == "activate":
+                    prefix = "no-mistakes\\t"
+                    expected = [prefix + url + " (fetch)", prefix + url + " (push)"]
+                    for folder in info["worktrees"]:
+                        routes = git("-C", folder, "-c", f"{REMOTE}={url}", "remote", "-v")
+                        if [row for row in routes.splitlines() if row.startswith(prefix)] != expected:
+                            raise ValueError("Git would rewrite the managed URL")
+                elif git("ls-remote", "--get-url", url) != url:''')
         text = text.replace("destination = publication(info, git)",
                             'destination = info["enrollment"]["publication"] if action == "activate" else publication(info, git)')
         stamp = '    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())'
