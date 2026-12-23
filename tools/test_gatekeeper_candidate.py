@@ -1121,6 +1121,16 @@ exec "$REAL_GIT" "$@"
             refuse("activate", "--accept", local["digest"])
             refuse("draft", "--accept", team["digest"])
             refuse("draft", "--no-template", "--accept", preview("draft")["digest"])
+            dependency = origin / "vendor/example/.github/pull_request_template.md"
+            dependency.parent.mkdir(parents=True)
+            dependency.write_text("# Dependency review\n")
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "dependency template", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            project = preview("draft")
+            self.assertEqual(project["templates"], [])
+            self.assertNotIn("template:", project["diff"])
+            refuse("draft", "--template", str(dependency.relative_to(origin)))
             stale = preview("draft")
             run("git", "commit", "--allow-empty", "-qm", "unrelated", cwd=origin)
             run("git", "fetch", "-q", "origin")
@@ -1235,6 +1245,25 @@ exec "$REAL_GIT" "$@"
 
 
 class DraftDiscovery(unittest.TestCase):
+    def test_project_template_locations(self):
+        discover = runpy.run_path(str(RECIPE.parent / "gatekeeper/bin/pstack-gatekeeper"))["discover"]
+        git = runpy.run_path(str(WRAPPER))["git"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git("-C", root, "init", "-q")
+            project = ["Pull_Request_Template.md", "PULL_REQUEST_TEMPLATE/Root.MD",
+                       "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE/Docs.md",
+                       ".github/PULL_REQUEST_TEMPLATE.md", ".github/pull_request_template/Feature.md"]
+            nested = ["vendor/docs/pull_request_template.md", "vendor/.github/PULL_REQUEST_TEMPLATE/example.md",
+                      "docs/examples/PULL_REQUEST_TEMPLATE.md", ".github/PULL_REQUEST_TEMPLATE/nested/other.md"]
+            for name in project + nested:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("# Review\n")
+            git("-C", root, "add", ".")
+            tree = git("-C", root, "write-tree")
+            self.assertCountEqual(discover(git, root, tree)[0], project)
+
     def test_only_trusted_inputs(self):
         launcher = runpy.run_path(str(RECIPE.parent / "gatekeeper/bin/pstack-gatekeeper"))
         git = runpy.run_path(str(WRAPPER))["git"]

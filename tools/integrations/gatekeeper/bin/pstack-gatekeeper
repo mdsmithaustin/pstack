@@ -196,9 +196,7 @@ def discover(git, root, sha):
         if not entry.startswith(b"100"):
             continue
         name = entry.split(b"\t", 1)[1]
-        parent, leaf = os.path.split(name.lower())
-        if leaf == b"pull_request_template.md" or (
-                os.path.basename(parent) == b"pull_request_template" and os.path.splitext(leaf)[1] == b".md"):
+        if re.fullmatch(rb"(?:(?:docs|\.github)/)?pull_request_template(?:/[^/]+)?\.md", name, re.IGNORECASE):
             try:
                 templates.append(name.decode())
             except UnicodeDecodeError:
