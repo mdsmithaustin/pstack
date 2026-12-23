@@ -280,6 +280,9 @@ def isolated_round_trip(previous, pilot, package):
         subprocess.run(["git", "apply", "--no-index", "--unidiff-zero",
                         Path(__file__).resolve().parent / "integrations/candidate-wrapper.patch"],
                        cwd=root, env=env, check=True)
+        if (digest(client) != build["wrapper"] or digest(client.with_suffix("") / "managed.py") != build["managed"]
+                or any(digest(pilot / name) != build["files"][name] for name in ("pstack-gatekeeper", "LICENSE"))):
+            raise ValueError("Prior client or engine differs from its build receipt")
         (client.with_suffix("") / "input.sha256").write_text(build["input_sha256"])
         binary = cache / "pstack/pstack-gatekeeper" / build["build"] / "no-mistakes"
         binary.parent.mkdir(parents=True)
@@ -327,6 +330,10 @@ def isolated_round_trip(previous, pilot, package):
                     or snapshot() != history):
                 raise ValueError("Rejected staging changed the registration or retained data")
 
+        for foreign in ("https://example.invalid/project", "git@example.invalid:project", str(root / "other.git")):
+            run("git", "remote", "set-url", "origin", foreign)
+            reject_stage("absolute local pilot origin")
+        run("git", "remote", "set-url", "origin", str(root / "offline.git"))
         reject_stage("pilot receipt changed", "0" * 64)
         marker.rename(root / "saved-marker")
         reject_stage("invalid pilot marker")
@@ -335,6 +342,9 @@ def isolated_round_trip(previous, pilot, package):
         reject_stage("pilot routing changed")
         run("git", "remote", "set-url", "no-mistakes", old["gate"])
         run("git", "config", "extensions.worktreeConfig", "true")
+        run("git", "config", "--worktree", "remote.origin.pushurl", str(root / "other.git"), cwd=linked)
+        reject_stage("pilot origin routing changed")
+        run("git", "config", "--worktree", "--unset", "remote.origin.pushurl", cwd=linked)
         run("git", "config", "--worktree", "remote.no-mistakes.pushurl", str(root / "other.git"), cwd=linked)
         reject_stage("pilot routing changed")
         run("git", "config", "--worktree", "--unset", "remote.no-mistakes.pushurl", cwd=linked)

@@ -339,6 +339,7 @@ def stage(home, info, binary, preview):
                   files=verify_files(home, info["main"]))
     if info.get("from_pilot"):
         record["pilot_manifest"] = preview["current_manifest"]
+        (home.parent / "registered").touch(exist_ok=False)
     (home.parent / "manifest.json").write_text(json.dumps(record, sort_keys=True))
 
 
@@ -382,6 +383,8 @@ def proposal(action, info, git, binary, revision):
         if bool(info.get("from_pilot")) != (action == "upgrade"):
             raise ValueError("Review the active installation before changing the registration.")
         destination = info["publication"]
+        if not Path(destination["push"]).is_absolute():
+            raise ValueError("Expected an absolute local pilot origin.")
     else:
         remote_config(git, info, info.get("gate"))
         destination = publication(info, git)
@@ -423,13 +426,15 @@ def proposal(action, info, git, binary, revision):
             preview.update(target_remote=REMOTE, effect="Upgrade to PStack Gatekeeper and retain the pilot history for rollback.")
     elif action == "rollback" and pilot:
         previous = pilot.generation(pilot.location(info), info["previous"])
+        url = str(gate_path(previous, info["main"]))
+        verify_activation_routes(info, git, url, pilot.REMOTE)
         saved = pilot.verify(info, previous, git)
         if file_hash(previous.parent / "manifest.json") != info["pilot_manifest"]:
             raise ValueError("The retained pilot receipt changed. Leave the registration unchanged.")
         with idle(previous, info):
             pass
         preview.update(target_manifest=info["pilot_manifest"], build=saved["build"], revision=saved["revision"],
-                       target_remote=pilot.REMOTE, target_gate=str(gate_path(previous, info["main"])),
+                       target_remote=pilot.REMOTE, target_gate=url,
                        effect="Restore the previous PStack installation and its own history.")
     elif action == "rollback" and info["previous"]:
         previous = generation(state, info["previous"])
@@ -446,6 +451,10 @@ def proposal(action, info, git, binary, revision):
     else:
         preview["target"] = "deactivated"
         preview["effect"] = "Remove only the managed remote. Keep private data and any team requirement."
+    if pilot:
+        gate = preview["current_gate"] if info.get("from_pilot") else preview["target_gate"]
+        if git("-C", gate, "config", "--null", "--get-all", "remote.origin.url") != destination["push"] + "\0":
+            raise ValueError("Pilot origin differs from the checkout.")
     preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())
     return preview
 
@@ -461,11 +470,11 @@ def config_lock(config):
         try:
             for sig in (signal.SIGTERM, signal.SIGHUP):
                 handlers[sig] = signal.signal(sig, interrupt)
-            yield lock
+            yield stream
         finally:
             for sig, handler in handlers.items():
                 signal.signal(sig, handler)
-            if lock.exists() and os.path.samestat(os.fstat(stream.fileno()), lock.stat()):
+            if lock.exists() and os.path.samestat(os.fstat(stream.fileno()), lock.lstat()):
                 lock.unlink()
 
 
@@ -500,7 +509,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target = Path(plan["target_gate"]).parent.parent
     elif action == "rollback" and info["previous"]:
         target = generation(state, info["previous"])
-    with config_lock(config) as lock, ExitStack() as stack:
+    with config_lock(config) as pending, ExitStack() as stack:
+        lock = Path(pending.name)
         if proposal(action, repo(), git, binary, revision) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
@@ -529,22 +539,31 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
                     raise ValueError("Git would rewrite the managed URL")
             else:
                 git("config", "--file", str(copy), "--unset", REMOTE)
-            shutil.copyfile(copy, lock)
-        lock.chmod(config.stat().st_mode & 0o777)
-        with lock.open("rb") as pending:
-            os.fsync(pending.fileno())
+            pending.write(copy.read_bytes())
+        pending.flush()
+        os.fchmod(pending.fileno(), config.stat().st_mode & 0o777)
+        os.fsync(pending.fileno())
         marker = state / "registered"
-        if marker.is_symlink():
+        if "target_remote" in plan:
+            active = repo()
+            if active["status"] != "managed" or active["gate"] != info["gate"]:
+                raise ValueError("Gate registration changed during staging")
+            if not restoring:
+                entry = (target.parent / "registered").lstat()
+                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+                    raise ValueError("Invalid staged registration marker")
+        elif marker.is_symlink():
             raise ValueError("Unexpected registration marker")
+        if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())
+                or file_hash(config) != plan["config_sha256"]):
+            raise ValueError("Git configuration or lock changed during staging")
         if not target:
             marker.unlink(missing_ok=True)
         # Once replacement starts, even an interrupt must leave the target intact.
         staging.pop_all()
         os.replace(lock, config)
         sync_directory(config.parent)
-        if restoring:
-            marker.unlink()
-        elif target:
+        if target and "target_remote" not in plan:
             marker.touch(exist_ok=True)
         sync_directory(state)
         result = repo()

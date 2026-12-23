@@ -218,7 +218,7 @@ the installed wrapper selects the legacy gate. Follow the
 
 ### Rehearse the switch to the isolated package
 
-Use a disposable clone with a managed PStack pilot and a local origin.
+Use a disposable clone with a managed PStack pilot and an absolute local path for origin.
 Keep the pilot wrapper, the entire [isolated package](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
 and the same private state directory throughout the test.
 Set `launcher` to the absolute path of the isolated package's
@@ -231,7 +231,8 @@ Set `launcher` to the absolute path of the isolated package's
    Stop on a nonzero exit. Run `"$launcher" status` in both worktrees.
    Both calls must succeed and identify `pstack-gatekeeper` as the owner.
    The old client reports a conflict while the isolated build owns the clone.
-4. To restore the pilot, finish work and stop the private isolated daemon.
+4. Run `"$launcher" recover`. For a retained pilot it recommends rollback only.
+   To restore the pilot, finish work and stop the private isolated daemon.
    Run `"$launcher" rollback`. Stop on a nonzero exit.
    Check the previous build and gate path.
    Run `"$launcher" rollback --accept '<digest>'` with the new digest.

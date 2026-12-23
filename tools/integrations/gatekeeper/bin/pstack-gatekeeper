@@ -340,7 +340,7 @@ def main():
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
     commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
-    for action, help_text in (("upgrade", "Move a managed PStack pilot to this isolated trial in a disposable clone."),
+    for action, help_text in (("upgrade", "Move a managed PStack pilot to this isolated trial in a disposable clone with an absolute local origin."),
                               ("rollback", "Restore the previous generation or deactivate if none exists."),
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
@@ -469,6 +469,8 @@ def main():
                 return dict(info, pilot=pilot, from_pilot=True, receipt=RECEIPT)
             if route or not info.get("pilot_manifest"):
                 return conflict("An existing pilot registration requires separate recovery.")
+            if os.path.lexists(state / "registered"):
+                return conflict("Unexpected competing isolated registration marker.")
             if args.command == "deactivate":
                 raise ValueError("Roll back to the retained pilot before changing this installation.")
             if lifecycle:
@@ -479,6 +481,8 @@ def main():
             raise ValueError("Expected a verified PStack pilot. Keep this registration unchanged.")
         if info["main"] and info["status"] != "host":
             marker = managed.location(info) / "registered"
+            if info.get("pilot_manifest"):
+                marker = Path(info["gate"]).parents[2] / "registered"
             try:
                 entry = marker.lstat()
             except FileNotFoundError:
@@ -524,7 +528,9 @@ def main():
     result = status(info, policy["requirements"] if policy else ())
     if args.command == "recover":
         result["next"] = {
-            "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",
+            "managed": ("Preview rollback to the retained pilot. Review the effect before passing --accept DIGEST."
+                        if info.get("pilot_manifest") else
+                        "Preview rollback or deactivate. Review the effect before passing --accept DIGEST."),
             "off": "No registration to recover. Check team requirements before publishing.",
             "required": "Stop publication. Ask the team which gate to register for this checkout.",
             "upstream": "Use the upstream gate for recovery. Keep this registration intact.",

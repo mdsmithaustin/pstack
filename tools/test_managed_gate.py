@@ -353,3 +353,109 @@ db.commit()
             db.commit()
             self.assertIn("schema", self.call("rollback", code=2)["reason"])
         self.assertEqual(self.config.read_bytes(), original)
+
+    def isolated_launcher(self):
+        package = self.root / "package"
+        engine = package / "libexec" / ("a" * 24)
+        engine.mkdir(parents=True)
+        (engine / "build.json").write_text('{"version":"fixture"}')
+        shutil.copy(self.binary.with_name("LICENSE"), engine)
+        binary = engine / "pstack-gatekeeper"
+        binary.write_text(self.binary.read_text().replace("NM_HOME", "PSTACK_GATEKEEPER_HOME").replace(
+            "if sys.argv[1] == 'pstack-check':",
+            """if sys.argv[1] == 'pstack-policy':
+    print('{"tree_errors":[],"requirements":[]}')
+    sys.exit(0)
+if sys.argv[1] == 'pstack-check':"""))
+        binary.chmod(0o700)
+        pack = runpy.run_path(str(Path(__file__).parent / "integrations/gatekeeper/package-gatekeeper.py"))["package"]
+        with patch.dict(pack.__globals__, SCRIPTS=self.wrapper.parent):
+            pack(package, engine, runpy.run_path(str(self.wrapper))["REV"], "0" * 64,
+                 (os.uname().sysname, os.uname().machine))
+        return package / "bin/pstack-gatekeeper"
+
+    def test_only_local_pilots_can_switch(self):
+        self.git("remote", "set-url", "origin", "https://example.invalid/project")
+        self.change("activate")
+        original = self.config.read_bytes()
+        self.wrapper = self.isolated_launcher()
+        self.assertIn("absolute local pilot origin", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertFalse((self.state / "pstack/gatekeeper").exists())
+
+    def test_pilot_switch_interruption_and_rollback_routes(self):
+        self.change("activate")
+        pilot = self.wrapper
+        gate = self.git("remote", "get-url", "no-mistakes")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+
+        def interrupt(action, point):
+            approval = self.call(action)["digest"]
+            script = """
+import os, pathlib, runpy, sys
+point = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+touch = pathlib.Path.touch
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if point == "competing" and lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        lock.unlink()
+        lock.write_bytes(b"another writer")
+os.fsync = sync
+def mark(path, *args, **kwargs):
+    if path.name == "registered" and point == "marker":
+        sys.exit(86)
+    touch(path, *args, **kwargs)
+def swap(src, dst):
+    if point == "before":
+        sys.exit(86)
+    replace(src, dst)
+    os._exit(86)
+pathlib.Path.touch = mark
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+            result = subprocess.run([sys.executable, "-IB", "-c", script, point, self.wrapper, action,
+                                     "--accept", approval], cwd=self.repo, env=self.env, capture_output=True)
+            if point == "competing":
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                lock = self.config.with_name("config.lock")
+                self.assertEqual(lock.read_bytes(), b"another writer")
+                lock.unlink()
+            else:
+                self.assertEqual(result.returncode, 86, (result.stdout, result.stderr))
+
+        for point in ("marker", "before", "competing"):
+            interrupt("upgrade", point)
+            self.assertEqual(self.config.read_bytes(), original)
+        interrupt("upgrade", "after")
+        isolated = self.config.read_bytes()
+        guidance = self.call("recover")["next"]
+        self.assertIn("rollback", guidance)
+        self.assertNotIn("deactivate", guidance)
+        marker = Path(self.git("remote", "get-url", "pstack-gatekeeper")).parents[2] / "registered"
+        marker.rename(marker.with_name("saved"))
+        self.call("rollback", code=2)
+        self.assertEqual(self.config.read_bytes(), isolated)
+        marker.with_name("saved").rename(marker)
+        approval = self.call("rollback")["digest"]
+        key = "url.other.pushInsteadOf"
+        self.git("-C", linked, "config", "--worktree", key, gate)
+        for args in ((), ("--accept", approval)):
+            self.assertIn("rewrite", self.call("rollback", *args, code=2)["reason"])
+            self.assertEqual(self.config.read_bytes(), isolated)
+        self.git("-C", linked, "config", "--worktree", "--unset", key)
+        interrupt("rollback", "competing")
+        interrupt("rollback", "before")
+        self.assertEqual(self.config.read_bytes(), isolated)
+        interrupt("rollback", "after")
+        self.assertEqual(self.config.read_bytes(), original)
+        self.wrapper = pilot
+        self.assertEqual(self.call("readiness")["gate"], gate)

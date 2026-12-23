@@ -79,7 +79,7 @@ diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/gate/vacant.go
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,202 @@
 +package gate
 +
 +import (
@@ -119,7 +119,7 @@ new file mode 100644
 +		return fmt.Errorf("expected an absolute state path")
 +	}
 +	key := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(string(common), "\n"))))[:16]
-+	var pilot string
++	var pilot, origin string
 +	for _, owner := range []string{"nm", "gatekeeper"} {
 +		dir := filepath.Join(state, "pstack", owner, key)
 +		marker, err := os.Lstat(filepath.Join(dir, "registered"))
@@ -132,10 +132,13 @@ new file mode 100644
 +			}
 +			root := filepath.Dir(strings.TrimSuffix(string(common), "\n"))
 +			pilotDir := filepath.Join(dir, generation)
-+			if err := verifyPilot(pilotDir, root, manifest); err != nil {
++			if err := verifyPilot(pilotDir, root, manifest, &origin); err != nil {
 +				return err
 +			}
 +			pilot = filepath.Join(pilotDir, "pstack-nm", "repos", repoID(root)+".git")
++			if err := checkOrigin(ctx, pilot, origin); err != nil {
++				return err
++			}
 +			continue
 +		}
 +		if err == nil {
@@ -161,6 +164,9 @@ new file mode 100644
 +			return err
 +		}
 +		if pilot != "" {
++			if err := checkOrigin(ctx, path, origin); err != nil {
++				return err
++			}
 +			for _, args := range [][]string{
 +				{"config", "--get-regexp", "^remote[.]no-mistakes[.]"},
 +				{"remote", "get-url", "--all", "no-mistakes"},
@@ -219,7 +225,22 @@ new file mode 100644
 +	return nil
 +}
 +
-+func verifyPilot(dir, root, digest string) error {
++func checkOrigin(ctx context.Context, path, digest string) error {
++	raw, err := git.RunRaw(ctx, path, "config", "--null", "--get-all", "remote.origin.url")
++	url := strings.TrimSuffix(string(raw), "\x00")
++	if err != nil || !filepath.IsAbs(url) || strings.ContainsAny(url, "\x00\r\n") || fmt.Sprintf("%x", sha256.Sum256([]byte(url))) != digest {
++		return fmt.Errorf("expected the absolute local pilot origin")
++	}
++	for _, args := range [][]string{{"remote", "get-url", "--all", "origin"}, {"remote", "get-url", "--push", "--all", "origin"}} {
++		got, err := git.RunRaw(ctx, path, args...)
++		if err != nil || string(got) != url+"\n" {
++			return fmt.Errorf("pilot origin routing changed")
++		}
++	}
++	return nil
++}
++
++func verifyPilot(dir, root, digest string, origin *string) error {
 +	for _, name := range []string{"manifest.json", "pstack-nm/state.sqlite", "pstack-nm/daemon.lock"} {
 +		if !pilotFile(filepath.Join(dir, name)) {
 +			return fmt.Errorf("incomplete pilot registration")
@@ -232,11 +253,13 @@ new file mode 100644
 +	var m struct {
 +		Schema           int
 +		Main, Generation string
++		Origin           string
 +		Files            map[string]string
 +	}
 +	if json.Unmarshal(record, &m) != nil || m.Schema != 1 || m.Main != root || m.Generation != filepath.Base(dir) {
 +		return fmt.Errorf("wrong pilot registration")
 +	}
++	*origin = m.Origin
 +	hooks := "repos/" + repoID(root) + ".git/hooks/"
 +	for _, name := range []string{"no-mistakes", "build", "LICENSE", "config.yaml", hooks + "pre-receive", hooks + "post-receive"} {
 +		path := filepath.Join(dir, "pstack-nm", name)
