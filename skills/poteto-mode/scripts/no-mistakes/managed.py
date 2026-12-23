@@ -188,6 +188,15 @@ def publication(info, git):
     return dict(push=literal, pr=literal)
 
 
+def verify_activation_routes(info, git, url, key=REMOTE):
+    prefix = key.removeprefix("remote.").removesuffix(".url") + "\t"
+    expected = [prefix + url + " (fetch)", prefix + url + " (push)"]
+    for folder in info["worktrees"]:
+        routes = git("-C", folder, "-c", f"{key}={url}", "remote", "-v")
+        if [row for row in routes.splitlines() if row.startswith(prefix)] != expected:
+            raise ValueError("Git would rewrite the managed URL")
+
+
 def remote_config(git, info, target):
     expected = REMOTE + " " + str(target) if target else ""
     for root in {info["root"], info["main"]}:
@@ -210,7 +219,8 @@ def verify_files(home, main):
         raise ValueError("Incomplete managed bare repository")
     for name in checks:
         path = home / name
-        if path.resolve() != path or (name.endswith(("receive", "no-mistakes")) and not os.access(path, os.X_OK)):
+        if (path.resolve() != path or path.stat().st_nlink != 1
+                or name.endswith(("receive", "no-mistakes")) and not os.access(path, os.X_OK)):
             raise ValueError("Linked or unusable managed file: " + name)
     return {name: file_hash(home / name) for name in checks}
 
@@ -222,7 +232,7 @@ def verify(info, home, git):
     for path in (state, home.parent, home):
         private(path)
     record = home.parent / "manifest.json"
-    if record.is_symlink() or not record.is_file() or record.stat().st_size > 16384:
+    if record.is_symlink() or not record.is_file() or record.stat().st_nlink != 1 or record.stat().st_size > 16384:
         raise ValueError("Missing or invalid generation manifest")
     manifest = json.loads(record.read_text())
     target = publication(info, git)
@@ -244,7 +254,7 @@ def verify(info, home, git):
                    for flags in ((), ("--push",)))):
         raise ValueError("Unexpected managed gate settings or push destination")
     db = home / "state.sqlite"
-    if db.is_symlink() or not db.is_file():
+    if db.is_symlink() or not db.is_file() or db.stat().st_nlink != 1:
         raise ValueError("Missing managed database")
     return dict(manifest, publication=target)
 
@@ -259,7 +269,8 @@ def identify(info, gate, git):
         return dict(info, status="managed", gate=str(gate), binary=str(home / "no-mistakes"),
                     publication=record["publication"],
                     environment={"NM_HOME": str(home)}, build=record["build"], generation=record["generation"],
-                    previous=record["previous"], revision=record["revision"], reason="Use the pinned pstack gate.")
+                    previous=record["previous"], pilot_manifest=record.get("pilot_manifest"),
+                    revision=record["revision"], reason="Use the pinned pstack gate.")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         return dict(info, status="conflict", reason="Check the managed registration: " + str(error))
 
@@ -268,7 +279,7 @@ def identify(info, gate, git):
 def idle(home, info):
     import fcntl
     lock = home / "daemon.lock"
-    if lock.is_symlink() or not lock.is_file():
+    if lock.is_symlink() or not lock.is_file() or lock.stat().st_nlink != 1:
         raise ValueError("Invalid daemon lock")
     with lock.open("rb") as stream:
         try:
@@ -291,7 +302,7 @@ def idle(home, info):
                         or digest(rows[0][2].encode()) != info["origin_hash"]):
                     raise ValueError("Database registration does not match this checkout")
                 # Match branchsync.unpublishedPipelineHead as well as active monitors and pushes.
-                pending = db.execute("""SELECT id, branch FROM runs WHERE status NOT IN
+                pending = db.execute("""SELECT id, branch FROM runs WHERE status IS NULL OR push_active IS NULL OR status NOT IN
                     ('completed','failed','cancelled','checks_passed','handed_off')
                     OR push_active != 0 OR (custody_returned_at IS NULL AND submitted_head_sha IS NOT NULL AND
                         (head_sha != COALESCE(last_pushed_sha, submitted_head_sha)
@@ -311,16 +322,23 @@ def stage(home, info, binary, preview):
     if file_hash(exe) != preview["binary_sha256"]:
         raise ValueError("Prepared build changed during staging")
     shutil.copyfile(binary.with_name("LICENSE"), home / "LICENSE")
+    if file_hash(home / "LICENSE") != preview["license_sha256"]:
+        raise ValueError("Prepared license changed during staging")
     (home / "build").write_text(preview["build"])
     (home / "config.yaml").write_text(CONFIG)
     (home / "daemon.lock").touch(mode=0o600)
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(NM_HOME=str(home), GIT_ALLOW_PROTOCOL="", GIT_TERMINAL_PROMPT="0", GIT_TEMPLATE_DIR="",
                NO_MISTAKES_TELEMETRY="0")
-    subprocess.run([exe, "pstack-stage", preview["branch"]], env=env, cwd=info["main"], timeout=45, check=True)
+    command = [exe, "pstack-stage", preview["branch"]]
+    if info.get("from_pilot"):
+        command.extend((info["generation"], preview["current_manifest"]))
+    subprocess.run(command, env=env, cwd=info["main"], timeout=45, check=True)
     record = dict(schema=1, main=info["main"], generation=home.parent.name, previous=info.get("generation"),
                   build=preview["build"], revision=preview["revision"], origin=info["origin_hash"],
                   files=verify_files(home, info["main"]))
+    if info.get("from_pilot"):
+        record["pilot_manifest"] = preview["current_manifest"]
     (home.parent / "manifest.json").write_text(json.dumps(record, sort_keys=True))
 
 
@@ -359,8 +377,14 @@ def proposal(action, info, git, binary, revision):
     if len(os.fsencode(state / "00000000/pstack-nm/socket")) >= (104 if os.uname().sysname == "Darwin" else 108):
         raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")
     config = Path(info["main"]) / ".git/config"
-    remote_config(git, info, info.get("gate"))
-    destination = publication(info, git)
+    pilot = info.get("pilot")
+    if pilot:
+        if bool(info.get("from_pilot")) != (action == "upgrade"):
+            raise ValueError("Review the active installation before changing the registration.")
+        destination = info["publication"]
+    else:
+        remote_config(git, info, info.get("gate"))
+        destination = publication(info, git)
     info["origin_hash"] = digest(destination["push"].encode())
     current = Path(info["gate"]).parent.parent if status == "managed" else None
     if action == "activate" and current:
@@ -370,13 +394,16 @@ def proposal(action, info, git, binary, revision):
     preview = dict(action=action, publication=destination, main=info["main"], state=str(state), origin_sha256=info["origin_hash"],
                    config_sha256=file_hash(config), head=info["head"], policy=info["policy"],
                    current=info.get("generation"), previous=info.get("previous"), status="preview")
+    if pilot:
+        preview.update(receipt=info["receipt"], worktrees=info["worktrees"], checkout=info["root"],
+                       checkout_branch=info["branch"],
+                       current_remote=pilot.REMOTE if info.get("from_pilot") else REMOTE,
+                       current_gate=info["gate"], current_build=info["build"])
     if current:
         preview["current_manifest"] = file_hash(current.parent / "manifest.json")
         with idle(current, info):
             pass
     if action in ("activate", "upgrade"):
-        if current and info["build"] == binary.parent.name:
-            return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
         if revision not in CUSTODY_SCHEMAS:
             raise ValueError("Review the target revision and database custody rules before staging.")
         if not info["policy"]["default_commit"]:
@@ -384,8 +411,26 @@ def proposal(action, info, git, binary, revision):
         branch = git("symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
         if not binary.is_file() or binary.parent.is_symlink() or not os.access(binary, os.X_OK):
             raise ValueError("Prepare the pinned build first, then preview the operation again.")
+        preview["license_sha256"] = file_hash(binary.with_name("LICENSE"))
+        if current and info["build"] == binary.parent.name:
+            if (info["revision"] != revision or file_hash(Path(info["binary"])) != file_hash(binary)
+                    or file_hash(current / "LICENSE") != preview["license_sha256"]):
+                raise ValueError("The same build identifier has different contents. Reject this build.")
+            return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
         preview.update(branch=branch, revision=revision, build=binary.parent.name, binary_sha256=file_hash(binary),
                        config_policy=digest(CONFIG.encode()), effect="Register a new private gate for every linked worktree.")
+        if info.get("from_pilot"):
+            preview.update(target_remote=REMOTE, effect="Upgrade to PStack Gatekeeper and retain the pilot history for rollback.")
+    elif action == "rollback" and pilot:
+        previous = pilot.generation(pilot.location(info), info["previous"])
+        saved = pilot.verify(info, previous, git)
+        if file_hash(previous.parent / "manifest.json") != info["pilot_manifest"]:
+            raise ValueError("The retained pilot receipt changed. Leave the registration unchanged.")
+        with idle(previous, info):
+            pass
+        preview.update(target_manifest=info["pilot_manifest"], build=saved["build"], revision=saved["revision"],
+                       target_remote=pilot.REMOTE, target_gate=str(gate_path(previous, info["main"])),
+                       effect="Restore the previous PStack installation and its own history.")
     elif action == "rollback" and info["previous"]:
         previous = generation(state, info["previous"])
         url = str(gate_path(previous, info["main"]))
@@ -451,6 +496,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         sync_generation(target.parent)
         for folder in (state, state.parent, state.parent.parent, state.parent.parent.parent):
             sync_directory(folder)
+    elif "target_gate" in plan:
+        target = Path(plan["target_gate"]).parent.parent
     elif action == "rollback" and info["previous"]:
         target = generation(state, info["previous"])
     with config_lock(config) as lock, ExitStack() as stack:
@@ -458,18 +505,26 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
             stack.enter_context(idle(current, info))
+        restoring = "target_gate" in plan
         if target:
-            verify(info, target, git)
+            verify_target = info["pilot"].verify if restoring else verify
+            verify_target(info, target, git)
             stack.enter_context(idle(target, info))
         if file_hash(config) != plan["config_sha256"] or publication(info, git) != plan["publication"]:
             raise ValueError("Git settings changed during staging")
-        remote_config(git, info, info.get("gate"))
+        if not info.get("from_pilot"):
+            remote_config(git, info, info.get("gate"))
         with tempfile.TemporaryDirectory(dir=state) as tmp:
             copy = Path(tmp) / "config"
             shutil.copyfile(config, copy)
             if target:
                 url = str(gate_path(target, info["main"]))
-                git("config", "--file", str(copy), REMOTE, url)
+                if "target_remote" in plan:
+                    verify_activation_routes(info, git, url, plan["target_remote"])
+                    source = plan["current_remote"].removesuffix(".url")
+                    destination = plan["target_remote"].removesuffix(".url")
+                    git("config", "--file", str(copy), "--rename-section", source, destination)
+                git("config", "--file", str(copy), plan.get("target_remote", REMOTE), url)
                 if git("ls-remote", "--get-url", url) != url:
                     raise ValueError("Git would rewrite the managed URL")
             else:
@@ -487,7 +542,9 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         staging.pop_all()
         os.replace(lock, config)
         sync_directory(config.parent)
-        if target:
+        if restoring:
+            marker.unlink()
+        elif target:
             marker.touch(exist_ok=True)
         sync_directory(state)
         result = repo()

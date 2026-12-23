@@ -707,6 +707,8 @@ class OfflineGate(unittest.TestCase):
         self.assertIn("PStack Gatekeeper", version)
         self.assertIn(receipt["build"], version)
         self.check_delivery(pkg, pilot, receipt)
+        upgrade = runpy.run_path(str(RECIPE.parents[1] / "check_gate_upgrade.py"))
+        upgrade["isolated_round_trip"](WRAPPER, pilot, pkg)
 
     def check_delivery(self, pkg, pilot, receipt):
         import sqlite3

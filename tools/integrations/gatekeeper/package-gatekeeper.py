@@ -152,15 +152,6 @@ def stage_adapter(source, destination, build):
                             '        raise ValueError(f"Gate routing is {status}. Keep the package and run recover in this checkout.")')
         text += '''
 
-def verify_activation_routes(info, git, url):
-    prefix = "no-mistakes\\t"
-    expected = [prefix + url + " (fetch)", prefix + url + " (push)"]
-    for folder in info["worktrees"]:
-        routes = git("-C", folder, "-c", f"{REMOTE}={url}", "remote", "-v")
-        if [row for row in routes.splitlines() if row.startswith(prefix)] != expected:
-            raise ValueError("Git would rewrite the managed URL")
-
-
 def private_storage(directory):
     with os.scandir(directory) as entries:
         for item in entries:
@@ -245,6 +236,8 @@ def package(stage, engine, revision, inventory_sha256, target):
             stage_adapter(SCRIPTS / name, destination, engine.name)
         else:
             shutil.copyfile(SCRIPTS / name, destination)
+    if isolated:
+        shutil.copyfile(SCRIPTS / "no-mistakes/managed.py", engine.parent / "no-mistakes/pilot.py")
     launcher = stage / LAUNCHER
     launcher.parent.mkdir()
     source = (BUILD / LAUNCHER).read_bytes()

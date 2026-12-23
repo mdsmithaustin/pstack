@@ -22,6 +22,15 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 +		fmt.Print(git.PreReceiveHookScript(), "\x00", git.PostReceiveHookScript())
 +		return
 +	}
+@@ -55,2 +74,6 @@
+-		if len(os.Args) == 3 && os.Args[1] == "pstack-stage" {
+-			if err := gate.StagePstack(context.Background(), p, os.Args[2]); err != nil {
++		if (len(os.Args) == 3 || len(os.Args) == 5) && os.Args[1] == "pstack-stage" {
++			var generation, manifest string
++			if len(os.Args) == 5 {
++				generation, manifest = os.Args[3], os.Args[4]
++			}
++			if err := gate.StagePstack(context.Background(), p, os.Args[2], generation, manifest); err != nil {
 diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 --- a/internal/paths/paths.go
 +++ b/internal/paths/paths.go
@@ -60,23 +69,27 @@ diff --git a/internal/cli/init.go b/internal/cli/init.go
 diff --git a/internal/gate/gate.go b/internal/gate/gate.go
 --- a/internal/gate/gate.go
 +++ b/internal/gate/gate.go
-@@ -466,0 +467,3 @@
-+	if err := CheckVacant(ctx, p); err != nil {
+@@ -466 +466,4 @@
+-func StagePstack(ctx context.Context, p *paths.Paths, branch string) error {
++func StagePstack(ctx context.Context, p *paths.Paths, branch, generation, manifest string) error {
++	if err := checkStage(ctx, p, generation, manifest); err != nil {
 +		return err
 +	}
 diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
 --- /dev/null
 +++ b/internal/gate/vacant.go
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,179 @@
 +package gate
 +
 +import (
 +	"context"
 +	"crypto/sha256"
++	"encoding/json"
 +	"fmt"
 +	"os"
 +	"path/filepath"
++	"regexp"
 +	"strings"
 +	"syscall"
 +
@@ -86,6 +99,10 @@ new file mode 100644
 +)
 +
 +func CheckVacant(ctx context.Context, p *paths.Paths) error {
++	return checkStage(ctx, p, "", "")
++}
++
++func checkStage(ctx context.Context, p *paths.Paths, generation, manifest string) error {
 +	common, err := git.RunRaw(ctx, ".", "rev-parse", "--path-format=absolute", "--git-common-dir")
 +	if err != nil {
 +		return err
@@ -102,8 +119,25 @@ new file mode 100644
 +		return fmt.Errorf("expected an absolute state path")
 +	}
 +	key := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.TrimSuffix(string(common), "\n"))))[:16]
++	var pilot string
 +	for _, owner := range []string{"nm", "gatekeeper"} {
-+		_, err := os.Lstat(filepath.Join(state, "pstack", owner, key, "registered"))
++		dir := filepath.Join(state, "pstack", owner, key)
++		marker, err := os.Lstat(filepath.Join(dir, "registered"))
++		if owner == "nm" && generation != "" {
++			if err != nil || !marker.Mode().IsRegular() || marker.Sys().(*syscall.Stat_t).Nlink != 1 {
++				return fmt.Errorf("missing or invalid pilot marker")
++			}
++			if !regexp.MustCompile("^[a-z0-9_]{8}$").MatchString(generation) {
++				return fmt.Errorf("invalid pilot generation")
++			}
++			root := filepath.Dir(strings.TrimSuffix(string(common), "\n"))
++			pilotDir := filepath.Join(dir, generation)
++			if err := verifyPilot(pilotDir, root, manifest); err != nil {
++				return err
++			}
++			pilot = filepath.Join(pilotDir, "pstack-nm", "repos", repoID(root)+".git")
++			continue
++		}
 +		if err == nil {
 +			return fmt.Errorf("gate registration already occupied")
 +		}
@@ -126,8 +160,23 @@ new file mode 100644
 +		if err != nil {
 +			return err
 +		}
++		if pilot != "" {
++			for _, args := range [][]string{
++				{"config", "--get-regexp", "^remote[.]no-mistakes[.]"},
++				{"remote", "get-url", "--all", "no-mistakes"},
++				{"remote", "get-url", "--push", "--all", "no-mistakes"},
++			} {
++				expected := pilot
++				if args[0] == "config" {
++					expected = "remote.no-mistakes.url " + pilot
++				}
++				if got, err := git.Run(ctx, path, args...); err != nil || got != expected {
++					return fmt.Errorf("pilot routing changed in a linked checkout")
++				}
++			}
++		}
 +		for _, remote := range strings.Split(remotes, "\n") {
-+			if remote == "no-mistakes" || remote == "pstack-gatekeeper" {
++			if remote == "no-mistakes" && pilot == "" || remote == "pstack-gatekeeper" {
 +				return fmt.Errorf("gate remote already occupied in a linked checkout")
 +			}
 +		}
@@ -168,6 +217,47 @@ new file mode 100644
 +		}
 +	}
 +	return nil
++}
++
++func verifyPilot(dir, root, digest string) error {
++	for _, name := range []string{"manifest.json", "pstack-nm/state.sqlite", "pstack-nm/daemon.lock"} {
++		if !pilotFile(filepath.Join(dir, name)) {
++			return fmt.Errorf("incomplete pilot registration")
++		}
++	}
++	record, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
++	if err != nil || fmt.Sprintf("%x", sha256.Sum256(record)) != digest {
++		return fmt.Errorf("pilot receipt changed")
++	}
++	var m struct {
++		Schema           int
++		Main, Generation string
++		Files            map[string]string
++	}
++	if json.Unmarshal(record, &m) != nil || m.Schema != 1 || m.Main != root || m.Generation != filepath.Base(dir) {
++		return fmt.Errorf("wrong pilot registration")
++	}
++	hooks := "repos/" + repoID(root) + ".git/hooks/"
++	for _, name := range []string{"no-mistakes", "build", "LICENSE", "config.yaml", hooks + "pre-receive", hooks + "post-receive"} {
++		path := filepath.Join(dir, "pstack-nm", name)
++		if !pilotFile(path) {
++			return fmt.Errorf("invalid pilot path")
++		}
++		file, err := os.ReadFile(path)
++		if err != nil || fmt.Sprintf("%x", sha256.Sum256(file)) != m.Files[name] {
++			return fmt.Errorf("pilot file changed")
++		}
++	}
++	return nil
++}
++
++func pilotFile(path string) bool {
++	resolved, err := filepath.EvalSymlinks(path)
++	if err != nil || resolved != path {
++		return false
++	}
++	info, err := os.Lstat(path)
++	return err == nil && info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1
 +}
 diff --git a/internal/shellenv/shellenv.go b/internal/shellenv/shellenv.go
 --- a/internal/shellenv/shellenv.go

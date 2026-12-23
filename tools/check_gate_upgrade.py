@@ -245,3 +245,125 @@ def check(repo, base, wrapper):
         round_trip(previous, wrapper, old, new)
         return {"status": "passed", "base": base, "from": old[0], "to": new[0],
                 "previous_build": old[1], "candidate_build": new[1]}
+
+
+def isolated_round_trip(previous, pilot, package):
+    launcher = package / "bin/pstack-gatekeeper"
+    receipt = json.loads((package / "receipt.json").read_bytes())
+    digest = runpy.run_path(str(previous))["managed"]().file_hash
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+        root = Path(tmp).resolve()
+        main = root / "main"
+        main.mkdir()
+        linked = root / "linked"
+        cache = root / "cache"
+        env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_STATE_HOME=str(root / "s"),
+                   XDG_CACHE_HOME=str(cache), GIT_ALLOW_PROTOCOL="", GIT_CONFIG_NOSYSTEM="1",
+                   GIT_CONFIG_GLOBAL=os.devnull)
+
+        def run(*args, cwd=main):
+            return subprocess.check_output(args, cwd=cwd, env=env, text=True)
+
+        def call(wrapper, *args, cwd=linked):
+            return json.loads(run(sys.executable, "-IB", wrapper, *args, cwd=cwd))
+
+        def change(wrapper, action, cwd):
+            plan = call(wrapper, action, cwd=cwd)
+            if plan["status"] != "preview":
+                raise ValueError(f"Missing {action} preview")
+            return call(wrapper, action, "--accept", plan["digest"], cwd=cwd)
+
+        build = json.loads((pilot / "build.json").read_text())
+        client = root / previous.name
+        shutil.copyfile(previous, client)
+        shutil.copytree(previous.with_suffix(""), client.with_suffix(""))
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero",
+                        Path(__file__).resolve().parent / "integrations/candidate-wrapper.patch"],
+                       cwd=root, env=env, check=True)
+        (client.with_suffix("") / "input.sha256").write_text(build["input_sha256"])
+        binary = cache / "pstack/pstack-gatekeeper" / build["build"] / "no-mistakes"
+        binary.parent.mkdir(parents=True)
+        shutil.copy2(pilot / "pstack-gatekeeper", binary)
+        shutil.copyfile(pilot / "LICENSE", binary.with_name("LICENSE"))
+        run("git", "init", "-qb", "main")
+        policy = main / ".no-mistakes.yaml"
+        policy.write_text("pr:\n  publish_intent: false\n")
+        run("git", "add", policy.name)
+        run("git", "-c", "user.name=fixture", "-c", "user.email=fixture", "commit", "-qm", "base")
+        run("git", "remote", "add", "origin", str(root / "offline.git"))
+        run("git", "update-ref", "refs/remotes/origin/main", "HEAD")
+        run("git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        run("git", "config", "pstack.noMistakesOffer", "false")
+        config = main / ".git/config"
+        before = config.read_bytes()
+        change(client, "activate", main)
+        run("git", "worktree", "add", "-qb", "topic", linked)
+        old = call(client, "readiness")
+        home = Path(old["environment"]["NM_HOME"])
+        original = config.read_bytes()
+        pending_upgrade(home, call, launcher)
+        files = [home / "state.sqlite", home / "config.yaml", home / "no-mistakes", home.parent / "manifest.json",
+                 *(Path(old["gate"]) / "hooks" / name for name in ("pre-receive", "post-receive")), policy]
+
+        def snapshot():
+            return {str(path): digest(path) for path in files}
+
+        history = snapshot()
+        staged = root / "pstack-gatekeeper"
+        staged.mkdir(mode=0o700)
+        engine = staged / staged.name
+        shutil.copy2(package / "libexec" / receipt["build"] / engine.name, engine)
+        (staged / "build").write_text(receipt["build"])
+        manifest = history[str(home.parent / "manifest.json")]
+        marker = home.parent.parent / "registered"
+
+        def reject_stage(reason, fingerprint=manifest):
+            routing = config.read_bytes()
+            command = [engine, "pstack-stage", "main", old["generation"], fingerprint]
+            result = subprocess.run(command, cwd=main, env=env, capture_output=True, text=True)
+            if result.returncode != 2 or reason not in result.stderr:
+                raise ValueError(f"Expected {reason}, got {result.returncode} and {result.stderr!r}")
+            if (set(staged.iterdir()) != {engine, staged / "build"} or config.read_bytes() != routing
+                    or snapshot() != history):
+                raise ValueError("Rejected staging changed the registration or retained data")
+
+        reject_stage("pilot receipt changed", "0" * 64)
+        marker.rename(root / "saved-marker")
+        reject_stage("invalid pilot marker")
+        (root / "saved-marker").rename(marker)
+        run("git", "remote", "set-url", "no-mistakes", str(root / "foreign.git"))
+        reject_stage("pilot routing changed")
+        run("git", "remote", "set-url", "no-mistakes", old["gate"])
+        run("git", "config", "extensions.worktreeConfig", "true")
+        run("git", "config", "--worktree", "remote.no-mistakes.pushurl", str(root / "other.git"), cwd=linked)
+        reject_stage("pilot routing changed")
+        run("git", "config", "--worktree", "--unset", "remote.no-mistakes.pushurl", cwd=linked)
+        run("git", "config", "--unset", "extensions.worktreeConfig")
+        run("git", "remote", "add", "pstack-gatekeeper", str(root / "disputed.git"))
+        reject_stage("gate remote already occupied")
+        run("git", "remote", "remove", "pstack-gatekeeper")
+        if config.read_bytes() != original:
+            raise ValueError("The refusal fixtures changed the pilot's Git settings")
+        upgraded = change(launcher, "upgrade", linked)
+        if upgraded["build"] != receipt["build"] or upgraded["status"] != "managed":
+            raise ValueError("Unexpected isolated build")
+        gate = Path(run("git", "remote", "get-url", "pstack-gatekeeper").strip())
+        engine = gate.parents[1] / "pstack-gatekeeper"
+        if digest(engine) != receipt["files"][f'libexec/{receipt["build"]}/pstack-gatekeeper']:
+            raise ValueError("The installed engine differs from the package")
+        for cwd in (main, linked):
+            if (call(launcher, "status", cwd=cwd)["owner"] != "pstack-gatekeeper"
+                    or call(client, "readiness", cwd=cwd)["status"] != "conflict"):
+                raise ValueError("Ambiguous owner after the upgrade")
+            inventory = run(engine, "axi", "status", "--branch", "main", cwd=cwd)
+            if "branch-publication.v1" not in inventory or gate.stem not in inventory:
+                raise ValueError("Missing installed branch inventory")
+        shutil.rmtree(cache)
+        restored = change(launcher, "rollback", main)
+        if (restored["generation"] != old["generation"] or config.read_bytes() != original
+                or snapshot() != history or call(client, "readiness")["gate"] != old["gate"]):
+            raise ValueError("Rollback changed the pilot or its registration")
+        change(client, "deactivate", linked)
+        if (config.read_bytes() != before or call(client, "readiness")["status"] != "required"
+                or call(launcher, "status")["status"] != "required" or snapshot() != history):
+            raise ValueError("Deactivation changed pilot history or lost the team requirement")

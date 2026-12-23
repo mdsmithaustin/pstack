@@ -308,3 +308,48 @@ db.commit()
         self.call("upgrade", "--accept", self.call("upgrade")["digest"], code=2)
         self.assertEqual(before, self.config.read_bytes())
         self.assertEqual(self.call("readiness")["status"], "managed")
+
+    def test_short_id_collision_rejects_changed_binary_and_license(self):
+        self.change("activate")
+        original = self.config.read_bytes()
+        for file in (self.binary, self.binary.with_name("LICENSE")):
+            with self.subTest(file=file.name):
+                data = file.read_bytes()
+                file.write_bytes(data + b"changed")
+                self.assertIn("different", self.call("upgrade", code=2)["reason"])
+                self.assertEqual(self.config.read_bytes(), original)
+                file.write_bytes(data)
+
+    def test_upgrade_binds_license_and_requires_prepared_files(self):
+        self.change("activate")
+        original = self.config.read_bytes()
+        self.next_build()
+        preview = self.call("upgrade")
+        self.binary.with_name("LICENSE").write_text("changed")
+        self.assertIn("stale", self.call("upgrade", "--accept", preview["digest"], code=2)["reason"])
+        self.binary.unlink()
+        self.assertIn("Prepare", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_rollback_rejects_changed_previous_generation(self):
+        self.change("activate")
+        first = self.owner()
+        self.next_build()
+        self.change("upgrade")
+        original = self.config.read_bytes()
+        approval = self.call("rollback")["digest"]
+        for path in (first / "no-mistakes", first / "config.yaml", *first.glob("repos/*/hooks/*-receive")):
+            with self.subTest(path=path.name):
+                data = path.read_bytes()
+                path.write_bytes(data + b"changed")
+                self.assertIn("changed", self.call("rollback", "--accept", approval, code=2)["reason"])
+                self.assertEqual(self.config.read_bytes(), original)
+                path.write_bytes(data)
+        with closing(sqlite3.connect(first / "state.sqlite")) as db:
+            db.execute("INSERT INTO runs VALUES (3,'other','running',0,NULL,NULL,'start',NULL,NULL)")
+            db.commit()
+            self.assertIn("custody", self.call("rollback", code=2)["reason"])
+            db.execute("CREATE TABLE unknown(id)")
+            db.commit()
+            self.assertIn("schema", self.call("rollback", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)

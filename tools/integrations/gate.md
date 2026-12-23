@@ -216,6 +216,35 @@ wrapper and disposable registration are removed. For live repositories,
 the installed wrapper selects the legacy gate. Follow the
 [existing setup procedure](../../docs/integration-build.md).
 
+### Rehearse the switch to the isolated package
+
+Use a disposable clone with a managed PStack pilot and a local origin.
+Keep the pilot wrapper, the entire [isolated package](../../docs/integration-build.md#build-and-use-the-local-gatekeeper-package)
+and the same private state directory throughout the test.
+Set `launcher` to the absolute path of the isolated package's
+`bin/pstack-gatekeeper`. Unset `PSTACK_GATEKEEPER_HOME`.
+
+1. Finish pending work and stop the private pilot daemon. Leave the upstream gate alone.
+2. In a linked worktree, run `"$launcher" upgrade`. Stop on a nonzero exit.
+   Review the build, both remote names, the affected worktrees and the publication destination.
+3. Run `"$launcher" upgrade --accept '<digest>'` with the reviewed digest.
+   Stop on a nonzero exit. Run `"$launcher" status` in both worktrees.
+   Both calls must succeed and identify `pstack-gatekeeper` as the owner.
+   The old client reports a conflict while the isolated build owns the clone.
+4. To restore the pilot, finish work and stop the private isolated daemon.
+   Run `"$launcher" rollback`. Stop on a nonzero exit.
+   Check the previous build and gate path.
+   Run `"$launcher" rollback --accept '<digest>'` with the new digest.
+   Stop on a nonzero exit. Verify the original registration with the pilot wrapper.
+5. To deactivate after rollback, use the pilot wrapper's
+   [managed lifecycle commands](../../docs/integration-build.md#upgrade-or-roll-back).
+   Check that any team requirement still applies.
+
+The isolated generation starts with fresh history and private settings.
+The pilot keeps its database, settings and receive hooks for rollback.
+The switch leaves team policy in place. A pilot requirement can still block
+publication by the isolated engine.
+
 ## Build the isolated engine for disposable trials
 
 Use the same retained inputs with external networking disconnected. Build

@@ -213,7 +213,9 @@ For a managed registration, follow the [idle and custody checks](#upgrade-or-rol
 "$launcher" rollback
 ```
 
-Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. If you [upgraded a pilot](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package) in a disposable clone, roll back first. Use the pilot wrapper to verify the restored registration and deactivate it. For a fresh isolated registration, substitute `deactivate` in both commands to remove the registration and retain its data.
+
+Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
 
 ### Rehearse activation and team policy separately
 
