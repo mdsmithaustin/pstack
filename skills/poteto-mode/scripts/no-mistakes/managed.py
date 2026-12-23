@@ -118,7 +118,11 @@ def verify_checkout(git):
         if worktrees and worktrees[0] == str(admin) and directory == common:
             worktrees[0] = str(folder)
         elif worktrees and worktrees[0] == str(common):
-            worktrees[0] = git("-C", common, "rev-parse", "--show-toplevel")
+            try:
+                worktrees[0] = git("-C", common, "rev-parse", "--show-toplevel")
+            except subprocess.CalledProcessError as error:
+                raise ValueError("Cannot identify the main checkout from the separate Git directory. "
+                                 "Retry from the main checkout or verify core.worktree.") from error
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
         return folder, worktrees, common
@@ -187,6 +191,19 @@ def registered(marker):
     if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
         raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
     return True
+
+
+def trial_conflict(worktrees, value, *, legacy_name=None):
+    if not value:
+        return False
+    home = Path(value)
+    try:
+        resolved = home.resolve()
+        if legacy_name and legacy_name not in (home.name, resolved.name):
+            return False
+        return resolved != home or any(retained_trial(home, folder) for folder in worktrees)
+    except (OSError, ValueError):
+        return True
 
 
 def retained_trial(home, main):
@@ -480,7 +497,7 @@ def proposal(action, info, git, binary, revision, staged=None):
     if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
         raise ValueError("Expected a main checkout, origin and a branch with a commit")
     state = location(info)
-    if state.resolve() != state or any(Path(p).resolve() in state.parents for p in (info["root"], info["main"])):
+    if state.resolve() != state or any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"]):
         raise ValueError("Keep managed state outside the checkout and off linked paths")
     if len(os.fsencode(state / "00000000/pstack-nm/socket")) >= (104 if os.uname().sysname == "Darwin" else 108):
         raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")

@@ -20,7 +20,8 @@ class Readiness(unittest.TestCase):
         self.home = Path(temp.name).resolve()
         self.repo = self.home / "consumer project"
         self.repo.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("PSTACK_GATEKEEPER_GATE", "PSTACK_GATEKEEPER_HOME")
+                    and not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
         self.env.update(HOME=str(self.home), XDG_CACHE_HOME=str(self.home / "cache"),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / "gitconfig"),
                         PATH=str(self.home) + os.pathsep + self.env["PATH"])

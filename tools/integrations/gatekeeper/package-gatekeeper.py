@@ -107,11 +107,9 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
-        boundary = 'any(Path(p).resolve() in state.parents for p in (info["root"], info["main"]))'
         create = "    state.mkdir(parents=True, exist_ok=True, mode=0o700)"
-        if any(text.count(fragment) != 1 for fragment in (boundary, create)):
+        if text.count(create) != 1:
             raise ValueError("Lifecycle routing changed. Review the isolated package.")
-        text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')
         text = text.replace(create, '''    missing = []
     for directory in (state, *state.parents):
         if directory.exists():

@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import runpy
 from pathlib import Path
 import shutil
@@ -69,6 +70,20 @@ class Routing(unittest.TestCase):
         self.assertEqual(f.call("readiness")["status"], "conflict")
         self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
         self.assertFalse(f.marker.exists())
+
+    def test_upstream_shim_keeps_its_invocation_name(self):
+        """G7-7 A dispatcher selects the installed command by its invocation name."""
+        f = self.fixture
+        f.gate()
+        f.git("remote", "set-url", "origin", str(f.home / "target.git"))
+        dispatcher = f.home / "dispatcher"
+        f.stock.rename(dispatcher)
+        dispatcher.write_text('#!/bin/sh\nprintf "%s" "$0" > "$HOME/invoked"\nexit 1\n')
+        f.stock.symlink_to(dispatcher)
+        self.assertEqual(f.call("readiness")["upstream_binary"], str(f.stock))
+        plan = f.call("plan", "--endpoint", "pr", "--reviewer", "codex/example@high")
+        self.assertEqual(plan["route"], "pstack")
+        self.assertEqual(f.marker.read_text(), str(f.stock))
 
     def test_sibling_executable_is_never_upstream(self):
         """G7-7 A sibling checkout cannot supply the independent upstream CLI."""
@@ -170,6 +185,50 @@ class Routing(unittest.TestCase):
             db.execute("UPDATE repos SET id = 'other', working_path = ?", (str(f.home / "other"),))
         db.close()
         self.assertEqual(f.call("readiness")["status"], "off")
+
+    def test_isolated_recovery_checks_both_trial_homes_across_worktrees(self):
+        """G7-1 A sibling registration survives remote removal without claiming unrelated clones."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        main, linked = f.repo, f.root / "linked"
+        f.git("worktree", "add", "-qb", "linked", linked)
+        f.wrapper = f.isolated_launcher()
+        before = f.config.read_bytes()
+        for key, name in (("NM_HOME", "pstack-nm-trial"), ("PSTACK_GATEKEEPER_HOME", "pstack-gatekeeper-trial")):
+            home = f.root / name
+            home.mkdir()
+            f.env[key] = str(home)
+            with sqlite3.connect(home / "state.sqlite") as db:
+                db.execute("CREATE TABLE repos(id, working_path, upstream_url)")
+                db.execute("INSERT INTO repos VALUES ('other', ?, '')", (str(f.root / "other"),))
+                db.commit()
+                self.assertEqual(f.call("recover")["status"], "off")
+                db.execute("UPDATE repos SET working_path = ?", (str(linked),))
+            db.close()
+            for f.repo in (main, linked):
+                for command in ("status", "recover"):
+                    result = f.call(command)
+                    self.assertEqual(result["status"], "conflict")
+                    self.assertIn("trial remote", result["reason"])
+                    self.assertIn("Do not switch gates", result["reason"])
+            del f.env[key]
+        self.assertEqual(f.config.read_bytes(), before)
+
+    def test_private_state_cannot_be_staged_in_a_sibling(self):
+        """G7-10 Preview and acceptance must keep private state outside every checkout."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        main = f.repo
+        preview = f.call("activate")
+        f.git("worktree", "add", "-qb", "linked", f.state)
+        before = f.config.read_bytes()
+        for f.repo in (main, f.state):
+            for args in ((), ("--accept", preview["digest"])):
+                self.assertIn("outside the checkout", f.call("activate", *args, code=2)["reason"])
+        self.assertEqual(f.config.read_bytes(), before)
+        self.assertFalse((f.state / "pstack").exists())
 
     def test_pilot_refuses_rewritten_destination_before_switching(self):
         """G7-1 A sibling rewrite must leave the original remote and registration intact."""
@@ -321,6 +380,9 @@ class Routing(unittest.TestCase):
                     conflict = f.call(command)
                     self.assertEqual(conflict["status"], "conflict")
                     self.assertIsNone(conflict["owner"])
+                    self.assertIn("--launcher", conflict["reason"])
+                    self.assertIn("trusted absolute PStack Gatekeeper path", conflict["reason"])
+                    self.assertIn("Do not switch gates", conflict["reason"])
                     self.assertEqual(conflict["reason"], result["reason"])
                     self.assertCountEqual(conflict["worktrees"], [str(main), str(linked)])
                     if command == "recover":
@@ -331,6 +393,25 @@ class Routing(unittest.TestCase):
                         self.assertIn(result["reason"], hold["reason"])
             self.assertEqual(f.config.read_bytes(), before)
             self.assertTrue(marker.is_file())
+
+    def test_separate_git_directory_with_linked_checkout(self):
+        """G7-9 Unknown main paths require recovery until Git can identify the checkout."""
+        f = self.fixture
+        main, linked = f.home / "main", f.home / "linked"
+        f.git("clone", "-q", "--separate-git-dir", f.home / "metadata", f.repo, main)
+        f.git("-C", main, "worktree", "add", "-qb", "topic", linked)
+        f.repo = linked
+        for args in (("readiness",), ("plan", "--endpoint", "pr")):
+            hold = f.call(*args, code=2)
+            self.assertIn("main checkout", hold["reason"])
+            self.assertIn("core.worktree", hold["reason"])
+        f.git("config", "core.worktree", main)
+        f.install_launcher()
+        for f.repo in (main, linked):
+            for result in (f.call("readiness"), f.status(), f.status("recover")):
+                self.assertEqual(result["status"], "off")
+                self.assertCountEqual(result["worktrees"], [str(main), str(linked)])
+            self.assertEqual(f.call("plan", "--endpoint", "pr")["route"], "pstack")
 
     def test_separate_git_directory_and_submodule_routing(self):
         """G7-9 Git metadata alone is neither a checkout nor a managed activation target."""
@@ -505,7 +586,13 @@ class Routing(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         agent, = (step for step in workflow["jobs"]["sync"]["steps"]
                   if step.get("uses", "").partition("@")[0] == "anthropics/claude-code-action")
-        prompt = " ".join(agent["with"]["prompt"].split())
+        outputs = {"recorded": "a" * 40, "latest": "b" * 40}
+        rendered = re.sub(r"\$\{\{\s*steps\.gate\.outputs\.(\w+)\s*\}\}",
+                          lambda match: outputs[match[1]], agent["with"]["prompt"])
+        prompt = " ".join(rendered.split())
+        self.assertNotIn("${{", prompt)
+        self.assertIn("Recorded upstream commit: " + outputs["recorded"], prompt)
+        self.assertIn("Latest upstream commit touching pstack/: " + outputs["latest"], prompt)
         self.assertIn("no PStack Gatekeeper registration", prompt)
         self.assertIn("stop before pushing or opening a PR", prompt)
         self.assertIn("Report publication as blocked", prompt)

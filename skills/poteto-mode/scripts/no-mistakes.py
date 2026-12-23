@@ -353,25 +353,13 @@ def pilot_repository(brief=False, *, inspect=False):
             return conflict("Pilot registration and remote disagree. Verify and restore the original routing.")
         if isolated:
             return conflict("Use the isolated PStack Gatekeeper launcher for recovery.")
-    recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery."
+    recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery. Do not switch gates."
     if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
         return conflict(recovery)
-    for key in ("PSTACK_GATEKEEPER_HOME", "NM_HOME"):
-        value = os.environ.get(key)
-        if not value or (key == "NM_HOME" and info["status"] == "trial"):
-            continue
-        home = Path(value)
-        try:
-            resolved = home.resolve()
-            if key == "NM_HOME" and "pstack-nm-trial" not in (home.name, resolved.name):
-                continue
-            if resolved == home and not any(adapter.retained_trial(home, folder) for folder in worktrees):
-                continue
-        except (OSError, ValueError):
-            pass
-        if key == "NM_HOME":
-            return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
+    if adapter.trial_conflict(worktrees, os.getenv("PSTACK_GATEKEEPER_HOME")):
         return conflict(recovery)
+    if info["status"] != "trial" and adapter.trial_conflict(worktrees, os.getenv("NM_HOME"), legacy_name="pstack-nm-trial"):
+        return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
     for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
         if git("ls-tree", "--full-tree", ref, "--", ".pstack-gatekeeper.yaml"):
             status = "off" if inspect and info["status"] == "off" else "conflict"
@@ -628,7 +616,7 @@ def upstream_binary(info):
     if (resolved.name == "pstack-gatekeeper" or resolved.parent.name == "pstack-nm"
             or resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes")):
         return None
-    return str(resolved)
+    return binary
 
 
 def supports_handoff(binary):

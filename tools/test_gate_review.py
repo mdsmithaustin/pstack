@@ -58,7 +58,7 @@ class Plan(unittest.TestCase):
         clean = patch.dict(os.environ)
         clean.start()
         self.addCleanup(clean.stop)
-        for key in ("SANDBOX_NAME", "NO_MISTAKES_GATE"):
+        for key in ("SANDBOX_NAME", "NO_MISTAKES_GATE", "PSTACK_GATEKEEPER_GATE", "PSTACK_GATEKEEPER_HOME"):
             os.environ.pop(key, None)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

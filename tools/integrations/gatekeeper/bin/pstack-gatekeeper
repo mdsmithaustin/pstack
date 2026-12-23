@@ -456,6 +456,7 @@ def main():
         return
     isolated = receipt.get("schema") == 2
     if isolated:
+        legacy_home = os.getenv("NM_HOME")
         if "NO_MISTAKES_GATE" in os.environ:
             os.environ["PSTACK_GATEKEEPER_GATE"] = "1"
         for key in list(os.environ):
@@ -505,6 +506,10 @@ def main():
                     raise ValueError("Checkout changed during inspection. Check Git metadata.")
             return dict(info or {}, status="conflict", reason=reason, worktrees=worktrees)
 
+        if not managed.routes_agree(git, optional_git, root, worktrees, common):
+            return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
+        if managed.trial_conflict(worktrees, legacy_home, legacy_name="pstack-nm-trial"):
+            return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
         if enroll:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
             if info["root"] != str(root):
@@ -528,8 +533,6 @@ def main():
         if switching:
             checks = [pool.submit(pilot_compatibility, git, optional_git, folder) for folder in worktrees]
             checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
-        if not managed.routes_agree(git, optional_git, root, worktrees, common):
-            return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
         if enroll:
             managed.check_includes(git, worktrees)
             info["enrollment"] = preview.result()
@@ -546,10 +549,10 @@ def main():
             info = adapter["repository"](worktrees=worktrees)
         if not enroll and info["root"] != str(root):
             raise ValueError("Checkout changed during inspection. Check Git metadata.")
-        if (not lifecycle or enroll) and info["status"] == "off" and info["main"]:
-            home = inspection_home(info)
-            if home and managed.retained_trial(home, info["main"]):
-                return conflict("Restore the missing trial remote before publication.", info)
+        if info["status"] in ("off", "required", "managed"):
+            home = os.getenv("PSTACK_GATEKEEPER_HOME") if info["status"] == "managed" else inspection_home(info)
+            if home != info.get("environment", {}).get("PSTACK_GATEKEEPER_HOME") and managed.trial_conflict(worktrees, home):
+                return conflict("Restore the missing trial remote before publication. Do not switch gates.", info)
         if pilot:
             routes = {future.result() for future in pilot_routes}
             if len(routes) != 1:
