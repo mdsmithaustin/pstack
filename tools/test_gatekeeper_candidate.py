@@ -325,6 +325,7 @@ class GatekeeperPolicy(unittest.TestCase):
                             "--isolated", "--inputs", inputs, "--inventory-sha256", digest,
                             "--output", package], check=True)
             self.inspect_package(trial, package)
+            self.check_activation(package)
 
     def check_cached_inspection(self, run, linked, launcher):
         """G4 performance budget for cached policy in a linked worktree."""
@@ -888,3 +889,133 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
         finally:
             if os.path.lexists(home / "socket"):
                 trial.stop(run, binary)
+
+    def check_activation(self, package):
+        with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+            root = Path(directory).resolve()
+            origin, checkout = root / "origin", root / "clone"
+            env = dict(HOME=str(root), XDG_STATE_HOME=str(root), PATH=os.environ["PATH"], GIT_ALLOW_PROTOCOL="file",
+                       GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_AUTHOR_NAME="fixture", GIT_COMMITTER_NAME="fixture",
+                       GIT_AUTHOR_EMAIL="fixture@example.org", GIT_COMMITTER_EMAIL="fixture@example.org")
+            launcher = package / "bin/pstack-gatekeeper"
+
+            def run(*args, cwd=checkout):
+                return subprocess.check_output(args, env=env, cwd=cwd, text=True, timeout=60).strip()
+
+            def preview(*args):
+                return json.loads(run(launcher, *args))
+
+            def snapshot():
+                return ((checkout / ".git/config").read_bytes(), run("git", "status", "--porcelain"),
+                        run("git", "show-ref"), run("git", "show-ref", cwd=origin))
+
+            def refuse(*args):
+                before = snapshot()
+                result = subprocess.run([launcher, *args], env=env, cwd=checkout, capture_output=True, timeout=60)
+                self.assertEqual(result.returncode, 2, result)
+                self.assertEqual(json.loads(result.stdout)["route"], "hold")
+                self.assertEqual(snapshot(), before)
+
+            run("git", "init", "-qb", "main", origin, cwd=root)
+            (origin / "mise.toml").write_text('[tasks.lint]\nrun = "touch RAN"\n')
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "task", cwd=origin)
+            run("git", "clone", "-q", origin, checkout, cwd=root)
+            run("git", "remote", "set-url", "origin", "https://unknown.invalid/org/project")
+            refuse("activate")
+            refuse("draft")
+            run("git", "remote", "set-url", "origin", origin)
+            refuse("activate", "--pr-target", "https://github.com/parent/project")
+            refuse("draft", "--lint", "touch RAN")
+            before = snapshot()
+            local = preview("activate")
+            team = preview("draft")
+            self.assertEqual(local["publication"], {"pr": str(origin), "push": str(origin)})
+            self.assertEqual(local["worktrees"], [str(checkout)])
+            self.assertEqual(local["branch"], "main")
+            self.assertEqual(local["proposed"]["owner"], "pstack-gatekeeper")
+            self.assertFalse(local["proposed"]["intent.publish_intent"])
+            self.assertNotIn("ci:", team["diff"])
+            override = preview("draft", "--rebase-behind", "--no-carry-review-on-replay")
+            self.assertIn("rebase_behind: true", override["diff"])
+            self.assertIn("carry_review_on_replay: false", override["diff"])
+            self.assertEqual(team["templates"], [])
+            self.assertNotIn("template:", team["diff"])
+            self.assertNotIn("lint:", team["diff"])
+            self.assertEqual(team["lint"], {"command": "mise run lint", "source": "mise.toml"})
+            self.assertEqual(snapshot(), before)
+            refuse("activate", "--accept", team["digest"])
+            refuse("draft", "--accept", local["digest"])
+            self.assertFalse(Path(local["state"]).exists())
+            self.assertEqual(preview("activate", "--accept", local["digest"])["status"], "managed")
+            self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
+            self.assertEqual(snapshot()[1:], before[1:])
+            self.assertEqual(run("git", "remote", "get-url", "origin"), str(origin))
+            self.assertFalse(list(Path(local["state"]).rglob("socket")))
+            refuse("activate", "--accept", local["digest"])
+            refuse("draft", "--accept", team["digest"])
+            refuse("draft", "--no-template", "--accept", preview("draft")["digest"])
+            stale = preview("draft")
+            templates = origin / ".github/PULL_REQUEST_TEMPLATE"
+            templates.mkdir(parents=True)
+            for name in ("a.md", "b.md"):
+                (templates / name).write_text("# Review\n")
+            (templates / "link.md").symlink_to("a.md")
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "templates", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            refuse("draft", "--accept", stale["digest"])
+            choices = preview("draft")
+            self.assertEqual(choices["templates"], [str((templates / name).relative_to(origin))
+                                                    for name in ("a.md", "b.md")])
+            self.assertNotIn("digest", choices)
+            refuse("draft", "--template", "../a.md")
+            args = ("draft", "--template", choices["templates"][0], "--lint", "mise run lint")
+            draft = preview(*args)
+            refuse(*args, "--appendix", "full", "--accept", draft["digest"])
+            saved = snapshot()
+            preview(*args, "--accept", draft["digest"])
+            path = checkout / ".pstack-gatekeeper.yaml"
+            self.assertEqual(path.read_text(), "".join(line[1:] for line in draft["diff"].splitlines(True)[3:]))
+            self.assertIn("mise run lint", path.read_text())
+            self.assertIn(choices["templates"][0], path.read_text())
+            self.assertEqual(snapshot(), (saved[0], "?? " + path.name, *saved[2:]))
+            self.assertFalse((checkout / "RAN").exists())
+            refuse(*args, "--accept", draft["digest"])
+
+            path.unlink()
+            (origin / ".no-mistakes.yaml").write_text(
+                "protected_paths: [private/**]\npr: {appendix: full}\nci: {rebase_behind: false}\n")
+            run("git", "add", ".", cwd=origin)
+            run("git", "commit", "-qm", "old policy", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            imported = preview("draft", "--import-policy", "--no-template")
+            self.assertIn("private/**", imported["diff"])
+            self.assertIn("full", imported["diff"])
+            self.assertIn("rebase_behind: false", imported["diff"])
+            self.assertFalse(path.exists())
+            refuse("draft", "--no-template", "--accept", imported["digest"])
+            preview("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
+            self.assertIn("private/**", path.read_text())
+            refuse("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
+
+
+class DraftDiscovery(unittest.TestCase):
+    def test_only_trusted_inputs(self):
+        launcher = runpy.run_path(str(RECIPE.parent / "gatekeeper/bin/pstack-gatekeeper"))
+        git = runpy.run_path(str(WRAPPER))["git"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git("-C", root, "init", "-q")
+            (root / "mise.toml").write_text('[tasks.lint]\nrun = "touch RAN"\n')
+            (root / "pull_request_template.md").write_text("# Test")
+            git("-C", root, "add", ".")
+            sha = git("-C", root, "write-tree")
+            (root / "mise.toml").unlink()
+            (root / "pull_request_template.md").unlink()
+            self.assertEqual(launcher["discover"](git, root, sha),
+                             (["pull_request_template.md"], {"command": "mise run lint", "source": "mise.toml"}))
+            self.assertFalse((root / "RAN").exists())
+            with self.assertRaises(ValueError):
+                launcher["enrollment"]({"status": "conflict", "reason": "disputed"}, None, None, git, None)

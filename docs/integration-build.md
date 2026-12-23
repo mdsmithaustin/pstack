@@ -185,7 +185,7 @@ Both commands work without the optional Gatekeeper skill. They inspect local fil
 
 The packaged inspection checks the checkout paths and requires readable regular Git configuration files without symbolic or hard links. If worktree-specific configuration or conditional includes are in use, inspection also checks gate routing across the registered worktrees. Resolve disagreements before switching gates. If the managed remote is missing or points to another owner, verify the saved registration and restore its original routing. Clear Git environment overrides if the check reports them.
 
-For all isolated package inspection commands, set `PSTACK_GATEKEEPER_HOME` to the absolute trial home. Inspection checks routing across linked worktrees. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. Existing pilot routing or disputed ownership results in `conflict` or `hold`. If the trial remote is missing but its bare repository or registration remains in the selected home, inspection reports `conflict`. Verify the retained state and restore its original routing before publication. Keep the trial package at its original path after initialization because the hooks refer to its engine.
+When inspecting an initialized private trial, set `PSTACK_GATEKEEPER_HOME` to the absolute trial home. Inspection checks routing across linked worktrees. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. Existing pilot routing or disputed ownership results in `conflict` or `hold`. If the trial remote is missing but its bare repository or registration remains in the selected home, inspection reports `conflict`. Verify the retained state and restore its original routing before publication. Keep the trial package at its original path after initialization because the hooks refer to its engine.
 
 In a disposable checkout, set `launcher` to the isolated package launcher. Run `"$launcher" config show` before activation. Use `"$launcher" config explain ci.rebase_behind` for one setting. Both commands read `config.yaml` from the selected home, work offline, and leave the proposed edits unapplied.
 
@@ -205,7 +205,20 @@ For a managed registration, follow the [idle and custody checks](#upgrade-or-rol
 "$launcher" rollback
 ```
 
-Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. Use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+
+### Rehearse activation and team policy separately
+
+Use only the isolated package in a fresh disposable clone with a local origin. Keep the pilot on live repositories. Start without a trial registration. Leave `PSTACK_GATEKEEPER_HOME` unset and choose a short, private, absolute `XDG_STATE_HOME` outside the clone.
+
+1. Run `"$launcher" activate`. Review the proposed local settings, owner, linked worktrees, state location, cached default branch and both publication destinations. Check `holds` even on success. A separate PR destination is unsupported. Use `--pr-target URL` to require an exact match.
+2. To decline, stop. To register locally, repeat the command with `--accept '<digest>'` from that preview. Check for `managed` and the local `pstack-gatekeeper` remote. The daemon stays stopped. No tracked files change.
+3. Optionally run `"$launcher" draft`. Review the diff in the output. No file exists yet. To preview a different appendix, add `--appendix collapsed` or `--appendix full`. Set each CI option separately with `--rebase-behind` or `--carry-review-on-replay`. Use the corresponding `--no-` form to set it to false.
+4. Choose among several valid templates with `--template PATH`, or omit the template with `--no-template`. The launcher suggests a single valid template automatically. Review the proposed `lint` or `gate-lint` task in the cached branch's `mise.toml`. Pass its exact command with `--lint`, for example `--lint 'mise run lint'`. Discovery never runs the task.
+5. For a one-time import, preview `draft --import-policy`. Review protections, PR settings, CI choices and the lint suggestion from the cached default branch's `.no-mistakes.yaml`. Confirm lint separately with `--lint`. Other settings stay in the original file. Resolve competing gate requirements with the team before publication.
+6. To write the new `.pstack-gatekeeper.yaml`, repeat the selected draft options with `--accept '<digest>'` from that diff. An existing file blocks the write. Check that the file remains untracked. Committing, pushing and opening a PR require separate approval.
+
+Stop on any nonzero exit. After a change to the cached default branch, registration or choices, review a fresh preview. Neither preview fetches from the origin.
 
 ### Check before removing the package
 

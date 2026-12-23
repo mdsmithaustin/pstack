@@ -107,6 +107,12 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
+        text = text.replace("destination = publication(info, git)",
+                            'destination = info["enrollment"]["publication"] if action == "activate" else publication(info, git)')
+        stamp = '    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())'
+        if text.count(stamp) != 1:
+            raise ValueError("Lifecycle approvals changed. Review the isolated package.")
+        text = text.replace(stamp, '    if action == "activate":\n        preview.update(info["enrollment"])\n' + stamp)
         queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
                    '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
                    '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
