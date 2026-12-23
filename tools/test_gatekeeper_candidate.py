@@ -1167,7 +1167,10 @@ exec "$REAL_GIT" "$@"
             self.assertIn(choices["templates"][0], path.read_text())
             self.assertEqual(snapshot(), (saved[0], "?? " + path.name, *saved[2:]))
             self.assertFalse((checkout / "RAN").exists())
+            edited = b"# Local edits after drafting\r\n"
+            path.write_bytes(edited)
             refuse(*args, "--accept", draft["digest"])
+            self.assertEqual(path.read_bytes(), edited)
 
             path.unlink()
             (origin / ".no-mistakes.yaml").write_text(
@@ -1183,7 +1186,10 @@ exec "$REAL_GIT" "$@"
             refuse("draft", "--no-template", "--accept", imported["digest"])
             preview("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
             self.assertIn("private/**", path.read_text())
+            edited = b"# Local edits after import\nprotected_paths: [custom/**]\n"
+            path.write_bytes(edited)
             refuse("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
+            self.assertEqual(path.read_bytes(), edited)
             path.unlink()
             (origin / ".no-mistakes.yaml").write_text(
                 "protected_paths: [private/**]\npr: {template: deleted.md}\nci: {rebase_behind: false}\n")
