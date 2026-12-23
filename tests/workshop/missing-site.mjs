@@ -796,6 +796,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     if (step === 'owner-error') assert.match(interrupted.stderr, /Interrupted ownership write/)
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
     assertPublishedSequence(JSON.parse(before).sequence)
+    if (step === 'state') {
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+      const independent = path.join(staging, 'new', 'site', 'independent')
+      fs.writeFileSync(independent, 'Keep')
+      assert.throws(() => workshop('open'), /review changed.*independent/i)
+      assert.equal(fs.readFileSync(independent, 'utf8'), 'Keep')
+      assert.ok(fs.existsSync(path.join(staging, 'preparing')))
+      fs.unlinkSync(independent)
+    }
     let unowned
     if (step === 'owner-partial') {
       const name = fs.readdirSync(dir).find(entry => entry.startsWith('resume-') && entry !== 'resume-unused')
@@ -1228,6 +1237,12 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const copy = path.join(dir, '.cleanup-' + randomUUID())
     fs.cpSync(owned, copy, { recursive: true, verbatimSymlinks: true })
     fs.writeFileSync(path.join(copy, 'independent'), 'Keep')
+    const independent = path.join(owned, 'independent')
+    fs.writeFileSync(independent, 'Recovery copy')
+    assert.throws(() => workshop('reopen'), /review changed.*independent/i)
+    assert.equal(fs.readFileSync(independent, 'utf8'), 'Recovery copy')
+    assert.ok(fs.existsSync(path.join(owned, 'preparing')))
+    fs.unlinkSync(independent)
     assert.equal(workshop('open').url, first.url)
     assert.equal(fs.existsSync(owned), false)
     assert.equal(fs.readFileSync(path.join(copy, 'independent'), 'utf8'), 'Keep')
@@ -1621,6 +1636,11 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.rmSync = (folder, options) => {
       remove(folder, options)
       if (options?.recursive && folder === process.env.WAITING_GUARD) process.exit(17)
+    }
+    const rmdir = fs.rmdirSync
+    fs.rmdirSync = folder => {
+      rmdir(folder)
+      if (folder === process.env.WAITING_GUARD) process.exit(17)
     }
     children.execFileSync = () => process.exit(17)
     syncBuiltinESMExports()
@@ -2605,6 +2625,21 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
                   }
                 }
               }
+              if (${kind === 'generated'}) {
+                const unlink = fs.unlinkSync
+                const renew = fs.utimesSync
+                fs.unlinkSync = file => {
+                  if (file === ${JSON.stringify(dir + '/session.lock')}) throw Object.assign(Error('Read only'), { code: 'EROFS' })
+                  return unlink(file)
+                }
+                fs.utimesSync = (file, ...args) => {
+                  if (file !== ${JSON.stringify(listenerFile)}) return renew(file, ...args)
+                  fs.unlinkSync = unlink
+                  fs.utimesSync = renew
+                  fs.writeFileSync(${JSON.stringify(lockFailures)}, String(fs.statSync(file).mtimeMs))
+                  throw Object.assign(Error('Read only'), { code: 'EROFS' })
+                }
+              }
               fs.appendFileSync(marker, ' failed')
               throw Error('Confirmation write interrupted')
             }
@@ -2684,6 +2719,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     for (let n = 0; n < 60 && fs.statSync(listenerFile).mtimeMs === stamp; n++) await delay(50)
     assert.ok(fs.statSync(listenerFile).mtimeMs > stamp)
     if (clearing && kind === 'direct') assert.equal(fs.readFileSync(lockFailures, 'utf8'), 'unlinkSync EACCES openSync EACCES ')
+    if (clearing && kind === 'generated') assert.ok(fs.statSync(listenerFile).mtimeMs > Number(fs.readFileSync(lockFailures)))
     const stampBeforeStatus = fs.statSync(stateFile).mtimeMs
     const status = workshop('status')
     assert.deepEqual(status.listener, listener)

@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation } from './publication.mjs'
-import { matchesPending, prepareSave, run, save } from './session.mjs'
+import { matchesPending, prepareSave, recoverableWrite, run, save } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -405,9 +405,14 @@ async function listen(dir, target) {
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
     else if (Date.now() - renewed >= 1000) {
-      const now = new Date()
-      fs.utimesSync(file(dir), now, now)
-      renewed = now.getTime()
+      try {
+        if (listener(dir)?.pid !== process.pid) return controller.abort()
+        const now = new Date()
+        fs.utimesSync(file(dir), now, now)
+        renewed = now.getTime()
+      } catch (error) {
+        if (!recoverableWrite(error)) throw error
+      }
     }
   }, 200)
   async function saveResult(cmd, arg, currentPacket) {
@@ -440,7 +445,7 @@ async function listen(dir, target) {
   }
   try {
     for (;;) {
-      if (fs.existsSync(stop(dir))) break
+      if (signal.aborted || fs.existsSync(stop(dir))) break
       if (target.illustrate) {
         const state = JSON.parse(readOutput(dir + '/state.json'))
         if (state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
@@ -451,7 +456,7 @@ async function listen(dir, target) {
         }
       }
       const request = await run('listen', dir, '5')
-      if (fs.existsSync(stop(dir))) break
+      if (signal.aborted || fs.existsSync(stop(dir))) break
       if (request.event === 'unsaved') {
         try {
           save(file(dir), JSON.stringify({ ...record, warning: request.warning }))

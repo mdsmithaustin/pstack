@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
 import { chromium } from 'playwright'
@@ -103,6 +105,40 @@ try {
   fs.copyFileSync(process.execPath, path.join(temp, process.platform === 'win32' ? 'grok.exe' : 'grok'))
   const images = brief + '/site/references'
   const stateFile = brief + '/state.json'
+  const captureFault = pathToFileURL(temp + '/capture-fault.mjs')
+  const captureHash = createHash('sha256').update(fs.readFileSync(temp + '/c.png')).digest('hex')
+  const destination = images + '/' + captureHash + '.png'
+  fs.writeFileSync(captureFault, `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { writeFileSync, linkSync } = fs
+    const destination = ${JSON.stringify(destination)}
+    fs.writeFileSync = (file, bytes, ...args) => {
+      if (typeof file === 'string' && path.basename(file) === path.basename(destination) &&
+          (file === destination || path.basename(path.dirname(file)).startsWith('resume-')) && process.env.PARTIAL) {
+        writeFileSync(file, bytes.subarray(0, 5), ...args)
+        throw Object.assign(Error('Interrupted capture'), { code: 'ENOSPC' })
+      }
+      return writeFileSync(file, bytes, ...args)
+    }
+    fs.linkSync = (from, to) => {
+      if (to === destination) writeFileSync(to, 'Independent capture', { flag: 'wx' })
+      return linkSync(from, to)
+    }
+  `)
+  const input = write('refresh', { key: status().key, captures: [{ ...a, revision: 'r2', png: 'c.png' }] })
+  const before = fs.readFileSync(stateFile)
+  for (const partial of [true, false]) {
+    assert.throws(() => execFileSync(process.execPath, ['--import', captureFault.href, cli, 'refresh', brief, input],
+      { env: { ...process.env, PARTIAL: partial ? '1' : '' }, stdio: 'pipe' }), partial ? /Interrupted capture/ : /review changed/i)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    if (partial) assert.equal(fs.existsSync(destination), false)
+    else {
+      assert.equal(fs.readFileSync(destination, 'utf8'), 'Independent capture')
+      fs.unlinkSync(destination)
+      assert.equal(run('open', brief).url, info.url)
+    }
+  }
   for (const keep of [false, true]) {
     const proposal = capture({ ...a, revision: 'r2', png: 'c.png' })
     const active = JSON.parse(execFileSync(process.execPath, [cli, 'open', brief, '--harness', 'grok'], {

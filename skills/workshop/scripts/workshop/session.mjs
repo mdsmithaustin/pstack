@@ -335,9 +335,8 @@ function checkGenerated(dir, state, guard, install) {
   }
 }
 
-function restoreSite(dir, state, guard, restore) {
-  const staging = preparePublication(fs.realpathSync(dir))
-  function install(dest, bytes, original) {
+function siteInstaller(staging) {
+  return function install(dest, bytes, original) {
     const temp = path.join(staging, path.basename(dest))
     fs.writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 })
     const identity = fs.statSync(temp, { bigint: true })
@@ -349,6 +348,11 @@ function restoreSite(dir, state, guard, restore) {
     }
     return identity
   }
+}
+
+function restoreSite(dir, state, guard, restore) {
+  const staging = preparePublication(fs.realpathSync(dir))
+  const install = siteInstaller(staging)
   try {
     if (!restore) {
       publishSnapshots(dir, dir + '/site', state, install)
@@ -531,8 +535,8 @@ function removePreparation(staging, assets) {
       if (!publicationFiles.some(file => path.basename(file) === name) && !/^[a-f0-9]{64}\.png$/.test(name)) continue
       fs.renameSync(path.join(staging, name), path.join(dir, name + '.displaced-' + randomUUID()))
     }
-    if (hasAssets && verifyPreparation(staging, assets)) fs.rmSync(assets, { recursive: true, force: true })
-    return fs.rmSync(staging, { recursive: true })
+    if (hasAssets && verifyPreparation(staging, assets)) fs.rmdirSync(assets)
+    return discardPreparation(staging, staging)
   }
   const cleanup = path.join(dir, '.cleanup-' + randomUUID())
   fs.renameSync(staging, cleanup)
@@ -604,14 +608,51 @@ function finishCleanup(cleanup, staging, assets) {
   }
   if (fs.lstatSync(old, stat)) fs.rmdirSync(old)
   if (hasAssets && verifyPreparation(cleanup, assets, false, staging)) fs.rmdirSync(assets)
+  discardPreparation(cleanup, staging)
+}
+
+function discardPreparation(cleanup, staging) {
+  const stat = { throwIfNoEntry: false }
+  function remove(folder, names) {
+    const root = path.join(cleanup, folder)
+    const entry = fs.lstatSync(root, stat)
+    if (!entry) return
+    if (!entry.isDirectory()) throw new ReviewChanged(root)
+    for (const name of fs.readdirSync(root)) {
+      const file = path.join(root, name)
+      if (!names.includes(name) || !fs.lstatSync(file).isFile()) throw new ReviewChanged(file)
+      verifyPreparation(cleanup, undefined, false, staging)
+      fs.unlinkSync(file)
+    }
+    fs.rmdirSync(root)
+  }
+  const versions = cleanup === staging ? ['old', 'new', 'original', 'expected'] : ['original', 'expected']
+  for (const version of versions) {
+    const root = path.join(cleanup, version)
+    const entry = fs.lstatSync(root, stat)
+    if (!entry) continue
+    if (!entry.isDirectory()) throw new ReviewChanged(root)
+    const files = version === 'original' ? publicationFiles.flatMap(name => [name, name + '.new']) : publicationFiles
+    remove(path.join(version, 'site'), files.filter(name => name.startsWith('site/')).map(name => path.basename(name)))
+    remove(version, files.filter(name => path.dirname(name) === '.'))
+  }
+  for (const folder of ['draft', 'originals']) remove(folder, generatedFiles.map(name => 'original-' + name))
+  remove('assets', [])
   for (const name of fs.readdirSync(cleanup)) {
     if (name === 'preparing' || name === 'current') continue
+    const file = path.join(cleanup, name)
+    const entry = fs.lstatSync(file)
+    if (entry.isSymbolicLink()) {
+      const target = path.resolve(cleanup, fs.readlinkSync(file))
+      const owned = name === 'publish' ? target === path.join(cleanup, 'new') :
+        /^link-\d+$/.test(name) && publicationFiles.some(output => target === path.join(staging, 'current', output))
+      if (!owned) throw new ReviewChanged(file)
+    } else if (!entry.isFile() || !['site-owner', 'site-owner.new'].includes(name)) throw new ReviewChanged(file)
     verifyPreparation(cleanup, undefined, false, staging)
-    if (publicationFiles.some(file => path.basename(file) === name)) throw new ReviewChanged(path.join(cleanup, name))
-    fs.rmSync(path.join(cleanup, name), { recursive: true })
+    fs.unlinkSync(file)
   }
   verifyPreparation(cleanup, undefined, false, staging)
-  if (fs.lstatSync(current, stat)) return
+  if (fs.lstatSync(path.join(cleanup, 'current'), stat)) return
   fs.unlinkSync(path.join(cleanup, 'preparing'))
   fs.rmdirSync(cleanup)
 }
@@ -852,6 +893,10 @@ function inspectExchange(dir, pending, mode, listener) {
 
 class PublicationBlocked extends Error {}
 
+export function recoverableWrite(error) {
+  return ['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT'].includes(error.code)
+}
+
 export async function run(cmd, dir, arg, links, plan, options = {}) {
   const { reuseListener, wasLive } = options
   const stateFile = dir + '/state.json'
@@ -945,7 +990,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
       ? 8000
       : 0)
   let fd, ino
-  const lockBlocked = error => listenerCommand && ['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT'].includes(error.code)
+  const lockBlocked = error => listenerCommand && recoverableWrite(error)
   async function release(acquired) {
     try {
       while (acquired) {
@@ -1346,7 +1391,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           for (const [name, original] of originals)
             if (name !== 'state.json') stage(path.join(dir, name), original.bytes)
         }
-      } else render({ ...options, stage })
+      } else render({ ...options, stage, install: siteInstaller(staging) })
       const next = path.join(staging, 'new', 'state.json')
       committing = true
       fs.linkSync(next, path.join(staging, 'current'))
@@ -1373,7 +1418,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       warning = options.stateOnly + ' Cleanup pending. Run open DIR to finish cleanup. ' + error.message
     }
   }
-  function render({ preview, step = 0, restore, stage } = {}) {
+  function render({ preview, step = 0, restore, stage, install = restore } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
@@ -1444,7 +1489,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
     const write = stage ?? save
-    publishSnapshots(dir, site, { base, draft, walkthrough: state.walkthrough }, restore)
+    publishSnapshots(dir, site, { base, draft, walkthrough: state.walkthrough }, install)
     if (!preview) {
       write(site + '/walkthrough.html', walkthrough(dir, state))
       write(dir + '/brief.md', data.finalBrief)
@@ -1653,7 +1698,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       }
       try {
         const stage = prepareOutputs(staging, changes)
-        render({ stage })
+        render({ stage, install: siteInstaller(staging) })
         for (const name of runtimeFiles) stage(path.join(site, name), fs.readFileSync(root + '/assets/' + name))
         try {
           fs.symlinkSync('old', current, 'dir')
