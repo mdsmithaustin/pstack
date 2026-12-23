@@ -1186,6 +1186,45 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   `)
+  const changeReference = preload('change-reference.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (path.basename(from) !== 'publish') return
+      const staging = path.dirname(to)
+      const name = process.env.OUTPUT
+      fs.unlinkSync(path.join(path.dirname(staging), name))
+      fs.appendFileSync(path.join(staging, 'expected', name), ' ')
+      if (process.env.INTERRUPT === 'yes') process.exit(17)
+    }
+  `)
+  for (const interrupt of ['yes', 'no']) {
+    for (const name of ['brief.md', 'site/snapshot.json', 'site/app.js']) {
+      const result = spawnSync(process.execPath, ['--import', changeReference, launcher, 'open', dir], {
+        env: { ...env, OUTPUT: name, INTERRUPT: interrupt }, encoding: 'utf8', timeout: 20000,
+      })
+      assert.equal(result.status, interrupt === 'yes' ? 17 : 1, result.stderr)
+      if (interrupt === 'no') assert.match(result.stderr, /review changed/i)
+      const staging = path.join(dir, fs.readdirSync(dir).find(entry => entry.startsWith('resume-')))
+      const proposed = path.join(staging, 'new', name)
+      const reference = path.join(staging, 'expected', name)
+      const bytes = fs.readFileSync(proposed)
+      const saved = fs.readFileSync(dir + '/state.json')
+      for (const command of ['open', 'reopen', 'close']) {
+        assert.throws(() => workshop(command), /review changed/i)
+        assert.equal(fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }), undefined)
+        assert.ok(fs.lstatSync(dir + '/state.json').isSymbolicLink())
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), saved)
+        assert.deepEqual(fs.readFileSync(proposed), bytes)
+        assert.deepEqual(fs.readFileSync(reference), Buffer.concat([bytes, Buffer.from(' ')]))
+      }
+      fs.writeFileSync(reference, bytes)
+      assert.equal(workshop('open').url, first.url)
+      assert.equal(fs.existsSync(staging), false)
+    }
+  }
   {
     const interrupted = spawnSync(process.execPath, ['--import', denied, '--import', afterSwitch, launcher, 'open', dir], {
       encoding: 'utf8', timeout: 20000,

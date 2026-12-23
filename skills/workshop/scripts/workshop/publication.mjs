@@ -221,7 +221,8 @@ export function checkOriginal(staging, name, dest, linked = false) {
   return { identity: actual, bytes }
 }
 
-export function verifyProposed(staging, complete = false, assets) {
+export function verifyProposed(staging, complete = false, assets, matchesSaved) {
+  let saved
   for (const name of publicationFiles) {
     const file = assets && name.startsWith('site/') && !fs.lstatSync(path.join(staging, 'new', 'site'), stat)
       ? path.join(assets, 'new', path.basename(name)) : path.join(staging, 'new', name)
@@ -234,10 +235,17 @@ export function verifyProposed(staging, complete = false, assets) {
         (partial.dev === expected.dev && partial.ino === expected.ino) ||
         !fs.readFileSync(temporary).equals(fs.readFileSync(reference).subarray(0, Number(partial.size)))))
       throw new ReviewChanged(temporary)
+    if (matchesSaved && name === 'state.json' && !expected) throw new ReviewChanged(reference)
     if (!entry && (!complete || !expected)) continue
-    if (!entry?.isFile() || !expected?.isFile() || (entry.dev === expected.dev && entry.ino === expected.ino) ||
-        !fs.readFileSync(file).equals(fs.readFileSync(reference)))
+    if ((entry && !entry.isFile()) || (expected && !expected.isFile()) ||
+        (entry && expected && entry.dev === expected.dev && entry.ino === expected.ino))
       throw new ReviewChanged(file)
+    const bytes = expected && fs.readFileSync(reference)
+    if (entry && bytes && fs.readFileSync(file).equals(bytes)) {
+      if (name === 'state.json') saved = bytes
+      continue
+    }
+    if (!matchesSaved || !matchesSaved(name, bytes, saved)) throw new ReviewChanged(file)
   }
 }
 

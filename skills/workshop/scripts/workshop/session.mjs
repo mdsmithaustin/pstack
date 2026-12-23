@@ -447,12 +447,136 @@ function releaseInstallation(file, source, identity = fs.lstatSync(file, { bigin
   fs.unlinkSync(file)
 }
 
+function renderOutputs(dir, state, { preview, step = 0, restoredRevision, stage, persist, markdownBrief = finalBrief(state) }) {
+  const site = dir + '/site'
+  const { key, brief, base, n, log, last, rounds } = state
+  const draft = preview || state.draft, m = draft || base
+  const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
+  const data = {
+    figma: (state.figma || state.nextFigma) && {
+      images: comparisonImages(dir, base, draft),
+      changed: subjects(draft)
+        .filter(
+          (q) =>
+            q.reference?.snapshot &&
+            json(q.reference) !== json(subjects(base).find((prev) => prev.id === q.id)?.reference),
+        )
+        .map((q) => q.id),
+      checked: state.checked,
+      ids: Object.keys(state.nextFigma || state.figma),
+      message: state.figmaMessage || 'Linked frames loaded',
+      error: state.figmaError,
+      previous: draft ? Object.fromEntries(subjects(base).map((q) => [q.id, q.reference])) : {},
+      enabled:
+        !draft &&
+        subjects(base).some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
+    },
+    frameReview: state.frameReview?.id,
+    workspace: state.workspace,
+    reviewers: state.reviewers,
+    polls: state.polls,
+    key,
+    brief,
+    originalBrief: state.originalBrief,
+    notes: state.notes || [],
+    briefEdit: state.briefEdit,
+    finalBrief: markdownBrief,
+    acknowledgments: state.returnAcks || [],
+    returnReady: state.returnKey === state.key && !draft && !state.pending,
+    focused: scopedDecisions(state),
+    conflicts: mismatches(state),
+    base,
+    draft,
+    n,
+    log,
+    last,
+    rounds,
+    sequence: state.sequence,
+    restoredRevision,
+    label,
+    followUp: state.followUp,
+    grill: state.grill,
+    context: state.context,
+    illustrations: Object.fromEntries(m.questions.flatMap(q => {
+      const item = state.illustrations?.[q.id]
+      return item && item.basis === illustrationBasis(q, m.title) ? [[q.id, item]] : []
+    })),
+    streaming: !!preview,
+    step,
+    changed: preview ? changed(state.draft || base, preview) : state.changed || [],
+  }
+  const write = stage ?? save
+  if (!preview) {
+    write(site + '/walkthrough.html', walkthrough(dir, state))
+    write(dir + '/brief.md', data.finalBrief)
+    if (data.returnReady) write(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
+  }
+  persist?.(stage)
+  if (!preview) {
+    write(dir + '/current.json', JSON.stringify(m, null, 2))
+    write(
+      dir + '/handoff.md',
+      markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
+    )
+    if (draft)
+      write(
+        dir + '/proposal.md',
+        markdown(
+          draft,
+          label,
+          state.briefEdit ? replacement(brief, state.briefEdit, draft) : brief,
+          log,
+          state.context,
+          state.followUp,
+          state.polls,
+        ),
+      )
+    else if (stage) stage(dir + '/proposal.md')
+    else fs.rmSync(dir + '/proposal.md', { force: true })
+  }
+  const snapshot = inline(data)
+  write(site + '/snapshot.json', snapshot)
+  write(
+    site + '/index.html',
+    '<!doctype html><html lang="en" data-lavish-annotate="off" data-lavish-live-reload-root><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
+      read(root + '/style.css') +
+      read(root + '/canvas.css') +
+      read(root + '/ideas.css') +
+      read(root + '/brief.css') +
+      read(root + '/comparison.css') +
+      '</style><script type="application/json" data-lavish-revisions>' +
+      inline(rounds.slice(-6)) +
+      '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
+      diagram(m) +
+      '</pre></div>' +
+      payloadScript(snapshot) +
+      '<script src="app.js"></script><script src="mermaid.min.js"></script><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",fontFamily:"-apple-system, sans-serif",flowchart:{htmlLabels:false,curve:"basis",nodeSpacing:25,rankSpacing:35,padding:10}})</script></body></html>',
+  )
+}
+
 function finishPublication(dir, staging, assets) {
   const hasAssets = verifyPreparation(staging, assets, true)
   verifyPublicationLinks(staging)
   const version = publicationVersion(staging)
-  if (version !== 'new' || !fs.lstatSync(path.join(staging, 'current')).isSymbolicLink())
-    verifyProposed(staging, !!version, hasAssets && assets)
+  const linked = version === 'new' && fs.lstatSync(path.join(staging, 'current')).isSymbolicLink()
+  let outputs
+  function matchesSaved(name, bytes, saved) {
+    if (!saved) return false
+    if (runtimeFiles.includes(path.basename(name)))
+      return bytes && generatedBytes(dir, undefined, path.basename(name)).equals(bytes)
+    if (!outputs) {
+      const state = JSON.parse(saved, moduleStore(dir).unpack)
+      outputs = new Map()
+      renderOutputs(dir, state, {
+        stage(dest, text) {
+          if (text !== undefined) outputs.set(path.relative(dir, dest), Buffer.from(text))
+        },
+      })
+    }
+    if (!bytes) return (name === 'poteto.md' || name === 'proposal.md') && !outputs.has(name)
+    return outputs.get(name)?.equals(bytes)
+  }
+  verifyProposed(staging, !!version, hasAssets && assets, linked && matchesSaved)
   for (const folder of [dir, path.join(dir, 'site')]) {
     if (folder !== dir && !fs.lstatSync(folder, { throwIfNoEntry: false })) continue
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -1454,12 +1578,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       warning = options.stateOnly + ' Cleanup pending. Run open DIR to finish cleanup. ' + error.message
     }
   }
-  function render({ preview, step = 0, restore, restoredRevision, stage, install = restore } = {}) {
-    const { key, brief, base, n, log, last, rounds } = state
+  function render({ preview, step, restore, restoredRevision, stage, install = restore } = {}) {
+    const { key, base } = state
     const draft = preview || state.draft,
       m = draft || base
     if (!restore) state.sequence = Math.max(Date.now(), state.sequence + 1)
-    const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
     const markdownBrief = finalBrief(state)
     if (
@@ -1472,107 +1595,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       delete state.returnAcks
       stage(dir + '/poteto.md')
     }
-    const data = {
-      figma: (state.figma || state.nextFigma) && {
-        images: comparisonImages(dir, base, draft),
-        changed: subjects(draft)
-          .filter(
-            (q) =>
-              q.reference?.snapshot &&
-              json(q.reference) !== json(subjects(base).find((prev) => prev.id === q.id)?.reference),
-          )
-          .map((q) => q.id),
-        checked: state.checked,
-        ids: Object.keys(state.nextFigma || state.figma),
-        message: state.figmaMessage || 'Linked frames loaded',
-        error: state.figmaError,
-        previous: draft ? Object.fromEntries(subjects(base).map((q) => [q.id, q.reference])) : {},
-        enabled:
-          !draft &&
-          subjects(base).some((q) => state.figma[q.id] && state.figma[q.id] === frame(q.reference?.url)),
-      },
-      frameReview: state.frameReview?.id,
-      workspace: (state.workspace ??= randomUUID()),
-      reviewers: state.reviewers,
-      polls: state.polls,
-      key,
-      brief,
-      originalBrief: state.originalBrief,
-      notes: state.notes || [],
-      briefEdit: state.briefEdit,
-      finalBrief: markdownBrief,
-      acknowledgments: state.returnAcks || [],
-      returnReady: state.returnKey === state.key && !draft && !state.pending,
-      focused: scopedDecisions(state),
-      conflicts: mismatches(state),
-      base,
-      draft,
-      n,
-      log,
-      last,
-      rounds,
-      sequence: state.sequence,
-      restoredRevision,
-      label,
-      followUp: state.followUp,
-      grill: state.grill,
-      context: state.context,
-      illustrations: Object.fromEntries(m.questions.flatMap(q => {
-        const item = state.illustrations?.[q.id]
-        return item && item.basis === illustrationBasis(q, m.title) ? [[q.id, item]] : []
-      })),
-      streaming: !!preview,
-      step,
-      changed: preview ? changed(current(), preview) : state.changed || [],
-    }
-    const write = stage ?? save
+    state.workspace ??= randomUUID()
     publishSnapshots(dir, site, { base, draft, walkthrough: state.walkthrough }, install)
-    if (!preview) {
-      write(site + '/walkthrough.html', walkthrough(dir, state))
-      write(dir + '/brief.md', data.finalBrief)
-      if (data.returnReady) write(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
-    }
-    if (!restore) persist(stage)
-    if (!preview) {
-      write(dir + '/current.json', JSON.stringify(m, null, 2))
-      write(
-        dir + '/handoff.md',
-        markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
-      )
-      if (draft)
-        write(
-          dir + '/proposal.md',
-          markdown(
-            draft,
-            label,
-            state.briefEdit ? replacement(brief, state.briefEdit, draft) : brief,
-            log,
-            state.context,
-            state.followUp,
-            state.polls,
-          ),
-        )
-      else if (stage) stage(dir + '/proposal.md')
-      else fs.rmSync(dir + '/proposal.md', { force: true })
-    }
-    const snapshot = inline(data)
-    write(site + '/snapshot.json', snapshot)
-    write(
-      file,
-      '<!doctype html><html lang="en" data-lavish-annotate="off" data-lavish-live-reload-root><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
-        read(root + '/style.css') +
-        read(root + '/canvas.css') +
-        read(root + '/ideas.css') +
-        read(root + '/brief.css') +
-        read(root + '/comparison.css') +
-        '</style><script type="application/json" data-lavish-revisions>' +
-        inline(rounds.slice(-6)) +
-        '</script></head><body><div id="app"></div><div id="drawing"><pre class="mermaid">' +
-        diagram(m) +
-        '</pre></div>' +
-        payloadScript(snapshot) +
-        '<script src="app.js"></script><script src="mermaid.min.js"></script><script>mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",fontFamily:"-apple-system, sans-serif",flowchart:{htmlLabels:false,curve:"basis",nodeSpacing:25,rankSpacing:35,padding:10}})</script></body></html>',
-    )
+    renderOutputs(dir, state, { preview, step, restoredRevision, stage, markdownBrief, persist: restore ? undefined : persist })
   }
   if (cmd === 'status') return status()
   const resuming = cmd === 'open' || cmd === 'reopen'
