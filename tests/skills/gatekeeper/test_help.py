@@ -116,6 +116,30 @@ class OfflineHelp(unittest.TestCase):
         self.assertEqual(run["effective"]["publish_intent"]["scope"], "run")
         self.assertIn("omits task instructions even when both permissions are true", run["guidance"])
 
+    def test_option_effects_match_the_policy_guide(self):
+        """The guide's sharing and execution rules distinguish otherwise swappable explanations."""
+        effects = {
+            "intent.publish_intent": ("withhold private instructions from the PR writer",
+                                      "Review and Test still use the instructions"),
+            "pr.publish_intent": ("omit the Intent section across clones", "local and run choices"),
+            "pr.appendix": ("minimal for a short risk summary", "collapsed mode hides detail",
+                            "full mode shows testing and history inline"),
+            "pr.template": ("repository-relative file", "missing file can block PR creation",
+                            "empty path uses ordinary formatting"),
+            "protected_paths": ("pauses the whole automatic commit", "including unrelated edits"),
+            "commands.lint": ("shell command in the validation worktree", "Preview discovery never runs it",
+                              "agent checks without a fixed command"),
+            "ci.rebase_behind": ("rebase a green but behind branch after two stable polls",
+                                 "validate and push", "costs a repair attempt"),
+            "ci.carry_review_on_replay": ("proven unchanged replay", "never triggers a rebase",
+                                          "resumes at Test", "Review after a changed patch"),
+        }
+        for key, consequences in effects.items():
+            with self.subTest(key=key):
+                guidance = self.inspect("config", "explain", key)["guidance"]
+                for consequence in consequences:
+                    self.assertIn(consequence, guidance)
+
     def test_recover_keeps_its_own_next_step(self):
         recovery = self.inspect("recover")
         self.assertEqual(recovery["status"], "off")
@@ -135,6 +159,39 @@ class OfflineHelp(unittest.TestCase):
 
 
 class GuideLinks(unittest.TestCase):
+    def test_rendered_setup_and_trial_navigation(self):
+        """Only rendered links and headings count toward the guide's navigation contract."""
+        def navigation(page):
+            script = """
+                const links = [], headings = [];
+                const html = Bun.markdown.html(await Bun.stdin.text(), {headings: {ids: true}});
+                new HTMLRewriter()
+                    .on("a[href]", {element(a) { links.push(a.getAttribute("href")); }})
+                    .on("[id]", {element(h) {
+                        if (/^h[1-6]$/.test(h.tagName)) headings.push(h.getAttribute("id"));
+                    }})
+                    .transform(html);
+                console.log(JSON.stringify([links, headings]));
+            """
+            return json.loads(subprocess.check_output(
+                ["bun", "-e", script], input=page.read_text(), text=True, timeout=15))
+
+        build = ROOT / "docs/integration-build.md"
+        pages = (ROOT / "README.md", build, ROOT / "docs/guide/01-setup.md")
+        rendered = {page: navigation(page) for page in pages}
+        for page, (links, _) in rendered.items():
+            with self.subTest(page=page):
+                destinations = [(page.parent / link).resolve() for link in links if link.endswith("gatekeeper.md")]
+                self.assertIn(GUIDE, destinations)
+
+        links, _ = navigation(GUIDE)
+        _, build_headings = rendered[build]
+        for anchor in ("build-and-use-the-local-gatekeeper-package", "manage-a-private-gate",
+                       "rehearse-activation-and-team-policy-separately", "inspect-and-recover-a-checkout-offline"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(f"integration-build.md#{anchor}", links)
+                self.assertIn(anchor, build_headings)
+
     def test_guide_links(self):
         for page in ("README.md", "docs/integration-build.md", "docs/guide/01-setup.md"):
             path = ROOT / page
