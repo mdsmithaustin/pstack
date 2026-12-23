@@ -1099,6 +1099,49 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.unlinkSync(listenerFile)
   }
   for (const folder of folders) fs.rmSync(folder + '/resume-unused', { recursive: true })
+  const secondLink = preload('second-link.mjs', `
+    import fs from 'node:fs'
+    import path from 'node:path'
+    const { symlinkSync, linkSync } = fs
+    let denied = false
+    fs.symlinkSync = (target, dest, type) => {
+      if (!dest.endsWith('/new/assets')) return symlinkSync(target, dest, type)
+      if (!fs.lstatSync(path.resolve(dest, '../../old/assets')).isSymbolicLink()) throw Error('Missing first link')
+      denied = true
+      throw Object.assign(Error('Link creation denied'), { code: 'EACCES', syscall: 'symlink' })
+    }
+    fs.linkSync = (from, to) => {
+      if (denied && path.basename(to) === 'current') process.exit(17)
+      linkSync(from, to)
+    }
+  `)
+  for (const cmd of ['open', 'reopen', 'close']) {
+    const before = fs.readFileSync(dir + '/state.json')
+    const interrupted = spawnSync(process.execPath, ['--import', secondLink, launcher, 'open', dir], {
+      env, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 17, interrupted.stderr)
+    const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-')))
+    assert.equal(fs.lstatSync(staging + '/current', { throwIfNoEntry: false }), undefined)
+    const copies = recoveryCopies(staging)
+    const link = staging + '/old/assets'
+    const target = fs.readlinkSync(link)
+    fs.unlinkSync(link)
+    fs.symlinkSync(temp, link, 'dir')
+    assert.throws(() => workshop(cmd), /review changed.*old\/assets/i)
+    assert.equal(fs.readlinkSync(link), temp)
+    assert.deepEqual(recoveryCopies(staging), copies)
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    fs.unlinkSync(link)
+    fs.symlinkSync(target, link, 'dir')
+    const result = workshop(cmd)
+    assert.equal(fs.existsSync(staging), false)
+    if (cmd === 'close') assert.equal(result.ended, true)
+    const resumed = cmd === 'close' ? workshop('reopen') : result
+    assert.equal(resumed.url, first.url)
+    assert.equal(resumed.key, first.key)
+    assertPublishedSequence(JSON.parse(fs.readFileSync(dir + '/state.json')).sequence)
+  }
   const denied = preload('denied.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'

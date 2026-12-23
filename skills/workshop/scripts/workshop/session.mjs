@@ -671,6 +671,15 @@ function removePreparation(staging, assets) {
   verifyPreparation(staging)
   if (!version && !fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })) {
     checkPreparationContents(staging, staging, hasAssets && assets)
+    for (const version of ['old', 'new']) {
+      const link = path.join(staging, version, 'assets')
+      const identity = fs.lstatSync(link, { bigint: true, throwIfNoEntry: false })
+      if (!identity) continue
+      verifyPreparation(staging, assets, true)
+      verifyPublicationLinks(staging)
+      verifyEntry(link, { identity })
+      fs.unlinkSync(link)
+    }
     for (const name of fs.readdirSync(staging)) {
       if (!publicationFiles.some(file => path.basename(file) === name) && !/^[a-f0-9]{64}\.png$/.test(name)) continue
       fs.renameSync(path.join(staging, name), path.join(dir, name + '.displaced-' + randomUUID()))
