@@ -330,7 +330,7 @@ def isolated_round_trip(previous, pilot, package):
                     or snapshot() != history):
                 raise ValueError("Rejected staging changed the registration or retained data")
 
-        for foreign in ("https://example.invalid/project", "git@example.invalid:project", str(root / "other.git")):
+        for foreign in ("https://example.invalid/project", "example.invalid:project", str(root / "other.git")):
             run("git", "remote", "set-url", "origin", foreign)
             reject_stage("absolute local pilot origin")
         run("git", "remote", "set-url", "origin", str(root / "offline.git"))
