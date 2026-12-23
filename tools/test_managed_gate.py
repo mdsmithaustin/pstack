@@ -1,5 +1,6 @@
 """Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
 from contextlib import closing
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -308,3 +309,520 @@ db.commit()
         self.call("upgrade", "--accept", self.call("upgrade")["digest"], code=2)
         self.assertEqual(before, self.config.read_bytes())
         self.assertEqual(self.call("readiness")["status"], "managed")
+
+    def test_short_id_collision_rejects_changed_binary_and_license(self):
+        self.change("activate")
+        original = self.config.read_bytes()
+        for file in (self.binary, self.binary.with_name("LICENSE")):
+            with self.subTest(file=file.name):
+                data = file.read_bytes()
+                file.write_bytes(data + b"changed")
+                self.assertIn("different", self.call("upgrade", code=2)["reason"])
+                self.assertEqual(self.config.read_bytes(), original)
+                file.write_bytes(data)
+
+    def test_upgrade_binds_license_and_requires_prepared_files(self):
+        self.change("activate")
+        original = self.config.read_bytes()
+        self.next_build()
+        preview = self.call("upgrade")
+        self.binary.with_name("LICENSE").write_text("changed")
+        self.assertIn("stale", self.call("upgrade", "--accept", preview["digest"], code=2)["reason"])
+        self.binary.unlink()
+        self.assertIn("Prepare", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_rollback_rejects_changed_previous_generation(self):
+        self.change("activate")
+        first = self.owner()
+        self.next_build()
+        self.change("upgrade")
+        original = self.config.read_bytes()
+        approval = self.call("rollback")["digest"]
+        for path in (first / "no-mistakes", first / "config.yaml", *first.glob("repos/*/hooks/*-receive")):
+            with self.subTest(path=path.name):
+                data = path.read_bytes()
+                path.write_bytes(data + b"changed")
+                self.assertIn("changed", self.call("rollback", "--accept", approval, code=2)["reason"])
+                self.assertEqual(self.config.read_bytes(), original)
+                path.write_bytes(data)
+        with closing(sqlite3.connect(first / "state.sqlite")) as db:
+            db.execute("INSERT INTO runs VALUES (3,'other','running',0,NULL,NULL,'start',NULL,NULL)")
+            db.commit()
+            self.assertIn("custody", self.call("rollback", code=2)["reason"])
+            db.execute("CREATE TABLE unknown(id)")
+            db.commit()
+            self.assertIn("schema", self.call("rollback", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def isolated_launcher(self):
+        package = self.root / "package"
+        engine = package / "libexec" / ("a" * 24)
+        engine.mkdir(parents=True)
+        (engine / "build.json").write_text('{"version":"fixture"}')
+        shutil.copy(self.binary.with_name("LICENSE"), engine)
+        binary = engine / "pstack-gatekeeper"
+        binary.write_text(self.binary.read_text().replace("NM_HOME", "PSTACK_GATEKEEPER_HOME").replace(
+            "if sys.argv[1] == 'pstack-check':",
+            """import shlex
+command = shlex.quote(sys.argv[0])
+if command == sys.argv[0]:
+    command = "'" + command + "'"
+def hook(name):
+    return (name + " PSTACK_GATEKEEPER_BIN=" + command).encode()
+if sys.argv[1] == 'pstack-hook-scripts':
+    assert pathlib.Path(sys.argv[0]).parents[1].name == 'libexec'
+    sys.stdout.buffer.write(hook('pre-receive') + b'\\0' + hook('post-receive'))
+    sys.exit(0)
+if sys.argv[1] == 'pstack-policy':
+    print('{"tree_errors":[],"requirements":[]}')
+    sys.exit(0)
+if sys.argv[1] == 'pstack-check':""") + """
+for name in ('pre-receive', 'post-receive'):
+    (bare / 'hooks' / name).write_bytes(hook(name))
+""")
+        binary.chmod(0o700)
+        pack = runpy.run_path(str(Path(__file__).parent / "integrations/gatekeeper/package-gatekeeper.py"))["package"]
+        with patch.dict(pack.__globals__, SCRIPTS=self.wrapper.parent):
+            pack(package, engine, runpy.run_path(str(self.wrapper))["REV"], "0" * 64,
+                 (os.uname().sysname, os.uname().machine))
+        return package / "bin/pstack-gatekeeper"
+
+    def test_only_local_pilots_can_switch(self):
+        self.git("remote", "set-url", "origin", "https://example.invalid/project")
+        self.change("activate")
+        original = self.config.read_bytes()
+        self.wrapper = self.isolated_launcher()
+        self.assertIn("absolute local pilot origin", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertFalse((self.state / "pstack/gatekeeper").exists())
+
+    def test_pilot_switch_interruption_and_rollback_routes(self):
+        self.change("activate")
+        pilot = self.wrapper
+        gate = self.git("remote", "get-url", "no-mistakes")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+
+        def interrupt(action, point):
+            approval = self.call(action)["digest"]
+            script = """
+import os, pathlib, runpy, sys
+point = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+touch = pathlib.Path.touch
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if point == "competing" and lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        lock.unlink()
+        lock.write_bytes(b"another writer")
+os.fsync = sync
+def mark(path, *args, **kwargs):
+    if path.name == "registered" and point == "marker":
+        sys.exit(86)
+    touch(path, *args, **kwargs)
+def swap(src, dst):
+    if point == "before":
+        sys.exit(86)
+    replace(src, dst)
+    os._exit(86)
+pathlib.Path.touch = mark
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+            result = subprocess.run([sys.executable, "-IB", "-c", script, point, self.wrapper, action,
+                                     "--accept", approval], cwd=self.repo, env=self.env, capture_output=True)
+            if point == "competing":
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                lock = self.config.with_name("config.lock")
+                self.assertEqual(lock.read_bytes(), b"another writer")
+                lock.unlink()
+            else:
+                self.assertEqual(result.returncode, 86, (result.stdout, result.stderr))
+
+        for point in ("marker", "before", "competing"):
+            interrupt("upgrade", point)
+            self.assertEqual(self.config.read_bytes(), original)
+        interrupt("upgrade", "after")
+        isolated = self.config.read_bytes()
+        guidance = self.call("recover")["next"]
+        self.assertIn("rollback", guidance)
+        self.assertNotIn("deactivate", guidance)
+        marker = Path(self.git("remote", "get-url", "pstack-gatekeeper")).parents[2] / "registered"
+        marker.rename(marker.with_name("saved"))
+        self.call("rollback", code=2)
+        self.assertEqual(self.config.read_bytes(), isolated)
+        marker.with_name("saved").rename(marker)
+        approval = self.call("rollback")["digest"]
+        key = "url.other.pushInsteadOf"
+        self.git("-C", linked, "config", "--worktree", key, gate)
+        for args in ((), ("--accept", approval)):
+            self.assertIn("rewrite", self.call("rollback", *args, code=2)["reason"])
+            self.assertEqual(self.config.read_bytes(), isolated)
+        self.git("-C", linked, "config", "--worktree", "--unset", key)
+        interrupt("rollback", "competing")
+        interrupt("rollback", "before")
+        self.assertEqual(self.config.read_bytes(), isolated)
+        interrupt("rollback", "after")
+        self.assertEqual(self.config.read_bytes(), original)
+        self.wrapper = pilot
+        self.assertEqual(self.call("readiness")["gate"], gate)
+
+    def test_pilot_switch_refuses_lossy_git_edits(self):
+        self.change("activate")
+        self.wrapper = self.isolated_launcher()
+        for action, remote in (("upgrade", "no-mistakes"), ("rollback", "pstack-gatekeeper")):
+            gate = self.git("remote", "get-url", remote).encode()
+            original = self.config.read_bytes()
+            annotated = original.replace(gate, gate + b" # keep this registration comment")
+            self.config.write_bytes(annotated)
+            self.assertEqual(self.git("remote", "get-url", remote).encode(), gate)
+            self.assertIn("restore the exact configuration", self.call(action, code=2)["reason"])
+            self.assertEqual(self.config.read_bytes(), annotated)
+            self.config.write_bytes(original)
+            self.change(action)
+
+    def test_pilot_switch_rechecks_linked_routes_before_replacement(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+        script = """
+import os, pathlib, runpy, subprocess, sys
+linked, key, url = sys.argv[1:4]
+del sys.argv[:4]
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        subprocess.run(["git", "-C", linked, "config", "--worktree", key, url], check=True)
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            plan = self.call(action)
+            before = self.config.read_bytes()
+            for key in ("url.other.pushInsteadOf", "url.other.insteadOf"):
+                with self.subTest(action=action, key=key):
+                    result = subprocess.run([sys.executable, "-IB", "-c", script, linked, key, plan["target_gate"],
+                                             self.wrapper, action, "--accept", plan["digest"]],
+                                            cwd=self.repo, env=self.env, capture_output=True)
+                    self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                    self.assertIn("rewrite", json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                    self.assertEqual(self.git("-C", linked, "config", "--worktree", key), plan["target_gate"])
+                    self.assertIn("rewrite", self.call(action, code=2)["reason"])
+                    self.git("-C", linked, "config", "--worktree", "--unset", key)
+            terminate = """
+import os, runpy, signal, sys
+point = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+def swap(src, dst):
+    if point == "after":
+        replace(src, dst)
+    os.kill(os.getpid(), signal.SIGTERM)
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+            for point in ("before", "after"):
+                result = subprocess.run([sys.executable, "-IB", "-c", terminate, point, self.wrapper, action,
+                                         "--accept", plan["digest"]], cwd=self.repo, env=self.env, capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                self.assertFalse(self.config.with_name("config.lock").exists())
+                if point == "before":
+                    self.assertEqual(self.config.read_bytes(), before)
+                    plan = self.call(action)
+                else:
+                    remote = plan["target_remote"].split(".")[1]
+                    self.assertEqual(self.git("remote", "get-url", remote), plan["target_gate"])
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_pilot_switch_rechecks_generations_before_replacement(self):
+        self.change("activate")
+        self.wrapper = self.isolated_launcher()
+        original = self.config.read_bytes()
+        script = """
+import os, pathlib, runpy, subprocess, sys
+gate = pathlib.Path(sys.argv[1])
+change = sys.argv[2]
+del sys.argv[:3]
+fsync = os.fsync
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        if change == "pushurl":
+            subprocess.run(["git", "-C", gate, "config", "remote.origin.pushurl", "/other.git"], check=True)
+        else:
+            path = gate.parents[2] / "manifest.json" if change == "receipt" else gate / "hooks" / change
+            path.write_bytes(path.read_bytes() + b" ")
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            before = self.config.read_bytes()
+            for side, change, reason in (
+                ("target", "pushurl", "push destination"),
+                ("target", "pre-receive", "installed files changed"),
+                ("target", "post-receive", "installed files changed"),
+                ("target", "receipt", "Target receipt changed"),
+                ("current", "receipt", "Gate registration changed"),
+            ):
+                with self.subTest(action=action, side=side, change=change):
+                    plan = self.call(action)
+                    gate = Path(plan[side + "_gate"])
+                    path = gate / "config" if change == "pushurl" else gate / "hooks" / change
+                    if change == "receipt":
+                        path = gate.parents[2] / "manifest.json"
+                    saved = path.read_bytes() if path.exists() else None
+                    result = subprocess.run([sys.executable, "-IB", "-c", script, gate, change, self.wrapper,
+                                             action, "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                            capture_output=True)
+                    self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                    self.assertIn(reason, json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                    if change == "pushurl":
+                        self.assertEqual(self.git("-C", gate, "config", "remote.origin.pushurl"), "/other.git")
+                    else:
+                        self.assertTrue(path.read_bytes().endswith(b" "))
+                    if saved is not None:
+                        path.write_bytes(saved)
+            self.change(action)
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_upgrade_refuses_staged_file_and_default_branch_changes(self):
+        self.change("activate")
+        pilot = self.wrapper
+        original = self.config.read_bytes()
+        gate = self.git("remote", "get-url", "no-mistakes")
+        self.git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+        launcher = self.isolated_launcher()
+        self.wrapper = launcher
+        plan = self.call("upgrade")
+        script = """
+import os, pathlib, runpy, subprocess, sys
+change = sys.argv.pop(1)
+sys.argv.pop(0)
+run = subprocess.run
+fsync = os.fsync
+def stage(args, **kwargs):
+    result = run(args, **kwargs)
+    if args[1] == "pstack-stage" and change != "branch":
+        path = pathlib.Path(args[0]).with_name(change)
+        path.write_bytes(path.read_bytes() + b" ")
+    return result
+def sync(fd):
+    fsync(fd)
+    lock = pathlib.Path(".git/config.lock")
+    if change == "branch" and lock.exists() and os.path.samestat(os.fstat(fd), lock.stat()):
+        run(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], check=True)
+subprocess.run = stage
+os.fsync = sync
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for change in ("pstack-gatekeeper", "LICENSE", "config.yaml", "build", "branch"):
+            with self.subTest(change=change):
+                result = subprocess.run([sys.executable, "-IB", "-c", script, change, launcher,
+                                         "upgrade", "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                reason = json.loads(result.stdout)["reason"]
+                if change == "branch":
+                    self.assertIn("origin/HEAD branch changed", reason)
+                    self.assertEqual(self.git("symbolic-ref", "refs/remotes/origin/HEAD"), "refs/remotes/origin/trunk")
+                else:
+                    self.assertIn("Staged file differs from the approved preview: " + change, reason)
+                self.assertEqual(self.config.read_bytes(), original)
+                self.assertFalse(Path(plan["target_gate"]).parents[2].exists())
+                self.wrapper = pilot
+                self.assertEqual(self.call("readiness")["gate"], gate)
+        self.wrapper = launcher
+        self.assertEqual(self.call("upgrade")["branch"], "trunk")
+        self.change("upgrade")
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_upgrade_rejects_changed_hooks_before_receipt(self):
+        self.change("activate")
+        pilot = self.owner()
+        original = self.config.read_bytes()
+        history = (pilot / "state.sqlite").read_bytes()
+        launcher = self.isolated_launcher()
+        script = """
+import pathlib, runpy, subprocess, sys
+hook = pathlib.Path(sys.argv.pop(1))
+sys.argv.pop(0)
+run = subprocess.run
+def stage(args, **kwargs):
+    result = run(args, **kwargs)
+    if args[1] == "pstack-stage":
+        hook.write_bytes(hook.read_bytes() + b"changed")
+    return result
+subprocess.run = stage
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        self.wrapper = launcher
+        plan = self.call("upgrade")
+        target = Path(plan["target_gate"])
+        for name in ("pre-receive", "post-receive"):
+            with self.subTest(hook=name):
+                hook = target / "hooks" / name
+                result = subprocess.run([sys.executable, "-IB", "-c", script, hook, launcher,
+                                         "upgrade", "--accept", plan["digest"]], cwd=self.repo, env=self.env,
+                                        capture_output=True)
+                self.assertEqual(result.returncode, 2, (result.stdout, result.stderr))
+                reason = json.loads(result.stdout)["reason"]
+                self.assertIn("Staged file differs from the approved preview", reason)
+                self.assertIn("hooks/" + name, reason)
+                self.assertFalse(target.parents[2].exists())
+                self.assertEqual(self.config.read_bytes(), original)
+                self.assertEqual(self.owner(), pilot)
+                self.assertEqual((pilot / "state.sqlite").read_bytes(), history)
+        self.change("upgrade")
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)
+        self.assertEqual((pilot / "state.sqlite").read_bytes(), history)
+
+    def test_upgrade_quotes_package_and_staged_hook_paths(self):
+        self.env["XDG_STATE_HOME"] = str(self.root / "s' x")
+        self.change("activate")
+        original = self.config.read_bytes()
+        launcher = self.isolated_launcher()
+        package = launcher.parents[1].rename(self.root / "operator's package")
+        self.wrapper = package / "bin" / launcher.name
+        self.change("upgrade")
+        gate = Path(self.git("remote", "get-url", "pstack-gatekeeper"))
+        for name in ("pre-receive", "post-receive"):
+            script = (gate / "hooks" / name).read_text()
+            command = script.split(" PSTACK_GATEKEEPER_BIN=", 1)[1]
+            quoted = subprocess.check_output(["sh", "-c", "printf %s " + command], env=self.env, text=True)
+            self.assertEqual(quoted, str(gate.parents[1] / "pstack-gatekeeper"))
+        self.change("rollback")
+        self.assertEqual(self.config.read_bytes(), original)
+
+    def test_matching_pilot_needs_no_cached_default(self):
+        self.change("activate")
+        self.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        previous = self.config.read_bytes()
+        self.assertEqual(self.call("upgrade")["status"], "unchanged")
+        self.next_build()
+        self.assertIn("origin/HEAD", self.call("upgrade", code=2)["reason"])
+        self.assertEqual(previous, self.config.read_bytes())
+
+    def test_transition_refuses_remote_selectors_across_worktrees(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        for action, source in (("upgrade", "no-mistakes"), ("rollback", "pstack-gatekeeper")):
+            preview = self.call(action)
+            keys = ("branch.main.remote", "branch.topic.pushRemote", "remote.pushDefault")
+            scopes = ("--local", "--worktree")
+            remotes = ("no-mistakes", "pstack-gatekeeper")
+            routing = self.git("-C", linked, "remote", "-v")
+            self.assertIn(source, self.git("-C", linked, "remote").splitlines())
+            for key, scope, selected in product(keys, scopes, remotes):
+                with self.subTest(action=action, key=key, scope=scope, selected=selected):
+                    self.git("-C", linked, "config", scope, key, selected)
+                    previous = self.config.read_bytes()
+                    for args in ((), ("--accept", preview["digest"])):
+                        self.assertIn(f"still selects {selected}", self.call(action, *args, code=2)["reason"])
+                        self.assertEqual(previous, self.config.read_bytes())
+                        self.assertEqual(selected, self.git("-C", linked, "config", key))
+                        self.assertEqual(routing, self.git("-C", linked, "remote", "-v"))
+                    self.git("-C", linked, "config", scope, "--unset", key)
+            self.change(action)
+
+    def test_transition_holds_both_worktree_locks_through_replacement(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        script = """
+import os, runpy, subprocess, sys
+linked = sys.argv.pop(1)
+sys.argv.pop(0)
+replace = os.replace
+def switch(src, dst):
+    for folder in (".", linked):
+        result = subprocess.run(["git", "-C", folder, "config", "--worktree", "remote.pushDefault", "origin"],
+                                capture_output=True, timeout=10)
+        if result.returncode and b"config.worktree" in result.stderr:
+            print("writer blocked", file=sys.stderr)
+    replace(src, dst)
+os.replace = switch
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            approval = self.call(action)["digest"]
+            lock = Path(self.git("-C", linked, "rev-parse", "--absolute-git-dir")) / "config.worktree.lock"
+            lock.write_text("other writer")
+            previous = self.config.read_bytes()
+            self.assertIn("lock every Git worktree", self.call(action, "--accept", approval, code=2)["reason"])
+            self.assertEqual(lock.read_text(), "other writer")
+            self.assertEqual(self.config.read_bytes(), previous)
+            lock.unlink()
+            result = subprocess.run([sys.executable, "-IB", "-c", script, linked, self.wrapper, action,
+                                     "--accept", approval], cwd=self.repo, env=self.env,
+                                    text=True, capture_output=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stderr.count("writer blocked"), 2)
+            for folder in (linked, self.repo):
+                self.git("-C", folder, "config", "--worktree", "test.writable", "true")
+
+    def test_switch_writer_exit_releases_only_its_worktree_locks(self):
+        self.change("activate")
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-qb", "topic", linked)
+        self.git("config", "extensions.worktreeConfig", "true")
+        self.wrapper = self.isolated_launcher()
+        script = """
+import os, runpy, subprocess, sys
+mode = sys.argv.pop(1)
+sys.argv.pop(0)
+popen = subprocess.Popen
+def launch(command, **kwargs):
+    if mode == "failed" and kwargs.get("stdin") == subprocess.PIPE and command[0] == sys.executable:
+        command = [sys.executable, "-IB", "-c", "raise SystemExit(1)"]
+    return popen(command, **kwargs)
+subprocess.Popen = launch
+replace = os.replace
+def swap(src, dst):
+    replace(src, dst)
+    with open("other.pid", "w") as pid:
+        process = popen([sys.executable, "-IB", "-c", "import time; time.sleep(15)"],
+                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=False)
+        print(process.pid, file=pid)
+    os._exit(86)
+os.replace = swap
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        for action in ("upgrade", "rollback"):
+            before = self.config.read_bytes()
+            approval = self.call(action)["digest"]
+            for mode in ("failed", "exit"):
+                result = subprocess.run([sys.executable, "-IB", "-c", script, mode, self.wrapper, action,
+                                         "--accept", approval], cwd=self.repo, env=self.env,
+                                        text=True, capture_output=True, timeout=30)
+                if mode == "failed":
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("lock every Git worktree", json.loads(result.stdout)["reason"])
+                    self.assertEqual(self.config.read_bytes(), before)
+                else:
+                    self.assertEqual(result.returncode, 86, result.stdout + result.stderr)
+                    self.assertNotEqual(self.config.read_bytes(), before)
+                    for folder in (self.repo, linked):
+                        self.git("-C", folder, "config", "--worktree", "test.next", action)
+                    os.kill(int((self.repo / "other.pid").read_text()), 0)

@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 
 RECEIPT = "@receipt-sha256@"
 ROOT = Path(__file__).absolute().parents[1]
@@ -324,6 +325,19 @@ def draft(repository, args, binary, git, managed):
     return dict(action="draft", status="written", path=str(output))
 
 
+def pilot_compatibility(git, optional_git, folder):
+    selectors = r"^(includeif\.hasconfig:|remote\.pushdefault$|branch\..+\.(remote|pushremote)$)"
+    settings = optional_git("-C", folder, "config", "--null", "--get-regexp", selectors)
+    for setting in (settings or "").split("\0"):
+        key, _, value = setting.partition("\n")
+        if key.startswith("includeif.hasconfig:"):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+        if value in ("no-mistakes", "pstack-gatekeeper"):
+            raise ValueError(f"Git still selects {value}. Review the branch and push settings before switching.")
+    if git("-C", folder, "ls-tree", "--full-tree", "HEAD", "--", POLICY):
+        raise ValueError("The pilot cannot enforce this team policy. Leave the registration unchanged.")
+
+
 def main():
     removal_scope = ("Removal checks cover the current checkout and selected state directory. "
                      "Isolated builds also check PSTACK_GATEKEEPER_HOME. No files are deleted.")
@@ -339,7 +353,8 @@ def main():
     commands.add_parser("status", help="Show the local owner and linked worktrees.")
     commands.add_parser("recover", help="Show recovery guidance without changing the checkout.")
     commands.add_parser("check-removal", help="Check whether this package is still needed.", description=removal_scope)
-    for action, help_text in (("rollback", "Restore the previous generation or deactivate if none exists."),
+    for action, help_text in (("upgrade", "Move a managed PStack pilot to this isolated trial in a disposable clone with an absolute local origin."),
+                              ("rollback", "Restore the previous generation or deactivate if none exists."),
                               ("deactivate", "Remove the managed registration and keep its data.")):
         command = commands.add_parser(action, help="Preview changes. " + help_text, allow_abbrev=False)
         command.add_argument("--accept", metavar="DIGEST", help="Apply this exact reviewed preview.")
@@ -394,7 +409,9 @@ def main():
         raise ValueError("Clear GIT_INDEX_FILE before enrollment to use the checkout index.")
     if args.command == "activate" and "PSTACK_GATEKEEPER_HOME" in os.environ:
         raise ValueError("Unset PSTACK_GATEKEEPER_HOME before activation.")
-    lifecycle = args.command in ("rollback", "deactivate", "activate")
+    if args.command == "upgrade" and (not isolated or "PSTACK_GATEKEEPER_HOME" in os.environ):
+        raise ValueError("Use an isolated trial package without a trial home for upgrades.")
+    lifecycle = args.command in ("rollback", "deactivate", "activate", "upgrade")
 
     def inspect_checkout(pool):
         if ("PSTACK_GATEKEEPER_GATE" if isolated else "NO_MISTAKES_GATE") in os.environ:
@@ -418,26 +435,41 @@ def main():
             info["worktrees"] = worktrees
             info["branch"] = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
             preview = pool.submit(enrollment, info.copy(), args, binary, git, managed)
+        pilot = None
         if isolated:
             state = managed.location(dict(main=common.parent))
-            pilot = state.parent.with_name("nm") / state.name
+            pilot_marker = state.parent.with_name("nm") / state.name / "registered"
             try:
-                (pilot / "registered").lstat()
+                marker_stat = pilot_marker.lstat()
             except FileNotFoundError:
                 if any("no-mistakes" in git("-C", folder, "remote").splitlines() for folder in worktrees):
                     return conflict("An existing no-mistakes remote requires separate recovery.")
             else:
-                return conflict("An existing pilot registration requires separate recovery.")
+                if not stat.S_ISREG(marker_stat.st_mode) or marker_stat.st_nlink != 1:
+                    return conflict("Invalid pilot registration marker.")
+                pilot = SimpleNamespace(**runpy.run_path(str(ROOT / "libexec/no-mistakes/pilot.py")))
+                pilot_routes = [pool.submit(pilot.gate_routing, git, optional_git, folder) for folder in worktrees]
+        switching = pilot and args.command in ("upgrade", "rollback")
+        if switching:
+            checks = [pool.submit(pilot_compatibility, git, optional_git, folder) for folder in worktrees]
+            checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
         shared = isolated or lifecycle or (
             len(worktrees) > 1 and optional_git("config", "--name-only", "--get-regexp",
                                                r"^(extensions\.worktreeconfig$|includeif\.)") is not None)
         if shared and not managed.routes_agree(git, optional_git, root, worktrees, common):
             return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
-        if (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
+        if not switching and (lifecycle or enroll) and any(optional_git("-C", folder, "config", "--name-only", "--get-regexp",
                                           r"^includeif\.hasconfig:") is not None for folder in worktrees):
             raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
         if enroll:
             info["enrollment"] = preview.result()
+        elif switching:
+            info = checkout.result()
+            for check in checks:
+                check.result()
+            default = info["policy"]["default_commit"]
+            if not default or git("ls-tree", "--full-tree", default, "--", POLICY):
+                raise ValueError("Cannot verify pilot compatibility with the cached default branch policy.")
         elif isolated and not lifecycle:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
         else:
@@ -448,8 +480,33 @@ def main():
             home = inspection_home(info)
             if home and managed.retained_trial(home, info["main"]):
                 return conflict("Restore the missing trial remote before publication.", info)
+        if pilot:
+            routes = {future.result() for future in pilot_routes}
+            if len(routes) != 1:
+                return conflict("Pilot gate routing differs across worktrees.")
+            route = routes.pop()
+            if route and info["status"] in ("off", "required") and args.command in ("upgrade", "rollback"):
+                fetch, push = route[1]
+                if fetch != push or os.path.lexists(state / "registered"):
+                    return conflict("Expected one verified PStack pilot registration.")
+                info = pilot.identify(dict(info, worktrees=worktrees), Path(fetch), git)
+                return dict(info, pilot=pilot, from_pilot=True, receipt=RECEIPT)
+            if route or not info.get("pilot_manifest"):
+                return conflict("An existing pilot registration requires separate recovery.")
+            if os.path.lexists(state / "registered"):
+                return conflict("Unexpected competing isolated registration marker.")
+            if args.command == "deactivate":
+                raise ValueError("Roll back to the retained pilot before changing this installation.")
+            if lifecycle:
+                info.update(pilot=pilot, receipt=RECEIPT)
+        elif info.get("pilot_manifest"):
+            return conflict("The retained PStack pilot marker is missing.")
+        elif args.command == "upgrade":
+            raise ValueError("Expected a verified PStack pilot. Keep this registration unchanged.")
         if info["main"] and info["status"] != "host":
             marker = managed.location(info) / "registered"
+            if info.get("pilot_manifest"):
+                marker = Path(info["gate"]).parents[2] / "registered"
             try:
                 entry = marker.lstat()
             except FileNotFoundError:
@@ -470,7 +527,7 @@ def main():
         return dict(info, worktrees=worktrees)
 
     def repository():
-        with ThreadPoolExecutor(max_workers=1) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             return inspect_checkout(pool)
 
     if args.command == "draft":
@@ -495,7 +552,9 @@ def main():
     result = status(info, policy["requirements"] if policy else ())
     if args.command == "recover":
         result["next"] = {
-            "managed": "Preview rollback or deactivate. Review the effect before passing --accept DIGEST.",
+            "managed": ("Preview rollback to the retained pilot. Review the effect before passing --accept DIGEST."
+                        if info.get("pilot_manifest") else
+                        "Preview rollback or deactivate. Review the effect before passing --accept DIGEST."),
             "off": "No registration to recover. Check team requirements before publishing.",
             "required": "Stop publication. Ask the team which gate to register for this checkout.",
             "upstream": "Use the upstream gate for recovery. Keep this registration intact.",

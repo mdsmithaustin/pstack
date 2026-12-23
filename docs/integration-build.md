@@ -129,7 +129,7 @@ Confirm `managed` and the selected generation. Activation copies the prepared bi
 
 ### Upgrade or roll back
 
-For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer.
+For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer. An upgrade with the same build identifier refuses different executable or license contents or a different upstream revision.
 
 1. Finish the current work, return branch custody and stop the private daemon before switching. Set shell variables `binary` and `home` from the managed readiness fields `binary` and `environment.NM_HOME`. Check with `NM_HOME="$home" "$binary" daemon status`. Once idle, use `NM_HOME="$home" "$binary" daemon stop`. Never stop the stock daemon. If the gate reports pending work or a conflicting owner, hold the change.
 2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private, outside the checkout and short enough for a Unix socket.
@@ -138,7 +138,7 @@ For a managed gate, setup can offer an upgrade when the active `build` differs f
 
 Before changing the origin URL, deactivate the gate. If the URL already changed, restore the original URL first. After the change, check readiness and activate a new gate if desired.
 
-An unknown database schema blocks switching. A new upstream pin requires checking its custody rules and recording the reviewed table digest in `CUSTODY_SCHEMAS`. The wrapper holds even an older unpublished run if it cannot verify that custody was returned. Inspect the reported run and branch before proceeding. A newer successful run alone is insufficient.
+An unknown database schema blocks switching. A new upstream pin requires checking its custody rules and recording the reviewed table digest in `CUSTODY_SCHEMAS`. The wrapper holds even an older unpublished run if it cannot verify that custody was returned. Inspect the reported run and branch before proceeding. A newer successful run alone is insufficient. The generation manifest, files listed in it, database and daemon lock must be regular files without symbolic or hard links.
 
 Retained versions consume disk and include private run data. Removing a registration leaves them on disk. Keep the state directory intact for recovery. Avoid deleting a gate or its lock files to clear a refusal.
 
@@ -161,7 +161,7 @@ python3 -IB tools/integrations/gatekeeper/package-gatekeeper.py \
 
 Stop on a nonzero exit from either command. Packaging prints the path to the new launcher. Keep the complete package, including `receipt.json` and `libexec/`, for offline recovery. Packaging leaves the existing setup and registration in place.
 
-The command above packages the current pilot. To package the isolated trial engine, add `--isolated` and choose a separate output directory. For local registration through the launcher, follow [Rehearse activation and team policy separately](#rehearse-activation-and-team-policy-separately). The [isolated engine recipe](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) covers direct engine trials. Use the pilot package for existing pilot registrations.
+The command above packages the current pilot. To package the isolated trial engine, add `--isolated` and choose a separate output directory. For a fresh local registration through the launcher, follow [Rehearse activation and team policy separately](#rehearse-activation-and-team-policy-separately). The [isolated engine recipe](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) covers direct engine trials. For an existing pilot registration, use the pilot package for inspection and recovery or follow the [isolated upgrade rehearsal](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package) in a disposable clone.
 
 Use the absolute launcher path under your chosen output directory to select the build. Keep native `python3` and Git on `PATH` for offline use. The launcher verifies the package receipt and file hashes and checks its target against the host before using the package. Keep the package at a real path without symbolic or hard links to its files.
 
@@ -197,7 +197,7 @@ For `ci.rebase_behind` and `ci.carry_review_on_replay`, check the registration b
 
 - In an unregistered clone without a selected home, there is no local file to edit. Preview a team change with `draft` or propose an edit to the existing team policy.
 - For a direct engine trial, select its private `pstack-gatekeeper-trial` home with `PSTACK_GATEKEEPER_HOME`. Use `config explain` before editing. The launcher advises a local edit only if the setting has no team override. The existing `config.yaml` must be writable, or the trial home must allow creation of the missing file. Otherwise, follow the team policy or recovery advice. Rerun `config show` after editing.
-- After `activate`, the managed generation's `config.yaml` is read-only. Propose CI changes in team policy on the default branch.
+- In an isolated managed generation, `config.yaml` is read-only. Propose CI changes in team policy on the default branch.
 
 If you edited the managed file, stop publication. Even a whitespace change can cause `conflict` and block new previews. Restore the exact original bytes from a trusted copy of that generation. Leave its manifest intact. Run `"$launcher" status` and verify `managed` ownership by `pstack-gatekeeper`. Then check `"$launcher" config show` and request a fresh preview. If you lack a trusted copy or the conflict persists, keep the package and registration intact for recovery.
 
@@ -207,13 +207,28 @@ Check `holds` even on exit zero. An unverifiable configured `origin` produces a 
 
 At run start and recovery, the isolated engine checks policy against the trusted default revision and the run's head. At run start it rechecks the default revision even when the checkout has an older cached revision. Invalid trusted policy blocks run start and recovery. Feature-branch policy cannot select a new trusted lint command or PR template. `publish_intent` is always false for new runs, even when both intent settings allow publication. `test.evidence.store_in_repo` and `test.evidence.attach_media` default to false and require local opt-in. An upstream requirement blocks Gatekeeper publication, including evidence branch storage when Push, PR, and CI are skipped. Private validation with valid competing policies can proceed and resume after a restart when Push, PR, and CI are skipped and evidence branch storage is off.
 
-For a managed registration, follow the [idle and custody checks](#upgrade-or-roll-back) before previewing a rollback or deactivation. For example, to restore the previous generation, run the following.
+For an upgraded pilot, follow the [rollback procedure in the isolated upgrade rehearsal](../tools/integrations/gate.md#rehearse-the-switch-to-the-isolated-package).
+
+If an isolated upgrade or rollback stops early, follow [interrupted switch recovery](../tools/integrations/gate.md#recover-an-interrupted-switch) before you retry.
+
+For a fresh isolated registration, confirm that `"$launcher" status` reports `managed` and owner `pstack-gatekeeper` in every worktree. Check that `git remote get-url --all pstack-gatekeeper` and `git remote get-url --push --all pstack-gatekeeper` each return the same single absolute gate path. Confirm the path matches the approved registration and generation. Stop on a mismatch or a failed command.
+
+Use the directory two levels above that bare repository as `home`. The engine is `"$home/pstack-gatekeeper"`. Return branch custody and finish all work before stopping the private daemon.
 
 ```sh
-"$launcher" rollback
+PSTACK_GATEKEEPER_HOME="$home" "$home/pstack-gatekeeper" daemon status
+PSTACK_GATEKEEPER_HOME="$home" "$home/pstack-gatekeeper" daemon stop
 ```
 
-Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. Substitute `deactivate` in both commands to remove the registration and retain its data. Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+Stop on a nonzero exit or if the daemon remains active. Preview deactivation with the isolated launcher.
+
+```sh
+"$launcher" deactivate
+```
+
+Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. With no previous generation, `rollback` also removes the registration and retains its data.
+
+Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
 
 ### Rehearse activation and team policy separately
 

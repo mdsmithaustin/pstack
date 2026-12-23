@@ -707,6 +707,28 @@ class OfflineGate(unittest.TestCase):
         self.assertIn("PStack Gatekeeper", version)
         self.assertIn(receipt["build"], version)
         self.check_delivery(pkg, pilot, receipt)
+        upgrade = runpy.run_path(str(RECIPE.parents[1] / "check_gate_upgrade.py"))
+        previous = self.retained_source()
+        prior = self.root.resolve() / "prior-pilot"
+        subprocess.run([sys.executable, "-IB", previous / "tools/integrations/gate.py", "candidate",
+                        "--inputs", inputs, "--output", prior], check=True)
+        upgrade["isolated_round_trip"](previous / WRAPPER.relative_to(RECIPE.parents[2]), prior, pkg)
+
+    def retained_source(self):
+        root = RECIPE.parents[2]
+        previous = self.root.resolve() / "a98f8f81c25bc42e41f1c761d3c417e08dd4e790"
+        digest = hashlib.sha256()
+        for path in (WRAPPER, WRAPPER.with_suffix("") / "managed.py", WRAPPER.with_suffix("") / "anyharness.patch",
+                     WRAPPER.with_suffix("") / "LICENSE", RECIPE, RECIPE.with_name("candidate-wrapper.patch"),
+                     RECIPE.with_name("gatekeeper.patch")):
+            target = previous / path.relative_to(root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = root / "tests/tools/integrations/gatekeeper/managed.py.fixture" if path.name == "managed.py" else path
+            shutil.copyfile(source, target)
+            digest.update(hashlib.sha256(target.read_bytes()).digest())
+        self.assertEqual(digest.hexdigest(), "cc8112532fc56281c02e885e0788e12266ea2996a186adefc152a1308b029af6")
+        shutil.copyfile(root / "tools/check_gate_upgrade.py", previous / "tools/check_gate_upgrade.py")
+        return previous
 
     def check_delivery(self, pkg, pilot, receipt):
         import sqlite3
