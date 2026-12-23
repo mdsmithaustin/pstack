@@ -4949,6 +4949,14 @@
    ],
    "text": "`/arena` runs several attempts at the same brief and merges the best parts."
   },
+  "12a669cf26a6": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "When a sketch can't settle how an unfamiliar interaction feels, ask to see the alternatives in action."
+  },
   "12b4b4d64a02": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -5677,6 +5685,15 @@
    ],
    "text": "Give `/loop` a predicate that can pass or fail."
   },
+  "22836f0bb0bf": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) asks how the design would look with the requirement from day one. Keep the current design when it fits cleanly."
+  },
   "22a7b7718c33": {
    "class": "context",
    "file": "README.md",
@@ -5890,6 +5907,14 @@
    ],
    "text": "The [Session pickup playbook](../../skills/poteto-mode/playbooks/session-pickup.md) treats the prior trail as authoritative."
   },
+  "26dbef1d6d1a": {
+   "class": "context",
+   "file": "10-recipes-and-pitfalls.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Picking an unfamiliar design too early.** Apply [Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md)."
+  },
   "26f4c0fe0b58": {
    "class": "promise",
    "file": "05-build-and-clean.md",
@@ -5928,11 +5953,13 @@
    "text": "Name a base or location when it matters to your task."
   },
   "2772e3c7e6e1": {
-   "class": "context",
+   "class": "substituted",
    "file": "10-recipes-and-pitfalls.md",
+   "ported_as": [
+    "26dbef1d6d1a"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "**Taking the first design.** One attempt locks in the first shape the model thought of. Ask for prototypes or `/architect` and pick from evidence."
   },
@@ -6371,12 +6398,13 @@
    "text": "Then Shipping lands only the contiguous verified run from the bottom, one PR at a time through GitHub by default or Origin when its CLI is available, and reports the first PR that breaks the chain."
   },
   "32a18330aff9": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "d33e1b589e23"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Build the Lever](../../skills/principle-build-the-lever/SKILL.md) builds the script that does or proves the work, so a reviewer can rerun it. When an agent keeps doing the same thing by hand, have it write the tool or skill it wishes it had. If a script can do a step the same way every time, use the script, and save agents for the judgment calls."
   },
@@ -6583,11 +6611,12 @@
    "text": "```text\n/technical-writing review the readme changes\n```"
   },
   "362c4ba1d378": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "22836f0bb0bf"
+   ],
    "sources": [
-    "port",
     "upstream"
    ],
    "text": "[Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) integrates a new requirement as if it had been there from day one."
@@ -7196,11 +7225,13 @@
    "text": "\"work on this for 4 hours\" gives the agent nothing to check, and you'll wake up to four hours of motion instead of a result."
   },
   "45ce0c8844d3": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "12a669cf26a6"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Never take the first design."
   },
@@ -7482,6 +7513,14 @@
    ],
    "text": "A swarm of verifiers also confirms a perf win over a big enough sample, or fuzzes the app for regressions before a PR ships."
   },
+  "4e184d501505": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Two common mistakes are overlooking viable alternatives on a hard design and polishing a plan that no code has tested."
+  },
   "4e6431fed625": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -7594,6 +7633,15 @@
     "port"
    ],
    "text": "Every loop above still waits for you to start it."
+  },
+  "520c33ec1270": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) compares sketches of unfamiliar designs. Prototype the part whose feel or feasibility remains uncertain."
   },
   "5294c8f6d347": {
    "class": "cursor-only",
@@ -8074,6 +8122,14 @@
     "upstream"
    ],
    "text": "Shorten a panel list. Each entry runs one subagent."
+  },
+  "5f95424d018d": {
+   "class": "context",
+   "file": "09-make-it-yours.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Prompt plainly, watch where agents fail, and use [Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) to decide how to prevent repeated mistakes."
   },
   "5fa97b52194f": {
    "class": "context",
@@ -8887,11 +8943,13 @@
    "text": "Make the mistake impossible with architecture or a better data structure."
   },
   "715f2c984854": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "4e184d501505"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The two most common design mistakes are taking the agent's first design and polishing a plan that no code has tested."
   },
@@ -9190,12 +9248,13 @@
    "text": "A perf change compares before and after profiles."
   },
   "782aa62db2ec": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "520c33ec1270"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) builds two or three competing prototypes when there's no precedent."
   },
@@ -10034,6 +10093,18 @@
    ],
    "text": "It answers, hands you a prompt to send, and links the skill or guide page the answer came from."
   },
+  "8ee41831114b": {
+   "also": [
+    "correct-fixes-mistake-classes-at-highest-level"
+   ],
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) looks for the cause of repeated corrections and weighs the cost of prevention. [`/correct`](../../skills/correct/SKILL.md) tackles recurring mistakes across a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct)."
+  },
   "8ee9678c558e": {
    "class": "context",
    "file": "07-overnight.md",
@@ -10719,6 +10790,15 @@
    ],
    "text": "For a small diff you don't fully trust, [`/blast-radius`](../../skills/blast-radius/SKILL.md) finds what it could break elsewhere."
   },
+  "a31a1aa92ed9": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) applies the Boy Scout Rule. Remove dead weight in the code you change and leave unrelated work alone."
+  },
   "a35f14c15c80": {
    "class": "promise",
    "file": "07-overnight.md",
@@ -10956,11 +11036,13 @@
    "text": "[Run many projects in parallel](./07-overnight.md#run-many-projects-in-parallel) has a prompt that does both across a whole repo."
   },
   "a9d051c70718": {
-   "class": "context",
+   "class": "substituted",
    "file": "09-make-it-yours.md",
+   "ported_as": [
+    "5f95424d018d"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Prompt plainly, watch where agents fail, and add a skill or a check when the same failure shows up twice."
   },
@@ -11026,11 +11108,13 @@
    "text": "When required, a different agent reviews the artifact without editing it, and completion waits for a current verdict of `pass`."
   },
   "aabe071fae02": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "cdce01d0b5d6"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Prototypes answer the open questions, a README or tutorial sets the target, and the written plan comes last."
   },
@@ -11491,12 +11575,13 @@
    "text": "[`/no-comments`](../../skills/no-comments/SKILL.md) spawns [Comment Sicko](../../agents/comment-sicko.md), a read-only reviewer with a short keep list: license headers, doc comments on a public API, links that explain what code can't, behavior forced by an external dependency you can't reshape."
   },
   "b5d1112f1561": {
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "a31a1aa92ed9"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) removes dead weight before building on top of it."
   },
@@ -12462,6 +12547,14 @@
    ],
    "text": "Block it with types, or with a lint or CI check whose error names the fix."
   },
+  "cdce01d0b5d6": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Prototypes answer questions a sketch cannot settle, a README or tutorial sets the target, and the written plan comes last."
+  },
   "cdfce35645fc": {
    "also": [
     "opening-worklist-directs-work-to-worktree"
@@ -12603,11 +12696,13 @@
    "text": "[Steer with principle names](./08-principles.md). The 24 names that redirect an agent mid-task."
   },
   "d182e5e83786": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "12a669cf26a6"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Ask for a few, and pick from evidence you can see:"
   },
@@ -12681,6 +12776,15 @@
     "port"
    ],
    "text": "Next: [Design the change](./04-design.md)."
+  },
+  "d33e1b589e23": {
+   "class": "promise",
+   "file": "08-principles.md",
+   "promise": "principle-leaf-summaries-match",
+   "sources": [
+    "port"
+   ],
+   "text": "[Build the Lever](../../skills/principle-build-the-lever/SKILL.md) starts with existing tools. Weigh the work saved and risk reduced against the cost of building and maintaining a tool. Keep what the next person needs to repeat or recover expensive work."
   },
   "d38c8647f87b": {
    "class": "promise",
@@ -13014,15 +13118,13 @@
    "text": "Read every output yourself before accepting the verdict."
   },
   "dd474c0b54e1": {
-   "also": [
-    "correct-fixes-mistake-classes-at-highest-level"
-   ],
-   "class": "promise",
+   "class": "substituted",
    "file": "08-principles.md",
-   "promise": "principle-leaf-summaries-match",
+   "ported_as": [
+    "8ee41831114b"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "[Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) turns advice you've repeated twice into a lint, check, or script. [`/correct`](../../skills/correct/SKILL.md) applies it to a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct)."
   },

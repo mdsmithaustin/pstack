@@ -30,14 +30,14 @@ The core principles decide how much to build and when to rethink the design:
 
 - [Laziness Protocol](../../skills/principle-laziness-protocol/SKILL.md) prefers deletion and simplicity in the resulting design.
 - [Foundational Thinking](../../skills/principle-foundational-thinking/SKILL.md) chooses the core data structures before writing logic.
-- [Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) integrates a new requirement as if it had been there from day one.
+- [Redesign from First Principles](../../skills/principle-redesign-from-first-principles/SKILL.md) asks how the design would look with the requirement from day one. Keep the current design when it fits cleanly.
 - [Attack the Premise](../../skills/principle-attack-the-premise/SKILL.md) writes down the premise that two or more failed fixes shared and tests it directly before the next fix.
-- [Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) removes dead weight before building on top of it.
+- [Subtract Before You Add](../../skills/principle-subtract-before-you-add/SKILL.md) applies the Boy Scout Rule. Remove dead weight in the code you change and leave unrelated work alone.
 - [Minimize Reader Load](../../skills/principle-minimize-reader-load/SKILL.md) collapses layers and hidden state a reader must hold in their head.
 - [Outcome-Oriented Execution](../../skills/principle-outcome-oriented-execution/SKILL.md) converges rewrites on the target design instead of preserving throwaway compatibility states.
 - [Experience First](../../skills/principle-experience-first/SKILL.md) chooses the user's result over implementation convenience.
-- [Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) builds two or three competing prototypes when there's no precedent.
-- [Build the Lever](../../skills/principle-build-the-lever/SKILL.md) builds the script that does or proves the work, so a reviewer can rerun it. When an agent keeps doing the same thing by hand, have it write the tool or skill it wishes it had. If a script can do a step the same way every time, use the script, and save agents for the judgment calls.
+- [Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md) compares sketches of unfamiliar designs. Prototype the part whose feel or feasibility remains uncertain.
+- [Build the Lever](../../skills/principle-build-the-lever/SKILL.md) starts with existing tools. Weigh the work saved and risk reduced against the cost of building and maintaining a tool. Keep what the next person needs to repeat or recover expensive work.
 
 The architecture principles decide where state, validation, and compatibility live:
 
@@ -63,7 +63,7 @@ The delegation principles keep parallel work sane:
 
 And one meta principle:
 
-- [Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) turns advice you've repeated twice into a lint, check, or script. [`/correct`](../../skills/correct/SKILL.md) applies it to a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct).
+- [Encode Lessons in Structure](../../skills/principle-encode-lessons-in-structure/SKILL.md) looks for the cause of repeated corrections and weighs the cost of prevention. [`/correct`](../../skills/correct/SKILL.md) tackles recurring mistakes across a whole repo, as shown in [Make it yours](./09-make-it-yours.md#fix-the-environment-with-correct).
 
 Don't memorize the list. Skim it now, then come back when you catch the agent doing something a name here would have prevented. That's how the vocabulary sticks.
 

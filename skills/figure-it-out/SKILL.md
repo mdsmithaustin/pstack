@@ -54,6 +54,6 @@ Use $show-me-your-work to log the run. Give its trail reviewer the diff too, so 
 
 ## Phase E: Verify and hand back
 
-Check the whole against the Phase A predicate on the real product, not just the harness. Encode any recurring correction as a gate, a lint rule, a check, or a script, per $principle-encode-lessons-in-structure.
+Check the whole against the Phase A predicate on the real product, not just the harness. When a correction recurs, use $principle-encode-lessons-in-structure to decide what prevention is worth maintaining.
 
 **Reply:** the playbook you designed, the rigor level and why, the decision-trail path, what's verified against the predicate, and what's still open.
