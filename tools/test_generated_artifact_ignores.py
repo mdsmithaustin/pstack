@@ -111,10 +111,12 @@ class GeneratedArtifactsStayOutOfGit(unittest.TestCase):
         brief = Path(".audit/export/brief.md")
         source = self.repo / brief
         source.parent.mkdir(parents=True)
-        source.write_text("Accepted revision 3. Export headers even for zero rows.")
+        accepted = "Accepted revision 3. Export headers even for zero rows."
+        source.write_text(accepted)
         self.assertFalse((owner / brief).exists())
         (owner / brief).parent.mkdir(parents=True)
         shutil.copyfile(source, owner / brief)
+        self.assertEqual((owner / brief).read_text(), accepted)
         self.assertEqual(git(owner, "check-ignore", str(brief)).strip(), str(brief))
         subprocess.run(
             ["bash", ROOT / "skills/show-me-your-work/scripts/log.sh",
