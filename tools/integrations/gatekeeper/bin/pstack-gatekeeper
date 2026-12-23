@@ -144,12 +144,16 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
             raise ValueError("Unknown setting. See config show for available keys.")
         result["effective"] = {key: options[key]}
         if key in ("ci.rebase_behind", "ci.carry_review_on_replay"):
-            if options[key]["scope"] != "team":
-                result["change"] = "Edit config.yaml in the private home. Team policy takes precedence."
-            elif options[key]["value"] == "unknown":
+            if options[key]["scope"] == "team" and options[key]["value"] == "unknown":
                 result["change"] = "Restore the cached default branch or correct its policy, then check the setting again."
+            elif local["status"] == "managed":
+                result["change"] = "Managed config.yaml is read-only. Propose a team policy change on the default branch."
+            elif local["status"] == "conflict":
+                result["change"] = "Resolve the registration conflict before changing settings."
+            elif options[key]["scope"] != "team" and root and root.name == "pstack-gatekeeper-trial":
+                result["change"] = "Edit config.yaml in the trial home. Team policy takes precedence."
             else:
-                result["change"] = "Propose an edit on the default branch."
+                result["change"] = "Propose a team policy change on the default branch."
     return result
 
 

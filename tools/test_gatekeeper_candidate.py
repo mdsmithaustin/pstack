@@ -1008,6 +1008,12 @@ echo '{"type":"result","subtype":"success","result":"ok","structured_output":{"f
             settings = json.loads(subprocess.check_output([launcher, "config", "show"], cwd=checkout,
                                                          env=selected, timeout=60))
             self.assertEqual(settings["local_config"], str(config))
+            ci_keys = ("ci.rebase_behind", "ci.carry_review_on_replay")
+            for key in ci_keys:
+                self.assertIn("team policy", preview("config", "explain", key)["change"])
+                trial_info = json.loads(subprocess.check_output([launcher, "config", "explain", key],
+                                                                cwd=checkout, env=selected, timeout=60))
+                self.assertIn("Edit config.yaml", trial_info["change"])
             self.assertTrue(settings["effective"]["ci.rebase_behind"]["value"])
             self.assertEqual(settings["effective"]["pr.appendix"]["value"], "full")
             second = root / "other" / trial.name
@@ -1159,6 +1165,21 @@ exec "$REAL_GIT" "$@"
                 self.assertTrue(destination.is_dir() if key == "bare_repository" else destination.is_file(), key)
                 if key == "local_config":
                     self.assertEqual(actual["local_config"], str(destination))
+            generated = Path(actual["local_config"])
+            original = generated.read_bytes()
+            for key in ci_keys:
+                advice = preview("config", "explain", key)["change"]
+                self.assertIn("read-only", advice)
+                self.assertIn("team policy", advice)
+                self.assertNotIn("Edit config.yaml", advice)
+            generated.write_bytes(original + b"\n")
+            conflict = preview("status")
+            self.assertEqual(conflict["status"], "conflict")
+            self.assertIsNone(conflict["owner"])
+            refuse("draft")
+            generated.write_bytes(original)
+            self.assertEqual(preview("status")["owner"], "pstack-gatekeeper")
+            self.assertEqual(preview("draft")["status"], "preview")
             installed = actual["effective"]
             for key in ("intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media"):
                 self.assertIs(local["proposed"][key], False, key)
@@ -1248,6 +1269,11 @@ exec "$REAL_GIT" "$@"
             refuse("draft", "--import-policy", "--no-template", "--accept", imported["digest"])
             self.assertEqual(path.read_bytes(), edited)
             path.unlink()
+            (origin / ".no-mistakes.yaml").write_text("pr: {template: ../wrong.md}\n")
+            run("git", "commit", "-qam", "invalid template path", cwd=origin)
+            run("git", "fetch", "-q", "origin")
+            refuse("draft", "--import-policy", "--no-template")
+            refuse("draft", "--import-policy", "--template", choices["templates"][0])
             (origin / ".no-mistakes.yaml").write_text(
                 "protected_paths: [private/**]\npr: {template: deleted.md}\nci: {rebase_behind: false}\n")
             run("git", "commit", "-qam", "missing upstream template", cwd=origin)
