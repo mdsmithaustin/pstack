@@ -490,11 +490,6 @@ def main():
         raise ValueError("Use an isolated trial package without a trial home for upgrades.")
     lifecycle = args.command in ("rollback", "deactivate", "activate", "upgrade")
 
-    def check_includes(worktrees):
-        if any(adapter["optional_git"]("-C", folder, "config", "--name-only", "--get-regexp",
-                                       r"^includeif\.hasconfig:") is not None for folder in worktrees):
-            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
-
     def inspect_checkout(pool):
         if "PSTACK_GATEKEEPER_GATE" in os.environ:
             return adapter["repository"]()
@@ -518,10 +513,9 @@ def main():
             info["branch"] = optional_git("symbolic-ref", "--quiet", "--short", "HEAD")
             preview = pool.submit(enrollment, info.copy(), args, binary, git, managed)
         pilot = None
-        state = managed.location(dict(main=common.parent))
-        pilot_marker = state.parent.with_name("nm") / state.name / "registered"
+        state = managed.location(dict(main=common.parent)) if common.name == ".git" and str(common.parent) in worktrees else None
         try:
-            pilot_registered = managed.registered(pilot_marker)
+            pilot_registered = state and managed.registered(state.parent.with_name("nm") / state.name / "registered")
         except ValueError:
             return conflict("Invalid pilot registration marker.")
         if not pilot_registered:
@@ -536,9 +530,8 @@ def main():
             checkout = pool.submit(adapter["repository"], worktrees=worktrees, common=common)
         if not managed.routes_agree(git, optional_git, root, worktrees, common):
             return conflict("Gate routing differs across worktrees. Leave the registration unchanged.")
-        if not switching and (lifecycle or enroll):
-            check_includes(worktrees)
         if enroll:
+            managed.check_includes(git, worktrees)
             info["enrollment"] = preview.result()
         elif switching:
             info = checkout.result()
@@ -598,10 +591,7 @@ def main():
 
     def repository():
         if not isolated:
-            info = adapter["pilot_repository"]()
-            if lifecycle and info["status"] == "managed":
-                check_includes(info["worktrees"])
-            return info
+            return adapter["pilot_repository"]()
         with ThreadPoolExecutor(max_workers=5) as pool:
             return inspect_checkout(pool)
 

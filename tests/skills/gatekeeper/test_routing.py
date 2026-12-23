@@ -202,6 +202,36 @@ class Routing(unittest.TestCase):
                     if action == "upgrade":
                         f.git("-C", linked, "config", "--worktree", "--unset", f"url.{current}.{rule}")
 
+    def test_conditional_include_blocks_lifecycle_changes(self):
+        """G7-1 A rollback target can enable a sibling's origin rewrite only after the switch."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        linked = f.root / "linked"
+        f.git("config", "extensions.worktreeConfig", "true")
+        f.git("worktree", "add", "-qb", "topic", linked)
+        override = f.root / "rewrite"
+        f.git("config", "--file", override, "url.other.pushInsteadOf", f.git("remote", "get-url", "origin"))
+        target = f.root / "future.git"
+        for action in ("activate", "upgrade", "rollback", "deactivate"):
+            if action == "upgrade":
+                f.change("activate")
+                f.next_build()
+            if action == "rollback":
+                target = f.git("remote", "get-url", "no-mistakes")
+                f.change("upgrade")
+            preview = f.call(action)
+            marker = Path(preview["state"]) / "registered"
+            original = f.config.read_bytes()
+            key = f"includeIf.hasconfig:remote.*.url:{target}.path"
+            f.git("-C", linked, "config", "--worktree", key, override)
+            for args in ((), ("--accept", preview["digest"])):
+                with self.subTest(action=action, acceptance=bool(args)):
+                    self.assertIn("conditional Git include", f.call(action, *args, code=2)["reason"])
+                    self.assertEqual(f.config.read_bytes(), original)
+                    self.assertEqual(marker.exists(), action != "activate")
+            f.git("-C", linked, "config", "--worktree", "--unset", key)
+
     def test_policy_and_nested_runs(self):
         """G7-11 "Missing components must never trigger an automatic fallback to the other gate."
         """
@@ -301,6 +331,32 @@ class Routing(unittest.TestCase):
                         self.assertIn(result["reason"], hold["reason"])
             self.assertEqual(f.config.read_bytes(), before)
             self.assertTrue(marker.is_file())
+
+    def test_separate_git_directory_and_submodule_routing(self):
+        """G7-9 Git metadata alone is neither a checkout nor a managed activation target."""
+        f = self.fixture
+        separate = f.home / "separate"
+        f.git("clone", "-q", "--separate-git-dir", f.home / "metadata", f.repo, separate)
+        f.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", f.repo, "child")
+        child, linked = f.repo / "child", f.home / "linked"
+        f.git("-C", child, "worktree", "add", "-qb", "topic", linked)
+        f.install_launcher()
+        for f.repo in (separate, child, linked):
+            roots = [str(separate)] if f.repo == separate else [str(child), str(linked)]
+            with self.subTest(checkout=f.repo):
+                for info in (f.call("readiness"), f.status(), f.status("recover")):
+                    self.assertEqual(info["status"], "off")
+                    self.assertCountEqual(info["worktrees"], roots)
+                self.assertEqual(f.call("readiness", "--brief-gated")["status"], "required")
+                for endpoint in ("push", "pr"):
+                    self.assertEqual(f.call("plan", "--endpoint", endpoint)["route"], "pstack")
+                self.assertIn("main checkout", f.call("activate", code=2)["reason"])
+        override = f.home / "topic.config"
+        f.git("config", "--file", override, "remote.no-mistakes.url", str(f.home / "other"))
+        f.git("config", "includeIf.onbranch:topic.path", override)
+        for f.repo in (child, linked):
+            self.assertEqual(f.call("readiness")["status"], "conflict")
+            self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
 
     def test_bare_backed_worktrees_keep_ordinary_routing(self):
         """G7-9 Only actual checkouts participate in routing, including every bare-backed sibling."""

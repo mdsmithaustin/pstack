@@ -65,10 +65,9 @@ def verify_worktree(git, folder):
     directory = Path(git("rev-parse", "--resolve-git-dir", marker))
     common = directory
     pointer = directory / "commondir"
-    if directory == marker:
-        if os.path.lexists(pointer):
+    if os.path.lexists(pointer):
+        if directory == marker:
             raise ValueError("Unexpected shared Git directory redirect.")
-    else:
         common = directory.parent.parent
         backlink = directory / "gitdir"
         if (directory.parent != common / "worktrees" or not marker.is_file()
@@ -77,14 +76,15 @@ def verify_worktree(git, folder):
                 or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
                 or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
             raise ValueError("Cannot verify linked worktree paths.")
+    elif directory != marker and (not marker.is_file() or os.path.lexists(directory / "gitdir")):
+        raise ValueError("Cannot verify standalone Git directory.")
     if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
         raise ValueError("Cannot verify Git directory paths.")
     verify_configs({common / "config", common / "config.worktree", directory / "config.worktree"})
-    if (git("rev-parse", "--show-toplevel") != str(folder)
-            or git("rev-parse", "--absolute-git-dir") != str(directory)
-            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)):
+    identity = git("rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
+    if identity != f"{folder}\n{directory}\n{common}":
         raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
-    return common
+    return directory, common
 
 
 def gate_urls(git, folder, *options):
@@ -110,11 +110,15 @@ def verify_checkout(git):
             marker.lstat()
         except FileNotFoundError:
             continue
-        common = verify_worktree(git, folder)
+        directory, common = verify_worktree(git, folder)
         rows = git("worktree", "list", "--porcelain", "-z")
         admin = common.parent if common.name == ".git" else common
         rows = rows.removeprefix(f"worktree {admin}\0bare\0\0")
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
+        if worktrees and worktrees[0] == str(admin) and directory == common:
+            worktrees[0] = str(folder)
+        elif worktrees and worktrees[0] == str(common):
+            worktrees[0] = git("-C", common, "rev-parse", "--show-toplevel")
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
         return folder, worktrees, common
@@ -126,7 +130,8 @@ def routes_agree(git, optional_git, folder, worktrees, common):
     for sibling in map(Path, worktrees):
         if sibling == folder:
             continue
-        if verify_worktree(partial(git, "-C", sibling), sibling) != common:
+        _, sibling_common = verify_worktree(partial(git, "-C", sibling), sibling)
+        if sibling_common != common:
             raise ValueError("Cannot verify a registered worktree.")
         if gate_routing(git, optional_git, sibling) != routing:
             return False
@@ -458,12 +463,20 @@ def switch_remote(git, config, source, destination, url):
     git("config", "--file", str(config), destination, url)
 
 
+def check_includes(git, worktrees):
+    for folder in worktrees:
+        keys = git("-C", folder, "config", "--null", "--name-only", "--list")
+        if any(key.startswith("includeif.hasconfig:") for key in keys.split("\0")):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+
+
 def proposal(action, info, git, binary, revision, staged=None):
     if os.name != "posix" or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
         raise ValueError("Run lifecycle operations from the host's POSIX checkout")
     status = info["status"]
     if status not in ("off", "required", "managed"):
         raise ValueError("Leave the existing installation unchanged: " + info["reason"])
+    check_includes(git, info["worktrees"])
     if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
         raise ValueError("Expected a main checkout, origin and a branch with a commit")
     state = location(info)
@@ -730,6 +743,7 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())
                 or file_hash(config) != plan["config_sha256"]):
             raise ValueError("Git configuration or lock changed during staging")
+        check_includes(git, active["worktrees"])
         if "target_remote" in plan:
             check_locks()
         if not target:

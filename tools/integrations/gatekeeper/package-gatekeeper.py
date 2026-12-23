@@ -126,13 +126,6 @@ def stage_adapter(source, destination, build):
         if text.count(stamp) != 1:
             raise ValueError("Lifecycle approvals changed. Review the isolated package.")
         text = text.replace(stamp, '    if action == "activate":\n        preview.update(info["enrollment"])\n' + stamp)
-        queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
-                   '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
-                   '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
-        if text.count(queries) != 1:
-            raise ValueError("Checkout checks changed. Review the isolated package.")
-        text = text.replace(queries, 'git("rev-parse", "--show-toplevel", "--absolute-git-dir", '
-                            '"--path-format=absolute", "--git-common-dir") != f"{folder}\\n{directory}\\n{common}"')
         exemption = ('        if repository()["status"] not in ("upstream", "trial"):\n'
                      '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
         if text.count(exemption) != 1:
