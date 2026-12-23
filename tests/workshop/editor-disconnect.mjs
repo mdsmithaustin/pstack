@@ -553,6 +553,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     assert.deepEqual(workshop('open').listener, active.listener)
     await stillListening(openState)
+    const revisedKey = crypto.randomUUID()
     const edit = pathToFileURL(path.join(temp, 'edit-on-close.mjs'))
     fs.writeFileSync(edit, `
       import fs from 'node:fs'
@@ -561,7 +562,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         const file = ${JSON.stringify(stateFile)}
         if (from === file || from === file + '.new') {
           if (process.env.REPLACE) {
-            fs.writeFileSync(file + '.other', fs.readFileSync(file, 'utf8') + ' ')
+            const saved = fs.readFileSync(file, 'utf8')
+            fs.writeFileSync(file + '.other', process.env.REPLACE === 'revision'
+              ? JSON.stringify({ ...JSON.parse(saved), key: ${JSON.stringify(revisedKey)} }) : saved + ' ')
             rename(file + '.other', file)
           } else fs.appendFileSync(file, ' ')
         }
@@ -578,6 +581,13 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.unlinkSync(stateFile + '.earlier')
       fs.writeFileSync(stateFile, openState)
     }
+    await assert.rejects(promisify(execFile)(process.execPath, ['--import', edit.href, launcher, 'close', dir],
+      { env: { ...process.env, REPLACE: 'revision' }, timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+    const updated = Buffer.from(JSON.stringify({ ...JSON.parse(openState), key: revisedKey }))
+    await stillListening(updated)
+    assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+    assert.equal(workshop('status').key, revisedKey)
+    fs.writeFileSync(stateFile, openState)
     assert.deepEqual(workshop('open').listener, active.listener)
     const closed = workshop('close')
     assert.equal(closed.ended, true)
@@ -593,6 +603,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const lateClose = pathToFileURL(path.join(temp, 'late-close.mjs'))
   fs.writeFileSync(lateClose, `
     import fs from 'node:fs'
+    if (process.env.PORTABLE) fs.symlinkSync = () => {
+      throw Object.assign(Error('Link creation denied'), { code: 'EPERM', syscall: 'symlink' })
+    }
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
       link(from, to)
@@ -1102,6 +1115,40 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(workshop('close').ended, true)
     assert.equal(workshop('close').ended, true)
     assert.equal(workshop('reopen').url, first.url)
+  }
+  for (const command of ['next', 'open', 'revise']) {
+    const prior = JSON.parse(fs.readFileSync(stateFile))
+    const edit = temp + '/detached.json'
+    if (command === 'next') install({ ...prior, receipt: 'Private confirmation' })
+    if (command === 'revise')
+      fs.writeFileSync(edit, JSON.stringify({ key: prior.key, changes: [['/title', 'Independent proposal']], reply: 'Updated.' }))
+    const before = fs.readFileSync(stateFile)
+    const writer = fs.openSync(stateFile, 'a')
+    try {
+      const args = command === 'next' ? ['1'] : command === 'revise' ? [edit] : []
+      const run = () => execFileSync(process.execPath, ['--import', lateClose.href, launcher, command, dir, ...args], {
+        env: { ...process.env, PORTABLE: command === 'open' ? '1' : '' },
+        stdio: ['ignore', 'pipe', 'pipe', writer], timeout: 20000,
+      })
+      if (command === 'next') {
+        const result = JSON.parse(run())
+        assert.match(result.warning, /reply confirmation saved.*cleanup pending/i)
+        assert.doesNotMatch(JSON.stringify(result), /private confirmation|receipt stays pending/i)
+        assert.equal(workshop('status').replyPending, undefined)
+      } else assert.throws(run, /review was saved.*finish publishing/i)
+      const staged = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-')))
+      const actual = fs.readFileSync(stateFile)
+      assert.deepEqual(fs.readFileSync(staged + '/expected/state.json'), actual)
+      assert.deepEqual(fs.readFileSync(staged + '/original/state.json'), before)
+      const detached = staged + '/old/state.json'
+      assert.deepEqual(fs.readFileSync(detached), Buffer.concat([before, Buffer.from('Independent edit')]))
+      assert.throws(() => workshop('open'), /review changed/i)
+      assert.deepEqual(fs.readFileSync(stateFile), actual)
+      fs.truncateSync(detached, before.length)
+      assert.equal(workshop('open').url, first.url)
+    } finally {
+      fs.closeSync(writer)
+    }
   }
   const beforeClose = fs.readFileSync(stateFile)
   fs.mkdirSync(stateFile + '.blocked')

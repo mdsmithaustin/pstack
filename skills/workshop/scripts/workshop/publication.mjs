@@ -236,8 +236,8 @@ export function switchPublication(staging, from = path.join(staging, 'publish'))
   try {
     installOutput(from, savedState(staging), state)
   } catch (error) {
+    if (publicationVersion(staging) === 'new') return
     if (error instanceof ReviewChanged) throw error
-    if (publicationVersion(staging) !== 'new')
-      throw Error('Could not publish the Workshop review. Retry this command.', { cause: error })
+    throw Error('Could not publish the Workshop review. Retry this command.', { cause: error })
   }
 }

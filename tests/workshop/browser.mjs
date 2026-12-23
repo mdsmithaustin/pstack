@@ -307,7 +307,10 @@ for (const seed of [scripts + '/workshop/example.json', import.meta.dirname + '/
 const fs=require('node:fs')
 const input=JSON.parse(fs.readFileSync(0,'utf8').trim().split('\\n').at(-1))
 fs.appendFileSync(${JSON.stringify(calls)},JSON.stringify(input)+'\\n')
-console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
+const action = input.feedback[0].prompt.match(/^Use (Resend now|Resend later)$/)?.[1]
+console.log(JSON.stringify(action
+ ? {changes:['/edges/0/action','/edges/1/action','/cases/0/steps/0/action'].map(path=>[path, action]),reply:action}
+ : input.feedback[0].prompt.startsWith('Invalid')
  ? {changes:[['/bogus',1]],reply:'Reject this.'}
  : {changes:[['/title','Delivery choices']],reply:'Does the resend need a warning?'}))
 `,
@@ -338,22 +341,6 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
         .first()
         .waitFor()
       const revision = call('status').key
-      const pageFile = run + '/site/index.html'
-      const draftInput = p.locator('#chatInput')
-      await draftInput.fill('Unsent draft')
-      for (const command of ['open', 'reopen']) {
-        const page = fs.readFileSync(pageFile, 'utf8')
-        assert.match(page, /<html [^>]*data-lavish-live-reload-root>/)
-        fs.writeFileSync(pageFile, page.replace(' data-lavish-live-reload-root', ''))
-        const reused = call(command)
-        assert.equal(reused.url, info.url)
-        assert.equal(reused.key, revision)
-        assert.deepEqual(reused.listener, listener)
-        assert.match(fs.readFileSync(pageFile, 'utf8'), /<html [^>]*data-lavish-live-reload-root>/)
-        await f.locator('html[data-lavish-live-reload-root]').waitFor()
-        await f.locator('.graph svg').getByText('Resend').first().waitFor()
-        assert.equal(await draftInput.inputValue(), 'Unsent draft')
-      }
       await send('Invalid edit')
       await p
         .locator('#chatLog')
@@ -369,6 +356,34 @@ console.log(JSON.stringify(input.feedback[0].prompt.startsWith('Invalid')
       assert.equal(requests.length, 2)
       assert.equal(requests[1].prior.at(-1).messages[0], 'Change the title to Delivery choices')
       assert.equal(requests[1].design.title, 'Delivery choices')
+      const pageFile = run + '/site/index.html'
+      const draftInput = p.locator('#chatInput')
+      await draftInput.fill('Unsent draft')
+      for (const [command, action] of [['open', 'Resend now'], ['reopen', 'Resend later']]) {
+        const revision = call('status').key
+        const page = fs.readFileSync(pageFile, 'utf8')
+        assert.match(page, /<html [^>]*data-lavish-live-reload-root>/)
+        fs.writeFileSync(pageFile, page.replace(' data-lavish-live-reload-root', ''))
+        const reused = call(command)
+        assert.equal(reused.url, info.url)
+        assert.equal(reused.key, revision)
+        assert.deepEqual(reused.listener, listener)
+        assert.match(fs.readFileSync(pageFile, 'utf8'), /<html [^>]*data-lavish-live-reload-root>/)
+        await f.locator('html[data-lavish-live-reload-root]').waitFor()
+        await f.locator('.graph svg').getByText('Resend').first().waitFor()
+        assert.equal(await draftInput.inputValue(), 'Unsent draft')
+        const graph = f.locator('.graph svg')
+        assert.equal(await graph.getByText(action, { exact: true }).count(), 0)
+        const response = await p.request.post(info.url.replace('/session/', '/api/') + '/prompts', {
+          headers: { origin: new URL(info.url).origin },
+          data: { prompts: [{ uid: command, tag: 'message', prompt: 'Use ' + action }] },
+        })
+        assert.ok(response.ok())
+        await graph.getByText(action, { exact: true }).first().waitFor()
+        assert.equal(p.url(), info.url)
+        assert.deepEqual(call('status').listener, listener)
+        assert.equal(await draftInput.inputValue(), 'Unsent draft')
+      }
       assert.equal(call('pause').listener, null)
       await warning.waitFor({ state: 'visible' })
       assert.equal(await p.evaluate(() => window.warnings), 1)

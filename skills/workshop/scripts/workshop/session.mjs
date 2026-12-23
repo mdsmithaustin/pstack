@@ -1428,6 +1428,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       throw error
     }
     try {
+      if (hasDisplacement(dir)) throw new ReviewChanged(stateFile)
       const repairedCheck = cmd === 'continuation' && state.checkRequest && state.followUp.restored
       if (!repairedCheck) roundCopy?.backup.discard()
       roundCopy = undefined
@@ -1758,7 +1759,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return result
       } finally {
         try {
-          if (!hasDisplacement(dir) && fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
+          if (hasDisplacement(dir)) {
+            if (!assets && publicationVersion(staging) === 'new') throw new ReviewChanged(stateFile)
+          } else if (fs.lstatSync(current, { throwIfNoEntry: false })) finishPublication(dir, staging, assets)
         } catch (error) {
           if ((!assets || error instanceof ReviewChanged) && (publicationVersion(staging) === 'new' || !fs.existsSync(staging)))
             throw new UnfinishedPublication(error)
@@ -1796,7 +1799,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   if (cmd === 'close') {
     const live = !disconnected && await checkPort(dir, state.port)
-    const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port && saved.key === state.key
+    const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port
     const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
     let prepared
     try {
@@ -1825,8 +1828,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return status()
       }
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
-      if (stopped && sameReview(parse(stateFile))) {
-        state.ended = false
+      const saved = stopped && JSON.parse(read(stateFile), moduleStore(dir).unpack)
+      if (sameReview(saved)) {
+        state = saved
         await openEditor()
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
