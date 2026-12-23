@@ -419,6 +419,7 @@ class UpstreamSync(unittest.TestCase):
         self.assertEqual((fresh / "complete").read_text(), "upstream unchanged\n")
 
     def test_prompt_limits_authorization_to_draft_publication(self) -> None:
+        """G7-3 through G7-6 The delivered grant covers only the named draft and preserves local checks."""
         result = self.run_sync(PSTACK_TEST_MODE="published")
         self.assertEqual(result.returncode, 0)
         prompt = (self.root / "received-prompt").read_text()
@@ -426,6 +427,7 @@ class UpstreamSync(unittest.TestCase):
         self.assertIn(f"scheduled sync branch, {branch}, and create its draft PR", prompt)
         self.assertIn("user explicitly authorizes bypassing PStack Gatekeeper ONLY", prompt)
         self.assertIn("does not relax any local check", prompt)
+        self.assertIn("or publishing any other branch or PR", prompt)
         self.assertIn("not authorize marking a PR ready, merging, pushing to main, force-pushing", prompt)
 
 

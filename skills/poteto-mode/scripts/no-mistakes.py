@@ -320,13 +320,15 @@ def launcher_status(args):
 
 
 def pilot_repository(brief=False, *, inspect=False):
-    info = repository(brief)
-    if info["status"] in ("outer-run", "host", "conflict"):
-        return info
+    if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
+        return repository(brief)
     adapter = managed()
     root, worktrees, common = adapter.verify_checkout(git)
     if len(worktrees) > 1 and not adapter.routes_agree(git, optional_git, root, worktrees, common):
         return dict(status="conflict", reason="Gate routing differs across worktrees.")
+    info = repository(brief, worktrees=worktrees)
+    if info["status"] in ("host", "conflict"):
+        return info
     info["worktrees"] = worktrees
     if info["main"]:
         state = adapter.location(info)
@@ -335,8 +337,10 @@ def pilot_repository(brief=False, *, inspect=False):
         marker = state.parent.with_name("gatekeeper") / state.name / "registered"
         if os.path.lexists(marker):
             return dict(status="conflict", reason="Use the isolated PStack Gatekeeper launcher for recovery.")
-    if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
-        return dict(status="conflict", reason="Check the trial remote with the isolated PStack Gatekeeper launcher.")
+    if os.environ.get("PSTACK_GATEKEEPER_HOME") or any(
+            "pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
+        return dict(status="conflict", reason="Check trial ownership with --launcher and the trusted absolute "
+                    "PStack Gatekeeper path before recovery.")
     for ref in {info["head"], info["policy"]["default_commit"]} - {None}:
         if git("ls-tree", "--full-tree", ref, "--", ".pstack-gatekeeper.yaml"):
             status = "off" if inspect and info["status"] == "off" else "conflict"
@@ -587,7 +591,8 @@ def upstream_binary(info):
     if not binary or not Path(binary).is_absolute():
         return None
     resolved = Path(binary).resolve()
-    if any(path and Path(path).resolve() in resolved.parents for path in (info["root"], info.get("main"))):
+    roots = {info["root"], info.get("main"), *info.get("worktrees", ())}
+    if any(path and (Path(path) in resolved.parents or Path(path) in Path(binary).parents) for path in roots):
         return None
     if (resolved.name == "pstack-gatekeeper" or resolved.parent.name == "pstack-nm"
             or resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes")):

@@ -1,11 +1,14 @@
+import hashlib
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from tools import test_gate_readiness, test_managed_gate
+from tools.integrations import inventory
 
 ROOT = Path(__file__).resolve().parents[3]
 MODE = ROOT / "skills/poteto-mode"
@@ -65,6 +68,51 @@ class Routing(unittest.TestCase):
         self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
         self.assertFalse(f.marker.exists())
 
+    def test_sibling_executable_is_never_upstream(self):
+        """G7-7 A sibling checkout cannot supply the independent upstream CLI."""
+        f = self.fixture
+        f.gate()
+        f.git("remote", "set-url", "origin", str(f.home / "target.git"))
+        main = f.repo
+        sibling = f.home / "sibling"
+        f.git("worktree", "add", "-qb", "sibling", str(sibling))
+        binary = sibling / "no-mistakes"
+        f.stock.rename(binary)
+        f.stock.symlink_to(binary)
+        for f.repo in (main, sibling):
+            result = f.call("readiness")
+            self.assertFalse(result["upstream_cli"])
+            self.assertNotIn("upstream_binary", result)
+            self.assertIsNone(result["offer"])
+            for endpoint in ("push", "pr"):
+                plan = f.call("plan", "--endpoint", endpoint, "--reviewer", "codex/example@high", code=2)
+                self.assertIn("outside this project", plan["reason"])
+            self.assertFalse(f.marker.exists())
+
+    def test_removed_trial_remote_holds_default_routes(self):
+        """G7-11 A retained trial must never fall back to ordinary publication."""
+        f = self.fixture
+        home = f.home / "pstack-gatekeeper-trial"
+        f.env["PSTACK_GATEKEEPER_HOME"] = str(home)
+        gate = home / "repos" / (hashlib.sha256(os.fsencode(f.repo)).hexdigest()[:12] + ".git")
+        f.git("init", "-q", "--bare", str(gate))
+        f.git("remote", "add", "pstack-gatekeeper", str(gate))
+        f.git("remote", "remove", "pstack-gatekeeper")
+        linked = f.home / "linked"
+        f.git("worktree", "add", "-qb", "linked", str(linked))
+        config = f.repo / ".git/config"
+        before = config.read_bytes()
+        for f.repo in (f.repo, linked):
+            result = f.call("readiness")
+            self.assertEqual(result["status"], "conflict")
+            self.assertIn("--launcher", result["reason"])
+            for args in (("activate",), ("plan", "--endpoint", "push"), ("plan", "--endpoint", "pr")):
+                hold = f.call(*args, code=2)
+                self.assertEqual(hold["route"], "hold")
+                self.assertIn("--launcher", hold["reason"])
+        self.assertEqual(config.read_bytes(), before)
+        self.assertFalse(f.marker.exists())
+
     def test_policy_and_nested_runs(self):
         """G7-11 "Missing components must never trigger an automatic fallback to the other gate."
         """
@@ -120,32 +168,64 @@ class Routing(unittest.TestCase):
         self.assertEqual(f.call("rollback")["status"], "preview")
         self.assertFalse((f.root / "invoked").exists())
 
+    def test_pilot_rechecks_sibling_destination_before_acceptance(self):
+        """G7-1 All worktrees must agree on the registered publication destination."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.change("activate")
+        main = f.repo
+        sibling = f.root / "sibling"
+        f.git("config", "extensions.worktreeConfig", "true")
+        f.git("worktree", "add", "-qb", "sibling", str(sibling))
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature", "--parent", "test@high")
+        digest = f.call(*args)["digest"]
+        f.git("-C", str(sibling), "config", "--worktree", "remote.origin.pushurl", str(f.root / "other.git"))
+        for f.repo in (main, sibling):
+            result = f.call("readiness")
+            self.assertEqual(result["status"], "conflict")
+            self.assertIn("origin", result["reason"])
+            for command in (args, (*args, "--accept", digest), ("rollback",)):
+                hold = f.call(*command, code=2)
+                self.assertEqual(hold["route"], "hold")
+                self.assertIn("origin", hold["reason"])
+
     def test_shared_rules(self):
-        """G7-2 "Keep one gated publication procedure for branch custody, approval, review, retries and recovery."
-        G7-8 "Missing dependencies give repair instructions."
-        """
-        for name in ("gatekeeper", "poteto-mode"):
-            entry = (ROOT / "skills" / name / "SKILL.md").read_text()
-            self.assertIn("references/gated-publish.md", entry)
-        for name in ("gatekeeper", "setup-pstack"):
-            entry = (ROOT / "skills" / name / "SKILL.md").read_text()
-            self.assertIn("--launcher", entry)
-            self.assertIn("restore", entry.lower())
+        """G7-2 and G7-8 The shortcut checks the installed publication procedure and preserves edits."""
+        f = self.fixture
+        skills = f.home / "skills"
+        mode = shutil.copytree(MODE, skills / "poteto-mode")
+        checker = skills / "gatekeeper/scripts/check-references.py"
+        with patch.object(test_gate_readiness, "SCRIPTS", mode / "scripts"):
+            self.assertEqual(f.call("plan", "--endpoint", "pr")["route"], "pstack")
+            shutil.copytree(ROOT / "skills/gatekeeper", checker.parents[1])
+            subprocess.run([sys.executable, "-IB", checker], check=True, capture_output=True)
+            f.install_launcher()
+            args = ("--launcher", str(f.launcher))
+            self.assertEqual(f.call("readiness", *args)["route"], "hold")
+            self.assertEqual(f.call("plan", "--endpoint", "pr", *args, code=2)["route"], "hold")
+            for name in ("gated-publish.md", "usage-limit-recovery.md"):
+                reference = mode / "references" / name
+                original = reference.read_bytes()
+                reference.write_bytes(b"local edits")
+                result = subprocess.run([sys.executable, "-IB", checker], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(name, result.stderr)
+                self.assertIn("restore matching Gatekeeper and Poteto Mode", result.stderr)
+                self.assertEqual(reference.read_bytes(), b"local edits")
+                reference.write_bytes(original)
         help_text = subprocess.check_output([sys.executable, MODE / "scripts/gate-exception.py", "--help"], text=True)
         self.assertNotIn("no-mistakes", help_text)
-        for path in ("playbooks/babysit.md", "playbooks/shipping.md", "references/usage-limit-recovery.md"):
-            self.assertNotIn("no-mistakes", (MODE / path).read_text())
 
-    def test_sync_limits(self):
-        """G7-3 "Update the scheduled sync prompt and the run-status diagnostic in `gate-exception.py` together with their assertions."
-        G7-4 "Preserve the scheduled exception solely for its named sync branch and draft PR."
-        G7-5 "Require all local checks."
-        G7-6 "Refuse other branches, ready status, force pushes and merges."
-        """
-        local = (ROOT / "tools/upstream-sync.sh").read_text()
-        self.assertIn("does not relax any local check", local)
-        self.assertIn("or publishing any other branch or PR", local)
-        action = (ROOT / ".github/workflows/upstream-sync.yml").read_text()
-        self.assertIn("stop before pushing or opening a PR", action)
-        self.assertIn("PStack Gatekeeper", action)
-        self.assertNotIn("authorizes bypassing", action)
+    def test_manual_sync_stops_before_publication(self):
+        """G7-6 Only the scheduled sync receives the draft publication grant."""
+        with patch.object(inventory, "CI", ".github/workflows/upstream-sync.yml"):
+            workflow = inventory.decode_workflow(ROOT)
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        agent, = (step for step in workflow["jobs"]["sync"]["steps"]
+                  if step.get("uses", "").partition("@")[0] == "anthropics/claude-code-action")
+        prompt = " ".join(agent["with"]["prompt"].split())
+        self.assertIn("no PStack Gatekeeper registration", prompt)
+        self.assertIn("stop before pushing or opening a PR", prompt)
+        self.assertIn("Report publication as blocked", prompt)
+        self.assertNotIn("authorizes bypassing", prompt)
