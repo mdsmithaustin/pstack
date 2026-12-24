@@ -158,6 +158,33 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     console.log('Live graph shows Reissue without a reload event or reconnect and kept the unsent draft.')
     suppressReload = false
     const stateFile = path.join(dir, 'state.json')
+    async function rejectUpdates(page, target, snapshots) {
+      const before = await target.locator('#payload').textContent()
+      await target.evaluate(() => {
+        window.received = []
+        window.accepted = 0
+        window.addEventListener('message', function observe(event) {
+          if (event.source === parent && event.data?.type === 'workshop-update' && event.data.testIndex !== undefined)
+            window.received.push(event.data.testIndex)
+          if (event.data?.lastTest) window.removeEventListener('message', observe)
+        })
+        window.addEventListener('workshop-updated', window.accept = () => window.accepted++)
+      })
+      await page.evaluate(async snapshots => {
+        const frame = document.querySelector('#artifact').contentWindow
+        snapshots.forEach((snapshot, testIndex) => {
+          frame.postMessage({ type: 'workshop-update', snapshot, testIndex, lastTest: testIndex === snapshots.length - 1 }, '*')
+        })
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }, snapshots)
+      await target.waitForFunction(count => window.received.length === count, snapshots.length)
+      assert.deepEqual(await target.evaluate(() => {
+        window.removeEventListener('workshop-updated', window.accept)
+        return [window.received, window.accepted]
+      }), [snapshots.map((_, index) => index), 0])
+      assert.equal(await target.locator('#payload').textContent(), before)
+      await target.locator('.graph svg').getByText('Reissue').first().waitFor()
+    }
     async function restoreAfterClose(missing, stale = false, { skip, middle, keys } = {}) {
       const before = JSON.parse(fs.readFileSync(stateFile))
       assert.ok(before.sequence > initial.sequence)
@@ -227,16 +254,12 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         assert.equal(connected.url(), first.url)
         assert.equal(await draft.inputValue(), 'Unsent draft')
       }
-      await connected.evaluate(async saved => {
-        const frame = document.querySelector('#artifact').contentWindow
-        for (const change of [
-          { key: 'older', sequence: saved.sequence - 1 },
-          { key: saved.restoredRevision.from, restoredRevision: undefined },
-          { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
-          { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
-        ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      }, snapshot)
+      await rejectUpdates(connected, artifact, [
+        { key: 'older', sequence: snapshot.sequence - 1 },
+        { key: snapshot.restoredRevision.from, restoredRevision: undefined },
+        { key: 'other', workspace: 'unrelated', restoredRevision: { from: snapshot.key, to: 'other', sequence: snapshot.sequence } },
+        { key: 'foreign', workspace: 'unrelated', sequence: snapshot.sequence + 1 },
+      ].map(change => ({ ...snapshot, ...change })))
       assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
       await savedGraph.getByText('Reissue').first().waitFor()
       return restoredKey
@@ -310,21 +333,18 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       }
       const latest = await restoreAfterClose(false, false, { middle, keys })
       const savedBytes = fs.readFileSync(stateFile)
-      await connected.evaluate(async ({ middle, latest, origin, keys }) => {
-        const frame = document.querySelector('#artifact').contentWindow
-        const target = crypto.randomUUID()
-        const marker = { from: latest, to: target, sequence: middle.sequence, workspace: middle.workspace }
-        for (const snapshot of [
-          ...keys.map(key => ({ ...middle, key, restoredRevision: { ...marker, to: key, keys: [latest] } })),
-          ...[[latest, latest], [target, latest], [latest, origin, target], [origin], [...keys].reverse().concat(latest)]
-            .map(keys => ({ ...middle, key: target, restoredRevision: { ...marker, keys } })),
-          { ...middle, key: target, restoredRevision: { ...marker, workspace: 'foreign', keys: [latest] } },
-          middle,
-          { ...middle, restoredRevision: { from: latest, to: middle.key, sequence: middle.sequence } },
-          { ...middle, key: origin, restoredRevision: { from: latest, to: origin, sequence: middle.sequence } },
-        ]) frame.postMessage({ type: 'workshop-update', snapshot }, location.origin)
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      }, { middle, latest, origin: origin.key, keys })
+      const target = crypto.randomUUID()
+      const marker = { from: latest, to: target, sequence: middle.sequence, workspace: middle.workspace }
+      await rejectUpdates(connected, artifact, [
+        ...keys.map(key => ({ ...middle, key, restoredRevision: { ...marker, to: key, keys: [latest] } })),
+        ...[[latest, latest], [target, latest], [latest, origin.key, target], [origin.key], [...keys].reverse().concat(latest)]
+          .map(keys => ({ ...middle, key: target, restoredRevision: { ...marker, keys } })),
+        { ...middle, key: target, restoredRevision: { ...marker, workspace: 'foreign', keys: [latest] } },
+        middle,
+        { ...middle, restoredRevision: { from: latest, to: middle.key, sequence: middle.sequence } },
+        { ...middle, key: origin.key, restoredRevision: { from: latest, to: origin.key, sequence: middle.sequence } },
+        { ...middle, key: target, restoredRevision: { ...marker, previous: { ...marker, from: middle.key, to: latest } } },
+      ])
       assert.deepEqual(fs.readFileSync(stateFile), savedBytes)
       assert.equal(JSON.parse(await payload.textContent()).key, latest)
       const noteText = missed === 1 ? 'After a missed recovery' : 'After two missed recoveries'
@@ -346,8 +366,28 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).restoredRevision, undefined)
       await returnToGraph()
     }
+    const offline = await browser.newPage()
+    offline.setDefaultTimeout(6500)
+    await offline.route('**/snapshot.json', route => route.abort())
+    await offline.goto(first.url)
+    const offlineFrame = await (await offline.frameLocator('#artifact').locator('#payload').elementHandle()).ownerFrame()
+    await offlineFrame.locator('.graph svg').getByText('Reissue').first().waitFor()
+    const original = JSON.parse(await offlineFrame.locator('#payload').textContent())
+    assert.equal(original.key, JSON.parse(fs.readFileSync(stateFile)).key)
+    await offline.locator('#chatInput').fill('Offline draft')
     await restoreAfterClose(false)
     const restoredKey = await restoreAfterClose(true)
+    const latest = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
+    await rejectUpdates(offline, offlineFrame, [latest])
+    assert.deepEqual(JSON.parse(await offlineFrame.locator('#payload').textContent()), original)
+    assert.equal(offline.url(), first.url)
+    assert.equal(await offline.locator('#chatInput').inputValue(), 'Offline draft')
+    await offline.close()
+    await rejectUpdates(connected, artifact, [{
+      ...original, restoredRevision: { from: restoredKey, to: original.key, sequence: original.sequence },
+    }])
+    assert.equal(connected.url(), first.url)
+    assert.equal(await draft.inputValue(), 'Unsent draft')
     await addSticky('Check the restored proposal')
     suppressReload = true
     await connected.route('**/snapshot.json', route => route.fulfill({

@@ -5,32 +5,29 @@ export function restorationKeys({ key, sequence, workspace, restoredRevision: ma
   if (!workspace || !Number.isSafeInteger(sequence) || !marker || marker.to !== key ||
       marker.sequence !== sequence || typeof key !== 'string' || !key ||
       (marker.workspace !== undefined && marker.workspace !== workspace)) return
-  let keys = marker.keys
-  if (marker.previous !== undefined) {
-    const prior = marker.previous
-    if (keys !== undefined || !prior || prior.previous !== undefined || prior.keys !== undefined ||
-        prior.workspace !== workspace || prior.sequence !== sequence || prior.to !== marker.from) return
-    keys = [prior.from, marker.from]
-  } else if (keys === undefined) keys = [marker.from]
-  else if (marker.workspace !== workspace) return
+  if (marker.previous !== undefined || (marker.keys !== undefined && marker.workspace !== workspace)) return
+  const keys = marker.keys === undefined ? [marker.from] : marker.keys
   if (!Array.isArray(keys) || !keys.length || keys.at(-1) !== marker.from ||
       keys.some(value => typeof value !== 'string' || !value) ||
       new Set([...keys, key]).size !== keys.length + 1) return
   return keys
 }
 
-export function restores(current, next) {
-  if (current.workspace !== next.workspace || current.sequence !== next.sequence) return false
+export function forwardRestoration(current, next) {
+  if (current.workspace !== next.workspace || current.sequence !== next.sequence) return
   const keys = restorationKeys(next)
   const index = keys?.indexOf(current.key) ?? -1
-  if (index < 0) return false
+  if (index < 0) return
+  if (current.restoredRevision === undefined) return next.restoredRevision
   const prior = restorationKeys(current)
-  if (!prior) return current.restoredRevision === undefined
-  const forward = new Set([...keys.slice(index + 1), next.key])
-  return prior.every((key, i) => {
-    const position = index - prior.length + i
-    return position < 0 ? !forward.has(key) : keys[position] === key
-  })
+  if (!prior) return
+  const overlap = Math.min(index, prior.length)
+  for (let i = 1; i <= overlap; i++) {
+    if (prior.at(-i) !== keys[index - i]) return
+  }
+  const history = prior.length > index ? [...prior, ...keys.slice(index)] : keys
+  if (new Set([...history, next.key]).size !== history.length + 1) return
+  return { ...next.restoredRevision, workspace: current.workspace, keys: history }
 }
 
 const field = z.string().max(800)

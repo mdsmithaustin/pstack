@@ -32,7 +32,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
-import { restorationKeys, restores } from './recovery.mjs'
+import { restorationKeys, forwardRestoration } from './recovery.mjs'
 import { walkthrough } from './walkthrough.mjs'
 import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, publishedCapture, installCapture, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
@@ -418,9 +418,11 @@ export function checkPublishedRevision(dir, state, originals) {
   for (const published of revisions) {
     if ((state.workspace && published.workspace !== state.workspace) || !Number.isSafeInteger(state.sequence) ||
         published.sequence > state.sequence) throw new ReviewChanged(dir + '/state.json')
-    if (published.sequence === state.sequence && published.key !== state.key &&
-        (!current || !restores(published, current)))
-      throw new ReviewChanged(dir + '/state.json')
+    if (published.sequence === state.sequence && published.key !== state.key) {
+      const marker = current && forwardRestoration(published, current)
+      if (!marker) throw new ReviewChanged(dir + '/state.json')
+      current.restoredRevision = marker
+    }
   }
   return current
 }
@@ -2090,13 +2092,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
               let restoredRevision
               if (sameRevision(visible, candidate)) restoredRevision = visible.restoredRevision
               else if (visible.sequence === candidate.sequence) {
-                const prior = restorationKeys(visible)
-                restoredRevision = { from: visible.key, to: candidate.key, sequence: candidate.sequence }
-                if (prior) {
-                  restoredRevision.workspace = visible.workspace
-                  restoredRevision.keys = [...prior, visible.key]
-                }
-                if (!restores(visible, { ...candidate, restoredRevision })) return fallback
+                restoredRevision = forwardRestoration(visible, {
+                  ...candidate,
+                  restoredRevision: { from: visible.key, to: candidate.key, sequence: candidate.sequence },
+                })
+                if (!restoredRevision) return fallback
               }
               const recovery = prepareRestoration(candidate, restoredRevision, fallback.snapshots.assets)
               state = candidate

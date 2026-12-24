@@ -912,16 +912,34 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       assert.equal(snapshot.key, revisedKey)
       assert.equal(snapshot.sequence, JSON.parse(updated).sequence)
       assert.deepEqual(JSON.parse(await originalPayload.textContent()), snapshot)
+      const visible = await artifact.locator('body').innerText()
+      await artifact.evaluate(() => {
+        window.received = []
+        window.accepted = 0
+        window.addEventListener('message', event => {
+          if (event.source === parent && event.data?.type === 'workshop-update' && event.data.testIndex !== undefined)
+            window.received.push(event.data.testIndex)
+        })
+        window.addEventListener('workshop-updated', () => window.accepted++)
+      })
       await original.evaluate(async saved => {
         const frame = document.querySelector('#artifact').contentWindow
-        for (const change of [
+        const changes = [
           { key: saved.restoredRevision.from, restoredRevision: undefined },
           { key: 'unrelated' },
           { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
           { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
-        ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
+        ]
+        changes.forEach((change, testIndex) => {
+          frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change }, testIndex }, '*')
+        })
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       }, snapshot)
+      await artifact.waitForFunction(() => window.received.length === 4)
+      assert.deepEqual(await artifact.evaluate(() => [window.received, window.accepted]), [[0, 1, 2, 3], 0])
+      assert.equal(await artifact.locator('body').innerText(), visible)
+      assert.equal(original.url(), first.url)
+      assert.equal(await draft.inputValue(), 'Original unsent text')
       assert.deepEqual(JSON.parse(await originalPayload.textContent()), snapshot)
       assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
       for (const command of ['open', 'reopen']) {
