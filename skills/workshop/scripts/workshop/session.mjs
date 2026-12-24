@@ -32,6 +32,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
+import { restorationSource, restores } from './recovery.mjs'
 import { walkthrough } from './walkthrough.mjs'
 import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, publishedCapture, installCapture, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
@@ -413,14 +414,15 @@ export function checkPublishedRevision(dir, state, originals) {
     }
     if (published?.workspace && published.key && Number.isSafeInteger(published.sequence)) revisions.push(published)
   }
-  const restored = revisions.find(revision => sameRevision(state, revision))?.restoredRevision
+  const current = revisions.find(revision => sameRevision(state, revision) && restorationSource(revision))
   for (const published of revisions) {
     if ((state.workspace && published.workspace !== state.workspace) || !Number.isSafeInteger(state.sequence) ||
         published.sequence > state.sequence) throw new ReviewChanged(dir + '/state.json')
     if (published.sequence === state.sequence && published.key !== state.key &&
-        !(restored?.from === published.key && restored.to === state.key && restored.sequence === state.sequence))
+        (!current || !restores(published, current)))
       throw new ReviewChanged(dir + '/state.json')
   }
+  return current
 }
 
 async function canResume(dir, guard, wasLive) {
@@ -1754,8 +1756,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const original = cmd === 'close' && review === state
     if (original && revisionFiles.every(dest => originals.has(path.relative(dir, dest)))) {
       for (const dest of revisionFiles) outputs.set(dest, originals.get(path.relative(dir, dest)).bytes)
-      const name = 'walkthrough.html'
-      outputs.set(site + '/' + name, siteBytes(dir, name) ?? generatedBytes(dir, review, name))
     } else {
       if (original) review = structuredClone(review)
       refreshPolls(review)
@@ -1769,7 +1769,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         },
       })
     }
-    return { outputs, snapshots }
+    return { outputs, snapshots, restoredRevision }
   }
   function render({ preview, step, stage, install } = {}) {
     const { key, base } = state
@@ -1815,11 +1815,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       capture(dest)
     }
   }
-  const revisionFiles = [site + '/snapshot.json', file]
+  const replayFile = site + '/walkthrough.html'
+  const revisionFiles = [site + '/snapshot.json', file, replayFile]
   if (cmd === 'close') for (const dest of revisionFiles) {
     if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isFile()) capture(dest)
   }
-  if (existing) checkPublishedRevision(dir, state, cmd === 'export' ? undefined : originals)
+  const published = existing && checkPublishedRevision(dir, state, cmd === 'export' ? undefined : originals)
   if (currentPacket?.(state) === false) return { event: 'waiting' }
   if (cmd === 'illustrate') {
     if (state.ended || status().key !== arg.key) return status()
@@ -2077,6 +2078,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         function savedBytes() {
           try { return read(stateFile) } catch { return undefined }
         }
+        let visible = published || { key: previous.key, sequence: previous.sequence, workspace: previous.workspace }
         function selectRevision(bytes) {
           state = previous
           try {
@@ -2084,8 +2086,17 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             if (previous.workspace && sameReview(saved) && Number.isSafeInteger(saved.sequence) &&
                 saved.sequence >= previous.sequence && !sameRevision(previous, saved)) {
               const candidate = decodeReview(dir, bytes)
-              const restoredRevision = previous.sequence === candidate.sequence
-                ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
+              if (candidate.sequence < visible.sequence) return fallback
+              let restoredRevision
+              if (sameRevision(visible, candidate)) restoredRevision = visible.restoredRevision
+              else if (visible.sequence === candidate.sequence) {
+                const marker = restorationSource(visible)
+                restoredRevision = { from: visible.key, to: candidate.key, sequence: candidate.sequence }
+                if (marker) restoredRevision.previous = {
+                  from: marker.from, to: marker.to, sequence: marker.sequence, workspace: visible.workspace,
+                }
+                if (!restores(visible, { ...candidate, restoredRevision })) return fallback
+              }
               const recovery = prepareRestoration(candidate, restoredRevision, fallback.snapshots.assets)
               state = candidate
               return recovery
@@ -2110,13 +2121,15 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
                 try {
                   const present = fs.existsSync(dest)
                   if (present) {
-                    if (!original && !revisionFiles.includes(dest)) continue
                     if (!original) throw new ReviewChanged(dest)
                     verifyEntry(dest, original)
                     if (original.bytes.equals(data)) continue
+                    if (dest === replayFile && original.bytes === fallback.outputs.get(dest) &&
+                        !original.bytes.equals(generatedBytes(dir, previous, 'walkthrough.html'))) throw new ReviewChanged(dest)
                   }
                   const identity = install(dest, data, present ? original : undefined, verifySaved)
                   originals.set(name, { identity, bytes: data })
+                  if (dest !== replayFile && recovery !== fallback) visible = { ...state, restoredRevision: recovery.restoredRevision }
                 } catch (error) {
                   conflict ??= error
                 }
@@ -2129,7 +2142,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         state = previous
         try {
           fallback ??= prepareRestoration(state)
-          if ([...revisionFiles, ...generatedFiles.map(name => path.join(site, name))].some(dest => !fs.existsSync(dest)))
+          if ([...revisionFiles, ...runtimeFiles.map(name => path.join(site, name))].some(dest => !fs.existsSync(dest)))
             reconcile(() => fallback)
         } finally {
           await openEditor()

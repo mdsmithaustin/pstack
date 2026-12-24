@@ -760,6 +760,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       await delay(50)
     }
     const processed = JSON.parse(fs.readFileSync(stateFile))
+    assert.equal(processed.rounds.length, next)
     assert.equal(processed.rounds[next - 1].summary, 'Layout diagnostics stay in the local workshop.')
     assert.equal(processed.receipt, undefined)
     assert.deepEqual(workshop('status').listener, active.listener)

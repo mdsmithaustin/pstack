@@ -430,7 +430,9 @@ try {
     const newHash = createHash('sha256').update(newImage).digest('hex')
     const published = references + '/' + newHash + '.png'
     fs.writeFileSync(replay + '/references/' + newHash + '.png', newImage, { flag: 'wx' })
-    for (const change of ['startup', 'confirmation', 'new capture']) {
+    const tour = replay + '/site/walkthrough.html'
+    const originalTour = fs.readFileSync(tour)
+    for (const change of ['startup', 'confirmation', 'walkthrough', 'new capture']) {
       const current = read(state)
       const expected = { ...current, key: crypto.randomUUID() }
       if (change === 'new capture') {
@@ -446,7 +448,10 @@ try {
         const save = () => fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(expected))})
         const rename = fs.renameSync
         fs.renameSync = (from, to) => {
-          if (from === state) fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(change === 'new capture' ? expected : current) + ' ')})
+          if (from === state && ${change === 'walkthrough'}) {
+            fs.writeFileSync(${JSON.stringify(tour)}, 'Independent replay')
+            save()
+          } else if (from === state) fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(change === 'new capture' ? expected : current) + ' ')})
           return rename(from, to)
         }
         const execute = children.execFileSync
@@ -463,9 +468,16 @@ try {
       `)
       try {
         assert.throws(() => execFileSync(process.execPath, ['--import', pathToFileURL(replacement).href, cli, 'close', replay],
-          { stdio: 'pipe' }), change === 'new capture' ? /digest mismatch/ : /review changed/i)
+          { stdio: 'pipe' }), change === 'new capture' ? /digest mismatch/ : change === 'walkthrough' ? /review changed.*walkthrough/i : /review changed/i)
         assert.deepEqual(read(state), expected)
-        if (change === 'new capture') assert.deepEqual(fs.readFileSync(published), other)
+        if (change === 'walkthrough') assert.equal(fs.readFileSync(tour, 'utf8'), 'Independent replay')
+        if (change === 'new capture') {
+          assert.deepEqual(fs.readFileSync(published), other)
+          const replayFile = run('status', replay).walkthrough
+          assert.equal(replayFile, replay + '/site/walkthrough.html')
+          const steps = JSON.parse(fs.readFileSync(replayFile, 'utf8').split('id="pages">')[1].split('</script>')[0])
+          assert.deepEqual(steps.filter(step => step.kind === 'Prototype').map(step => step.image), [screen.sha256, newHash])
+        }
         await checkRevision(expected)
         await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key,
           expected.key, { timeout: 6500 })
@@ -473,6 +485,7 @@ try {
         assert.equal(await draft.inputValue(), 'Keep this draft')
         assert.deepEqual(run('status', replay).listener, active.listener)
       } finally {
+        if (change === 'walkthrough') fs.writeFileSync(tour, originalTour)
         if (change === 'new capture') fs.writeFileSync(published, newImage)
       }
     }
@@ -497,6 +510,7 @@ try {
       await delay(50)
     }
     const processed = read(state)
+    assert.equal(processed.rounds.length, round)
     assert.equal(processed.rounds[round - 1].summary, 'Layout diagnostics stay in the local workshop.')
     assert.equal(processed.receipt, undefined)
     assert.deepEqual(run('status', replay).listener, active.listener)

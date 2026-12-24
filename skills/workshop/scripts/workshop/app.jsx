@@ -1,6 +1,6 @@
 import { Interview as Decision } from './Interview.jsx'
 import { Notebook } from './Ideas.jsx'
-import { recover, restoreInterview } from './recovery.mjs'
+import { recover, restoreInterview, restores } from './recovery.mjs'
 import { simulate, chartExample } from './simulation.mjs'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
@@ -371,9 +371,7 @@ function App({ resume }) {
       const next = ev.data.snapshot
       if (!next || next.workspace !== d.workspace || next.sequence < d.sequence) return
       if (next.sequence === d.sequence) {
-        const restored = next.restoredRevision
-        if (!restored || !d.workspace || next.key === d.key ||
-            restored.from !== d.key || restored.to !== next.key || restored.sequence !== d.sequence) return
+        if (!restores(d, next)) return
         document.querySelector('#payload').textContent = json(next)
       }
       const result = reconcile({ saved, m, widgets, example }, next)

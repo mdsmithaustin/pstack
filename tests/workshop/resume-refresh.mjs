@@ -108,11 +108,12 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
 
     const connected = await browser.newPage()
     connected.setDefaultTimeout(6500)
-    let reload
+    let reload, disconnect
     let connections = 0
     let suppressReload = true
     await connected.routeWebSocket('**/events/**', socket => {
       connections++
+      disconnect = () => socket.close()
       reload = () => socket.send(JSON.stringify({ type: 'reload' }))
       const server = socket.connectToServer()
       server.onMessage(message => {
@@ -157,7 +158,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     console.log('Live graph shows Reissue without a reload event or reconnect and kept the unsent draft.')
     suppressReload = false
     const stateFile = path.join(dir, 'state.json')
-    async function restoreAfterClose(missing, stale = false) {
+    async function restoreAfterClose(missing, stale = false, { skip, middle } = {}) {
       const before = JSON.parse(fs.readFileSync(stateFile))
       assert.ok(before.sequence > initial.sequence)
       assert.equal(before.workspace, initial.workspace)
@@ -205,7 +206,20 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       }
       assert.equal(snapshot.key, restoredKey)
       assert.equal(snapshot.sequence, before.sequence)
-      assert.deepEqual(snapshot.restoredRevision, { from: before.key, to: restoredKey, sequence: before.sequence })
+      if (middle) {
+        assert.equal(before.key, middle.key)
+        assert.deepEqual(snapshot.restoredRevision, {
+          from: middle.key, to: restoredKey, sequence: before.sequence,
+          previous: { ...middle.restoredRevision, workspace: before.workspace },
+        })
+        const refreshed = connected.waitForResponse(response => response.url().endsWith('/snapshot.json') && response.ok())
+        await connected.unroute('**/snapshot.json')
+        await disconnect()
+        assert.equal((await (await refreshed).json()).key, restoredKey)
+      } else {
+        assert.deepEqual(snapshot.restoredRevision, { from: before.key, to: restoredKey, sequence: before.sequence })
+      }
+      if (skip) return snapshot
       try {
         await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key, restoredKey)
       } finally {
@@ -283,6 +297,37 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         assert.equal(await draft.inputValue(), 'Unsent draft')
       }
     }
+    const origin = JSON.parse(fs.readFileSync(stateFile))
+    await connected.route('**/snapshot.json', route => route.abort())
+    const middle = await restoreAfterClose(false, false, { skip: true })
+    assert.notEqual(JSON.parse(await payload.textContent()).key, middle.key)
+    const latest = await restoreAfterClose(false, false, { middle })
+    await connected.evaluate(async ({ middle, latest, origin }) => {
+      const frame = document.querySelector('#artifact').contentWindow
+      for (const snapshot of [
+        middle,
+        { ...middle, restoredRevision: { from: latest, to: middle.key, sequence: middle.sequence } },
+        { ...middle, key: origin, restoredRevision: { from: latest, to: origin, sequence: middle.sequence } },
+      ]) frame.postMessage({ type: 'workshop-update', snapshot }, location.origin)
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    }, { middle, latest, origin: origin.key })
+    assert.equal(JSON.parse(await payload.textContent()).key, latest)
+    await addSticky('After a missed recovery')
+    await artifact.evaluate(() => {
+      window.edited = false
+      window.addEventListener('workshop-updated', () => { window.edited = true }, { once: true })
+    })
+    const [after] = await Promise.all([
+      connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),
+      dialog.getByRole('button', { name: 'Save draft' }).click(),
+    ])
+    assert.equal(after.request().postDataJSON().key, latest)
+    assert.equal(after.status(), 200)
+    assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === 'After a missed recovery'))
+    assert.equal(connected.url(), first.url)
+    assert.equal(await draft.inputValue(), 'Unsent draft')
+    await artifact.waitForFunction(() => window.edited)
+    await returnToGraph()
     await restoreAfterClose(false)
     const restoredKey = await restoreAfterClose(true)
     await addSticky('Check the restored proposal')

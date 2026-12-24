@@ -1,6 +1,26 @@
 import { z } from 'zod/v4'
 import { outcome, sticky } from './fields.mjs'
 
+export function restorationSource(revision) {
+  const { key, sequence, workspace, restoredRevision: marker } = revision
+  if (!workspace || !Number.isSafeInteger(sequence) || typeof key !== 'string' || !key ||
+      !marker || marker.to !== key ||
+      marker.sequence !== sequence || typeof marker.from !== 'string' || !marker.from || marker.from === key) return
+  const prior = marker.previous
+  if (prior !== undefined && (!prior || prior.previous !== undefined || prior.workspace !== workspace || prior.sequence !== sequence ||
+      prior.to !== marker.from || typeof prior.from !== 'string' || !prior.from ||
+      prior.from === marker.from || prior.from === key)) return
+  return marker
+}
+
+export function restores(current, next) {
+  if (current.workspace !== next.workspace || current.sequence !== next.sequence) return false
+  const marker = restorationSource(next)
+  const prior = restorationSource(current)
+  return !!marker && (marker.from === current.key || marker.previous?.from === current.key) &&
+    next.key !== prior?.from && next.key !== prior?.previous?.from
+}
+
 const field = z.string().max(800)
 const revision = z.object({ key: z.uuid(), n: z.int().positive(), brief: z.string() })
 const notes = z.array(sticky)
