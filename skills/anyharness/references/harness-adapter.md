@@ -34,7 +34,7 @@ Follow links to or from task input as needed to gather information. Do not carry
 Apply these steps only to instruction includes, including links in authorized quoted prompts and briefs.
 
 - Reuse a copy only if this conversation contains the full file verbatim from a read that reached the end. A summary or mention does not count. Otherwise, read the entire file without an offset or limit.
-- At each occurrence of the link, execute the file's active instructions in place as new work, even if you reuse the text. Repeat any required subagent calls, tool calls and lookups to get fresh results.
+- Count applicable occurrences, not distinct files. Execute the file's active instructions in place once per occurrence. Two identical applicable links require two independent executions of every required subagent call, tool call and lookup, even if you reuse the text.
 
 # Commands and script references
 
