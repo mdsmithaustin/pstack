@@ -75,20 +75,13 @@ export function prepareSave(file, text, temp = file + '.new') {
   let linked = false
   return {
     discard() {
-      const unchanged = matches(temp)
-      if (linked && fs.lstatSync(temp, { throwIfNoEntry: false })) verifyEntry(file, prepared)
-      if (unchanged) fs.unlinkSync(temp)
-    },
-    retain() {
-      if (matches(temp)) return true
-      if (!linked) return false
-      const { identity } = prepared
-      verifyEntry(temp, { identity })
-      const edited = fs.readFileSync(temp)
-      verifyEntry(file, { identity, bytes: edited })
-      discardOutput(temp, identity, edited)
-      writeExclusive(temp, prepared.bytes)
-      return true
+      if (!fs.lstatSync(temp, { throwIfNoEntry: false })) return
+      if (linked) verifyEntry(file, prepared)
+      takeFile(temp, claimed => {
+        verifyEntry(claimed, prepared)
+        if (linked) verifyEntry(file, prepared)
+        return true
+      })
     },
     matches,
     commit(exclusive, original) {
@@ -1006,9 +999,17 @@ export function sessionOwner(lock, reclaim = false) {
 
 const nextFeedback = (dir, state) => dir + '/feedback-' + (state.rounds.length + 1) + '.json'
 
+function feedbackGuard(file) {
+  const temp = file + '.new'
+  if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) return path.basename(temp)
+  const prefix = path.basename(temp) + '.'
+  return fs.readdirSync(path.dirname(file)).find(name => name.startsWith(prefix) && /^[a-f0-9-]{36}$/.test(name.slice(prefix.length)))
+}
+
 function retainedFeedback(file) {
-  if (fs.lstatSync(file + '.new', { throwIfNoEntry: false })?.isFile())
-    return `Pending feedback. Pause any listener with pause DIR. Preserve ${path.basename(file)}.new and check the conversation before retrying.`
+  const guard = feedbackGuard(file)
+  if (guard)
+    return `Pending feedback. Pause any listener with pause DIR. Preserve ${guard} and check the conversation before retrying.`
 }
 
 function checkClose(dir, state) {
@@ -2483,15 +2484,17 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     if (state.pending) return status('poll')
     if (state.ended) return status()
     const temp = feedbackFile + '.new'
-    function unsaved(error, retained = false) {
+    function unsaved(error, retained) {
       const advice = retained
-        ? `Polled feedback retained in ${path.basename(temp)}. Preserve it and any competing file. Check the conversation before retrying.`
+        ? `Polled feedback retained in ${retained}. Preserve it and any competing file. Check the conversation before retrying.`
         : pollAdvice
       const message = 'Could not save polled feedback. Resolve the file error. ' + advice
       if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
       throw Error(message + ' ' + error.message, { cause: error })
     }
-    if (fs.lstatSync(temp, { throwIfNoEntry: false })) return unsaved(Error('File exists: ' + temp))
+    const held = feedbackGuard(feedbackFile)
+    if (held || fs.lstatSync(temp, { throwIfNoEntry: false }))
+      return unsaved(Error('File exists: ' + (held || temp)), held === path.basename(temp) ? undefined : held)
     let feedback
     if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
     else {
@@ -2519,19 +2522,24 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         seen.add(uid)
         return { ...item, uid }
       })
-      let batch
+      let guard
       try {
-        batch = prepareSave(feedbackFile, JSON.stringify(feedback, null, 2))
-        batch.commit(true)
-        batch.discard()
-      } catch (error) {
-        let retained
+        const text = JSON.stringify(feedback, null, 2)
+        guard = writeExclusive(temp, text)
+        const batch = prepareSave(feedbackFile, text, temp + '-' + randomUUID())
         try {
-          retained = batch?.retain()
-        } catch (failure) {
-          return unsaved(failure)
+          batch.commit(true)
+        } finally {
+          batch.discard()
         }
-        return unsaved(error, retained)
+        takeFile(temp, claimed => {
+          verifyEntry(claimed, guard)
+          if (!batch.matches(feedbackFile)) throw new ReviewChanged(feedbackFile)
+          if (fs.lstatSync(temp, { throwIfNoEntry: false })) throw new ReviewChanged(temp)
+          return true
+        })
+      } catch (error) {
+        return unsaved(error, guard && feedbackGuard(feedbackFile))
       }
     }
     const reviews = [],

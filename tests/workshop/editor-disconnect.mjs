@@ -877,6 +877,33 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.unlinkSync(target)
     fs.unlinkSync(target + '.new')
   }
+  for (const replacement of ['Original batch', 'Independent replacement']) {
+    const target = path.join(temp, 'release.json')
+    const prepared = prepareSave(target, 'Original batch')
+    prepared.commit(true)
+    const { readFileSync } = fs
+    let owner
+    fs.readFileSync = (file, ...args) => {
+      const bytes = readFileSync(file, ...args)
+      if (file === target) {
+        fs.readFileSync = readFileSync
+        fs.unlinkSync(target + '.new')
+        fs.writeFileSync(target + '.new', replacement, { flag: 'wx' })
+        owner = fs.statSync(target + '.new').ino
+      }
+      return bytes
+    }
+    try {
+      assert.throws(() => prepared.discard(), /review changed/i)
+    } finally {
+      fs.readFileSync = readFileSync
+    }
+    assert.equal(fs.statSync(target + '.new').ino, owner)
+    assert.equal(fs.readFileSync(target + '.new', 'utf8'), replacement)
+    assert.equal(fs.readFileSync(target, 'utf8'), 'Original batch')
+    fs.unlinkSync(target + '.new')
+    fs.unlinkSync(target)
+  }
   const cleanup = pathToFileURL(path.join(temp, 'committed.mjs'))
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
@@ -884,11 +911,40 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import path from 'node:path'
     import { Readable } from 'node:stream'
     import { syncBuiltinESMExports } from 'node:module'
+    const { BATCH, FAULT } = process.env
+    if (FAULT === 'partial') {
+      const { openSync, writeSync } = fs
+      let output, written
+      fs.openSync = (file, flags, ...args) => {
+        const fd = openSync(file, flags, ...args)
+        if (flags === 'wx' && file.startsWith(BATCH + '.new-')) output = fd
+        return fd
+      }
+      fs.writeSync = (fd, bytes, ...args) => {
+        if (fd !== output) return writeSync(fd, bytes, ...args)
+        if (!written) return written = writeSync(fd, bytes.subarray(0, 4))
+        output = undefined
+        throw Object.assign(Error('Disk full'), { code: 'ENOSPC' })
+      }
+    }
+    const conflict = JSON.stringify([{ uid: 'other', tag: 'message', prompt: 'Competing question' }])
+    function interrupt() {
+      fs.writeFileSync(BATCH, conflict)
+      if (FAULT.endsWith('exit')) process.exit(76)
+      throw Object.assign(Error('Disk full'), { code: 'ENOSPC' })
+    }
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      rename(from, to)
+      if (from === BATCH + '.new' && FAULT?.startsWith('guard-')) interrupt()
+    }
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
       if (to === process.env.BATCH) {
         if (process.env.FAULT === 'space') throw Object.assign(Error('Disk full'), { code: 'ENOSPC' })
         link(from, to)
+        if (FAULT.startsWith('install-')) interrupt()
+        if (FAULT.startsWith('guard-')) return
         if (process.env.FAULT === 'edit') return fs.writeFileSync(to, 'Independent file')
         if (process.env.FAULT === 'release') {
           const read = fs.readFileSync
@@ -978,6 +1034,40 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       const proposal = path.join(temp, 'proposal-held.json')
       fs.writeFileSync(proposal, JSON.stringify({ key, changes: [['/title', 'Revised title']], reply: 'Updated.' }))
       const edits = path.join(temp, 'edit-polls')
+      const failedWrite = path.join(temp, 'partial-poll')
+      assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+        env: { ...process.env, POLL: outcome, POLLS: failedWrite, BATCH: batch, FAULT: 'partial' }, stdio: 'pipe', timeout: 15000,
+      }), /polled feedback retained in feedback-\d+\.json\.new.*Disk full/i)
+      assert.throws(() => poll(false), /could not save polled feedback/i)
+      assert.equal(fs.readFileSync(failedWrite, 'utf8'), 'P')
+      assert.equal(fs.existsSync(batch), false)
+      assert.deepEqual(fs.readdirSync(dir).filter(name => name.startsWith(path.basename(batch) + '.new-')), [])
+      assert.deepEqual(JSON.parse(fs.readFileSync(batch + '.new')), [{ uid: 'first', tag: 'message', prompt: 'Pending question' }])
+      fs.renameSync(batch + '.new', batch + '.held-partial')
+      for (const FAULT of ['install-error', 'install-exit', 'guard-error', 'guard-exit']) {
+        const attempts = path.join(temp, FAULT)
+        assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+          env: { ...process.env, POLL: outcome, POLLS: attempts, BATCH: batch, FAULT }, stdio: 'pipe', timeout: 15000,
+        }), error => {
+          if (FAULT.endsWith('exit')) assert.equal(error.status, 76)
+          else assert.match(error.message, /polled feedback retained in feedback-\d+\.json\.new/i)
+          assert.doesNotMatch(error.message, /Pending question|Competing question/)
+          return true
+        })
+        const guard = FAULT.startsWith('guard-')
+          ? path.join(dir, fs.readdirSync(dir).find(name => name.startsWith(path.basename(batch) + '.new.')))
+          : batch + '.new'
+        assert.throws(() => poll(false), /could not save polled feedback/i)
+        assert.throws(() => workshop('revise', proposal), /pending feedback/i)
+        assert.throws(() => workshop('close'), /pending feedback/i)
+        assert.equal(fs.readFileSync(attempts, 'utf8'), 'P')
+        assert.equal(fs.readFileSync(polls, 'utf8'), 'PP')
+        assert.deepEqual(fs.readFileSync(stateFile), before)
+        assert.deepEqual(JSON.parse(fs.readFileSync(guard)), [{ uid: 'first', tag: 'message', prompt: 'Pending question' }])
+        assert.deepEqual(JSON.parse(fs.readFileSync(batch)), [{ uid: 'other', tag: 'message', prompt: 'Competing question' }])
+        fs.renameSync(batch, batch + '.competing-' + FAULT)
+        fs.renameSync(guard, batch + '.held-' + FAULT)
+      }
       for (const FAULT of ['edit', 'release', 'replace', 'space']) {
         const inPlace = FAULT === 'edit' || FAULT === 'release'
         assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {

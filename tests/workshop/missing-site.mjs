@@ -1,4 +1,4 @@
-import { checkFailedWrites, stopFixture, withReview } from './fixture.mjs'
+import { stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -399,6 +399,7 @@ function resumeAfterPoll(cmd, args, replacement) {
     fs.readFileSync = (name, ...args) => {
       const data = read(name, ...args)
       if (name === ${JSON.stringify(lock)}) {
+        fs.readFileSync = read
         const listener = ${JSON.stringify(listener)}
         const replacement = ${JSON.stringify(replacement)}
         if (replacement) fs.writeFileSync(listener, JSON.stringify(replacement))
@@ -437,7 +438,9 @@ fs.writeFileSync(temp + '/invitation.png', Buffer.from(
 fs.writeFileSync(temp + '/design.json', JSON.stringify(seed))
 const first = workshop('open', temp + '/design.json')
 await withReview(temp, dir, first.url, () => workshop('close'), async () => {
-  await checkFailedWrites(JSON.parse(execFileSync(process.execPath, [launcher, 'readiness'])).cache, dir)
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    'const { checkFailedWrites } = await import(process.argv[1]); await checkFailedWrites(process.argv[2], process.argv[3])',
+    new URL('./fixture.mjs', import.meta.url).href, JSON.parse(execFileSync(process.execPath, [launcher, 'readiness'])).cache, dir])
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') workshop('close')
     fs.unlinkSync(file)
