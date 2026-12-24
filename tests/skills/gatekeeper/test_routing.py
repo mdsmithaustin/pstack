@@ -112,6 +112,34 @@ class Routing(unittest.TestCase):
                 alias.unlink()
         self.assertEqual(f.call("readiness")["upstream_binary"], str(f.stock))
 
+    def test_reserved_executable_aliases_are_not_upstream(self):
+        """G7-7 Only distinct installations may supply the upstream command."""
+        f = self.fixture
+        f.gate()
+        f.git("remote", "set-url", "origin", f.home / "target.git")
+        source = f.stock.rename(f.home / "source")
+        for name in ("pstack-gatekeeper", "pstack-nm/no-mistakes", "pstack/no-mistakes/build/no-mistakes"):
+            with self.subTest(name=name):
+                reserved = f.home / name
+                reserved.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source, reserved)
+                alias = f.home / name.upper()
+                if not alias.exists():
+                    alias.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(source, alias)
+                f.stock.symlink_to(alias)
+                result = f.call("readiness")
+                if alias.samefile(reserved):
+                    self.assertFalse(result["upstream_cli"])
+                    self.assertNotIn("upstream_binary", result)
+                    for endpoint in ("push", "pr"):
+                        hold = f.call("plan", "--endpoint", endpoint, "--reviewer", "codex/example@high", code=2)
+                        self.assertIn("outside this project", hold["reason"])
+                else:
+                    self.assertEqual(result["upstream_binary"], str(f.stock))
+                self.assertFalse(f.marker.exists())
+                f.stock.unlink()
+
     def test_sibling_executable_is_never_upstream(self):
         """G7-7 A sibling checkout cannot supply the independent upstream CLI."""
         f = self.fixture
@@ -172,6 +200,28 @@ class Routing(unittest.TestCase):
                 self.assertEqual(hold["route"], "hold")
                 self.assertIn("--launcher", hold["reason"])
         self.assertEqual(config.read_bytes(), before)
+        self.assertFalse(f.marker.exists())
+
+    def test_trial_home_identity_survives_remote_removal(self):
+        """G7-11 A different spelling cannot release a trial or claim a distinct installation."""
+        f = self.fixture
+        home = f.home / "pstack-nm-trial"
+        home.mkdir()
+        alias = f.home / "PStack-NM-Trial"
+        gate = f.gate(alias.name)
+        f.env["NM_HOME"] = str(alias)
+        trial = home.samefile(alias)
+        self.assertEqual(f.call("readiness")["status"], "trial" if trial else "upstream")
+        if trial:
+            f.env["NM_HOME"] = str(home)
+            self.assertEqual(f.call("readiness")["status"], "trial")
+            f.env["NM_HOME"] = str(alias)
+            self.assertIn("cannot publish", f.call("plan", "--endpoint", "pr", code=2)["reason"])
+        f.git("remote", "remove", "no-mistakes")
+        gate.rename(gate.with_name(hashlib.sha256(os.fsencode(f.repo)).hexdigest()[:12] + ".git"))
+        self.assertEqual(f.call("readiness")["status"], "conflict" if trial else "off")
+        if trial:
+            self.assertIn("legacy trial", f.call("plan", "--endpoint", "pr", code=2)["reason"])
         self.assertFalse(f.marker.exists())
 
     def test_legacy_trial_survives_remote_removal(self):
@@ -239,7 +289,29 @@ class Routing(unittest.TestCase):
                     self.assertEqual(result["status"], "conflict")
                     self.assertIn("trial remote", result["reason"])
                     self.assertIn("Do not switch gates", result["reason"])
+            alias = f.root / name.upper()
+            if alias.exists():
+                self.assertTrue(alias.samefile(home))
+                f.env[key] = str(alias)
+                self.assertIn("trial remote", f.call("recover")["next"])
             del f.env[key]
+        self.assertEqual(f.config.read_bytes(), before)
+
+    def test_private_state_checks_existing_ancestors_by_identity(self):
+        """G7-10 An uncreated state directory must remain outside every checkout."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        sibling, alias = f.root / "State", f.root / "state"
+        f.git("worktree", "add", "-qb", "linked", sibling)
+        f.env["XDG_STATE_HOME"] = str(alias / "new")
+        before = f.config.read_bytes()
+        if alias.exists():
+            self.assertTrue(alias.samefile(sibling))
+            self.assertIn("outside the checkout", f.call("activate", code=2)["reason"])
+        else:
+            self.assertEqual(f.call("activate")["status"], "preview")
+        self.assertFalse((alias / "new").exists())
         self.assertEqual(f.config.read_bytes(), before)
 
     def test_private_state_cannot_be_staged_in_a_sibling(self):

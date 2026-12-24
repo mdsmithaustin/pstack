@@ -70,8 +70,8 @@ index b7305eb..f2e05e9 100644
 +        if missing := required - passed_tests:
 +            raise ValueError(f"Required candidate tests did not pass: {sorted(missing)}")
 @@ -232 +276,4 @@ def repository(brief=False):
--        return managed().identify(info, gate, git)
-+        result = managed().identify(info, gate, git)
+-        return adapter.identify(info, gate, git)
++        result = adapter.identify(info, gate, git)
 +        if result.get("build") == runtime().name:
 +            result["reason"] = "Use the registered PStack Gatekeeper binary and readiness environment. For new runs supply intent and the accepted plan's arguments exactly once. Reattach without launch arguments."
 +        return result

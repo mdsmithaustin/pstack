@@ -228,13 +228,14 @@ def repository(brief=False, *, worktrees=None):
             or not gate.is_absolute() or gate.parent.name != "repos"
             or not re.fullmatch(r"[\w-][\w.-]*\.git", gate.name)):
         return dict(info, status="conflict", reason="Expected one matching local gate for fetch and push.")
-    if gate.parent.parent.name == "pstack-nm":
+    adapter = managed()
+    if adapter.named(gate.parent.parent, "pstack-nm"):
         if worktrees is not None:
             info["worktrees"] = worktrees
-        return managed().identify(info, gate, git)
+        return adapter.identify(info, gate, git)
     home = Path(os.environ.get("NM_HOME") or Path.home() / ".no-mistakes")
     if (not home.is_absolute() or home.is_symlink() or gate.is_symlink() or gate.parent.is_symlink()
-            or gate.parent.resolve() != home.resolve() / "repos"):
+            or not adapter.same_path(gate.parent.resolve(), home.resolve() / "repos")):
         return dict(info, status="conflict", reason="Gate path and upstream home disagree.")
     if (not (gate / "HEAD").is_file() or not (gate / "objects").is_dir()
             or (gate / "hooks").is_symlink() or (gate / "HEAD").is_symlink()):
@@ -243,7 +244,7 @@ def repository(brief=False, *, worktrees=None):
         path = gate / "hooks" / hook
         if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
             return dict(info, status="conflict", reason=f"Check the gate's {hook} hook.")
-    if home.name == "pstack-nm-trial" or home.resolve().name == "pstack-nm-trial":
+    if adapter.named(home, "pstack-nm-trial") or adapter.named(home.resolve(), "pstack-nm-trial"):
         trial_home(gate)
         return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
     return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
@@ -411,8 +412,9 @@ def readiness(args):
 
 def trial_home(gate):
     home = Path(os.environ.get("NM_HOME", ""))
-    if (not home.is_absolute() or home.name != "pstack-nm-trial" or home.is_symlink()
-            or gate.resolve() != home.resolve() / "repos" / gate.name):
+    adapter = managed()
+    if (not home.is_absolute() or not adapter.named(home, "pstack-nm-trial") or home.is_symlink()
+            or not adapter.same_path(gate.resolve(), home.resolve() / "repos" / gate.name)):
         raise ValueError("Only a disposable gate inside the private pstack-nm-trial home can use these flags")
     return home.resolve()
 
@@ -615,8 +617,10 @@ def upstream_binary(info):
     parents = set(Path(binary).parents) | set(resolved.parents)
     if any(parent.samefile(root) for root in info["worktrees"] for parent in parents):
         return None
-    if (resolved.name == "pstack-gatekeeper" or resolved.parent.name == "pstack-nm"
-            or resolved.parent.parent.parts[-2:] == ("pstack", "no-mistakes")):
+    adapter = managed()
+    cache = resolved.parent.parent
+    if (adapter.named(resolved, "pstack-gatekeeper") or adapter.named(resolved.parent, "pstack-nm")
+            or adapter.same_path(cache, cache.parent.parent / "pstack" / "no-mistakes")):
         return None
     return binary
 
@@ -688,7 +692,7 @@ def docs_repair(args, data, reviewed):
     home = Path(os.environ.get("NM_HOME", ""))
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", reviewed):
         raise ValueError("Expected a full reviewed commit")
-    if (not home.is_absolute() or home.name != "pstack-nm-trial" or home.is_symlink()
+    if (not home.is_absolute() or not managed().named(home, "pstack-nm-trial") or home.is_symlink()
             or not re.fullmatch(r"[a-zA-Z0-9_-]+", repo) or not re.fullmatch(r"[a-zA-Z0-9_-]+", run["id"])):
         raise ValueError("Expected a private trial repository")
     gate = home.resolve() / "repos" / (repo + ".git")
@@ -725,7 +729,7 @@ def docs_repair(args, data, reviewed):
         return read("git", "--no-replace-objects", *args)
 
     remote = git("remote", "get-url", "--push", "--all", "no-mistakes").splitlines()
-    if (len(remote) != 1 or not Path(remote[0]).is_absolute() or Path(remote[0]).resolve() != gate
+    if (len(remote) != 1 or not Path(remote[0]).is_absolute() or not managed().same_path(Path(remote[0]).resolve(), gate)
             or git("symbolic-ref", "--short", "HEAD").strip() != run["branch"]
             or git("rev-parse", "HEAD").strip() != args.head
             or git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")

@@ -193,13 +193,26 @@ def registered(marker):
     return True
 
 
+def same_path(path, expected):
+    if path == expected:
+        return True
+    try:
+        return os.path.samestat(path.lstat(), expected.lstat())
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def named(path, name):
+    return same_path(path, path.parent / name)
+
+
 def trial_conflict(worktrees, value, *, legacy_name=None):
     if not value:
         return False
     home = Path(value)
     try:
         resolved = home.resolve()
-        if legacy_name and legacy_name not in (home.name, resolved.name):
+        if legacy_name and not named(home, legacy_name) and not named(resolved, legacy_name):
             return False
         return resolved != home or any(retained_trial(home, folder) for folder in worktrees)
     except (OSError, ValueError):
@@ -497,7 +510,8 @@ def proposal(action, info, git, binary, revision, staged=None):
     if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
         raise ValueError("Expected a main checkout, origin and a branch with a commit")
     state = location(info)
-    if state.resolve() != state or any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"]):
+    if state.resolve() != state or any(same_path(parent, Path(root)) for root in info["worktrees"]
+                                      for parent in (state, *state.parents)):
         raise ValueError("Keep managed state outside the checkout and off linked paths")
     if len(os.fsencode(state / "00000000/pstack-nm/socket")) >= (104 if os.uname().sysname == "Darwin" else 108):
         raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")
