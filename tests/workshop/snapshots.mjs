@@ -426,6 +426,56 @@ try {
         fs.copyFileSync(source, capture)
       }
     }
+    const newImage = await page.screenshot({ clip: { x: 0, y: 0, width: 96, height: 72 } })
+    const newHash = createHash('sha256').update(newImage).digest('hex')
+    const published = references + '/' + newHash + '.png'
+    fs.writeFileSync(replay + '/references/' + newHash + '.png', newImage, { flag: 'wx' })
+    for (const change of ['startup', 'confirmation', 'new capture']) {
+      const current = read(state)
+      const expected = { ...current, key: crypto.randomUUID() }
+      if (change === 'new capture') {
+        expected.walkthrough = [...current.walkthrough, { ...screen, sha256: newHash }]
+        fs.writeFileSync(published, other, { flag: 'wx' })
+      }
+      fs.writeFileSync(replacement, `
+        import fs from 'node:fs'
+        import children from 'node:child_process'
+        import http from 'node:http'
+        import { syncBuiltinESMExports } from 'node:module'
+        const state = ${JSON.stringify(state)}
+        const save = () => fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(expected))})
+        const rename = fs.renameSync
+        fs.renameSync = (from, to) => {
+          if (from === state) fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(change === 'new capture' ? expected : current) + ' ')})
+          return rename(from, to)
+        }
+        const execute = children.execFileSync
+        children.execFileSync = (file, args, options) => {
+          if (${change === 'startup'} && args[1] === ${JSON.stringify(replay + '/site/index.html')}) save()
+          return execute(file, args, options)
+        }
+        const request = http.request
+        http.request = (url, options, receive) => request(url, options, response => {
+          if (${change === 'confirmation'} && String(url).endsWith('/listener')) response.once('end', save)
+          receive(response)
+        })
+        syncBuiltinESMExports()
+      `)
+      try {
+        assert.throws(() => execFileSync(process.execPath, ['--import', pathToFileURL(replacement).href, cli, 'close', replay],
+          { stdio: 'pipe' }), change === 'new capture' ? /digest mismatch/ : /review changed/i)
+        assert.deepEqual(read(state), expected)
+        if (change === 'new capture') assert.deepEqual(fs.readFileSync(published), other)
+        await checkRevision(expected)
+        await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key,
+          expected.key, { timeout: 6500 })
+        assert.equal(page.url(), review.url)
+        assert.equal(await draft.inputValue(), 'Keep this draft')
+        assert.deepEqual(run('status', replay).listener, active.listener)
+      } finally {
+        if (change === 'new capture') fs.writeFileSync(published, newImage)
+      }
+    }
     const restored = read(state)
     await button('Sticky notes').click()
     const dialog = frame.locator('dialog[open]')

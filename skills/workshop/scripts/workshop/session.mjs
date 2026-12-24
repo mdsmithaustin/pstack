@@ -33,7 +33,7 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
-import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, installCapture, pruneSnapshots } from './snapshots.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, publishedCapture, installCapture, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -2045,7 +2045,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     try {
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
-      if (wasOpen) fallback = prepareRestoration(state)
+      if (wasOpen) {
+        fallback = prepareRestoration(state)
+        for (const hash of fallback.snapshots.assets.keys()) publishedCapture(site, hash)
+      }
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -2083,19 +2086,20 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
               const candidate = decodeReview(dir, bytes)
               const restoredRevision = previous.sequence === candidate.sequence
                 ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
-              const recovery = prepareRestoration(candidate, restoredRevision, fallback?.snapshots.assets)
+              const recovery = prepareRestoration(candidate, restoredRevision, fallback.snapshots.assets)
               state = candidate
               return recovery
             }
           } catch {}
-          return fallback ?? prepareRestoration(state)
+          return fallback
         }
-        let recovery, conflict, selected
-        let latest = savedBytes()
-        try {
+        let conflict
+        function reconcile(select) {
+          let selected, recovery
+          let latest = savedBytes()
           do {
             selected = latest
-            recovery = selectRevision(selected)
+            recovery = select(selected)
             const verifySaved = () => {
               if (savedBytes() !== selected) throw new ReviewChanged(stateFile)
             }
@@ -2120,12 +2124,19 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             })
             latest = savedBytes()
           } while (latest !== selected)
+          return recovery
+        }
+        state = previous
+        try {
+          fallback ??= prepareRestoration(state)
+          if ([...revisionFiles, ...generatedFiles.map(name => path.join(site, name))].some(dest => !fs.existsSync(dest)))
+            reconcile(() => fallback)
         } finally {
           await openEditor()
         }
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
-        if (savedBytes() !== selected) throw new ReviewChanged(stateFile)
+        const recovery = reconcile(selectRevision)
         if (recovery.snapshots.assets.size) restoreSite(dir, state, null, install => {
           for (const [hash, bytes] of recovery.snapshots.assets) {
             try {

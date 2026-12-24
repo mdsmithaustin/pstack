@@ -81,17 +81,30 @@ function verifyNode(details, link) {
   if (details.frame.id !== id) throw Error('Evidence belongs to another Figma node')
 }
 
-function publishedCapture(site, hash) {
+function checkDigest(hash) {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid snapshot digest')
+}
+
+export function publishedCapture(site, hash) {
+  checkDigest(hash)
   const references = path.join(site, 'references')
   if (!fs.lstatSync(references, { throwIfNoEntry: false })) return
   const file = path.join(folder(site), hash + '.png')
-  if (fs.lstatSync(file, { throwIfNoEntry: false })) return file
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) return png(file, hash)
   fs.accessSync(references, fs.constants.W_OK | fs.constants.X_OK)
 }
 
-function captureFile(dir, hash, site) {
-  return publishedCapture(site, hash) ?? path.join(folder(dir), hash + '.png')
+function captureBytes(dir, hash, site, buffered) {
+  checkDigest(hash)
+  const retained = buffered?.get(hash)
+  if (retained && digest(retained) === hash) return retained
+  try {
+    return png(path.join(folder(dir), hash + '.png'), hash)
+  } catch (error) {
+    const published = site && publishedCapture(site, hash)
+    if (published) return published
+    throw error
+  }
 }
 
 function store(dir, assets, records, install) {
@@ -106,7 +119,7 @@ function store(dir, assets, records, install) {
 
 export function installCapture(dir, hash, bytes, install) {
   const published = publishedCapture(dir, hash)
-  if (published) return png(published, hash)
+  if (published) return published
   const dest = path.join(folder(dir, true), hash + '.png')
   if (install) install(dest, bytes)
   else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
@@ -172,14 +185,8 @@ export function prepareSnapshots(from, review, to, { includeRecords, buffered } 
   const records = new Map()
   const assets = new Map()
   const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
-  for (const hash of captureHashes(review, includeRecords ? collect : undefined)) {
-    const retained = buffered?.get(hash)
-    if (retained && digest(retained) === hash) assets.set(hash, retained)
-    else {
-      const source = includeRecords ? path.join(folder(from), hash + '.png') : captureFile(from, hash, to)
-      assets.set(hash, png(source, hash))
-    }
-  }
+  for (const hash of captureHashes(review, includeRecords ? collect : undefined))
+    assets.set(hash, captureBytes(from, hash, includeRecords ? undefined : to, buffered))
   return { assets, install: install => store(to, assets, records, install) }
 }
 
@@ -209,12 +216,11 @@ export function comparisonImages(dir, base, draft, assets) {
     const after = q.reference?.snapshot?.sha256
     if (!before || !after || before === after) continue
     const files = [before, after].filter(hash => !images[hash])
-    const pairs = files.map(hash => [hash, assets?.get(hash) ?? captureFile(dir, hash, path.join(dir, 'site'))])
-    const size = pairs.reduce((sum, [, file]) => sum + (Buffer.isBuffer(file) ? file.length : fs.lstatSync(file).size), 0)
+    const pairs = files.map(hash => [hash, captureBytes(dir, hash, path.join(dir, 'site'), assets)])
+    const size = pairs.reduce((sum, [, bytes]) => sum + bytes.length, 0)
     if (size > remaining) continue
     remaining -= size
-    for (const [hash, file] of pairs)
-      images[hash] = 'data:image/png;base64,' + (Buffer.isBuffer(file) ? file : png(file, hash)).toString('base64')
+    for (const [hash, bytes] of pairs) images[hash] = 'data:image/png;base64,' + bytes.toString('base64')
   }
   return images
 }
