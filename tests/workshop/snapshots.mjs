@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import { createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import os from 'node:os'
 import path from 'node:path'
@@ -377,6 +378,78 @@ try {
     }))
     assert.ok(active.listener)
     const replacement = replay + '/replace.mjs'
+    await page.goto(review.url)
+    const draft = page.locator('#chatInput')
+    await draft.fill('Keep this draft')
+    const artifact = await (await frame.locator('#payload').elementHandle()).ownerFrame()
+    for (const change of ['capture', 'snapshot.json', 'index.html']) {
+      const current = read(state)
+      const selected = { ...current, key: crypto.randomUUID() }
+      const expected = change === 'capture' ? selected : { ...selected, key: crypto.randomUUID() }
+      if (change === 'capture') fs.renameSync(source, source + '.held')
+      else for (const name of ['snapshot.json', 'index.html']) fs.unlinkSync(replay + '/site/' + name)
+      fs.writeFileSync(replacement, `
+        import fs from 'node:fs'
+        const rename = fs.renameSync
+        const link = fs.linkSync
+        const state = ${JSON.stringify(state)}
+        fs.renameSync = (from, to) => {
+          if (from === state) {
+            fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(selected))})
+            if (${change === 'capture'}) fs.copyFileSync(${JSON.stringify(temp + '/a.png')}, ${JSON.stringify(capture)})
+          }
+          return rename(from, to)
+        }
+        fs.linkSync = (from, to) => {
+          link(from, to)
+          if (to === ${JSON.stringify(replay + '/site/' + change)}) {
+            fs.linkSync = link
+            fs.writeFileSync(state, ${JSON.stringify(JSON.stringify(expected))})
+          }
+        }
+      `)
+      try {
+        assert.throws(() => execFileSync(process.execPath, ['--import', pathToFileURL(replacement).href, cli, 'close', replay],
+          { stdio: 'pipe' }), change === 'capture' ? /digest mismatch/ : /review changed/i)
+        assert.deepEqual(read(state), expected)
+        if (change === 'capture') assert.deepEqual(fs.readFileSync(capture), other)
+        assert.deepEqual(read(replay + '/site/snapshot.json').restoredRevision,
+          { from: current.key, to: expected.key, sequence: current.sequence })
+        await checkRevision(expected)
+        await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key,
+          expected.key, { timeout: 6500 })
+        assert.equal(page.url(), review.url)
+        assert.equal(await draft.inputValue(), 'Keep this draft')
+        assert.deepEqual(run('status', replay).listener, active.listener)
+      } finally {
+        if (change === 'capture') fs.renameSync(source + '.held', source)
+        fs.copyFileSync(source, capture)
+      }
+    }
+    const restored = read(state)
+    await button('Sticky notes').click()
+    const dialog = frame.locator('dialog[open]')
+    await dialog.getByLabel('Sticky note').fill('Confirm delivery')
+    await dialog.getByRole('button', { name: /^Add sticky ·/ }).click()
+    const saving = page.waitForResponse(r => r.url().endsWith('/brief') && r.request().method() === 'POST')
+    await dialog.getByRole('button', { name: 'Save draft' }).click()
+    const response = await saving
+    assert.equal(response.request().postDataJSON().key, restored.key)
+    assert.equal(response.status(), 200)
+    assert.ok(read(state).notes.some(note => note.text === 'Confirm delivery'))
+    assert.equal(await draft.inputValue(), 'Keep this draft')
+    const round = read(state).rounds.length + 1
+    fs.writeFileSync(replay + '/feedback-' + round + '.json',
+      JSON.stringify([{ uid: 'restored', tag: 'layout-warnings', prompt: 'Layout' }]), { flag: 'wx' })
+    for (let n = 0; n < 60; n++) {
+      const saved = read(state)
+      if (saved.rounds.length === round && !saved.receipt) break
+      await delay(50)
+    }
+    const processed = read(state)
+    assert.equal(processed.rounds[round - 1].summary, 'Layout diagnostics stay in the local workshop.')
+    assert.equal(processed.receipt, undefined)
+    assert.deepEqual(run('status', replay).listener, active.listener)
     const prior = read(state)
     const next = { ...prior, key: crypto.randomUUID() }
     fs.writeFileSync(replacement, `

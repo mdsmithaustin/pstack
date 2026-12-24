@@ -196,9 +196,10 @@ export function hasOutput(file) {
   }
 }
 
-export function installOutput(from, dest, original, incoming) {
+export function installOutput(from, dest, original, incoming, beforeLink) {
   function install() {
     verifyEntry(from, incoming)
+    beforeLink?.()
     linkEntry(from, dest)
     try {
       verifyEntry(from, incoming)

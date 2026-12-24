@@ -342,11 +342,11 @@ function checkGenerated(dir, state, guard, install) {
 }
 
 function siteInstaller(staging) {
-  return function install(dest, bytes, original) {
+  return function install(dest, bytes, original, beforeLink) {
     const temp = path.join(staging, path.basename(dest))
     const prepared = writeExclusive(temp, bytes, 0o600)
     try {
-      installOutput(temp, dest, original, prepared)
+      installOutput(temp, dest, original, prepared, beforeLink)
     } finally {
       discardOutput(temp, prepared.identity, prepared.bytes)
     }
@@ -1763,7 +1763,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       renderOutputs(dir, review, {
         restoredRevision, captures: snapshots.assets,
         stage(dest, text) {
-          if (dest.startsWith(site + '/')) outputs.set(dest, Buffer.from(text))
+          if (!dest.startsWith(site + '/')) return
+          const retained = original && originals.get(path.relative(dir, dest))
+          outputs.set(dest, retained ? retained.bytes : Buffer.from(text))
         },
       })
     }
@@ -1895,26 +1897,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     publish()
     return status()
   }
-  function restoreMissing(restore) {
-    const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
-    if (!existing) return
-    const missingAssets = () => resuming ? !hasSiteAssets(dir, state) :
-      generatedFiles.some(name => !present(path.join(site, name)))
-    if (revisionFiles.some(dest => !present(dest)) || missingAssets()) {
-      restore ??= prepareRestoration(state)
-      restoreSite(dir, state, null, install => {
-        for (const name of runtimeFiles) {
-          const dest = path.join(site, name)
-          if (!present(dest)) capture(dest)
-        }
-        if (resuming) restore.snapshots.install(install)
-        for (const [dest, bytes] of restore.outputs) {
-          if (present(dest)) continue
-          originals.set(path.relative(dir, dest), { identity: install(dest, bytes), bytes })
-        }
-      })
-    }
-  }
   async function openEditor() {
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || (existing ? session.status !== 'opened' : session.status === 'ended'))
@@ -1927,8 +1909,20 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     if (!existing) {
       prepareSite(dir, state)
       publish()
+    } else if (revisionFiles.some(dest => !originals.has(path.relative(dir, dest))) || !hasSiteAssets(dir, state)) {
+      const restore = prepareRestoration(state)
+      restoreSite(dir, state, null, install => {
+        for (const name of runtimeFiles) {
+          const dest = path.join(site, name)
+          if (!originals.has(path.relative(dir, dest))) capture(dest)
+        }
+        restore.snapshots.install(install)
+        for (const [dest, bytes] of restore.outputs) {
+          const name = path.relative(dir, dest)
+          if (!originals.has(name)) originals.set(name, { identity: install(dest, bytes), bytes })
+        }
+      })
     }
-    restoreMissing()
     await openEditor()
     state.ended = false
     if (existing) {
@@ -2076,40 +2070,63 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       }
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
       if (stopped) {
-        const previous = state
-        state = { ...previous, ended: false }
-        let restore
+        const previous = { ...state, ended: false }
+        function savedBytes() {
+          try { return read(stateFile) } catch { return undefined }
+        }
+        function selectRevision(bytes) {
+          state = previous
+          try {
+            const saved = JSON.parse(bytes)
+            if (previous.workspace && sameReview(saved) && Number.isSafeInteger(saved.sequence) &&
+                saved.sequence >= previous.sequence && !sameRevision(previous, saved)) {
+              const candidate = decodeReview(dir, bytes)
+              const restoredRevision = previous.sequence === candidate.sequence
+                ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
+              const recovery = prepareRestoration(candidate, restoredRevision, fallback?.snapshots.assets)
+              state = candidate
+              return recovery
+            }
+          } catch {}
+          return fallback ?? prepareRestoration(state)
+        }
+        let recovery, conflict, selected
+        let latest = savedBytes()
         try {
-          const bytes = read(stateFile)
-          const saved = JSON.parse(bytes)
-          if (previous.workspace && sameReview(saved) && Number.isSafeInteger(saved.sequence) &&
-              saved.sequence >= previous.sequence && !sameRevision(previous, saved)) {
-            const candidate = decodeReview(dir, bytes)
-            const restoredRevision = previous.sequence === candidate.sequence
-              ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
-            restore = prepareRestoration(candidate, restoredRevision, fallback?.snapshots.assets)
-            state = candidate
-          }
-        } catch {}
-        try {
-          restoreMissing(restore ?? fallback)
+          do {
+            selected = latest
+            recovery = selectRevision(selected)
+            const verifySaved = () => {
+              if (savedBytes() !== selected) throw new ReviewChanged(stateFile)
+            }
+            restoreSite(dir, state, null, install => {
+              for (const [dest, data] of recovery.outputs) {
+                const name = path.relative(dir, dest)
+                const original = originals.get(name)
+                try {
+                  const present = fs.existsSync(dest)
+                  if (present) {
+                    if (!original && !revisionFiles.includes(dest)) continue
+                    if (!original) throw new ReviewChanged(dest)
+                    verifyEntry(dest, original)
+                    if (original.bytes.equals(data)) continue
+                  }
+                  const identity = install(dest, data, present ? original : undefined, verifySaved)
+                  originals.set(name, { identity, bytes: data })
+                } catch (error) {
+                  conflict ??= error
+                }
+              }
+            })
+            latest = savedBytes()
+          } while (latest !== selected)
         } finally {
           await openEditor()
         }
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
-        if (restore) {
-          if (!sameRevision(state, parse(stateFile))) throw new ReviewChanged(stateFile)
-          for (const dest of revisionFiles) {
-            const original = originals.get(path.relative(dir, dest))
-            if (original) verifyEntry(dest, original)
-          }
-        }
-        const recovery = restore ?? fallback
-        if (restore || recovery?.snapshots.assets.size) restoreSite(dir, state, null, install => {
-          if (restore) for (const dest of revisionFiles)
-            install(dest, restore.outputs.get(dest), originals.get(path.relative(dir, dest)))
-          let conflict
+        if (savedBytes() !== selected) throw new ReviewChanged(stateFile)
+        if (recovery.snapshots.assets.size) restoreSite(dir, state, null, install => {
           for (const [hash, bytes] of recovery.snapshots.assets) {
             try {
               installCapture(site, hash, bytes, install)
@@ -2117,8 +2134,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
               conflict ??= error
             }
           }
-          if (conflict) throw conflict
         })
+        if (conflict) throw conflict
       }
       throw error
     }

@@ -173,11 +173,12 @@ export function prepareSnapshots(from, review, to, { includeRecords, buffered } 
   const assets = new Map()
   const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
   for (const hash of captureHashes(review, includeRecords ? collect : undefined)) {
-    const published = !includeRecords && publishedCapture(to, hash)
     const retained = buffered?.get(hash)
-    if (published) assets.set(hash, png(published, hash))
-    else if (retained && digest(retained) === hash) assets.set(hash, retained)
-    else assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
+    if (retained && digest(retained) === hash) assets.set(hash, retained)
+    else {
+      const source = includeRecords ? path.join(folder(from), hash + '.png') : captureFile(from, hash, to)
+      assets.set(hash, png(source, hash))
+    }
   }
   return { assets, install: install => store(to, assets, records, install) }
 }
