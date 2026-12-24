@@ -492,6 +492,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.match(recovered.replyPending, /pause DIR.*check the conversation.*duplicate/i)
     assert.doesNotMatch(JSON.stringify(recovered), /Unconfirmed fixture reply/)
     const openState = fs.readFileSync(stateFile)
+    const retainedBatch = path.join(dir, 'feedback-' + (JSON.parse(openState).rounds.length + 1) + '.json.new')
+    fs.writeFileSync(retainedBatch, JSON.stringify([{ uid: 'held', tag: 'message', prompt: 'Held question' }]), { flag: 'wx' })
+    try {
+      assert.throws(() => workshop('close'), /pending feedback.*pause DIR.*json.new/i)
+      await stillListening(openState)
+      assert.equal(JSON.parse(fs.readFileSync(retainedBatch))[0].prompt, 'Held question')
+    } finally {
+      fs.unlinkSync(retainedBatch)
+    }
     fs.writeFileSync(lost, `
       import children from 'node:child_process'
       import http from 'node:http'
@@ -855,6 +864,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(JSON.parse(fs.readFileSync(stateFile)).receipt, 'Next decision · ' + question)
   }
   install(settled)
+  const { prepareSave } = await import(pathToFileURL(path.join(cache, 'session.mjs')))
+  for (const replacement of ['Original batch', 'Competing batch']) {
+    const target = path.join(temp, 'exclusive.json')
+    const prepared = prepareSave(target, 'Original batch')
+    prepared.commit(true)
+    fs.unlinkSync(target)
+    fs.writeFileSync(target, replacement, { flag: 'wx' })
+    assert.throws(() => prepared.discard(), /review changed/i)
+    assert.equal(fs.readFileSync(target, 'utf8'), replacement)
+    assert.equal(fs.readFileSync(target + '.new', 'utf8'), 'Original batch')
+    fs.unlinkSync(target)
+    fs.unlinkSync(target + '.new')
+  }
   const cleanup = pathToFileURL(path.join(temp, 'committed.mjs'))
   fs.writeFileSync(cleanup, `
     import fs from 'node:fs'
@@ -864,6 +886,13 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import { syncBuiltinESMExports } from 'node:module'
     const link = fs.linkSync
     fs.linkSync = (from, to) => {
+      if (to === process.env.BATCH) {
+        if (process.env.FAULT === 'space') throw Object.assign(Error('Disk full'), { code: 'ENOSPC' })
+        link(from, to)
+        fs.unlinkSync(to)
+        fs.writeFileSync(to, 'Independent file', { flag: 'wx' })
+        return
+      }
       if (process.env.EDIT_PROPOSED && path.basename(to) === 'current') {
         link(from, to)
         fs.writeFileSync(from, 'Independent edit')
@@ -932,6 +961,37 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       assert.deepEqual(fs.readFileSync(stateFile), before)
       fs.unlinkSync(batch)
       fs.unlinkSync(batch + '.new')
+      const { key, brief, notes } = JSON.parse(before)
+      const proposal = path.join(temp, 'proposal-held.json')
+      fs.writeFileSync(proposal, JSON.stringify({ key, changes: [['/title', 'Revised title']], reply: 'Updated.' }))
+      for (const FAULT of ['replace', 'space']) {
+        assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
+          env: { ...process.env, POLL: outcome, POLLS: polls, BATCH: batch, FAULT }, stdio: 'pipe', timeout: 15000,
+        }), error => {
+          assert.match(error.message, /polled feedback retained in feedback-\d+\.json\.new/i)
+          assert.doesNotMatch(error.message, /Pending question/)
+          return true
+        })
+        if (FAULT === 'replace') {
+          assert.equal(fs.readFileSync(batch, 'utf8'), 'Independent file')
+          fs.renameSync(batch, batch + '.competing')
+        }
+        assert.equal(fs.existsSync(batch), false)
+        assert.throws(() => workshop('revise', proposal), /pending feedback.*json.new/i)
+        const edit = await fetch(endpoint + '/brief', {
+          method: 'POST', headers: { origin, 'content-type': 'application/json' },
+          body: JSON.stringify({ action: 'save', key, brief: brief + ' Edited.', notes }),
+          signal: AbortSignal.timeout(3000),
+        })
+        assert.equal(edit.status, 409)
+        assert.match((await edit.json()).error, /pending feedback.*json.new/i)
+        assert.throws(() => workshop('close'), /pending feedback.*json.new/i)
+        assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+        assert.deepEqual(fs.readFileSync(stateFile), before)
+        assert.deepEqual(JSON.parse(fs.readFileSync(batch + '.new')), [{ uid: 'first', tag: 'message', prompt: 'Pending question' }])
+        if (FAULT === 'replace') fs.renameSync(batch + '.new', batch + '.held')
+        else fs.renameSync(batch + '.new', batch)
+      }
     }
     assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
     assert.deepEqual(fs.readFileSync(stateFile), before)
@@ -966,6 +1026,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(status.ended, result.ended)
     assert.deepEqual(result.pending, status.pending)
     if (outcome === 'pending') {
+      assert.equal(fs.readFileSync(polls, 'utf8'), 'PPPP')
       assert.equal(result.pending[0].prompt, 'Pending question')
       const answer = path.join(temp, 'answer.json')
       fs.writeFileSync(answer, JSON.stringify({ key: result.key, changes: [], reply: 'Answered.' }))

@@ -72,16 +72,22 @@ export function fileMatches(ino, text) {
 export function prepareSave(file, text, temp = file + '.new') {
   const prepared = writeExclusive(temp, text)
   const matches = fileMatches(Number(prepared.identity.ino), text)
+  let linked = false
   return {
     discard() {
-      if (matches(temp)) fs.unlinkSync(temp)
+      if (!matches(temp)) return
+      if (linked) verifyEntry(file, prepared)
+      fs.unlinkSync(temp)
     },
     matches,
     commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
       if (original) installOutput(temp, file, original, prepared)
-      else if (exclusive) fs.linkSync(temp, file)
-      else fs.renameSync(temp, file)
+      else if (exclusive) {
+        fs.linkSync(temp, file)
+        linked = true
+        verifyEntry(file, prepared)
+      } else fs.renameSync(temp, file)
     },
   }
 }
@@ -989,8 +995,16 @@ export function sessionOwner(lock, reclaim = false) {
 
 const nextFeedback = (dir, state) => dir + '/feedback-' + (state.rounds.length + 1) + '.json'
 
+function retainedFeedback(file) {
+  if (fs.lstatSync(file + '.new', { throwIfNoEntry: false })?.isFile())
+    return `Pending feedback. Pause any listener with pause DIR. Preserve ${path.basename(file)}.new and check the conversation before retrying.`
+}
+
 function checkClose(dir, state) {
-  if (state.pending || fs.existsSync(nextFeedback(dir, state))) throw Error('Pending feedback. Reply before closing.')
+  const file = nextFeedback(dir, state)
+  const retained = retainedFeedback(file)
+  if (retained) throw Error(retained)
+  if (state.pending || fs.existsSync(file)) throw Error('Pending feedback. Reply before closing.')
 }
 
 class ExchangeConflict extends Error {
@@ -1682,9 +1696,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
   }
-  if (publishing && !resuming && !polling && !state.pending && fs.existsSync(feedbackFile)) {
-    if (listener) return { event: 'busy' }
-    throw Error('Pending feedback. Run next DIR before retrying.')
+  if (publishing && !resuming && !polling) {
+    const retained = retainedFeedback(feedbackFile)
+    if (retained || (!state.pending && fs.existsSync(feedbackFile))) {
+      if (listener) return { event: 'busy' }
+      throw Error(retained || 'Pending feedback. Run next DIR before retrying.')
+    }
   }
   if (publishing) {
     for (const name of publicationFiles) {
@@ -2457,7 +2474,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const temp = feedbackFile + '.new'
     function unsaved(error, retained = false) {
       const advice = retained
-        ? `Polled feedback retained in ${path.basename(temp)}. Preserve both files and check the conversation before retrying.`
+        ? `Polled feedback retained in ${path.basename(temp)}. Preserve it and any competing file. Check the conversation before retrying.`
         : pollAdvice
       const message = 'Could not save polled feedback. Resolve the file error. ' + advice
       if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
