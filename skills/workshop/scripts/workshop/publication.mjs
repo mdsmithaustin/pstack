@@ -92,7 +92,32 @@ export function verifyPublicationLinks(folder, staging = folder) {
 export function verifyEntry(file, original) {
   const entry = fs.lstatSync(file, stat)
   if (!entry || entry.dev !== original.identity.dev || entry.ino !== original.identity.ino ||
+      (original.target !== undefined && (!entry.isSymbolicLink() || fs.readlinkSync(file) !== original.target)) ||
       (original.bytes && !fs.readFileSync(file).equals(original.bytes))) throw new ReviewChanged(file)
+}
+
+export function writeOwned(fd, file, data) {
+  const identity = fs.fstatSync(fd, { bigint: true })
+  const bytes = Buffer.from(data)
+  try {
+    fs.writeFileSync(fd, data)
+  } catch (error) {
+    const { size } = fs.fstatSync(fd, { bigint: true })
+    verifyEntry(file, { identity, bytes: bytes.subarray(0, Number(size)) })
+    fs.unlinkSync(file)
+    throw error
+  }
+  verifyEntry(file, { identity, bytes })
+  return { identity, bytes }
+}
+
+export function writeExclusive(file, data, mode) {
+  const fd = fs.openSync(file, 'wx', mode)
+  try {
+    return writeOwned(fd, file, data)
+  } finally {
+    fs.closeSync(fd)
+  }
 }
 
 function linkEntry(from, dest) {
@@ -166,10 +191,26 @@ export function hasOutput(file) {
   }
 }
 
-export function installOutput(from, dest, original) {
+export function installOutput(from, dest, original, incoming) {
+  function install() {
+    verifyEntry(from, incoming)
+    linkEntry(from, dest)
+    try {
+      verifyEntry(from, incoming)
+      if (incoming.target !== undefined) {
+        if (!fs.lstatSync(dest).isSymbolicLink() || fs.readlinkSync(dest) !== incoming.target) throw new ReviewChanged(dest)
+      } else verifyEntry(dest, incoming)
+    } catch (error) {
+      const entry = fs.lstatSync(dest, stat)
+      const source = fs.lstatSync(from, stat)
+      if (entry && entry.dev === source?.dev && entry.ino === source.ino) fs.unlinkSync(dest)
+      else if (entry && original) fs.renameSync(dest, dest + '.displaced-' + randomUUID())
+      throw error
+    }
+  }
   if (!original) {
     try {
-      return linkEntry(from, dest)
+      return install()
     } catch (error) {
       if (error.code === 'EEXIST') throw new ReviewChanged(dest)
       throw error
@@ -189,7 +230,7 @@ export function installOutput(from, dest, original) {
     fs.renameSync(dest, claimed)
     try {
       verifyEntry(claimed, original)
-      if (from) linkEntry(from, dest)
+      if (from) install()
     } catch (error) {
       try {
         const restored = fs.lstatSync(claimed, { bigint: true })
@@ -274,7 +315,10 @@ export function switchPublication(staging, from = path.join(staging, 'publish'))
   verifyOutputs(staging, 'new', true)
   if (linked) return fs.renameSync(from, path.join(staging, 'current'))
   try {
-    installOutput(from, savedState(staging), state)
+    installOutput(from, savedState(staging), state, {
+      identity: fs.lstatSync(path.join(staging, 'new', 'state.json'), { bigint: true }),
+      bytes: fs.readFileSync(path.join(staging, 'expected', 'state.json')),
+    })
   } catch (error) {
     if (publicationVersion(staging) === 'new') return
     if (error instanceof ReviewChanged) throw error

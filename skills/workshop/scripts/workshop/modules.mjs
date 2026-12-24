@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
+import { verifyEntry, writeExclusive } from './publication.mjs'
 import { json } from './model.mjs'
 
 export function moduleStore(dir) {
@@ -13,18 +14,14 @@ export function moduleStore(dir) {
       if (!fs.existsSync(name)) {
         fs.mkdirSync(root, { recursive: true })
         const temp = name + '.new-' + randomUUID()
-        const fd = fs.openSync(temp, 'wx')
-        const { ino } = fs.fstatSync(fd)
+        const prepared = writeExclusive(temp, body)
         try {
-          fs.writeFileSync(fd, body)
-          try {
-            fs.linkSync(temp, name)
-          } catch (error) {
-            if (error.code !== 'EEXIST') throw error
-          }
+          fs.linkSync(temp, name)
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error
         } finally {
-          fs.closeSync(fd)
-          if (fs.lstatSync(temp, { throwIfNoEntry: false })?.ino === ino) fs.unlinkSync(temp)
+          verifyEntry(temp, prepared)
+          fs.unlinkSync(temp)
         }
       }
       if (!fs.lstatSync(name).isFile() || !fs.readFileSync(name).equals(Buffer.from(body)))

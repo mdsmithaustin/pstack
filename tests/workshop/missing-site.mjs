@@ -1,4 +1,4 @@
-import { stopFixture, withReview } from './fixture.mjs'
+import { checkFailedWrites, stopFixture, withReview } from './fixture.mjs'
 import assert from 'node:assert/strict'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
@@ -436,6 +436,7 @@ fs.writeFileSync(temp + '/invitation.png', Buffer.from(
 fs.writeFileSync(temp + '/design.json', JSON.stringify(seed))
 const first = workshop('open', temp + '/design.json')
 await withReview(temp, dir, first.url, () => workshop('close'), async () => {
+  await checkFailedWrites(JSON.parse(execFileSync(process.execPath, [launcher, 'readiness'])).cache, dir)
   for (const cmd of ['open', 'reopen']) {
     if (cmd === 'reopen') workshop('close')
     fs.unlinkSync(file)

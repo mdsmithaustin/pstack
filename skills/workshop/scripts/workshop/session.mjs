@@ -2,7 +2,7 @@ import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
   checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyOutputs, verifyPreparation, verifyPublicationLinks,
+  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyOutputs, verifyPreparation, verifyPublicationLinks, writeExclusive, writeOwned,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -70,19 +70,8 @@ export function fileMatches(ino, text) {
 }
 
 export function prepareSave(file, text, temp = file + '.new') {
-  const fd = fs.openSync(temp, 'wx')
-  const { ino } = fs.fstatSync(fd)
-  try {
-    fs.writeFileSync(fd, text)
-  } catch (error) {
-    const identity = fs.fstatSync(fd, { bigint: true })
-    verifyEntry(temp, { identity, bytes: Buffer.from(text).subarray(0, Number(identity.size)) })
-    fs.unlinkSync(temp)
-    throw error
-  } finally {
-    fs.closeSync(fd)
-  }
-  const matches = fileMatches(ino, text)
+  const prepared = writeExclusive(temp, text)
+  const matches = fileMatches(Number(prepared.identity.ino), text)
   return {
     discard() {
       if (matches(temp)) fs.unlinkSync(temp)
@@ -90,7 +79,7 @@ export function prepareSave(file, text, temp = file + '.new') {
     matches,
     commit(exclusive, original) {
       if (!matches(temp)) throw new ReviewChanged(temp)
-      if (original) installOutput(temp, file, original)
+      if (original) installOutput(temp, file, original, prepared)
       else if (exclusive) fs.linkSync(temp, file)
       else fs.renameSync(temp, file)
     },
@@ -344,15 +333,13 @@ function checkGenerated(dir, state, guard, install) {
 function siteInstaller(staging) {
   return function install(dest, bytes, original) {
     const temp = path.join(staging, path.basename(dest))
-    fs.writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600 })
-    const identity = fs.statSync(temp, { bigint: true })
+    const prepared = writeExclusive(temp, bytes, 0o600)
     try {
-      installOutput(temp, dest, original)
+      installOutput(temp, dest, original, prepared)
     } finally {
-      verifyEntry(temp, { identity, bytes: Buffer.from(bytes) })
-      fs.unlinkSync(temp)
+      discardOutput(temp, prepared.identity, prepared.bytes)
     }
-    return identity
+    return prepared.identity
   }
 }
 
@@ -597,7 +584,12 @@ function finishPublication(dir, staging, assets) {
           throw Error('Review link changed at ' + dest)
         continue
       }
-      installOutput(fs.existsSync(source) ? source : undefined, dest, { identity })
+      if (fs.existsSync(source)) {
+        const reference = path.join(staging, version === 'new' ? 'expected' : 'original', name)
+        installOutput(source, dest, { identity }, {
+          identity: fs.lstatSync(source, { bigint: true }), bytes: fs.readFileSync(reference),
+        })
+      } else installOutput(undefined, dest, { identity })
     }
   }
   if (version || fs.existsSync(path.join(staging, 'original'))) {
@@ -635,10 +627,11 @@ function finishPublication(dir, staging, assets) {
         else releaseInstallation(install, source)
         fs.copyFileSync(source, install, fs.constants.COPYFILE_EXCL)
         const identity = fs.lstatSync(install, { bigint: true })
-        verifyEntry(install, { identity, bytes: fs.readFileSync(source) })
+        const incoming = { identity, bytes: fs.readFileSync(source) }
+        verifyEntry(install, incoming)
         if (!actual) fs.mkdirSync(path.dirname(dest), { recursive: true })
         if (publicationVersion(staging) !== version) throw new ReviewChanged(dest)
-        installOutput(install, dest, prior)
+        installOutput(install, dest, prior, incoming)
         releaseInstallation(install, source, identity)
       } else if (!replacement && (name === 'poteto.md' || name === 'proposal.md')) {
         if (actual) installOutput(undefined, dest, prior)
@@ -893,7 +886,7 @@ function* completedCleanups(dir) {
 
 function preparePublication(dir) {
   const staging = fs.mkdtempSync(path.join(dir, 'resume-'))
-  fs.writeFileSync(path.join(staging, 'preparing'), preparationId(staging), { flag: 'wx' })
+  writeExclusive(path.join(staging, 'preparing'), preparationId(staging))
   return staging
 }
 
@@ -1201,23 +1194,30 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     (reuseListener || options.pauseListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
-  let fd, ino
+  let fd, pidFile
   const lockBlocked = error => listenerCommand && recoverableWrite(error)
   async function release(acquired) {
     try {
       while (acquired) {
         try {
-          if (!owns(lock, ino)) break
-          if (hasDisplacement(dir)) fs.ftruncateSync(fd)
-          else fs.unlinkSync(lock)
+          const retained = hasDisplacement(dir)
+          verifyEntry(lock, pidFile)
+          if (retained) {
+            fs.ftruncateSync(fd)
+            pidFile.bytes = Buffer.alloc(0)
+          } else fs.unlinkSync(lock)
           break
         } catch (error) {
           if (!lockBlocked(error)) throw error
           await delay(100)
         }
       }
-      if (owner && owns(owner, ino)) fs.unlinkSync(owner)
+      if (owner && pidFile) {
+        verifyEntry(owner, pidFile)
+        fs.unlinkSync(owner)
+      }
     } finally {
+      pidFile = undefined
       fs.closeSync(fd)
       fd = undefined
     }
@@ -1225,12 +1225,14 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
       fd = fs.openSync(owner || lock, 'wx')
-      ino = fs.fstatSync(fd).ino
-      fs.writeFileSync(fd, String(process.pid))
-      if (owner) fs.linkSync(owner, lock)
+      pidFile = writeOwned(fd, owner || lock, String(process.pid))
+      if (owner) {
+        fs.linkSync(owner, lock)
+        verifyEntry(lock, pidFile)
+      }
       break
     } catch (error) {
-      if (fd !== undefined) await release(!owner)
+      if (fd !== undefined) await release(false)
       if (lockBlocked(error)) return { event: 'busy' }
       if (error.code !== 'EEXIST') throw error
       if (listenerCommand && hasDisplacement(dir)) return { event: 'busy' }
@@ -1272,7 +1274,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         guard = preparePublication(reviewDir)
         const draft = path.join(guard, 'draft')
         fs.mkdirSync(draft, { mode: 0o700 })
-        for (const [name, bytes] of upgrades) fs.writeFileSync(path.join(draft, 'original-' + name), bytes, { flag: 'wx' })
+        for (const [name, bytes] of upgrades) writeExclusive(path.join(draft, 'original-' + name), bytes)
         fs.renameSync(draft, path.join(guard, 'originals'))
       }
       for (const { staging, assets, guard: generated } of pending) {
@@ -1462,7 +1464,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     try {
       backup = prepareSave(file, text, copy(next))
       verifyEntry(temp, { identity: next, bytes })
-      installOutput(temp, file, original)
+      installOutput(temp, file, original, { identity: next, bytes })
       roundCopy = { file, identity: next, bytes, backup }
       if (original?.prior) {
         verifyEntry(copy(identity), { identity: original.prior, bytes: original.bytes })
@@ -1565,19 +1567,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
     function reference(file, bytes) {
       const temp = file + '.new'
-      const fd = fs.openSync(temp, 'wx')
-      let identity
-      try {
-        identity = fs.fstatSync(fd, { bigint: true })
-        fs.writeFileSync(fd, bytes)
-      } finally {
-        fs.closeSync(fd)
-      }
-      const prepared = { identity, bytes: Buffer.from(bytes) }
-      verifyEntry(temp, prepared)
-      installOutput(temp, file)
-      verifyEntry(file, prepared)
-      discardOutput(temp, identity, prepared.bytes)
+      const prepared = writeExclusive(temp, bytes)
+      installOutput(temp, file, undefined, prepared)
+      discardOutput(temp, prepared.identity, prepared.bytes)
     }
     return function stage(dest, text) {
       const name = path.relative(dir, dest)
@@ -1820,7 +1812,9 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           }
           for (const { dest, link, name } of changes) {
             const original = checkOriginal(staging, name, dest)
-            if (assets) installOutput(link, dest, original)
+            if (assets) installOutput(link, dest, original, {
+              identity: fs.lstatSync(link, { bigint: true }), target: path.join(current, name),
+            })
           }
         }
         if (assets) checkChanges()

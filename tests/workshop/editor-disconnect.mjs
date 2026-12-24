@@ -568,6 +568,36 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
     assert.deepEqual(workshop('open').listener, active.listener)
     await stillListening(openState)
+    const incoming = pathToFileURL(path.join(temp, 'incoming-close.mjs'))
+    fs.writeFileSync(incoming, `
+      import fs from 'node:fs'
+      import path from 'node:path'
+      const { renameSync, linkSync } = fs
+      const state = ${JSON.stringify(stateFile)}
+      fs.renameSync = (from, to) => {
+        renameSync(from, to)
+        if (from === state && process.env.PHASE === 'displace') {
+          const dir = path.dirname(state)
+          const temp = fs.readdirSync(dir).find(name => name.startsWith('state.json.new-'))
+          fs.appendFileSync(path.join(dir, temp), ' ')
+        }
+      }
+      fs.linkSync = (from, to) => {
+        linkSync(from, to)
+        if (to === state && from.startsWith(state + '.new-') && process.env.PHASE === 'install') fs.appendFileSync(state, ' ')
+      }
+    `)
+    for (const PHASE of ['displace', 'install']) {
+      await assert.rejects(promisify(execFile)(process.execPath, ['--import', incoming.href, launcher, 'close', dir],
+        { env: { ...process.env, PHASE }, timeout: 15000 }), error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+      await stillListening(openState)
+      assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+      const temp = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('state.json.new-')))
+      const edit = fs.readFileSync(temp, 'utf8')
+      assert.ok(edit.endsWith(' '))
+      assert.equal(JSON.parse(edit).ended, true)
+      fs.unlinkSync(temp)
+    }
     const revisedKey = crypto.randomUUID()
     const edit = pathToFileURL(path.join(temp, 'edit-on-close.mjs'))
     fs.writeFileSync(edit, `
@@ -710,7 +740,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   fs.writeFileSync(fault, `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { writeFileSync, unlinkSync } = fs
+    const { writeFileSync, unlinkSync, openSync, closeSync } = fs
+    let marker
+    fs.openSync = (file, flags, ...args) => {
+      const fd = openSync(file, flags, ...args)
+      if (flags === 'wx' && path.basename(file) === 'preparing') marker = fd
+      return fd
+    }
+    fs.closeSync = fd => {
+      closeSync(fd)
+      if (fd === marker) {
+        marker = undefined
+        throw Error('Interrupted preparation')
+      }
+    }
     fs.writeFileSync = (file, ...args) => {
       writeFileSync(file, ...args)
       if (typeof file === 'string' && path.basename(file) === 'preparing') throw Error('Interrupted preparation')
