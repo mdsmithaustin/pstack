@@ -370,13 +370,14 @@ class AdvisoryCoverage(unittest.TestCase):
                 self.assertTrue(any(row.startswith(source + ":") and f"[{code}]" in row for row in rows), rows)
         phrase = "An unusually distinctive sequence of facts about the sample that unambiguously identifies the graded case."
         rows = self.scan({
+            review.ADAPTER: "Define acceptance criteria for every task.",
             demo: "Run $other.\n```\n" + phrase + "\n```",
             "evals/demo/shared-benchmark.json": json.dumps({"cases": [{"id": "sample", "prompt": phrase}]}),
             review.BOOKS + "feature.md": "1. One\n3. Three\n**Reply:** evidence.",
             review.ENTRY: "## Principles\n## Playbooks\nThe list:\n- [feature](playbooks/feature.md)",
             "skills/principle-new/SKILL.md": "An idea.",
         })
-        for code in ("G8", "A1", "A8", "P2", "P3", "P14"):
+        for code in ("G8", "A1", "A8", "A11", "P2", "P3", "P14"):
             self.assertTrue(any(f"[{code}]" in row for row in rows), code)
             fault[code] = ""
         self.assertNotIn(phrase, str(rows))
@@ -407,6 +408,25 @@ class AdvisoryCoverage(unittest.TestCase):
                             "## fx\nreviewer: codex/m@low, , pi/m@high\nworker: m@low\n")
             rows = list(review.model_warnings(root, skill_references.body_lines))
             self.assertEqual([row.split(":")[1] for row in rows], ["8", "8", "9"])
+
+    def test_adapter_scope(self):
+        policy = [
+            "Read different sources in separate tool calls by role.",
+            "Apply the specification as requirements and acceptance criteria.",
+            "Track every applicable required action and deliverable.",
+            "Construct every standalone delegate brief from this literal template.",
+            "Identify the authorizing instruction for each individual operation.",
+        ]
+        adapter = "\n".join([
+            *policy,
+            "Pass the full brief to the chosen provider.",
+            "Follow user-designated specifications within the assigned scope.",
+            "Do not define acceptance criteria.",
+            "```text", *policy, "```",
+        ])
+        rows = self.scan({review.ADAPTER: adapter, review.BOOKS + "caller.md": "\n".join(policy)})
+        self.assertEqual([row.split(":")[:2] for row in rows if "[A11]" in row],
+                         [[review.ADAPTER, str(n)] for n in range(1, len(policy) + 1)])
 
     def test_followup_decisions_and_section_references(self):
         rows = self.scan({
@@ -462,7 +482,7 @@ class AdvisoryCoverage(unittest.TestCase):
             (root / name).write_text("First line\nCheck by hand.\n")
             packet = review.review_packet(root, [name])
             self.assertEqual(packet["sources"][name][2], "Check by hand.")
-            self.assertEqual(len(packet["rules"]), 33)
+            self.assertEqual(len(packet["rules"]), 34)
             result = dict.fromkeys(packet["rules"], "unknown")
             result["G1"] = {"path": name, "line": 2, "quote": "Check by hand.", "reason": "No actor."}
             result["G2"] = {**result["G1"], "line": 1}
