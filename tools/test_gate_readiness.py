@@ -20,7 +20,8 @@ class Readiness(unittest.TestCase):
         self.home = Path(temp.name).resolve()
         self.repo = self.home / "consumer project"
         self.repo.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("PSTACK_GATEKEEPER_GATE", "PSTACK_GATEKEEPER_HOME")
+                    and not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
         self.env.update(HOME=str(self.home), XDG_CACHE_HOME=str(self.home / "cache"),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.home / "gitconfig"),
                         PATH=str(self.home) + os.pathsep + self.env["PATH"])
@@ -249,7 +250,8 @@ other_running_run_ids[0]:' ;;
 *) touch "$HOME/invoked"; exit 9 ;;
 esac
 """)
-        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature")
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature",
+                "--upstream-binary", self.call("readiness")["upstream_binary"])
         result = self.call(*args)
         self.assertEqual(result["route"], "gate-candidate")
         self.assertEqual(result["new_run_options"], [
@@ -391,6 +393,21 @@ esac
                         self.assertIn("restore", result["next"])
             if home:
                 self.git("remote", "remove", "no-mistakes")
+
+        self.git("remote", "add", "pstack-gatekeeper", self.home / "isolated.git")
+        readiness = self.call("readiness")
+        self.assertEqual(readiness["status"], "conflict")
+        reason = readiness["reason"]
+        self.assertIn("--launcher", reason)
+        self.assertIn("recover", reason)
+        self.assertNotIn("restore", reason.lower())
+        for command in ("status", "recover"):
+            result = self.status(command)
+            self.assertEqual(result["status"], "conflict")
+            self.assertIsNone(result["owner"])
+            self.assertEqual(result["reason"], reason)
+            if command == "recover":
+                self.assertEqual(result["next"], reason)
 
     def test_status_muted_offers(self):
         """G2-4 Keep existing status codes and muted offers."""

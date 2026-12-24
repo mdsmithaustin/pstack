@@ -23,7 +23,7 @@ class TrialTest(unittest.TestCase):
         self.home = self.root / "pstack-nm-trial"
         self.gate = self.home / "repos" / "trial.git"
         self.gate.mkdir(parents=True)
-        self.args = argparse.Namespace(endpoint="trial", reviewer=None, brief_gated=False,
+        self.args = argparse.Namespace(endpoint="trial", upstream_binary=None, reviewer=None, brief_gated=False,
                                        harness="codex", provider=None, builder="feature", parent=None, reuse_docs=False, coordinate=None, accept=None)
         self.write(self.user, """review: ignored
 ## codex
@@ -76,9 +76,9 @@ default: other@high""")
 
     def test_only_reviewed_disposable_plan_returns_arguments(self):
         with (patch.object(trial, "runtime", return_value=self.root),
-              patch.object(trial, "repository", side_effect=self.repository),
+              patch.object(trial, "pilot_repository", side_effect=self.repository),
               patch.object(Path, "home", return_value=self.user),
-              patch.dict(os.environ, {"NM_HOME": str(self.home)}),
+              patch.dict(os.environ, {"NM_HOME": str(self.home)}, clear=True),
               patch.object(trial.subprocess, "run") as run):
             plan = trial.plan(self.args)
             self.assertNotIn("arguments", plan)
@@ -111,9 +111,9 @@ default: other@high""")
         rules = self.root / "rules"
         rules.write_bytes(b"Only local targets.\r\n")
         with (patch.object(trial, "runtime", return_value=self.root),
-              patch.object(trial, "repository", side_effect=self.repository),
+              patch.object(trial, "pilot_repository", side_effect=self.repository),
               patch.object(Path, "home", return_value=self.user),
-              patch.dict(os.environ, {"NM_HOME": str(self.home)}),
+              patch.dict(os.environ, {"NM_HOME": str(self.home)}, clear=True),
               patch.object(trial.subprocess, "run")):
             original = trial.plan(self.args)
             self.assertNotIn("documentation", original)

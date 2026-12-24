@@ -14,12 +14,16 @@ Run these checks in the clone. They work offline before activation.
 
 ```sh
 "$launcher" status
+```
+
+Check the returned status, owner and linked worktrees before inspecting settings. On `host` or `outer-run`, stop and return control to the host or active run. On a nonzero exit or `conflict`, stop and consult the [offline recovery guidance](integration-build.md#inspect-and-recover-a-checkout-offline). Otherwise, follow the `help` value from `status` to `config show`.
+
+```sh
 "$launcher" config show
 "$launcher" config explain ci.rebase_behind
 ```
 
-Stop on a nonzero exit. Check the returned status, owner and linked worktrees. Follow the `help` value in `status` to `config show`.
-Read `holds` before acting. Check each `effective` value, its `source`, and its `scope`.
+Stop on a nonzero exit. Read `holds` before acting. Check each `effective` value, its `source`, and its `scope`.
 The `help` map gives the command for each setting. Run it with the same launcher to see the setting's `fallback` and `guidance` alongside its effective value.
 An unknown value has a reason in `source`. Restore the missing or invalid inputs before deciding.
 The fallback applies when no preference applies. The `proposed` values are suggestions for a fresh setup.

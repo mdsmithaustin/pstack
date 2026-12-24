@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Report the Test exception a no-mistakes run records, from saved gate output. It never calls the gate.
+"""Report Test exceptions from saved output. Use the selected gate's binary and environment for both reads.
 
-  no-mistakes axi rounds --run <run-id> --step test --json > <rounds-file>
-  no-mistakes axi status --run <run-id> | python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/gate-exception.py" --rounds <rounds-file>
+  "$gate" axi rounds --run <run-id> --step test --json > <rounds-file>
+  "$gate" axi status --run <run-id> | python3 "${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}/poteto-mode/scripts/gate-exception.py" --rounds <rounds-file>
 
 It reads `axi status --run` text from a file or from stdin. The status carries `test_override_reason` only until
 a later Test round of the same run, which drops it. With --rounds it also reads the Test round history
@@ -53,7 +53,7 @@ def unfixed(rounds):
 def classify(text, history=None):
     if BRANCH_FORM.search(text):
         return 2, ["UNREAD: this is `axi status --branch` output, which never carries a Test exception record. "
-                   "Pass `no-mistakes axi status --run <run-id>` output. Nothing was checked."]
+                   "Pass the selected gate's `axi status --run <run-id>` output. Nothing was checked."]
     fields = {name: list(dict.fromkeys(pattern.findall(text))) for name, pattern in RUN_FIELDS.items()}
     error = GATE_ERROR.search(text)
     if not all(fields.values()):
@@ -98,8 +98,8 @@ def classify(text, history=None):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("status", nargs="?", help="saved `no-mistakes axi status --run <run-id>` text (default: stdin)")
-    parser.add_argument("--rounds", help="saved `no-mistakes axi rounds --run <run-id> --step test --json` output")
+    parser.add_argument("status", nargs="?", help="saved `axi status --run <run-id>` text (default: stdin)")
+    parser.add_argument("--rounds", help="saved `axi rounds --run <run-id> --step test --json` output")
     args = parser.parse_args(argv[1:])
     try:
         text = Path(args.status).read_text(encoding="utf-8") if args.status else sys.stdin.read()

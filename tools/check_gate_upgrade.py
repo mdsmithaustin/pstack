@@ -247,7 +247,8 @@ def check(repo, base, wrapper):
                 "previous_build": old[1], "candidate_build": new[1]}
 
 
-def isolated_round_trip(previous, pilot, package):
+def isolated_round_trip(source, pilot, package):
+    previous = source / WRAPPER
     launcher = package / "bin/pstack-gatekeeper"
     receipt = json.loads((package / "receipt.json").read_bytes())
     digest = runpy.run_path(str(previous))["managed"]().file_hash
@@ -278,7 +279,7 @@ def isolated_round_trip(previous, pilot, package):
         shutil.copyfile(previous, client)
         shutil.copytree(previous.with_suffix(""), client.with_suffix(""))
         subprocess.run(["git", "apply", "--no-index", "--unidiff-zero",
-                        Path(__file__).resolve().parent / "integrations/candidate-wrapper.patch"],
+                        source / "tools/integrations/candidate-wrapper.patch"],
                        cwd=root, env=env, check=True)
         if (digest(client) != build["wrapper"] or digest(client.with_suffix("") / "managed.py") != build["managed"]
                 or any(digest(pilot / name) != build["files"][name] for name in ("pstack-gatekeeper", "LICENSE"))):
@@ -415,10 +416,22 @@ def isolated_round_trip(previous, pilot, package):
         engine = gate.parents[1] / "pstack-gatekeeper"
         if digest(engine) != receipt["files"][f'libexec/{receipt["build"]}/pstack-gatekeeper']:
             raise ValueError("The installed engine differs from the package")
+        current = Path(__file__).resolve().parents[1] / WRAPPER
         for cwd in (main, linked):
             if (call(launcher, "status", cwd=cwd)["owner"] != "pstack-gatekeeper"
                     or call(client, "readiness", cwd=cwd)["status"] != "conflict"):
                 raise ValueError("Ambiguous owner after the upgrade")
+            pilot_status = call(current, "readiness", cwd=cwd)
+            reason = pilot_status["reason"]
+            if (pilot_status["status"] != "conflict" or "--launcher" not in reason
+                    or "recover" not in reason or "restore" in reason.lower()):
+                raise ValueError("The current pilot must direct recovery to the isolated owner")
+            for endpoint in ("push", "pr"):
+                plan = subprocess.run([sys.executable, "-IB", current, "plan", "--endpoint", endpoint],
+                                      cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
+                hold = json.loads(plan.stdout)
+                if plan.returncode != 2 or hold["route"] != "hold" or hold["reason"] != reason:
+                    raise ValueError("The current pilot must hold publication after the isolated upgrade")
             inventory = run(engine, "axi", "status", "--branch", "main", cwd=cwd)
             if "branch-publication.v1" not in inventory or gate.stem not in inventory:
                 raise ValueError("Missing installed branch inventory")

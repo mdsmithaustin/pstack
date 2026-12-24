@@ -84,7 +84,7 @@ jobs:
             - Latest upstream commit touching pstack/:
               ${{ steps.gate.outputs.latest }}.
             - Publish route: this checkout commits .no-mistakes.yaml but
-              has no initialized no-mistakes gate. Prepare the sync, then
+              has no PStack Gatekeeper registration. Prepare the sync, then
               stop before pushing or opening a PR. Report publication as
               blocked, the upstream commits, local branch and head, checks,
               and the need to resume in an initialized gated checkout.

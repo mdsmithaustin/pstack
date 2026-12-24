@@ -53,7 +53,7 @@ Installing the suite and preparing Workshop leave no-mistakes alone. Neither reg
 
 ## Check no-mistakes for one checkout
 
-Full setup checks no-mistakes unless you ask to skip it. For the check alone, ask `/setup-pstack` to check no-mistakes readiness. For a branch status check, see the optional [Gatekeeper shortcut](../README.md#install-gatekeeper).
+Full setup checks the PStack Gatekeeper pilot unless you ask to skip it. For the check alone, ask `/setup-pstack` to check Gatekeeper readiness. For a branch status check, see the optional [Gatekeeper shortcut](../README.md#install-gatekeeper).
 
 For a direct check, run the following from a checkout with a project-local Codex installation. For other installations, replace `.agents/skills` with the installed skills directory.
 
@@ -65,21 +65,23 @@ Outside Git, use the installed script's absolute path and replace `readiness` wi
 
 When present, `private_build` gives the pinned `revision`, build `key` and cache status. `cached` requires an executable file. Neither the binary nor its immediate directory can be a symlink. A cached build says nothing about registration. See [wrapper offers](../skills/poteto-mode/references/wrapper-offers.md) for the choices and how to restore prompts. Muting offers leaves required gates in force.
 
-For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` when present. An upstream registration with a missing CLI still blocks publication. The script reads local Git metadata and file information without running either no-mistakes executable, installing software, starting a service or contacting a remote. Setup can separately run `no-mistakes --version` for a trusted upstream CLI. Keep results private because they can contain local paths and model names.
+For `readiness`, read `status` and `reason`. Check `warnings` and `unchecked` when present. Stop on `route: hold`, even when `status` is `off`. By default, the check reads local Git metadata and files without running the gate engine. Keep results private because they can contain local paths and model names.
 
 | Status | What to do |
 | --- | --- |
-| `off` | Continue ordinary work. An installed CLI alone does not enroll a repository. |
-| `upstream` | Keep the existing local gate. This is a path and file check. Daemon health and active runs remain unverified. |
+| `off` | Use ordinary publication only when there is no hold or gate requirement. An installed CLI alone does not enroll a repository. |
+| `upstream` | Keep the existing registration. Use the returned `upstream_binary` only after confirming it belongs to your trusted independent upstream installation. Daemon health and active runs remain unverified. |
 | `managed` | Use the returned binary and environment for this checkout. Compare the active build with the suite before upgrading. |
 | `trial` | Use only the disposable trial workflow. A private trial cannot plan publication. |
 | `required` | A brief or committed policy calls for a gate. Hold publication until the host has a registration. |
-| `conflict` | Check the remote, home and hooks. Do not switch binaries, remove a remote or bypass the gate. |
+| `conflict` | Hold publication and keep the current registration in place while you investigate. See [offline recovery](#inspect-and-recover-a-checkout-offline). |
 | `host` or `outer-run` | Return control to the host or the active validation run. |
 
-Linked worktrees share a gate. The check compares the committed `.no-mistakes.yaml` at HEAD with the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. The check does not resolve effective YAML settings or verify live branch protection. When the brief requires a gate, follow [gated publish's `--brief-gated` rule](../skills/poteto-mode/references/gated-publish.md) for readiness and plan calls, even without a tracked file.
+Linked worktrees must agree on gate routing. The pilot checks `.no-mistakes.yaml` at HEAD and the locally cached `origin/HEAD`. A missing cached reference leaves the default policy unknown. Treat a difference as a reason to inspect both revisions. If either revision contains `.pstack-gatekeeper.yaml`, the pilot holds publication because it cannot enforce that policy. The check does not resolve effective YAML settings or verify live branch protection. When the brief requires a gate, follow [gated publish's `--brief-gated` rule](../skills/poteto-mode/references/gated-publish.md) for readiness and plan calls, even without a tracked file.
 
-For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly in both the current worktree and the main checkout.
+An upstream registration without a verified `upstream_binary` blocks publication. Readiness rejects executables in any checkout of the repository, private pilot binaries, and executables named `pstack-gatekeeper`. It also rejects hard-linked executables. Setup can run `--version` with the trusted absolute path readiness returns.
+
+For managed publication, `readiness` checks for one credential-free `origin` URL. It rejects a leading `-`, control characters below U+0020, queries and fragments. It allows `@` only in the prefixes `git@` and `ssh://git@`. The configured URL and the effective fetch and push URLs must match exactly across all registered worktrees.
 
 If that check fails, `readiness` omits `publication` and offers neither activation nor transition. For `off` or `required`, setup can still offer to prepare a missing binary for the host. An existing managed registration reports `conflict`.
 
@@ -125,6 +127,8 @@ python3 -IB "$wrapper" activate --accept '<digest>'
 python3 -IB "$wrapper" readiness
 ```
 
+For routing refusals during preview or acceptance, see [lifecycle routing checks](#lifecycle-routing-checks).
+
 Confirm `managed` and the selected generation. Activation copies the prepared binary and creates a database, configuration, bare repository and Git receive hooks. The hooks run in that repository. Activation leaves coding agent hooks untouched. It sets the local `no-mistakes` remote. It leaves the upstream CLI, user skills, service manager, tracked files and `origin` unchanged. A private daemon starts on demand. The local registration cannot prevent a direct push to origin.
 
 ### Upgrade or roll back
@@ -132,7 +136,7 @@ Confirm `managed` and the selected generation. Activation copies the prepared bi
 For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer. An upgrade with the same build identifier refuses different executable or license contents or a different upstream revision.
 
 1. Finish the current work, return branch custody and stop the private daemon before switching. Set shell variables `binary` and `home` from the managed readiness fields `binary` and `environment.NM_HOME`. Check with `NM_HOME="$home" "$binary" daemon status`. Once idle, use `NM_HOME="$home" "$binary" daemon stop`. Never stop the stock daemon. If the gate reports pending work or a conflicting owner, hold the change.
-2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private, outside the checkout and short enough for a Unix socket.
+2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private and short enough for a Unix socket. See [lifecycle routing checks](#lifecycle-routing-checks) for state placement.
 3. Replace `activate` in both activation commands with the requested operation. Preview the new effect and use its own digest. A stale preview requires a new decision. An `unchanged` result needs no action.
 4. Check readiness again with the original flags, including `--brief-gated` when applicable. `upgrade` registers a new gate with fresh history. Review credit stays with the prior version. `rollback` restores the preceding version with its own data. Rollbacks follow the history backwards. Upgrading again creates a fresh generation even for a previously used build. Its earlier history stays in the retained directory. With no previous version, rollback removes the registration. `deactivate` removes the managed registration directly. The result is `off` or `required` depending on team policy and any gate requirement in the brief.
 
@@ -172,6 +176,8 @@ launcher="$work/package/bin/pstack-gatekeeper"
 
 The version command works outside Git and prints PStack Gatekeeper, the local distribution version, the build ID, and the upstream revision. Stop if it exits nonzero.
 
+For a disposable trial, set `launcher` to the trusted absolute path for that trial's package. Append `--launcher "$launcher"` to the [wrapper readiness command](#check-no-mistakes-for-one-checkout). On a host outside an active gate run, the wrapper calls the launcher's `status` and returns an inspection with `route: hold`. Stop on `host` or `outer-run`, or if the result lacks `launcher`. Use the returned launcher for offline inspection and recovery. If the package is missing or invalid, restore it at its original path before retrying.
+
 ### Inspect and recover a checkout offline
 
 Run these commands inside the checkout or a linked worktree. Use the original state directory for that registration.
@@ -183,9 +189,15 @@ Run these commands inside the checkout or a linked worktree. Use the original st
 
 Both commands work without the optional Gatekeeper skill. They inspect local files without changing the checkout, starting a daemon, or downloading dependencies. The JSON uses the [readiness statuses](#check-no-mistakes-for-one-checkout) with `owner` set to `pstack-gatekeeper` for `managed`, `upstream` for `upstream`, or null otherwise. It includes `worktrees` and `reason`, with `offer` always null. `recover` adds `next` with recovery guidance. Check the returned status even on exit zero. A `conflict` or a nonzero exit with `route` set to `hold` calls for investigation before publication or a gate switch.
 
-The packaged inspection checks the checkout paths and requires readable regular Git configuration files without symbolic or hard links. If worktree-specific configuration or conditional includes are in use, inspection also checks gate routing across the registered worktrees. Resolve disagreements before switching gates. If the managed remote is missing or points to another owner, verify the saved registration and restore its original routing. Clear Git environment overrides if the check reports them.
+The packaged inspection checks gate routing across registered worktrees and requires readable regular Git configuration files without symbolic or hard links. A verified checkout can use a separate Git directory, including a submodule or a worktree backed by a bare repository. Managed activation still requires a standard main checkout. If the main checkout cannot be identified from a separate Git directory, retry from the main checkout or check `core.worktree`. Clear Git environment overrides if the check reports them.
 
-When inspecting an initialized private trial, set `PSTACK_GATEKEEPER_HOME` to the absolute trial home. Inspection checks routing across linked worktrees. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. Existing pilot routing or disputed ownership results in `conflict` or `hold`. If the trial remote is missing but its bare repository or registration remains in the selected home, inspection reports `conflict`. Verify the retained state and restore its original routing before publication. Keep the trial package at its original path after initialization because the hooks refer to its engine.
+If pilot readiness reports `conflict` with a retained pilot registration and a `pstack-gatekeeper` remote, check the owner with `readiness --launcher "$launcher"` using the trusted isolated package. Run `recover` with the returned launcher before changing any routing. An approved isolated upgrade keeps the pilot registration for rollback.
+
+For an ambiguous or interrupted switch, compare the active remote and owner with the saved registration using the [switch recovery procedure](../tools/integrations/gate.md#recover-an-interrupted-switch). Outside a switch, verify the saved managed registration before restoring a missing or misconfigured remote.
+
+When inspecting an initialized isolated trial, set `PSTACK_GATEKEEPER_HOME` to the absolute home with the exact final directory name `pstack-gatekeeper-trial`. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. If the trial remote is missing, a retained bare repository or database registration for a linked checkout can still block publication. This also applies to a legacy trial selected by `NM_HOME`. Verify the retained state and restore its original routing for recovery. Keep the trial package at its original path after initialization because the hooks refer to its engine.
+
+If `NM_HOME` points to the isolated trial, verify the original `pstack-gatekeeper` remote and restore it if missing or renamed. Preserve the existing home and registration. Set `home` to that trial’s absolute path and unset `NM_HOME` only for each isolated invocation, including wrapper readiness with `--launcher`. For example, run `env -u NM_HOME PSTACK_GATEKEEPER_HOME="$home" "$launcher" recover`. Confirm the status is `trial` before continuing with offline inspection.
 
 For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](gatekeeper.md) before approving activation or team policy.
 
@@ -236,7 +248,49 @@ Stop on a nonzero exit or if the daemon remains active. Preview deactivation wit
 
 Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. With no previous generation, `rollback` also removes the registration and retains its data.
 
-Lifecycle operations check the gate and origin routing across the registered worktrees, including the effective rollback destination. A conditional `includeIf.hasconfig:` Git include blocks these operations because a change to the gate remote can change publication routing. Stop on refusal or a stale preview. After applying an approved operation, run `status` again and verify the expected state. For the installed pilot, use the existing [setup workflow](#prepare-and-activate) for activation or upgrade.
+### Resume an interrupted isolated trial
+
+This manual procedure is for the human trial operator. The Gatekeeper shortcut stops after inspection. The launcher's `recover` command gives guidance and does not resume a run.
+
+Use this procedure only for a disposable [direct engine trial](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) interrupted at Review. Keep the original local origin and offline test environment, with external networking disconnected. Stop on any error, missing evidence or mismatch. Never initialize another trial or substitute another gate.
+
+1. Return to the original worktree. From your trial records, set `package` to the trusted package's original absolute directory and `home` to its existing absolute `pstack-gatekeeper-trial` directory. Set `branch` and `run_id` to the original branch name and run ID. Use a dedicated trial shell without `NM_HOME`. Verify the package and registration before starting the trial daemon.
+
+   ```sh
+   export PSTACK_GATEKEEPER_HOME="$home"
+   launcher="$package/bin/pstack-gatekeeper"
+   "$launcher" status
+   "$launcher" recover
+   ```
+
+2. Require `trial` with a null owner and the expected worktrees in both results. Confirm the original launcher verified the receipt and that the build matches your records. Follow the [offline settings check](gatekeeper.md#read-the-preview) and confirm that `test.evidence.store_in_repo` and `test.evidence.attach_media` are both `false`. Set `origin` to the verified local bare origin's absolute path. Record its refs with `git -C "$origin" show-ref` and compare them with your original trial records. Set `build` to the `build` field in `"$package/receipt.json"`. Use only the engine that initialized this trial.
+
+   ```sh
+   binary="$package/libexec/$build/pstack-gatekeeper"
+   "$binary" daemon status
+   ```
+
+3. If the private daemon is stopped, run `"$binary" daemon start`. Leave a running daemon alone. Check custody and the original run.
+
+   ```sh
+   "$binary" axi status --branch "$branch"
+   "$binary" axi status --run "$run_id"
+   ```
+
+4. Require a complete inventory with the original run newest and no other active run. Check the repository, branch and full head against your records. Require a clean checkout, `branch_sync.state` of `pipeline_owned` and `branch_sync.next_action.code` of `continue_active_run`. Confirm that Review awaits approval on that run and that Push, PR and CI are all `skipped`.
+
+5. Read every finding and check `"$binary" axi respond --help`. Keep all [existing approval requirements](../skills/poteto-mode/references/gated-publish.md). Leave the run parked unless the operator explicitly approves this exact Review. Only after that approval, repeat both status checks and confirm nothing changed before responding.
+
+   ```sh
+   "$binary" axi respond --run "$run_id" --step review --action approve
+   "$binary" axi status --run "$run_id"
+   ```
+
+6. Repeat the run status check until the run reaches a terminal state or another approval gate. Stop at any new gate and follow the existing approval requirements before continuing. Review approval grants no Test exception. Stop on failure or cancellation. Confirm that the same run completed successfully, with Test and Lint completed and Push, PR and CI skipped. Confirm that `git -C "$origin" show-ref` still matches the refs recorded before recovery. Follow the [trial shutdown instructions](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) only after all runs finish.
+
+### Lifecycle routing checks
+
+Both the installed pilot and the packaged launcher check gate and origin routing across registered worktrees. Before changing a registration, they verify that Git will use the proposed gate path for fetch and push in every worktree, including when rolling back to a retained generation. A conditional `includeIf.hasconfig:` Git include blocks lifecycle previews and acceptance because changing the gate remote can change publication routing. Keep managed state outside every linked checkout, including when selecting `XDG_STATE_HOME`. Stop on refusal or a stale preview. After an approved change, rerun the same inspection and verify the expected state.
 
 ### Rehearse activation and team policy separately
 
@@ -274,15 +328,16 @@ For the isolated package, also run the check with `PSTACK_GATEKEEPER_HOME` set t
 Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. Existing `gate-review.py` commands delegate to it. No plan runs a pipeline or credits a review.
 
 - For ordinary work, `plan --endpoint local` keeps pstack review. For a contemplated push or PR, use `plan --endpoint push` or `plan --endpoint pr`. In a registered upstream checkout, a supplied reviewer or resolved model preview can trigger CLI help and branch inventory probes. These probes are separate from the setup audit.
-- Upstream planning takes either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
+- For upstream planning, follow the [gated publication procedure](../skills/poteto-mode/references/gated-publish.md) to set `gate` to the verified executable path and check the candidate. With either `no-mistakes.py` or `gate-review.py`, supply `--upstream-binary "$gate"` and either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. Upstream candidates do not use `--accept` digests. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
 - For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. A plan does not authorize publication. Follow [gated publish](../skills/poteto-mode/references/gated-publish.md) for launch, including the final custody check, and recovery.
-- In a disposable private trial using the legacy build and matching `NM_HOME`, use `plan --endpoint trial` with the Anyharness inputs. Existing trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials. For the packaged candidate, follow the [Gatekeeper trial instructions](../tools/integrations/gate.md#select-the-command-for-a-disposable-checkout).
+- In a disposable private trial using the legacy build, set `NM_HOME` to the absolute trial home with the exact final directory name `pstack-nm-trial`. Use `plan --endpoint trial` with the Anyharness inputs. Legacy trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
+- With an [explicit launcher selection](#build-and-use-the-local-gatekeeper-package), `plan --launcher "$launcher"` holds publication and exits 2 even when the launcher finds an `off` or `managed` checkout. For local engine validation, follow the recipe for the [isolated trial](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) or the [legacy trial](../tools/integrations/gate.md#select-the-command-for-a-disposable-checkout) that owns the registration.
 
 ## Required build before distribution
 
 The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. Before the installation probe, CI checks the generated build input records for drift. Follow the [inventory regeneration instructions](../tools/integrations/README.md) when updating reviewed build inputs.
 
-The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [selective Gatekeeper installation tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, build the private PStack Workshop editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
+The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [Gatekeeper installation and routing tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, build the private PStack Workshop editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts. This requires online access to upstream sources. Missing inputs, changed license text, conflicts and failed checks block the gate.
 
 When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The first PR introducing the wrapper uses the earlier pilot pin and checks the patch digest. Later comparisons use the files from the base commit. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
 

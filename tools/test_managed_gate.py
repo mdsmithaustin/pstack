@@ -25,7 +25,8 @@ class ManagedGate(unittest.TestCase):
         self.repo = self.root / "test project"
         self.repo.mkdir()
         self.state = self.root / "s"
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("PSTACK_GATEKEEPER_GATE", "PSTACK_GATEKEEPER_HOME")
+                    and not k.startswith(("GIT_", "NM_", "NO_MISTAKES", "SANDBOX_"))}
         self.env.update(HOME=str(self.root), XDG_STATE_HOME=str(self.state), XDG_CACHE_HOME=str(self.root / "cache"),
                         GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="")
         self.git("init", "-qb", "main")

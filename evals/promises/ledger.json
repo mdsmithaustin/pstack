@@ -5180,14 +5180,6 @@
    ],
    "text": "One prompt can carry a whole Project, from research through execution:"
   },
-  "16f0adf61a57": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names no-mistakes, or launched a headless Claude Code session with `claude -p` or `claude --print`."
-  },
   "171340620769": {
    "class": "context",
    "file": "07-overnight.md",
@@ -7200,18 +7192,6 @@
    ],
    "text": "A skipped step stays visible with `skipped: <reason>`."
   },
-  "43e02298cf4e": {
-   "also": [
-    "opening-a-pr-gated-restack-uses-rerun"
-   ],
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-publish-never-bypasses",
-   "sources": [
-    "port"
-   ],
-   "text": "When a repository gates pushes through [no-mistakes](https://kunchenguid.github.io/no-mistakes/), the agent publishes each branch and opens each PR through the no-mistakes pipeline, and restacks with `no-mistakes rerun` once a run ends."
-  },
   "43e2ba7f1ac7": {
    "class": "context",
    "file": "README.md",
@@ -8262,6 +8242,15 @@
     "port"
    ],
    "text": "You don't write a spec."
+  },
+  "60cbbdf0970c": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-restack-uses-rerun",
+   "sources": [
+    "port"
+   ],
+   "text": "After the run ends or the monitor stops, the agent uses the same verified path with `rerun --base-branch <new-base>` to restack or retarget the branch."
   },
   "61b9825f7364": {
    "class": "substituted",
@@ -11771,6 +11760,14 @@
    ],
    "text": "\"im going to bed\" is a session override. The agent stops asking and keeps going."
   },
+  "b87f328867ca": {
+   "class": "context",
+   "file": "06-verify-and-ship.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names PStack Gatekeeper or the upstream gate, or launched a headless Claude Code session with `claude -p` or `claude --print`."
+  },
   "b886ea55b0e1": {
    "class": "cursor-only",
    "file": "09-make-it-yours.md",
@@ -12654,6 +12651,15 @@
     "port"
    ],
    "text": "Prototypes answer questions a sketch cannot settle, a README or tutorial sets the target, and the written plan comes last."
+  },
+  "cde5facb86fd": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-publish-never-bypasses",
+   "sources": [
+    "port"
+   ],
+   "text": "For gated pushes, the agent follows the [gated publication procedure](../../skills/poteto-mode/references/gated-publish.md) and uses the verified absolute path to the gate executable to publish each branch and open each PR."
   },
   "cdfce35645fc": {
    "also": [

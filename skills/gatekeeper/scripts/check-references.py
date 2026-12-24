@@ -4,17 +4,18 @@ import sys
 
 references = Path(__file__).absolute().parents[2] / "poteto-mode" / "references"
 expected = {
-    "gated-publish.md": "a622a4f7c54a36119805c6e4c41647b7cc3f1ba71e1f41d2efd8a11b8e356cfa",
-    "usage-limit-recovery.md": "9c42c8115b71901e916ef57a35cb02781d550247188d60bd0b4164759aaff0a5",
+    "gated-publish.md": "c0b14916be377ed160bed36c2066bf30264495096386a590f3fe2d1b925b27d3",
+    "usage-limit-recovery.md": "51fa5815ced74741f865af2107d1e84d1c73b87bf271b188fb07d6f78847721b",
 }
 
+repair = "Preserve local edits and restore matching Gatekeeper and Poteto Mode skills."
 for name, digest in expected.items():
     path = references / name
     try:
         contents = path.read_bytes()
     except OSError as error:
-        sys.exit(f"Cannot read {path}: {error.strerror}")
+        sys.exit(f"Cannot read {path}: {error.strerror}. {repair}")
     if hashlib.sha256(contents).hexdigest() != digest:
-        sys.exit(f"{path} differs from the reference Gatekeeper expects.")
+        sys.exit(f"{path} differs from the reference Gatekeeper expects. {repair}")
 
 print("Both Poteto Mode references match.")

@@ -107,20 +107,10 @@ def stage_adapter(source, destination, build):
         text = text.replace('    if info["status"] == "upstream":\n'
                             '        return "transition" if eligible and info["upstream_cli"] else None\n', "")
     else:
-        boundary = 'any(Path(p).resolve() in state.parents for p in (info["root"], info["main"]))'
-        rewrite = 'if git("ls-remote", "--get-url", url) != url:'
         create = "    state.mkdir(parents=True, exist_ok=True, mode=0o700)"
-        choose = '''    target = None
-    if action in ("activate", "upgrade"):
-        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))'''
-        if any(text.count(fragment) != 1 for fragment in (boundary, rewrite, create, choose)):
+        if text.count(create) != 1:
             raise ValueError("Lifecycle routing changed. Review the isolated package.")
-        text = text.replace(boundary, 'any(state.is_relative_to(Path(p).resolve()) for p in info["worktrees"])')
-        text = text.replace(choose, "    if target:")
-        text = text.replace(create, choose + '''
-    if action == "activate":
-        verify_activation_routes(info, git, str(gate_path(target, info["main"])))
-    missing = []
+        text = text.replace(create, '''    missing = []
     for directory in (state, *state.parents):
         if directory.exists():
             break
@@ -128,23 +118,13 @@ def stage_adapter(source, destination, build):
     for directory in reversed(missing):
         directory.mkdir(mode=0o700)
         staging.callback(directory.rmdir)''')
-        text = text.replace(rewrite, '''if action == "activate":
-                    verify_activation_routes(info, git, url)
-                elif git("ls-remote", "--get-url", url) != url:''')
         text = text.replace("destination = publication(info, git)",
                             'destination = info["enrollment"]["publication"] if action == "activate" else publication(info, git)')
         stamp = '    preview["digest"] = digest(json.dumps(preview, sort_keys=True).encode())'
         if text.count(stamp) != 1:
             raise ValueError("Lifecycle approvals changed. Review the isolated package.")
         text = text.replace(stamp, '    if action == "activate":\n        preview.update(info["enrollment"])\n' + stamp)
-        queries = ('git("rev-parse", "--show-toplevel") != str(folder)\n'
-                   '            or git("rev-parse", "--absolute-git-dir") != str(directory)\n'
-                   '            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)')
-        if text.count(queries) != 1:
-            raise ValueError("Checkout checks changed. Review the isolated package.")
-        text = text.replace(queries, 'git("rev-parse", "--show-toplevel", "--absolute-git-dir", '
-                            '"--path-format=absolute", "--git-common-dir") != f"{folder}\\n{directory}\\n{common}"')
-        exemption = ('        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):\n'
+        exemption = ('        if repository()["status"] not in ("upstream", "trial"):\n'
                      '            raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")')
         if text.count(exemption) != 1:
             raise ValueError("Removal rules changed. Review the isolated package.")
@@ -162,33 +142,6 @@ def private_storage(directory):
             elif not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
                 return False
     return True
-
-
-def retained_trial(home, main):
-    gate = gate_path(home, main)
-    try:
-        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
-            raise ValueError("Invalid trial repository directory.")
-        gate.lstat()
-    except FileNotFoundError:
-        return bool(trial_registrations(home, main, gate.stem))
-    return True
-
-
-def trial_registrations(home, main, gate_id):
-    database = home / "state.sqlite"
-    try:
-        entry = database.lstat()
-    except FileNotFoundError:
-        return []
-    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-        raise ValueError("Invalid trial registration database.")
-    try:
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
-                              (gate_id, main)).fetchall()
-    except sqlite3.Error as error:
-        raise ValueError("Cannot read trial registrations.") from error
 
 
 def registered_trial(home, info, gate, worktrees, git):

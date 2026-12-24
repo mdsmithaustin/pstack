@@ -65,10 +65,9 @@ def verify_worktree(git, folder):
     directory = Path(git("rev-parse", "--resolve-git-dir", marker))
     common = directory
     pointer = directory / "commondir"
-    if directory == marker:
-        if os.path.lexists(pointer):
+    if os.path.lexists(pointer):
+        if directory == marker:
             raise ValueError("Unexpected shared Git directory redirect.")
-    else:
         common = directory.parent.parent
         backlink = directory / "gitdir"
         if (directory.parent != common / "worktrees" or not marker.is_file()
@@ -77,14 +76,15 @@ def verify_worktree(git, folder):
                 or backlink.is_symlink() or not backlink.is_file() or backlink.stat().st_size > 16384
                 or (directory / backlink.read_bytes().removesuffix(b"\n").decode()).resolve(strict=True) != marker):
             raise ValueError("Cannot verify linked worktree paths.")
+    elif directory != marker and (not marker.is_file() or os.path.lexists(directory / "gitdir")):
+        raise ValueError("Cannot verify standalone Git directory.")
     if directory.resolve(strict=True) != directory or common.resolve(strict=True) != common:
         raise ValueError("Cannot verify Git directory paths.")
     verify_configs({common / "config", common / "config.worktree", directory / "config.worktree"})
-    if (git("rev-parse", "--show-toplevel") != str(folder)
-            or git("rev-parse", "--absolute-git-dir") != str(directory)
-            or git("rev-parse", "--path-format=absolute", "--git-common-dir") != str(common)):
+    identity = git("rev-parse", "--show-toplevel", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
+    if identity != f"{folder}\n{directory}\n{common}":
         raise ValueError("Cannot verify the nearest checkout. Keep the package and check Git metadata.")
-    return common
+    return directory, common
 
 
 def gate_urls(git, folder, *options):
@@ -110,9 +110,19 @@ def verify_checkout(git):
             marker.lstat()
         except FileNotFoundError:
             continue
-        common = verify_worktree(git, folder)
+        directory, common = verify_worktree(git, folder)
         rows = git("worktree", "list", "--porcelain", "-z")
+        admin = common.parent if common.name == ".git" else common
+        rows = rows.removeprefix(f"worktree {admin}\0bare\0\0")
         worktrees = [row.removeprefix("worktree ") for row in rows.split("\0") if row.startswith("worktree ")]
+        if worktrees and worktrees[0] == str(admin) and directory == common:
+            worktrees[0] = str(folder)
+        elif worktrees and worktrees[0] == str(common):
+            try:
+                worktrees[0] = git("-C", common, "rev-parse", "--show-toplevel")
+            except subprocess.CalledProcessError as error:
+                raise ValueError("Cannot identify the main checkout from the separate Git directory. "
+                                 "Retry from the main checkout or verify core.worktree.") from error
         if worktrees.count(str(folder)) != 1:
             raise ValueError("Cannot verify this checkout in the registered worktrees.")
         return folder, worktrees, common
@@ -120,15 +130,17 @@ def verify_checkout(git):
 
 
 def routes_agree(git, optional_git, folder, worktrees, common):
-    routing = gate_routing(git, optional_git, folder)
-    for sibling in map(Path, worktrees):
-        if sibling == folder:
-            continue
-        if verify_worktree(partial(git, "-C", sibling), sibling) != common:
+    def verified_route(sibling):
+        _, sibling_common = verify_worktree(partial(git, "-C", sibling), sibling)
+        if sibling_common != common:
             raise ValueError("Cannot verify a registered worktree.")
-        if gate_routing(git, optional_git, sibling) != routing:
-            return False
-    return True
+        return gate_routing(git, optional_git, sibling)
+
+    siblings = (path for path in map(Path, worktrees) if path != folder)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        routes = pool.map(verified_route, siblings)
+        routing = gate_routing(git, optional_git, folder)
+        return all(route == routing for route in routes)
 
 
 def check_removal(git, optional_git, repository):
@@ -150,7 +162,7 @@ def check_removal(git, optional_git, repository):
     if folder and not routes_agree(git, optional_git, folder, worktrees, common):
         raise ValueError("Gate routing differs across worktrees. Leave the registration unchanged.")
     if optional_git("config", "--name-only", "--get-regexp", r"^remote\.no-mistakes\.") is not None:
-        if repository(worktrees=worktrees)["status"] not in ("upstream", "trial"):
+        if repository()["status"] not in ("upstream", "trial"):
             raise ValueError("Managed or unresolved gate routing. Keep the package and run recover in this checkout.")
     return dict(status="empty", reason="No registrations here. Check all other state directories before removal.")
 
@@ -172,6 +184,77 @@ def gate_path(home, main):
     return home / "repos" / (digest(os.fsencode(main))[:12] + ".git")
 
 
+def registered(marker):
+    try:
+        entry = marker.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid managed registration marker. Stop publication and check the registration.")
+    return True
+
+
+def same_path(path, expected):
+    if path == expected:
+        return True
+    try:
+        return os.path.samestat(path.lstat(), expected.lstat())
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def named(path, name):
+    return same_path(path, path.parent / name)
+
+
+def trial_conflict(worktrees, value, *, legacy_name=None):
+    if not value:
+        return False
+    home = Path(value)
+    try:
+        resolved = home.resolve()
+        if legacy_name and not named(home, legacy_name) and not named(resolved, legacy_name):
+            return False
+        return resolved != home or any(retained_trial(home, folder) for folder in worktrees)
+    except (OSError, ValueError):
+        return True
+
+
+def retained_trial(home, main):
+    gate = gate_path(home, main)
+    try:
+        if not stat.S_ISDIR(gate.parent.lstat().st_mode):
+            raise ValueError("Invalid trial repository directory.")
+        gate.lstat()
+    except FileNotFoundError:
+        return bool(trial_registrations(home, main, gate.stem))
+    return True
+
+
+def trial_registrations(home, main, gate_id):
+    database = home / "state.sqlite"
+    try:
+        entry = database.lstat()
+    except FileNotFoundError:
+        return []
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise ValueError("Invalid trial registration database.")
+    try:
+        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+            checkout = Path(main)
+            matches = []
+            for row in db.execute("SELECT id, working_path, upstream_url FROM repos"):
+                if row[0] == gate_id or row[1] == main:
+                    matches.append(row)
+                elif not isinstance(row[1], str) or not Path(row[1]).is_absolute():
+                    raise ValueError("Invalid trial working path.")
+                elif same_path(Path(row[1]).resolve(), checkout):
+                    matches.append(row)
+            return matches
+    except sqlite3.Error as error:
+        raise ValueError("Cannot read trial registrations.") from error
+
+
 def private(path):
     if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
         raise ValueError("Expected a private, operator-owned directory: " + str(path))
@@ -182,7 +265,7 @@ def publication(info, git):
     if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
             or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
         raise ValueError("Expected one credential-free origin")
-    roots = {info["root"], info["main"], *info.get("worktrees", ())}
+    roots = {info["root"], info["main"], *info.get("worktrees", ())} - {None}
     with ThreadPoolExecutor(max_workers=6) as pool:
         checks = []
         for root in roots:
@@ -202,6 +285,13 @@ def verify_activation_routes(info, git, url, key=REMOTE):
         routes = git("-C", folder, "-c", f"{key}={url}", "remote", "-v")
         if [row for row in routes.splitlines() if row.startswith(prefix)] != expected:
             raise ValueError("Git would rewrite the managed URL")
+
+
+def verify_replacement_routes(info, git, url):
+    expected = info["gate"] + "\n" + url
+    for folder in info["worktrees"]:
+        if gate_urls(git, folder, "-c", f"{REMOTE}={url}") != (expected, expected):
+            raise ValueError("Git would rewrite the managed URL. Leave the registration unchanged.")
 
 
 def remote_config(git, info, target):
@@ -412,16 +502,25 @@ def switch_remote(git, config, source, destination, url):
     git("config", "--file", str(config), destination, url)
 
 
+def check_includes(git, worktrees):
+    for folder in worktrees:
+        keys = git("-C", folder, "config", "--null", "--name-only", "--list")
+        if any(key.startswith("includeif.hasconfig:") for key in keys.split("\0")):
+            raise ValueError("A conditional Git include may change routing. Leave the registration unchanged.")
+
+
 def proposal(action, info, git, binary, revision, staged=None):
     if os.name != "posix" or "SANDBOX_NAME" in os.environ or "NO_MISTAKES_GATE" in os.environ:
         raise ValueError("Run lifecycle operations from the host's POSIX checkout")
     status = info["status"]
     if status not in ("off", "required", "managed"):
         raise ValueError("Leave the existing installation unchanged: " + info["reason"])
+    check_includes(git, info["worktrees"])
     if not info["origin"] or not info["branch"] or not info["head"] or not info["main"]:
         raise ValueError("Expected a main checkout, origin and a branch with a commit")
     state = location(info)
-    if state.resolve() != state or any(Path(p).resolve() in state.parents for p in (info["root"], info["main"])):
+    if state.resolve() != state or any(same_path(parent, Path(root)) for root in info["worktrees"]
+                                      for parent in (state, *state.parents)):
         raise ValueError("Keep managed state outside the checkout and off linked paths")
     if len(os.fsencode(state / "00000000/pstack-nm/socket")) >= (104 if os.uname().sysname == "Darwin" else 108):
         raise ValueError("State path exceeds the Unix socket limit. Choose a shorter absolute XDG_STATE_HOME.")
@@ -492,10 +591,7 @@ def proposal(action, info, git, binary, revision, staged=None):
     elif action == "rollback" and info["previous"]:
         previous = generation(state, info["previous"])
         url = str(gate_path(previous, info["main"]))
-        expected = info["gate"] + "\n" + url
-        for folder in info.get("worktrees", ()):
-            if gate_urls(git, folder, "-c", f"{REMOTE}={url}") != (expected, expected):
-                raise ValueError("Git would rewrite the rollback target. Leave the registration unchanged.")
+        verify_replacement_routes(info, git, url)
         saved = verify(info, previous, git)
         with idle(previous, info):
             pass
@@ -589,13 +685,18 @@ def switch(action, accepted, repo, git, binary, revision):
 
 def apply_switch(action, repo, git, binary, revision, info, plan, staging):
     state = location(info)
+    target = None
+    if action in ("activate", "upgrade"):
+        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
+        if action == "activate":
+            verify_activation_routes(info, git, str(gate_path(target, info["main"])))
+        elif "target_remote" not in plan:
+            verify_replacement_routes(info, git, str(gate_path(target, info["main"])))
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     private(state)
     config = Path(info["main"]) / ".git/config"
     current = Path(info["gate"]).parent.parent if info.get("gate") else None
-    target = None
-    if action in ("activate", "upgrade"):
-        target = generation(state, plan.get("target_generation") or secrets.token_hex(4))
+    if target:
         target.parent.mkdir(mode=0o700)
         staging.callback(shutil.rmtree, target.parent)
         target_manifest = stage(target, info, binary, plan)
@@ -610,7 +711,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target = generation(state, info["previous"])
     with config_lock(config) as pending, ExitStack() as stack:
         lock = Path(pending.name)
-        if proposal(action, repo(), git, binary, revision, target) != plan:
+        active = repo()
+        if proposal(action, active, git, binary, revision, target) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
             current_lock = stack.enter_context(idle(current, info))
@@ -670,12 +772,18 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
                 raise ValueError("Pending Git configuration changed during staging")
         elif marker.is_symlink():
             raise ValueError("Unexpected registration marker")
+        elif target:
+            if current:
+                verify_replacement_routes(active, git, url)
+            else:
+                verify_activation_routes(active, git, url)
         if ("branch" in plan
                 and git("symbolic-ref", "refs/remotes/origin/HEAD") != "refs/remotes/origin/" + plan["branch"]):
             raise ValueError("The origin/HEAD branch changed during staging. Review a new preview.")
         if (not os.path.samestat(os.fstat(pending.fileno()), lock.lstat())
                 or file_hash(config) != plan["config_sha256"]):
             raise ValueError("Git configuration or lock changed during staging")
+        check_includes(git, active["worktrees"])
         if "target_remote" in plan:
             check_locks()
         if not target:

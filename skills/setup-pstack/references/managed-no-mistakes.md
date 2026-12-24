@@ -4,7 +4,7 @@ Use the readiness result from step 5. These commands apply to the main checkout 
 
 ## Confirm the destination
 
-For activation, transition and upgrade, show the repository for both pushes and PRs before preparing a build. Check `publication.push` and `publication.pr` against the user's intent. The managed gate targets `origin` for both. A remote named `upstream` can track another project. The status `upstream` means the original no-mistakes installation owns the gate. These are independent.
+For activation, transition and upgrade, show the repository for both pushes and PRs before preparing a build. Check `publication.push` and `publication.pr` against the user's intent. The managed gate targets `origin` for both. A remote named `upstream` can track another project. The status `upstream` means the upstream gate owns publication. The remote name does not select an owner.
 
 If the user pushes to a fork and opens PRs against its parent, stop. Keep their existing publishing workflow. Never infer the PR base from a remote name, a forge CLI default or the mere presence of a fork. Never change remotes to force eligibility.
 
@@ -24,7 +24,7 @@ If the user pushes to a fork and opens PRs against its parent, stop. Keep their 
 
 ## Transition from upstream
 
-A transition would apply to the same checkout and all linked worktrees. The existing gate remains active throughout planning. Migration is blocked until stock no-mistakes supports a proven reversible retirement of one repository that preserves its history and excludes the inactive gate's authority. A request to prepare the binary alone ends after the cache check.
+A transition would apply to the same checkout and all linked worktrees. The existing gate remains active throughout planning. Migration is blocked until the upstream gate supports a proven reversible retirement of one repository that preserves its history and excludes the inactive gate's authority. A request to prepare the binary alone ends after the cache check.
 
 Use these checks to plan a possible future transition. Do not retire the upstream registration or activate the managed gate as part of this handoff.
 
