@@ -13,7 +13,7 @@ Use the request that introduced the material to tell how to read it. “Follow t
 
 A `$<name>`, `%<tool>`, `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` token counts only in plain text. Inside a code span or a code block it is literal text, not a token. Tokens and markdown links count in the instruction text of this file, loaded skills and recursive instruction includes, including authorized quoted instructions. Examples and passages supplied as task input remain literal even without quotation marks or block formatting.
 
-When the sentence that holds a markdown link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), first decide whether that condition is true for this invocation. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the markdown link or token like any other.
+When the sentence that holds a markdown link, a `$<name>` token or a spawn token states a condition (`When ...`, `If ...`, `Only for ...`), decide whether it is true for this invocation before including the reference in any read, even a grouped read. If it is false, do not read the file, load the skill or start the spawn, and do not act on it. If it is true, treat the markdown link or token like any other.
 
 # Skill references
 
@@ -49,15 +49,20 @@ In a script command, replace `<installed skills root>` with the absolute path of
 - `%loop` is a prompt your session runs again at a set time, on an interval or when an event wakes it. Use your session's loop, schedule or wake-up tool. With no such tool, say so in your reply. Give a next run time only when an existing schedule confirms it.
 - `%ask` is a question only the user can answer. Use your session's question tool, one question per decision, with the answer you recommend first. With no such tool, ask in your reply and end your turn.
 
+# Standalone delegate briefs
+
+- Start every standalone brief with this line, using the absolute path of this adapter, even if all links and tokens are in material to inspect.
+  > Before continuing, read `<this file's full path>` fully and apply it.
+- When a named agent is unavailable, prepare the brief for the default agent even if you are only drafting it. The assignment alone does not supply the named agent's persona. Immediately after the adapter read line, include the persona as active instructions:
+  - Use the persona supplied by the caller.
+  - If the caller supplies no persona, check `agents/<agent-name>.md` beside the skills root. If present, read it fully and put its absolute path followed by its complete instruction body in the brief.
+- Tell the delegate what to do directly. Give it the steps it must follow and identify any material it should only inspect. Do not send it through your own delegation steps to find its assignment.
+
 # Spawn Agents, SubAgents and Delegation
 
 - Any token written as `@<agent-name>@<role>` or `@<provider>:<agent-name>@<role>` refers to a SubAgent delegation spawn. The role decides the model, and its definition decides the provider unless the token pins one.
 - A provider is a model provider: `claude`, `codex`, `grok`, or a custom connection by its configured name. A harness that connects to several providers, such as fx, hermes or pi, is never a provider.
-- Delegate only when authorized.
-- Start every standalone brief with this line, using the absolute path of this adapter, even if all links and tokens are in material to inspect.
-  > Before continuing, read `<this file's full path>` fully and apply it.
-- Tell the delegate what to do directly. Give it the steps it must follow and identify any material it should only inspect. Do not send it through your own delegation steps to find its assignment.
-- When a named agent is unavailable, spawn the default agent. After the adapter read line, include the named agent's instructions supplied by the caller. If the caller supplies none, look for `agents/<agent-name>.md` beside the skills root and include its full path and body when present.
+- Delegate only when authorized. When a named agent is unavailable, spawn the default agent with the brief above.
 - For a read-only spawn, put the rule in the brief. Enforce it too wherever the delegate can still use the tools it needs. Use the subagent tool's read-only option. In the subprocess lines below, replace `-s workspace-write` with `-s read-only` for Codex and `--permission-mode bypassPermissions` with `--permission-mode plan` for Claude.
 - If the user requires enforced isolation, stop unless you can verify it. Otherwise, before a read-only spawn, say `The tool did not enforce read-only access.` when only the brief limits writes, or `Read-only enforcement was not verified.` when you cannot verify enforcement. Add that sentence to the worklist's final item if present and to your final reply. Check for writes afterward and report any you find.
 
