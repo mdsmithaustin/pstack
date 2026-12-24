@@ -33,7 +33,7 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
-import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, publishSnapshots, pruneSnapshots } from './snapshots.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -359,7 +359,7 @@ function restoreSite(dir, state, guard, restore) {
   const install = siteInstaller(staging)
   try {
     if (!restore) {
-      publishSnapshots(dir, dir + '/site', state, install)
+      prepareSnapshots(dir, state)(dir + '/site', install)
       const file = dir + '/site/walkthrough.html'
       if (!fs.existsSync(file)) install(file, walkthrough(dir, state))
     }
@@ -386,7 +386,10 @@ export function decodeReview(dir, bytes) {
   if (!state?.key || typeof state.key !== 'string' || typeof state.brief !== 'string' ||
       !Number.isSafeInteger(state.n) || !Array.isArray(state.log) || !Array.isArray(state.rounds) ||
       !state.last || typeof state.last !== 'object') throw new ReviewChanged(dir + '/state.json')
-  for (const model of state.draft == null ? [state.base] : [state.base, state.draft]) {
+  const models = [state.base]
+  if (state.draft != null) models.push(state.draft)
+  if (state.pending?.model !== undefined) models.push(state.pending.model)
+  for (const model of models) {
     if (!isDeepStrictEqual(model, check(model))) throw new ReviewChanged(dir + '/state.json')
   }
   return state
@@ -1738,15 +1741,34 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       warning = options.stateOnly + ' Cleanup pending. Run open DIR to finish cleanup. ' + error.message
     }
   }
-  function render({ preview, step, restore, restoredRevision, stage, install = restore } = {}) {
+  function refreshPolls(review) {
+    for (const poll of review.polls || [])
+      if (!poll.stale && stale(poll, review.draft || review.base)) poll.stale = true
+  }
+  function prepareRestoration(review, restoredRevision) {
+    refreshPolls(review)
+    review.workspace ??= randomUUID()
+    const snapshots = prepareSnapshots(dir, review)
+    const outputs = new Map()
+    renderOutputs(dir, review, {
+      restoredRevision,
+      stage(dest, text) {
+        if (dest.startsWith(site + '/')) outputs.set(dest, Buffer.from(text))
+      },
+    })
+    return (install, stage) => {
+      snapshots(site, install)
+      for (const [dest, bytes] of outputs) stage(dest, bytes)
+    }
+  }
+  function render({ preview, step, stage, install } = {}) {
     const { key, base } = state
-    const draft = preview || state.draft,
-      m = draft || base
-    if (!restore) state.sequence = Math.max(Date.now(), state.sequence + 1)
-    if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
+    const draft = preview || state.draft
+    state.sequence = Math.max(Date.now(), state.sequence + 1)
+    if (!preview) refreshPolls(state)
     const markdownBrief = finalBrief(state)
     if (
-      !preview && !restore &&
+      !preview &&
       state.returnKey &&
       (state.returnKey !== key || state.returnDigest !== briefDigest(markdownBrief))
     ) {
@@ -1756,8 +1778,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       stage(dir + '/poteto.md')
     }
     state.workspace ??= randomUUID()
-    publishSnapshots(dir, site, { base, draft, walkthrough: state.walkthrough }, install)
-    renderOutputs(dir, state, { preview, step, restoredRevision, stage, markdownBrief, persist: restore ? undefined : persist })
+    prepareSnapshots(dir, { base, draft, walkthrough: state.walkthrough })(site, install)
+    renderOutputs(dir, state, { preview, step, stage, markdownBrief, persist })
   }
   if (cmd === 'status') return status()
   const resuming = cmd === 'open' || cmd === 'reopen'
@@ -1865,23 +1887,18 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     publish()
     return status()
   }
-  async function openEditor(restoredRevision) {
+  async function openEditor(restore) {
     const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
     if (existing && (revisionFiles.some(dest => !present(dest)) || !hasSiteAssets(dir, state))) {
+      restore ??= prepareRestoration(state)
       restoreSite(dir, state, null, install => {
         for (const name of runtimeFiles) {
           const dest = path.join(site, name)
           if (!present(dest)) capture(dest)
         }
-        render({
-          restore: install,
-          restoredRevision,
-          stage(dest, text) {
-            const name = path.relative(dir, dest)
-            if (!dest.startsWith(site + '/') || present(dest)) return
-            const bytes = Buffer.from(text)
-            originals.set(name, { identity: install(dest, bytes), bytes })
-          },
+        restore(install, (dest, bytes) => {
+          if (present(dest)) return
+          originals.set(path.relative(dir, dest), { identity: install(dest, bytes), bytes })
         })
       })
     }
@@ -2045,31 +2062,30 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (stopped) {
         const previous = state
         state = { ...previous, ended: false }
+        let restore
         try {
           const bytes = read(stateFile)
           const saved = JSON.parse(bytes)
           if (previous.workspace && sameReview(saved) && Number.isSafeInteger(saved.sequence) &&
-              saved.sequence >= previous.sequence && !sameRevision(previous, saved))
-            state = decodeReview(dir, bytes)
+              saved.sequence >= previous.sequence && !sameRevision(previous, saved)) {
+            const candidate = decodeReview(dir, bytes)
+            const restoredRevision = previous.sequence === candidate.sequence
+              ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
+            restore = prepareRestoration(candidate, restoredRevision)
+            state = candidate
+          }
         } catch {}
-        const refreshRevision = !sameRevision(previous, state)
-        const restoredRevision = refreshRevision && previous.workspace && previous.sequence === state.sequence
-          ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined
-        await openEditor(restoredRevision)
+        await openEditor(restore)
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
-        if (refreshRevision) {
+        if (restore) {
           if (!sameRevision(state, parse(stateFile))) throw new ReviewChanged(stateFile)
           for (const dest of revisionFiles) {
             const original = originals.get(path.relative(dir, dest))
             if (original) verifyEntry(dest, original)
           }
-          restoreSite(dir, state, null, install => render({
-            restore: install,
-            restoredRevision,
-            stage(dest, text) {
-              if (revisionFiles.includes(dest)) install(dest, Buffer.from(text), originals.get(path.relative(dir, dest)))
-            },
+          restoreSite(dir, state, null, install => restore(install, (dest, bytes) => {
+            if (revisionFiles.includes(dest)) install(dest, bytes, originals.get(path.relative(dir, dest)))
           }))
         }
       }

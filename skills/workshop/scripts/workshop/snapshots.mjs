@@ -152,21 +152,17 @@ export function captureHashes({ walkthrough, base, draft }, evidence) {
   return hashes
 }
 
-function copy(from, to, review, install, includeRecords) {
+export function prepareSnapshots(from, review, includeRecords = false) {
   const records = new Map()
   const assets = new Map()
   const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
   for (const hash of captureHashes(review, includeRecords ? collect : undefined))
     assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
-  store(to, assets, records, install)
+  return (to, install) => store(to, assets, records, install)
 }
 
 export function copySnapshots(from, to, model, screens) {
-  copy(from, to, { base: model, walkthrough: screens }, undefined, true)
-}
-
-export function publishSnapshots(dir, site, review, restore) {
-  copy(dir, site, review, restore, false)
+  prepareSnapshots(from, { base: model, walkthrough: screens }, true)(to)
 }
 
 export function pruneSnapshots(site, visible) {

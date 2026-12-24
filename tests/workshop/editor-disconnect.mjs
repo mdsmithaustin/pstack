@@ -386,6 +386,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         const state = JSON.parse(fs.readFileSync(from))
         const conflict = process.env.CONFLICT
         if (!conflict) state.workspace = crypto.randomUUID()
+        if (conflict?.startsWith('notes-')) state.notes = {}
         if (conflict === 'incomplete') delete state.rounds
         if (conflict === 'base' || conflict === 'draft') state[conflict] = { title: 'Partial' }
         if (conflict?.startsWith('nested-')) {
@@ -534,9 +535,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.existsSync(pause), false)
   }
   try {
-    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft', 'nested-base', 'nested-draft']) {
+    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft', 'nested-base', 'nested-draft', 'notes-index.html', 'notes-snapshot.json']) {
       const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
       const page = fs.readFileSync(dir + '/site/index.html')
+      if (CONFLICT.startsWith('notes-')) fs.unlinkSync(dir + '/site/' + CONFLICT.slice(6))
       if (CONFLICT === 'base' || CONFLICT === 'draft' || CONFLICT.startsWith('nested-')) fs.unlinkSync(dir + '/site/index.html')
       try {
         assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
@@ -1464,6 +1466,28 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.unlinkSync(target + '.new')
   }
   obstruct(design)
+  const beforeExchange = fs.readFileSync(stateFile)
+  const noChange = path.join(temp, 'no-change.json')
+  fs.writeFileSync(noChange, JSON.stringify({ key: JSON.parse(beforeExchange).pending.key, changes: [], reply: 'Received' }))
+  for (const nested of [false, true]) {
+    const review = JSON.parse(beforeExchange)
+    const model = review.pending.model
+    if (nested) {
+      model.questions.push({ id: 'Q2', prompt: 'Continue?', recommendation: 'Yes', why: 'Confirm the change', when: '' })
+    } else delete model.summary
+    const malformed = Buffer.from(JSON.stringify(review))
+    fs.writeFileSync(stateFile, malformed)
+    try {
+      for (const cmd of ['exchange', 'preview', 'reply']) {
+        assert.throws(() => workshop(cmd, cmd === 'exchange' ? '1' : noChange), /review changed/i)
+        assert.deepEqual(fs.readFileSync(stateFile), malformed)
+        assert.equal(fs.existsSync(packet), false)
+        assert.equal(fs.existsSync(design), false)
+      }
+    } finally {
+      fs.writeFileSync(stateFile, beforeExchange)
+    }
+  }
   race(design, 'exchange', '1')
   for (const target of [design, packet]) for (const mode of ['partial', 'edited', 'partial-edit']) {
     const temporary = target + '.new'
