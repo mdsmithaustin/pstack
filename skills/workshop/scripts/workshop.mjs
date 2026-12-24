@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { executable, hostEnv } from './workshop/host.mjs'
 import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 process.umask(0o077)
 
@@ -154,7 +155,7 @@ try {
     ].includes(cmd)
   ) {
     const root = preparedCache()
-    const { run } = await import(pathToFileURL(path.join(root, 'session.mjs')))
+    const { run, checkPort } = await import(pathToFileURL(path.join(root, 'session.mjs')))
     const { route, listener, launch, pause, checkHost } = await import(
       pathToFileURL(path.join(root, 'responder.mjs'))
     )
@@ -173,28 +174,58 @@ try {
     const dir = path.resolve(folder)
     const opening = cmd === 'open' || cmd === 'reopen'
     if (target && !opening) throw Error('Select the harness when opening the workshop')
-    if (['close', 'pause'].includes(cmd)) await pause(dir)
-    const live = listener(dir)
+    if (target && !(cmd === 'open' && arg) && fs.existsSync(dir + '/state.json')) await checkPort(dir)
+    const liveBeforePause = cmd === 'close' && listener(dir) && await checkPort(dir)
+    if (['close', 'pause'].includes(cmd)) await pause(dir, cmd)
     const supervision = ['signal', 'watch', 'resolve', 'ack'].includes(cmd)
-    if (live && cmd !== 'status' && !supervision) {
-      if (!opening || arg) throw Error('Pause the listener before taking over this session')
-      if (target && Object.keys(target).some((key) => target[key] !== live[key]))
-        throw Error('Pause the current listener before switching routes')
+    function checkedListener(result) {
+      if (result && target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
+      const live = listener(dir)
+      if (live && cmd !== 'status' && !supervision) {
+        if (!opening || arg) throw Error('Pause the listener before taking over this session')
+        if (target && Object.keys(target).some((key) => target[key] !== live[key]))
+          throw Error('Pause the current listener before switching routes')
+      }
+      if (target && !live) checkHost(target)
+      return live
     }
-    if (opening && target && !live) checkHost(target)
-    const result = await run(
-      cmd === 'pause' || (live && !supervision) ? 'status' : cmd,
-      dir,
-      arg,
-      figma,
-      plan,
-    )
+    let live = checkedListener()
+    function resumeListener(result) {
+      const pauseFile = dir + '/pause'
+      if (live && fs.statSync(pauseFile, { throwIfNoEntry: false })?.isFile() &&
+          fs.readFileSync(pauseFile, 'utf8') === String(live.pid))
+        throw Error('Workshop listener paused. Check status before retrying.')
+      return checkedListener(result)
+    }
+    async function ensureListener(result, commit) {
+      const current = resumeListener(result)
+      if (target && !current) return launch(dir, target, result.investigator, commit)
+      await commit?.(undefined, () => {
+        if (!isDeepStrictEqual(listener(dir), current) || (current && fs.existsSync(dir + '/pause')))
+          throw Error('Workshop listener changed. Check status before retrying.')
+      })
+      return current
+    }
+    let result
+    if (cmd === 'status' || cmd === 'pause') {
+      for (let attempt = 0; ; attempt++) {
+        result = await run('status', dir, arg)
+        const current = checkedListener()
+        if (isDeepStrictEqual(current, live)) break
+        if (attempt) throw Error('Workshop listener changed. Retry status.')
+        live = current
+      }
+    } else {
+      result = await run(cmd, dir, arg, figma, plan, {
+        reuseListener: live && opening && resumeListener, liveBeforePause, ensureListener,
+      })
+    }
     if (cmd === 'signal') {
       if (result.event !== 'waiting') console.log('Workshop · ' + result.event)
       process.exit(0)
     }
-    if (target?.watchFigma && !result.figma) throw Error('Link a Figma frame before watching')
-    result.listener = live || (opening && target ? await launch(dir, target, result.investigator) : null)
+    if (!opening) result.listener = live
+    else if (cmd === 'open' && arg) result.listener = await ensureListener(result)
     console.log(JSON.stringify(result))
   } else
     throw Error(

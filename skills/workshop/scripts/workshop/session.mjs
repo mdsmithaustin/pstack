@@ -1,5 +1,7 @@
 import { displayRequest, formats, chartExample } from './simulation.mjs'
-import { hostPath } from './host.mjs'
+import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
+import { publicationVersion, switchPublication } from './publication.mjs'
+import { editorRequest } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
 import { illustrations, illustrationTarget, basis as illustrationBasis } from './illustrations.mjs'
 import {
@@ -29,7 +31,7 @@ import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
 import { importScreens, frame, attach, comparisonImages, copySnapshots, publishSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { decode } from '@toon-format/toon'
 import { z } from 'zod/v4'
@@ -94,12 +96,37 @@ function changed(a, b) {
     if (json(e) !== json(a.experiments.find((v) => v.id === e.id))) ids.push(e.id.toLowerCase())
   return ids
 }
-async function port() {
+async function port(requested = 0) {
   const socket = createServer()
-  await new Promise((ok, fail) => socket.once('error', fail).listen(0, '127.0.0.1', ok))
+  await new Promise((ok, fail) => socket.once('error', fail).listen(requested, '127.0.0.1', ok))
   const result = socket.address().port
   await new Promise((ok) => socket.close(ok))
   return result
+}
+
+function editorStateId(dir) {
+  const runtime = dir + '/runtime'
+  const folder = fs.existsSync(runtime) ? fs.realpathSync(runtime) : path.join(fs.realpathSync(dir), 'runtime')
+  const file = path.join(folder, 'state.json')
+  return createHash('sha256').update(file).digest('hex').slice(0, 16)
+}
+
+export async function checkPort(dir, saved = parse(dir + '/state.json').port, advice = 'Retry this command when the port is free.') {
+  if (!Number.isInteger(saved)) throw Error('Invalid Workshop port')
+  try {
+    await port(saved)
+    return false
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error
+  }
+  const owned = await fetch(`http://127.0.0.1:${saved}/health`, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(2000),
+  })
+    .then(response => fs.existsSync(dir + '/runtime') && matchesEditor(response, editorStateId(dir)))
+    .catch(() => false)
+  if (owned) return true
+  throw Error(`Port ${saved} is in use. ${advice}`)
 }
 
 function answerBasis(m) {
@@ -168,7 +195,162 @@ function control(m, p) {
   return check(m)
 }
 
-export async function run(cmd, dir, arg, links, plan) {
+async function editorSession(dir, state) {
+  if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
+  const client = await import('./editor/dist/client.mjs')
+  const absolute = await client.canonicalFile(dir + '/site/index.html')
+  const origin = 'http://127.0.0.1:' + state.port
+  const key = client.sessionKey(absolute)
+  if (state.url !== origin + '/session/' + key)
+    throw Error('Workshop session changed. Reopen the directory.')
+  return { client, origin, absolute, key, dir, port: state.port, stateId: editorStateId(dir) }
+}
+
+async function canResume(dir) {
+  const state = parse(dir + '/state.json')
+  const file = dir + '/site/index.html'
+  if (!await checkPort(dir, state.port) || state.ended || !state.url || !fs.existsSync(file)) return false
+  if (fs.lstatSync(file).isSymbolicLink()) return false
+  const review = await editorSession(dir, state)
+  return (await confirmReview(review))?.active
+}
+
+async function confirmReview({ dir, port, origin, key, stateId }) {
+  const options = { method: 'POST', headers: { origin } }
+  const response = await editorRequest(origin, stateId, origin + '/api/' + key + '/listener', options, 3000)
+    .catch(() => null)
+  if (response?.status === 409) return null
+  const listener = response?.ok && await response.json().catch(() => null)
+  if (typeof listener?.active === 'boolean') return listener
+  await checkPort(dir, port)
+  throw Error(`Could not confirm the review on port ${port}. Retry this command.`)
+}
+
+function finishPublication(dir, staging, assets) {
+  const portable = fs.lstatSync(path.join(staging, 'current'), { throwIfNoEntry: false })?.isFile()
+  if (portable) fs.rmSync(path.join(staging, 'publish'), { force: true })
+  if (portable && publicationVersion(staging) === 'new') {
+    for (const name of ['brief.md', 'poteto.md', 'current.json', 'handoff.md', 'proposal.md',
+      'site/walkthrough.html', 'site/snapshot.json', 'site/index.html']) {
+      const dest = path.join(dir, name)
+      const previous = fs.lstatSync(path.join(staging, 'old', name), { throwIfNoEntry: false })
+      const next = path.join(staging, 'new', name)
+      if (fs.lstatSync(dest, { throwIfNoEntry: false })?.ino !== previous?.ino) continue
+      if (fs.existsSync(next)) fs.renameSync(next, dest)
+      else if (previous && (name === 'poteto.md' || name === 'proposal.md')) fs.unlinkSync(dest)
+    }
+  }
+  for (const folder of [dir, path.join(dir, 'site')]) {
+    for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+      if (!entry.isSymbolicLink()) continue
+      const dest = path.join(folder, entry.name)
+      const name = path.relative(dir, dest)
+      const source = path.join(staging, 'current', name)
+      const target = path.resolve(folder, fs.readlinkSync(dest))
+      if (target !== source) {
+        if (target.startsWith(staging + path.sep) || (assets && target.startsWith(assets + path.sep)) ||
+            fs.lstatSync(path.join(staging, 'old', name), { throwIfNoEntry: false }) ||
+            fs.lstatSync(path.join(staging, 'new', name), { throwIfNoEntry: false }))
+          throw Error('Review link changed at ' + dest)
+        continue
+      }
+      if (fs.statSync(source, { throwIfNoEntry: false })) fs.renameSync(source, dest)
+      else fs.unlinkSync(dest)
+    }
+  }
+  if (assets) fs.rmSync(assets, { recursive: true, force: true })
+  fs.rmSync(staging, { recursive: true, force: true })
+}
+
+function preparationId(folder) {
+  const stat = fs.lstatSync(folder, { bigint: true, throwIfNoEntry: false })
+  if (stat?.isDirectory()) return JSON.stringify([folder, String(stat.dev), String(stat.ino)])
+}
+
+function* interruptedPublications(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^resume-[a-zA-Z0-9]{6}$/.test(entry.name)) continue
+    const staging = path.join(dir, entry.name)
+    const preparing = path.join(staging, 'preparing')
+    if (fs.lstatSync(preparing, { throwIfNoEntry: false })?.isFile() && read(preparing) === preparationId(staging)) {
+      const assets = path.join(dir, 'site', entry.name)
+      const marker = path.join(staging, 'site-owner')
+      const owned = fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile() && read(marker) === preparationId(assets)
+      yield { staging, assets: owned ? assets : undefined }
+      continue
+    }
+    const current = path.join(staging, 'current')
+    const site = path.join(staging, 'new', 'site')
+    if (!fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        !['old', 'new'].includes(fs.readlinkSync(current)) ||
+        !fs.lstatSync(path.join(staging, 'new'), { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(path.join(staging, 'old'), { throwIfNoEntry: false })?.isDirectory() ||
+        !fs.lstatSync(site, { throwIfNoEntry: false })?.isSymbolicLink()) continue
+    const newSite = path.normalize(fs.readlinkSync(site))
+    const assets = path.dirname(newSite)
+    if (path.dirname(assets) !== path.join(dir, 'site') || !/^resume-[a-zA-Z0-9]{6}$/.test(path.basename(assets))) continue
+    const oldSite = path.join(staging, 'old', 'site')
+    if (newSite !== path.join(assets, 'new') || !fs.lstatSync(oldSite, { throwIfNoEntry: false })?.isSymbolicLink() ||
+        path.normalize(fs.readlinkSync(oldSite)) !== path.join(assets, 'old')) continue
+    yield { staging, assets }
+  }
+}
+
+const resumeLock = (lock, pid) => lock + '.resume-' + pid
+
+function owns(file, ino) {
+  return fs.lstatSync(file, { throwIfNoEntry: false })?.ino === ino
+}
+
+function reclaimSession(lock, ino, pid) {
+  const dir = path.dirname(lock)
+  const claim = lock + '.reclaim-' + process.pid + '-' + randomUUID()
+  fs.linkSync(lock, claim)
+  try {
+    if (!owns(claim, ino) || Number(read(claim)) !== pid) return
+    const claimName = path.basename(claim)
+    for (const name of fs.readdirSync(dir)) {
+      if (name === claimName) continue
+      const match = /^session\.lock\.reclaim-(\d+)-[a-f0-9-]{36}$/.exec(name)
+      const other = path.join(dir, name)
+      if (!match || !owns(other, ino)) continue
+      try {
+        process.kill(Number(match[1]), 0)
+        return
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error
+        fs.rmSync(other, { force: true })
+      }
+    }
+    if (!owns(lock, ino)) return
+    const owner = resumeLock(lock, pid)
+    if (owns(owner, ino)) fs.unlinkSync(owner)
+    fs.unlinkSync(lock)
+  } finally {
+    fs.unlinkSync(claim)
+  }
+}
+
+export function sessionOwner(lock, reclaim = false) {
+  try {
+    const { ino } = fs.lstatSync(lock)
+    const pid = Number(read(lock))
+    try {
+      if (pid) process.kill(pid, 0)
+    } catch (error) {
+      if (error.code !== 'ESRCH') throw error
+      if (reclaim) reclaimSession(lock, ino, pid)
+      return false
+    }
+    return owns(resumeLock(lock, pid), ino) ? 'resume' : 'other'
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+export async function run(cmd, dir, arg, links, plan, options = {}) {
+  const { reuseListener } = options
   const stateFile = dir + '/state.json'
   if (!fs.existsSync(stateFile)) {
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
@@ -227,36 +409,79 @@ export async function run(cmd, dir, arg, links, plan) {
       await delay(250)
     }
   }
-  if (cmd === 'status') return session(cmd, dir, arg, stateFile)
+  if (cmd === 'status') return session('status', dir, arg, stateFile)
+  async function reusableSession() {
+    if (!await canResume(dir)) return
+    const result = await session('status', dir, arg, stateFile)
+    const listener = reuseListener(result)
+    if (listener) return { ...result, listener }
+  }
+  const pendingPublication = reuseListener && !interruptedPublications(fs.realpathSync(dir)).next().done
+  if (reuseListener && !pendingPublication) {
+    const result = await reusableSession()
+    if (result) return result
+  }
   const lock = dir + '/session.lock'
+  const resuming = cmd === 'reopen' || (cmd === 'open' && !arg)
+  const owner = resuming && resumeLock(lock, process.pid)
+  const listenerCommand = options.listener || cmd === 'listen' || cmd === 'watch-figma'
   // A listener can be inside a five-second editor poll when a finding arrives.
   const deadline =
     Date.now() +
-    (['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
+    (reuseListener || ['writeBrief', 'illustrate', 'resolve', 'ack', 'reply', 'continuation', 'investigated'].includes(cmd)
       ? 8000
       : 0)
-  for (;;) {
+  let fd, ino
+  function release(acquired) {
     try {
-      fs.writeFileSync(lock, String(process.pid), { flag: 'wx' })
+      if (acquired && owns(lock, ino)) fs.unlinkSync(lock)
+      if (owner && owns(owner, ino)) fs.unlinkSync(owner)
+    } finally {
+      fs.closeSync(fd)
+      fd = undefined
+    }
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fd = fs.openSync(owner || lock, 'wx')
+      ino = fs.fstatSync(fd).ino
+      fs.writeFileSync(fd, String(process.pid))
+      if (owner) fs.linkSync(owner, lock)
       break
     } catch (error) {
+      if (fd !== undefined) release(!owner)
       if (error.code !== 'EEXIST') throw error
-      try {
-        const pid = Number(read(lock))
-        if (pid) process.kill(pid, 0)
-      } catch (owner) {
-        if (owner.code === 'ENOENT') continue
-        if (owner.code !== 'ESRCH') throw owner
-        fs.rmSync(lock, { force: true })
-        continue
+      if (!sessionOwner(lock, true) && attempt < 2) continue
+      if (listenerCommand) return { event: 'busy' }
+      if (Date.now() >= deadline) {
+        if (cmd === 'close' || resuming) await checkPort(dir)
+        throw Error('Another workshop command is active')
       }
-      if (cmd === 'listen' || cmd === 'watch-figma') return { event: 'busy' }
-      if (Date.now() >= deadline) throw Error('Another workshop command is active')
       await delay(25)
     }
   }
   try {
-    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan)
+    if (listenerCommand && !fs.existsSync(dir + '/site/index.html')) return { event: 'busy' }
+    if (fs.existsSync(stateFile)) {
+      const reviewDir = fs.realpathSync(dir)
+      for (const { staging, assets } of interruptedPublications(reviewDir)) {
+        if (listenerCommand) return { event: 'busy' }
+        if (resuming || cmd === 'close') {
+          const live = await checkPort(dir)
+          if (cmd === 'close' && live) options = { ...options, liveBeforePause: true }
+        }
+        try {
+          finishPublication(reviewDir, staging, assets)
+        } catch (error) {
+          throw Error(`Workshop publication is unfinished. Resolve the file error and retry this command. ${error.message}`, { cause: error })
+        }
+      }
+    }
+    if (pendingPublication) {
+      const result = await reusableSession()
+      if (result) return result
+    }
+    if (cmd !== 'exchange') return await session(cmd, dir, arg, stateFile, links, plan, options)
     const request = await session('next', dir, arg, stateFile)
     if (!request.pending) return request
     const stem = dir + '/exchange-' + request.key
@@ -279,16 +504,21 @@ export async function run(cmd, dir, arg, links, plan) {
       }
     }
     return { ...request, event: 'awaiting file reply', error: parse(file).error }
+  } catch (error) {
+    if (listenerCommand && error.code === 'ENOENT' && error.path &&
+        path.resolve(error.path) === path.resolve(dir, 'site/index.html')) return { event: 'busy' }
+    throw error
   } finally {
-    fs.unlinkSync(lock)
+    release(true)
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforePause, ensureListener } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
+  const existing = fs.existsSync(stateFile)
   let state
-  if (fs.existsSync(stateFile)) {
+  if (existing) {
     state = JSON.parse(read(stateFile), moduleStore(dir).unpack)
     check(state.base)
     if (state.draft) check(state.draft)
@@ -326,13 +556,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
     if (!links) copySnapshots(path.dirname(arg), dir, state.base)
     if (captures !== undefined) state.base = attach(state.base, captures, path.dirname(arg), dir).design
-  }
-  if (!fs.existsSync(stateFile)) {
     for (const q of state.base.questions) delete q.picked
   }
   const { pack } = moduleStore(dir)
-  const persist = () => save(stateFile, JSON.stringify(state, pack, 2))
-  function editor(args, input = '') {
+  const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
+  async function editor(args) {
     const env = {
       PATH: hostPath,
       CODEX_HOME: process.env.CODEX_HOME,
@@ -346,13 +574,21 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_PORT: String(state.port),
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
-    const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
-      input,
-      env,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    })
-    return decode(output)
+    const entry = existing ? '/editor-transport.mjs' : '/editor/dist/cli.mjs'
+    if (existing) env.WORKSHOP_STATE_ID = editorStateId(dir)
+    try {
+      const output = execFileSync(process.execPath, [root + entry, ...args], {
+        stdio: 'pipe',
+        env,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      })
+      return decode(output)
+    } catch (error) {
+      if (existing) await checkPort(dir, state.port)
+      if (error.status === editorDisconnected) throw Error(`Editor disconnected on port ${state.port}. Retry this command.`)
+      throw error
+    }
   }
   const current = () => state.draft || state.base
   function exampleAt(model, focus) {
@@ -391,11 +627,11 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       responses: t.stale ? [] : tally(t),
     })),
   })
-  function publish(preview, step = 0) {
+  function publish({ preview, step = 0, restore = false, stage } = {}) {
     const { key, brief, base, n, log, last, rounds } = state
     const draft = preview || state.draft,
       m = draft || base
-    const sequence = (state.sequence = Math.max(Date.now(), state.sequence + 1))
+    if (!restore) state.sequence = Math.max(Date.now(), state.sequence + 1)
     const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
     if (!preview) for (const t of state.polls || []) if (!t.stale && stale(t, m)) t.stale = true
     const markdownBrief = finalBrief(state)
@@ -407,7 +643,8 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       delete state.returnKey
       delete state.returnDigest
       delete state.returnAcks
-      fs.rmSync(dir + '/poteto.md', { force: true })
+      if (stage) stage(dir + '/poteto.md')
+      else fs.rmSync(dir + '/poteto.md', { force: true })
     }
     const data = {
       figma: (state.figma || state.nextFigma) && {
@@ -448,7 +685,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       log,
       last,
       rounds,
-      sequence,
+      sequence: state.sequence,
       label,
       followUp: state.followUp,
       grill: state.grill,
@@ -461,21 +698,22 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       step,
       changed: preview ? changed(current(), preview) : state.changed || [],
     }
+    const write = stage ?? save
     publishSnapshots(dir, site, state.walkthrough, base, draft)
     if (!preview) {
-      save(site + '/walkthrough.html', walkthrough(dir, state))
-      save(dir + '/brief.md', data.finalBrief)
-      if (data.returnReady) save(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
+      write(site + '/walkthrough.html', walkthrough(dir, state))
+      write(dir + '/brief.md', data.finalBrief)
+      if (data.returnReady) write(dir + '/poteto.md', potetoReturn(state, data.finalBrief))
     }
-    persist()
+    if (!restore) persist(stage)
     if (!preview) {
-      save(dir + '/current.json', JSON.stringify(m, null, 2))
-      save(
+      write(dir + '/current.json', JSON.stringify(m, null, 2))
+      write(
         dir + '/handoff.md',
         markdown(base, 'Draft v' + n, brief, log, state.context, undefined, state.polls),
       )
       if (draft)
-        save(
+        write(
           dir + '/proposal.md',
           markdown(
             draft,
@@ -487,12 +725,13 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
             state.polls,
           ),
         )
+      else if (stage) stage(dir + '/proposal.md')
       else fs.rmSync(dir + '/proposal.md', { force: true })
     }
-    save(site + '/snapshot.json', inline(data))
-    save(
+    write(site + '/snapshot.json', inline(data))
+    write(
       file,
-      '<!doctype html><html lang="en" data-lavish-annotate="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
+      '<!doctype html><html lang="en" data-lavish-annotate="off" data-lavish-live-reload-root><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PStack Workshop</title><style>' +
         read(root + '/style.css') +
         read(root + '/canvas.css') +
         read(root + '/ideas.css') +
@@ -585,16 +824,112 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     return status()
   }
   if (cmd === 'open' || cmd === 'reopen') {
+    if (existing) await checkPort(dir, state.port)
     if (state.ended && cmd !== 'reopen')
       throw Error('Review ended. Use reopen only at the operator’s request.')
-    fs.cpSync(root + '/assets', site, { recursive: true })
-    if (state.base.returnsLab) palette(dir)
-    publish()
-    const { session } = editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
-    if (!session?.url || session.status === 'ended')
+    const restore = existing && !fs.existsSync(file)
+    function prepareSite() {
+      fs.cpSync(root + '/assets', site, {
+        recursive: true,
+        filter: (src, dest) => !existing || !fs.statSync(dest, { throwIfNoEntry: false })?.isFile() ||
+          !fs.readFileSync(src).equals(fs.readFileSync(dest)),
+      })
+      if (state.base.returnsLab) palette(dir)
+    }
+    if (!existing || restore) {
+      prepareSite()
+      publish({ restore })
+    }
+    const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
+    if (!session?.url || session.status !== 'opened')
       throw Error('Review ended. Reopen only at the operator’s request.')
+    if (existing && state.url && state.url !== session.url)
+      throw Error('Workshop session changed. Reopen the directory.')
     state.url = session.url
     state.ended = false
+    if (existing) {
+      const review = await editorSession(dir, state)
+      if (!restore) prepareSite()
+      const reviewDir = fs.realpathSync(dir)
+      const staging = fs.mkdtempSync(path.join(reviewDir, 'resume-'))
+      let assets
+      const current = path.join(staging, 'current')
+      const changes = []
+      function stage(dest, text) {
+        const name = path.relative(dir, dest)
+        const previous = path.join(staging, 'old', name)
+        const next = path.join(staging, 'new', name)
+        if (fs.existsSync(dest)) {
+          if (!fs.statSync(dest).isFile()) throw Error('Expected a file at ' + dest)
+          if (read(dest) === text) return
+          fs.linkSync(dest, previous)
+        } else if (text === undefined) return
+        if (text !== undefined) fs.writeFileSync(next, text)
+        const link = path.join(staging, 'link-' + changes.length)
+        changes.push({ dest, name, previous, link })
+      }
+      async function commit(claimListener, verifyListener) {
+        const activate = await claimListener?.(staging)
+        function checkChanges() {
+          for (const { dest, link, previous } of changes) {
+            if (fs.statSync(dest, { throwIfNoEntry: false })?.ino !== fs.statSync(previous, { throwIfNoEntry: false })?.ino)
+              throw Error('Review changed. Retry this command.')
+            if (assets) fs.renameSync(link, dest)
+          }
+        }
+        if (assets) checkChanges()
+        if (!await confirmReview(review))
+          throw Error('Review ended. Reopen only at the operator’s request.')
+        if (!assets) checkChanges()
+        if (activate) await activate()
+        else {
+          verifyListener?.()
+          switchPublication(staging)
+        }
+      }
+      try {
+        const preparing = path.join(staging, 'preparing')
+        fs.writeFileSync(preparing, preparationId(staging), { flag: 'wx' })
+        for (const version of ['old', 'new']) fs.mkdirSync(path.join(staging, version, 'site'), { recursive: true })
+        publish({ stage })
+        try {
+          fs.symlinkSync('old', current, 'dir')
+          fs.symlinkSync('new', path.join(staging, 'publish'), 'dir')
+          for (const { name, link } of changes) fs.symlinkSync(path.join(current, name), link)
+          const folder = path.join(reviewDir, 'site', path.basename(staging))
+          fs.mkdirSync(folder, { mode: 0o700 })
+          assets = folder
+          fs.writeFileSync(path.join(staging, 'site-owner'), preparationId(assets), { flag: 'wx' })
+          for (const version of ['old', 'new'])
+            fs.symlinkSync(path.join(assets, version), path.join(staging, version, 'assets'), 'dir')
+        } catch (error) {
+          if (!['EPERM', 'EACCES', 'ENOSYS', 'ENOTSUP'].includes(error.code) || error.syscall !== 'symlink') throw error
+          if (assets) fs.rmdirSync(assets)
+          assets = undefined
+          for (const name of ['current', 'publish']) fs.rmSync(path.join(staging, name), { force: true })
+          fs.linkSync(path.join(staging, 'new', 'state.json'), current)
+          fs.linkSync(current, path.join(staging, 'publish'))
+        }
+        if (assets) for (const version of ['old', 'new']) {
+          const site = path.join(staging, version, 'site')
+          fs.renameSync(site, path.join(assets, version))
+          fs.renameSync(path.join(staging, version, 'assets'), site)
+        }
+        if (assets) fs.unlinkSync(preparing)
+        const result = status()
+        if (ensureListener) result.listener = await ensureListener(result, commit)
+        else await commit()
+        return result
+      } finally {
+        try {
+          finishPublication(dir, staging, assets)
+        } catch (error) {
+          if (!assets && publicationVersion(staging) === 'new')
+            throw Error(`The review was saved. Open the review again to finish publishing. ${error.message}`, { cause: error })
+          console.error('Workshop cleanup was interrupted. Open the review again to finish cleanup.', error.message)
+        }
+      }
+    }
     persist()
     return status()
   }
@@ -624,27 +959,56 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
     }
   }
   if (cmd === 'close') {
+    const live = await checkPort(dir, state.port)
     if (state.pending) throw Error('Pending feedback. Reply before closing.')
-    editor(['stop', '--port', String(state.port)])
+    const { server } = await editor(['stop', '--port', String(state.port)])
+    const occupied = await checkPort(dir, state.port)
+    const alreadyFree = !liveBeforePause && !live && server.status === 'not-running'
+    if (occupied || (server.status !== 'stopped' && !alreadyFree))
+      throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
     state.ended = true
     persist()
     return status()
   }
   async function connection() {
-    if (!Number.isInteger(state.port)) throw Error('Invalid Workshop port')
-    const client = await import('./editor/dist/client.mjs')
-    const absolute = await client.canonicalFile(file)
-    const origin = 'http://127.0.0.1:' + state.port
-    const key = client.sessionKey(absolute)
-    if (state.url !== origin + '/session/' + key)
-      throw Error('Workshop session changed. Reopen the directory.')
-    return { client, origin, absolute, key }
+    const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
+    async function request(route, options, timeout) {
+      const replying = options.method === 'POST'
+      let response, payload
+      try {
+        response = await editorRequest(origin, stateId, origin + route, options, timeout)
+        payload = await response.json()
+      } catch {
+        payload = null
+      }
+      if (response?.status === 404 || payload?.status === 'missing')
+        throw Error('No active Workshop session for this file. Run open DIR to resume.')
+      if (response?.status === 409 && payload?.code === 'LISTENER_ACTIVE') {
+        const label = payload.holder?.label
+        const holder = typeof label === 'string' ? ' ' + JSON.stringify(label) : ''
+        throw Error(`This review already has an active poll listener${holder}. Wait for it to finish.`)
+      }
+      if (response?.status === 409 && payload?.status === 'ended')
+        throw Error('Review ended. Reopen only at the operator’s request.')
+      if (response?.ok && payload && (!replying || payload.status === 'sent')) return payload
+      const advice = replying
+        ? 'Check the conversation before retrying. If the reply is already visible, run pause DIR. The receipt stays pending. Polling, restarting the listener, revise DIR and browser brief edits can duplicate the reply. Use status DIR or read the saved files without editing.'
+        : 'Check the conversation before retrying. A retry cannot recover feedback removed from the queue. Ask the reviewer to resend missing feedback.'
+      const live = await checkPort(dir, state.port, `When the port is free, run open DIR. ${advice}`)
+      const resume = live ? '' : ' Run open DIR to resume.'
+      throw Error(`Editor request unconfirmed on port ${state.port}.${resume} ${advice}`)
+    }
+    return { client, request, absolute, key }
   }
   async function receipt() {
     if (!state.receipt || state.ended) return
-    const { client, origin, absolute, key } = await connection()
+    const { client, request, key } = await connection()
     const text = await client.readAgentReplyStream(Readable.from([state.receipt]))
-    await client.postAgentReply(origin + '/api/' + key + '/agent-reply', text, absolute)
+    await request('/api/' + key + '/agent-reply', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    }, 10000)
     delete state.receipt
     persist()
   }
@@ -1081,9 +1445,9 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       .min(1)
       .max(3600)
       .parse(arg || 90)
-    const { client, absolute, origin } = await connection()
+    const { client, absolute, request } = await connection()
     const query = new URLSearchParams({ file: absolute, timeoutMs: String(seconds * 1000) })
-    const response = await client.fetchJson(origin + '/api/poll?' + query, { retries: 0 })
+    const response = await request('/api/poll?' + query, {}, seconds * 1000 + 2000)
     if (response.code === 'LISTENER_REPLACED') throw Error('Workshop listener replaced')
     const { session, prompts, artifact_failures } = client.createPollOutput({ file: absolute, response })
     if (session.session_ended || session.status === 'ended') {
@@ -1343,7 +1707,7 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
   if (response.changes.length) model = apply(model, response.changes)
   if (state.briefEdit) replacement(state.brief, state.briefEdit, model)
   if (cmd === 'preview') {
-    publish(model, response.changes.length)
+    publish({ preview: model, step: response.changes.length })
     return status()
   }
   if (response.briefEdit) {

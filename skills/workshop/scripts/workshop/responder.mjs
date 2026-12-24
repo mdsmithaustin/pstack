@@ -1,6 +1,7 @@
 import { formats, chartExample } from './simulation.mjs'
 import { illustrations, illustrationInput, illustrationPrompt, exampleRequest, requests } from './illustrations.mjs'
 import { executable, hostEnv } from './host.mjs'
+import { once } from 'node:events'
 import { execFile, fork } from 'node:child_process'
 import { parseArgs, promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { run } from './session.mjs'
+import { publicationVersion, switchPublication } from './publication.mjs'
+import { checkPort, run, sessionOwner } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
@@ -266,6 +268,8 @@ export function listener(dir) {
   let record
   try {
     record = JSON.parse(fs.readFileSync(file(dir)))
+    if (record.publishing && publicationVersion(path.join(dir, record.publishing)) === 'old') return null
+    delete record.publishing
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
@@ -290,8 +294,13 @@ export function listenerActive(dir) {
   }
 }
 
-export async function pause(dir) {
+export async function pause(dir, cmd) {
+  const resuming = sessionOwner(dir + '/session.lock') === 'resume'
   const live = listener(dir)
+  if (!live && resuming) {
+    if (cmd === 'close') await checkPort(dir)
+    throw Error(`Workshop is resuming. Retry ${cmd} after startup finishes.`)
+  }
   if (!live) return
   fs.writeFileSync(stop(dir), String(live.pid))
   for (let n = 0; n < 180; n++) {
@@ -301,15 +310,15 @@ export async function pause(dir) {
   throw Error('Listener is still stopping. Check status before retrying.')
 }
 
-export async function launch(dir, target, investigator) {
+export async function launch(dir, target, investigator, commit) {
   if (listener(dir)) throw Error('A listener is already active')
   fs.rmSync(file(dir), { force: true })
   fs.rmSync(stop(dir), { force: true })
   const env = { ...hostEnv('CODEX_HOME'), ...routeEnv(target), ...(investigator && routeEnv(investigator)) }
-  const child = fork(here, [dir, JSON.stringify(target)], {
+  const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
     detached: true, stdio: 'ignore', env, execArgv: [],
   })
-  return new Promise((resolve, reject) => {
+  if (!commit) return new Promise((resolve, reject) => {
     child.once('error', reject)
     child.once('exit', () => reject(Error('Workshop listener failed to start')))
     child.once('message', (record) => {
@@ -318,6 +327,61 @@ export async function launch(dir, target, investigator) {
       resolve(record)
     })
   })
+  const stopped = new AbortController()
+  child.once('exit', () => stopped.abort())
+  child.once('disconnect', () => stopped.abort())
+  async function receive() {
+    const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(5000)])
+    const [message] = await once(child, 'message', { signal }).catch(() => {
+      throw Error('Workshop listener failed to start. Retry this command.')
+    })
+    return message
+  }
+  let reservation
+  function ownsReservation() {
+    return reservation && fs.statSync(file(dir), { throwIfNoEntry: false })?.ino === reservation.ino
+  }
+  try {
+    const record = await receive()
+    await commit(async staging => {
+      const ready = file(staging + '/old')
+      fs.writeFileSync(ready, JSON.stringify({ ...record, publishing: path.basename(staging) }), { flag: 'wx' })
+      reservation = fs.statSync(ready)
+      try {
+        fs.linkSync(ready, file(dir))
+      } catch (error) {
+        if (error.code === 'EEXIST') throw Error('A listener is already active')
+        throw error
+      }
+      child.send('activate', error => {
+        if (error) stopped.abort()
+      })
+      if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
+      return async () => {
+        if (!ownsReservation()) throw Error('A listener is already active')
+        if (child.connected) {
+          const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
+          child.send({ staging }, error => {
+            if (error) stopped.abort()
+          })
+          await done.catch(error => {
+            if (error.name !== 'AbortError') throw error
+          })
+        }
+        if (publicationVersion(staging) === 'new') return
+        fs.rmSync(staging + '/publish', { force: true })
+        if (publicationVersion(staging) !== 'new')
+          throw Error('Workshop listener failed to start. Retry this command.')
+      }
+    })
+    return record
+  } catch (error) {
+    if (ownsReservation()) fs.unlinkSync(file(dir))
+    throw error
+  } finally {
+    if (child.connected) child.disconnect()
+    child.unref()
+  }
 }
 
 async function listen(dir, target) {
@@ -325,8 +389,23 @@ async function listen(dir, target) {
   let nextCheck = Date.now() + target.watchFigma * 1000
   const controller = new AbortController()
   const { signal } = controller
-  fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
-  process.send(record)
+  if (process.argv[4] === 'resume') {
+    const released = once(process, 'disconnect')
+    const activation = once(process, 'message')
+    process.send(record)
+    const [message] = await Promise.race([activation, released])
+    if (message !== 'activate') return
+    const publication = once(process, 'message')
+    process.send('active')
+    const [{ staging } = {}] = await Promise.race([publication, released])
+    if (!staging || fs.statSync(file(dir)).ino !== fs.statSync(file(staging + '/old')).ino) return
+    switchPublication(staging)
+    process.disconnect()
+    if (listener(dir)?.pid !== process.pid) return
+  } else {
+    fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
+    process.send(record)
+  }
   let renewed = Date.now()
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
@@ -336,6 +415,14 @@ async function listen(dir, target) {
       renewed = now.getTime()
     }
   }, 200)
+  async function saveResult(cmd, arg) {
+    while (!signal.aborted) {
+      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true })
+      if (result.event !== 'busy') return result
+      await delay(100)
+    }
+    return { event: 'busy' }
+  }
   let illustrated
   async function illustrate(state) {
     const model = state.draft || state.base
@@ -348,7 +435,7 @@ async function listen(dir, target) {
       if (signal.aborted || !Array.isArray(raw?.scenes) || !raw.scenes.length) return
       const scenes = raw.scenes.filter(s => s?.kind && batch.some(q => q.id === s.id))
       const valid = illustrations(model, { scenes })
-      if (Object.keys(valid).length) await run('illustrate', dir, { key: state.key, raw: { scenes } })
+      if (Object.keys(valid).length) await saveResult('illustrate', { key: state.key, raw: { scenes } })
       const missed = batch.filter(q => !valid[q.id])
       if (!retry && missed.length && raw.scenes.length > Object.keys(valid).length) await draw(missed, true)
     }
@@ -387,7 +474,7 @@ async function listen(dir, target) {
             investigationPrompt,
           )
         } catch {}
-        if (!signal.aborted) await run('investigated', dir, { id, key, result })
+        if (!signal.aborted) await saveResult('investigated', { id, key, result })
         continue
       }
       if (!request.pending && request.followUp?.kind !== 'pending') await delay(80)
@@ -454,13 +541,13 @@ async function listen(dir, target) {
               if (signal.aborted) break
             }
             if (signal.aborted) break
-            const outcome = await run('continuation', dir, { key: request.key, result, retry })
+            const outcome = await saveResult('continuation', { key: request.key, result, retry })
             if (!outcome.validation) break
             data.correction = { previous: result, error: outcome.validation }
           }
           continue
         }
-        const respond = (answer) => run('reply', dir, { ...answer, key: request.key })
+        const respond = (answer) => saveResult('reply', { ...answer, key: request.key })
         try {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
@@ -469,7 +556,7 @@ async function listen(dir, target) {
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)
-            if (!signal.aborted) await run('illustrate', dir, { key: request.key, raw, id })
+            if (!signal.aborted) await saveResult('illustrate', { key: request.key, raw, id })
             continue
           }
           const item = request.pending.length === 1 && request.pending[0]
@@ -508,7 +595,7 @@ async function listen(dir, target) {
   } finally {
     controller.abort()
     clearInterval(watch)
-    fs.rmSync(file(dir), { force: true })
+    if (listener(dir)?.pid === process.pid) fs.rmSync(file(dir), { force: true })
   }
 }
 
