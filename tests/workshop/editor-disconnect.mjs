@@ -300,6 +300,94 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync(stateFile + '.fixture', JSON.stringify(state))
     fs.renameSync(stateFile + '.fixture', stateFile)
   }
+  const release = pathToFileURL(path.join(temp, 'claim-release.mjs'))
+  fs.writeFileSync(release, `
+    import fs from 'node:fs'
+    const { linkSync, renameSync } = fs
+    fs.linkSync = (from, to) => {
+      if (to === ${JSON.stringify(dir + '/listener.json')}) throw Error('Interrupted reservation')
+      linkSync(from, to)
+    }
+    fs.renameSync = (from, to) => {
+      renameSync(from, to)
+      if (from.endsWith('/' + process.env.CLAIM) && to.startsWith(from + '.')) process.exit(17)
+    }
+  `)
+  for (const CLAIM of ['site-owner.new', 'old/listener.json']) {
+    for (const command of ['open', 'reopen', 'close']) {
+      workshop('reopen')
+      const flags = CLAIM === 'site-owner.new' ? [] : ['--harness', 'grok']
+      assert.throws(() => execFileSync(process.execPath, ['--import', release.href, launcher, 'reopen', dir, ...flags], {
+        env: { ...process.env, CLAIM, PATH: temp, HOME: temp, XDG_CACHE_HOME: process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache') },
+        timeout: 20000, stdio: 'pipe',
+      }), error => error.status === 17)
+      const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-')))
+      const folder = path.dirname(path.join(staging, CLAIM))
+      const name = fs.readdirSync(folder).find(name => name.startsWith(path.basename(CLAIM) + '.'))
+      const claimed = path.join(folder, name)
+      if (command === 'reopen') {
+        fs.unlinkSync(claimed)
+        fs.writeFileSync(claimed, 'Independent replacement', { flag: 'wx' })
+      }
+      const bytes = fs.readFileSync(claimed)
+      const ino = fs.statSync(claimed).ino
+      const result = workshop(command)
+      if (command === 'close') assert.equal(result.ended, true)
+      else assert.equal(result.url, first.url)
+      const displaced = path.join(dir, fs.readdirSync(dir).find(file => file.startsWith(name + '.displaced-')))
+      assert.equal(fs.statSync(displaced).ino, ino)
+      assert.deepEqual(fs.readFileSync(displaced), bytes)
+      assert.equal(fs.existsSync(staging), false)
+    }
+  }
+  const foreign = pathToFileURL(path.join(temp, 'foreign-close.mjs'))
+  fs.writeFileSync(foreign, `
+    import fs from 'node:fs'
+    const rename = fs.renameSync
+    fs.renameSync = (from, to) => {
+      if (from === ${JSON.stringify(stateFile)}) {
+        const state = JSON.parse(fs.readFileSync(from))
+        state.workspace = crypto.randomUUID()
+        state.key = crypto.randomUUID()
+        state.sequence += Number(process.env.ADVANCE)
+        fs.writeFileSync(from + '.other', JSON.stringify(state))
+        rename(from + '.other', from)
+      }
+      rename(from, to)
+    }
+  `)
+  for (const ADVANCE of ['0', '1']) {
+    workshop('reopen')
+    const before = JSON.parse(fs.readFileSync(stateFile))
+    const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
+    assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
+      env: { ...process.env, ADVANCE }, stdio: 'pipe', timeout: 15000,
+    }), /review changed.*retry/i)
+    const other = JSON.parse(fs.readFileSync(stateFile))
+    assert.notEqual(other.workspace, before.workspace)
+    assert.equal(other.sequence, before.sequence + Number(ADVANCE))
+    assert.equal(other.url, before.url)
+    assert.equal(other.port, before.port)
+    assert.deepEqual(fs.readFileSync(dir + '/site/snapshot.json'), snapshot)
+    install(before)
+  }
+  const current = JSON.parse(fs.readFileSync(stateFile))
+  install({ ...current, workspace: undefined })
+  const prefix = dir + '/feedback-' + (JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1) + '.json.new.'
+  const malformed = prefix + '0'.repeat(36)
+  const directory = prefix + crypto.randomUUID()
+  const link = prefix + crypto.randomUUID()
+  fs.writeFileSync(malformed, 'Independent file')
+  fs.mkdirSync(directory)
+  fs.symlinkSync(malformed, link)
+  assert.equal(workshop('close').ended, true)
+  assert.equal(fs.readFileSync(malformed, 'utf8'), 'Independent file')
+  assert.ok(fs.statSync(directory).isDirectory())
+  assert.equal(fs.readlinkSync(link), malformed)
+  fs.unlinkSync(link)
+  fs.rmdirSync(directory)
+  fs.unlinkSync(malformed)
+  install({ ...JSON.parse(fs.readFileSync(stateFile)), workspace: current.workspace })
   install({ ...JSON.parse(fs.readFileSync(stateFile)), receipt: 'Unconfirmed fixture reply' })
   const cacheRoot = process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache')
   const startListener = () => JSON.parse(execFileSync(process.execPath, [launcher, 'reopen', dir, '--harness', 'grok'], {
@@ -672,6 +760,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
           { key: saved.restoredRevision.from, restoredRevision: undefined },
           { key: 'unrelated' },
           { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
+          { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
         ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
       }, snapshot)

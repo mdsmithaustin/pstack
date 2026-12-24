@@ -2,7 +2,7 @@ import { displayRequest, formats, chartExample } from './simulation.mjs'
 import { hostPath, editorDisconnected, matchesEditor } from './host.mjs'
 import {
   checkOriginal, hasDisplacement, hasOutput, installOutput, preparationId, publicationFiles, publicationVersion, readOutput as read,
-  recoverOutputs, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyOutputs, verifyPreparation, verifyPublicationLinks, writeExclusive, writeOwned,
+  recoverOutputs, recoveryId, ReviewChanged, runtimeFiles, switchPublication, verifyEntry, verifyOutputs, verifyPreparation, verifyPublicationLinks, writeExclusive, writeOwned,
 } from './publication.mjs'
 import { editorRequest, freshHealth } from './editor-request.mjs'
 import { advanceIntent } from './bridge.mjs'
@@ -377,7 +377,7 @@ async function checkResumePort(dir, port, wasLive) {
 }
 
 function sameRevision(state, other) {
-  return state.key === other?.key && state.sequence === other?.sequence
+  return state.key === other?.key && state.sequence === other?.sequence && state.workspace === other?.workspace
 }
 
 async function canResume(dir, guard, wasLive) {
@@ -403,6 +403,7 @@ async function canResume(dir, guard, wasLive) {
   if (!hasSiteAssets(dir, state)) {
     if (!guard) return false
     const saved = JSON.parse(read(dir + '/state.json'), moduleStore(dir).unpack)
+    if (!sameRevision(state, saved)) throw new ReviewChanged(dir + '/state.json')
     restoreSite(dir, saved, guard)
     if (!hasSiteAssets(dir, saved)) throw new ReviewChanged(dir + '/site')
     if (!(await confirmReview(review))?.active)
@@ -596,6 +597,7 @@ function finishPublication(dir, staging, assets) {
       }
       if (fs.existsSync(source)) {
         const reference = path.join(staging, version === 'new' ? 'expected' : 'original', name)
+        if (!fs.lstatSync(reference, { throwIfNoEntry: false })?.isFile()) throw new ReviewChanged(dest)
         installOutput(source, dest, { identity }, {
           identity: fs.lstatSync(source, { bigint: true }), bytes: fs.readFileSync(reference),
         })
@@ -793,6 +795,10 @@ function finishCleanup(cleanup, staging, assets) {
   checkPreparationContents(cleanup, staging, undefined, true)
 }
 
+function claimedFile(name, base) {
+  return name.startsWith(base + '.') && recoveryId.test(name.slice(base.length + 1))
+}
+
 function checkPreparationContents(cleanup, staging, assets, discard = false) {
   const stat = { throwIfNoEntry: false }
   function inspect(root, names, children = []) {
@@ -805,6 +811,11 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
       if (children.includes(name)) continue
       const file = path.join(root, name)
       const identity = fs.lstatSync(file, { bigint: true })
+      if (root === path.join(cleanup, 'old') && identity.isFile() && claimedFile(name, 'listener.json')) {
+        verifyPreparation(cleanup, undefined, false, staging)
+        fs.renameSync(file, path.join(path.dirname(cleanup), name + '.displaced-' + randomUUID()))
+        continue
+      }
       if (!names.includes(name) || !identity.isFile()) throw new ReviewChanged(file)
       if (discard) {
         verifyPreparation(cleanup, undefined, false, staging)
@@ -858,7 +869,7 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
       const owned = name === 'publish' ? target === path.join(cleanup, 'new') :
         /^link-\d+$/.test(name) && publicationFiles.some(output => target === path.join(staging, 'current', output))
       if (!owned) throw new ReviewChanged(file)
-    } else if (!entry.isFile() || !['site-owner', 'site-owner.new'].includes(name)) throw new ReviewChanged(file)
+    } else if (!entry.isFile() || (!['site-owner', 'site-owner.new'].includes(name) && !claimedFile(name, 'site-owner.new'))) throw new ReviewChanged(file)
     if (discard) {
       verifyPreparation(cleanup, undefined, false, staging)
       if (entry.isSymbolicLink()) fs.unlinkSync(file)
@@ -874,7 +885,7 @@ function checkPreparationContents(cleanup, staging, assets, discard = false) {
 
 function* completedCleanups(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !/^\.cleanup-[a-f0-9-]{36}$/.test(entry.name)) continue
+    if (!entry.isDirectory() || !entry.name.startsWith('.cleanup-') || !recoveryId.test(entry.name.slice('.cleanup-'.length))) continue
     const cleanup = path.join(dir, entry.name)
     const marker = path.join(cleanup, 'preparing')
     if (!fs.lstatSync(marker, { throwIfNoEntry: false })?.isFile()) continue
@@ -953,9 +964,9 @@ function reclaimSession(lock, ino, pid) {
     const claimName = path.basename(claim)
     for (const name of fs.readdirSync(dir)) {
       if (name === claimName) continue
-      const match = /^session\.lock\.reclaim-(\d+)-[a-f0-9-]{36}$/.exec(name)
+      const match = /^session\.lock\.reclaim-([1-9]\d*)-(.+)$/.exec(name)
       const other = path.join(dir, name)
-      if (!match || !owns(other, ino)) continue
+      if (!match || !recoveryId.test(match[2]) || !owns(other, ino)) continue
       try {
         process.kill(Number(match[1]), 0)
         return
@@ -1002,8 +1013,8 @@ const nextFeedback = (dir, state) => dir + '/feedback-' + (state.rounds.length +
 function feedbackGuard(file) {
   const temp = file + '.new'
   if (fs.lstatSync(temp, { throwIfNoEntry: false })?.isFile()) return path.basename(temp)
-  const prefix = path.basename(temp) + '.'
-  return fs.readdirSync(path.dirname(file)).find(name => name.startsWith(prefix) && /^[a-f0-9-]{36}$/.test(name.slice(prefix.length)))
+  return fs.readdirSync(path.dirname(file), { withFileTypes: true })
+    .find(entry => entry.isFile() && claimedFile(entry.name, path.basename(temp)))?.name
 }
 
 function retainedFeedback(file) {
@@ -1360,7 +1371,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     const reply = stem + '.json'
     if (!currentPacket(saved, 'exchange')) {
       if (fs.lstatSync(reply, { throwIfNoEntry: false }) && !fs.readdirSync(dir).some(name =>
-        /^request\.json\.[a-f0-9-]{36}$/.test(name) && matchingPacket(exchangeText(path.join(dir, name)), saved.pending)))
+        claimedFile(name, 'request.json') && matchingPacket(exchangeText(path.join(dir, name)), saved.pending)))
         throw new ExchangeConflict(path.basename(reply))
       installExchange(file, JSON.stringify(packet, null, 2))
     }
@@ -1948,7 +1959,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   if (cmd === 'close') {
     const live = !disconnected && await checkPort(dir, state.port)
-    const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port
+    const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port && saved.workspace === state.workspace
     const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
     const revisionFiles = [site + '/snapshot.json', file]
     let prepared
@@ -1997,7 +2008,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           }
           restoreSite(dir, state, null, install => render({
             restore: install,
-            restoredRevision: previous.sequence === state.sequence && previous.workspace === state.workspace
+            restoredRevision: previous.workspace && previous.sequence === state.sequence
               ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined,
             stage(dest, text) {
               if (revisionFiles.includes(dest)) install(dest, Buffer.from(text), originals.get(path.relative(dir, dest)))

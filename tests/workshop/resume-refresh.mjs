@@ -135,6 +135,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         { key: 'older', sequence: saved.sequence - 1 },
         { key: saved.restoredRevision.from, restoredRevision: undefined },
         { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
+        { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
       ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
     }, snapshot)

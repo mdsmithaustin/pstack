@@ -29,6 +29,7 @@ export class ReviewChanged extends Error {
 }
 
 const stat = { bigint: true, throwIfNoEntry: false }
+export const recoveryId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const roundFile = /^r\d+(?:-review)?\.json$/
 
 export function preparationId(folder, destination = folder) {
@@ -133,8 +134,8 @@ function* displacements(dir) {
   const lock = fs.lstatSync(path.join(dir, 'session.lock'), stat)
   if (!lock?.isFile() || lock.nlink === 1n) return
   for (const entry of fs.readdirSync(dir)) {
-    const match = /^session\.lock\.displaced-([a-f0-9-]{36})\.(\d+)\.(\d+)\.(.+)$/.exec(entry)
-    if (!match) continue
+    const match = /^session\.lock\.displaced-([^.]+)\.(\d+)\.(\d+)\.(.+)$/.exec(entry)
+    if (!match || !recoveryId.test(match[1])) continue
     const [, id, dev, ino, base] = match
     const name = roundFile.test(base) ? base : publicationFiles.find(file => path.basename(file) === base)
     const owner = path.join(dir, entry)
