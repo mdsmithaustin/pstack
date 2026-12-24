@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
-import { fileMatches, matchesPending, prepareSave, recoverableWrite, run, takeFile } from './session.mjs'
+import { fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, takeFile } from './session.mjs'
 import { moduleStore } from './modules.mjs'
 import { scopedDecisions } from './focused.mjs'
 
@@ -420,6 +420,21 @@ async function listen(dir, target) {
     matches = fileMatches(fs.lstatSync(file(dir)).ino, JSON.stringify(record))
     process.send(record)
   }
+  const snapshot = () => JSON.parse(readOutput(dir + '/site/snapshot.json'))
+  const { workspace, url, port } = JSON.parse(readOutput(dir + '/state.json'))
+  function currentReview(state) {
+    try {
+      return state.workspace === workspace && state.url === url && state.port === port && sameRevision(state, snapshot())
+    } catch {
+      return false
+    }
+  }
+  function reviewState() {
+    try {
+      const saved = readOutput(dir + '/state.json')
+      if (currentReview(JSON.parse(saved))) return JSON.parse(saved, moduleStore(dir).unpack)
+    } catch {}
+  }
   const warning = warningFile(dir, record.pid, fs.lstatSync(file(dir), { bigint: true }))
   let notice
   let renewed = Date.now()
@@ -444,7 +459,7 @@ async function listen(dir, target) {
   }, 200)
   async function saveResult(cmd, arg, currentPacket) {
     while (!signal.aborted) {
-      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true, currentPacket })
+      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true, currentPacket, currentReview })
       if (result.event !== 'busy') return result
       await delay(100)
     }
@@ -456,6 +471,7 @@ async function listen(dir, target) {
     const questions = requests(model, state.illustrations)
     if (!questions.length) return
     const draw = async (batch, retry = false) => {
+      if (!sameRevision(state, reviewState())) return
       const input = illustrationInput(model, state, batch)
       if (retry) input.feedback = ['Invalid scene. Check question id, exact enum values and array lengths.']
       const raw = await generate(target, input, signal, illustrationPrompt)
@@ -474,15 +490,15 @@ async function listen(dir, target) {
     for (;;) {
       if (signal.aborted || fs.existsSync(stop(dir))) break
       if (target.illustrate) {
-        const state = JSON.parse(readOutput(dir + '/state.json'))
-        if (state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
+        const state = reviewState()
+        if (state && state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
           illustrated = state.key
           illustrate(state).catch(() => {
             if (!signal.aborted) fs.writeFileSync(dir + '/illustration-error.txt', 'Could not prepare the optional examples. The interview is unchanged.')
           })
         }
       }
-      const request = await run('listen', dir, '5')
+      const request = await run('listen', dir, '5', undefined, undefined, { currentReview })
       if (signal.aborted || fs.existsSync(stop(dir))) break
       if (request.event === 'unsaved') {
         try {
@@ -504,7 +520,9 @@ async function listen(dir, target) {
       }
       if (request.ended || request.event === 'browser_disconnected' || request.artifact_failures) break
       if (!request.pending && request.checkRequest?.route === 'auto') {
-        const { investigation } = JSON.parse(readOutput(dir + '/state.json'))
+        const state = reviewState()
+        if (!state || state.checkRequest?.id !== request.checkRequest.id) continue
+        const { investigation } = state
         const { id, key } = request.checkRequest
         let result
         try {
@@ -529,11 +547,13 @@ async function listen(dir, target) {
         !request.figma.error &&
         Date.now() >= nextCheck
       ) {
-        const check = await run('watch-figma', dir)
+        const check = await run('watch-figma', dir, undefined, undefined, undefined, { currentReview })
         if (check.event !== 'busy') nextCheck = Date.now() + target.watchFigma * 1000
         continue
       }
       if (request.pending || reviewing) {
+        const state = reviewState()
+        if (!state || (state.pending?.key ?? state.key) !== request.key) continue
         const {
           brief,
           originalBrief,
@@ -548,7 +568,7 @@ async function listen(dir, target) {
           n,
           polls = [],
           pending,
-        } = JSON.parse(readOutput(dir + '/state.json'), moduleStore(dir).unpack)
+        } = state
         const currentPacket = state => !!matchesPending(request.packet, state.pending)
         if (request.pending && !currentPacket({ pending })) continue
         const design = request.pending ? pending.model : draft || base
@@ -579,6 +599,7 @@ async function listen(dir, target) {
         if (reviewing) {
           const data = { ...input, ...interviewInput(design) }
           for (const retry of [true, false]) {
+            if (!sameRevision(state, reviewState())) break
             let result
             try {
               result = await generate(target, data, signal, continuation)
@@ -620,6 +641,7 @@ async function listen(dir, target) {
           if (!signal.aborted) await respond(response)
         } catch {
           if (signal.aborted) break
+          if (!sameRevision(state, reviewState())) continue
           const status = await run('status', dir)
           if (status.key !== request.key) throw Error('Reply delivery failed')
           await respond({

@@ -52,17 +52,60 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       const changes = ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, action])
       fs.writeFileSync(dir + '/edit.json', JSON.stringify({ key, changes, reply: 'Rename to ' + action }))
       assert.equal(run('revise', dir + '/edit.json').proposal, true)
-      if (missReload) {
-        await page.waitForResponse(response => response.url().endsWith('/snapshot.json') && disconnected && response.ok())
-        assert.equal(page.url(), first.url)
-      }
-      await graph.getByText(action).first().waitFor()
+      await Promise.all([
+        graph.getByText(action).first().waitFor(),
+        missReload && page.waitForResponse(response => response.url().endsWith('/snapshot.json') && disconnected && response.ok()),
+      ])
+      if (missReload) assert.equal(page.url(), first.url)
       if (action === 'Recover') assert.ok(unavailable)
       assert.equal(await chat.inputValue(), 'Unsent draft')
       console.log('Live graph shows', action, 'and kept the unsent draft.')
     }
 
     await page.close()
+    const early = await browser.newPage()
+    early.setDefaultTimeout(6500)
+    const socketReady = Promise.withResolvers()
+    await early.routeWebSocket('**/events/**', socket => {
+      socket.connectToServer().onMessage(message => {
+        if (!['agent-reply', 'reload'].includes(JSON.parse(message).type)) socket.send(message)
+      })
+      socketReady.resolve(socket)
+    })
+    const blocked = early.waitForRequest('**/app.js*')
+    const release = Promise.withResolvers()
+    await early.route('**/app.js*', async route => {
+      await release.promise
+      await route.continue()
+    })
+    const loading = early.goto(first.url)
+    await blocked
+    const unsent = early.locator('#chatInput')
+    await unsent.fill('Startup draft')
+    const snapshotRead = early.waitForResponse(response => response.url().endsWith('/snapshot.json') && response.ok())
+    const startup = run('open')
+    fs.writeFileSync(dir + '/edit.json', JSON.stringify({
+      key: startup.key, changes: ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, 'Startup']),
+      reply: 'Rename to Startup',
+    }))
+    assert.equal(run('revise', dir + '/edit.json').proposal, true)
+    const socket = await socketReady.promise
+    socket.send(JSON.stringify({ type: 'reload' }))
+    assert.equal((await (await snapshotRead).json()).workspace, JSON.parse(fs.readFileSync(dir + '/state.json')).workspace)
+    await early.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    release.resolve()
+    await loading
+    await early.frameLocator('#artifact').locator('.graph svg').getByText('Startup').first().waitFor()
+    assert.equal(await unsent.inputValue(), 'Startup draft')
+    assert.equal(early.url(), first.url)
+    await early.close()
+    const previous = run('open')
+    fs.writeFileSync(dir + '/edit.json', JSON.stringify({
+      key: previous.key, changes: ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, 'Recover']),
+      reply: 'Rename to Recover',
+    }))
+    assert.equal(run('revise', dir + '/edit.json').proposal, true)
+
     const connected = await browser.newPage()
     connected.setDefaultTimeout(6500)
     let reload
@@ -106,7 +149,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     console.log('Live graph shows Reissue without a reload event or reconnect and kept the unsent draft.')
     suppressReload = false
     const stateFile = path.join(dir, 'state.json')
-    async function restoreAfterClose(missing) {
+    async function restoreAfterClose(missing, stale = false) {
       const before = JSON.parse(fs.readFileSync(stateFile))
       assert.ok(before.sequence > initial.sequence)
       assert.equal(before.workspace, initial.workspace)
@@ -119,6 +162,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         fs.renameSync = (from, to) => {
           if (from === file || from === file + '.new') {
             const state = JSON.parse(fs.readFileSync(file))
+            if (${stale}) state.sequence--
             fs.writeFileSync(file + '.other', JSON.stringify({ ...state, key: ${JSON.stringify(restoredKey)} }))
             rename(file + '.other', file)
           }
@@ -133,6 +177,23 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         { stdio: 'pipe', timeout: 15000 }), error => error.status === 1 && /review changed.*retry/i.test(error.stderr))
       const snapshot = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
       assert.equal(snapshot.workspace, before.workspace)
+      if (stale) {
+        assert.equal(snapshot.key, before.key)
+        assert.equal(snapshot.sequence, before.sequence)
+        assert.equal(await draft.inputValue(), 'Unsent draft')
+        assert.equal(connected.url(), first.url)
+        await savedGraph.getByText('Reissue').first().waitFor()
+        const fresh = await browser.newPage()
+        fresh.setDefaultTimeout(6500)
+        await fresh.goto(first.url)
+        const served = JSON.parse(await fresh.frameLocator('#artifact').locator('#payload').textContent())
+        assert.equal(served.key, before.key)
+        assert.equal(served.sequence, before.sequence)
+        await fresh.close()
+        assert.equal(fs.readFileSync(stateFile, 'utf8'), JSON.stringify({ ...before, sequence: before.sequence - 1, key: restoredKey }))
+        fs.writeFileSync(stateFile, JSON.stringify(before))
+        return
+      }
       assert.equal(snapshot.key, restoredKey)
       assert.equal(snapshot.sequence, before.sequence)
       assert.deepEqual(snapshot.restoredRevision, { from: before.key, to: restoredKey, sequence: before.sequence })
@@ -156,18 +217,35 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       await savedGraph.getByText('Reissue').first().waitFor()
       return restoredKey
     }
+    await restoreAfterClose(false, true)
     await restoreAfterClose(false)
     const restoredKey = await restoreAfterClose(true)
     await frame.getByRole('button', { name: 'Sticky notes', exact: true }).first().click()
     const dialog = frame.locator('dialog[open]')
     await dialog.getByLabel('Sticky note').fill('Check the restored proposal')
     await dialog.getByRole('button', { name: /^Add sticky ·/ }).click()
+    suppressReload = true
+    await connected.route('**/snapshot.json', route => route.fulfill({
+      json: { ...initial, workspace: 'other', sequence: Number.MAX_SAFE_INTEGER },
+    }))
     const [saved] = await Promise.all([
       connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),
       dialog.getByRole('button', { name: 'Save draft' }).click(),
     ])
     assert.equal(saved.request().postDataJSON().key, restoredKey)
     assert.equal(saved.status(), 200)
+    await frame.getByText(/reload.*before/i).first().waitFor()
+    await connected.unroute('**/snapshot.json')
+    await artifact.evaluate(() => {
+      window.addEventListener('workshop-updated', () => { window.refreshed = true }, { once: true })
+    })
+    reload()
+    await artifact.waitForFunction(() => window.refreshed)
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await frame.getByRole('button', { name: 'Guided interview', exact: true }).first().click()
+    await frame.getByRole('button', { name: 'All tools +', exact: true }).click()
+    await frame.getByRole('button', { name: 'State diagram', exact: true }).first().click()
+    await savedGraph.getByText('Reissue').first().waitFor()
     assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === 'Check the restored proposal'))
     assert.equal(connected.url(), first.url)
     assert.equal(await draft.inputValue(), 'Unsent draft')

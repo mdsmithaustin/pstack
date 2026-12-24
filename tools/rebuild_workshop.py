@@ -26,8 +26,8 @@ REGISTRY = "https://registry.npmjs.org"
 REVISION = "952b80866d6076773667e1b2ff2abe22eb79fd97"
 SOURCE_SHA256 = "b9aeffaa6c9eb3cc8b5d48d8b14d72711fcbd8f94b72d209c6ae4eb75a0d37e1"
 PATCH = Path(__file__).with_name("workshop.patch")
-WORKSHOP_SHA256 = "3b7fee373919c7377679748a8c3219daab8d933637c13bcc87ac5f5306fe7b69"
-PATCH_SHA256 = "afc11355466a3cfc31f41402d4c4b4e8bca50ef5e04093c9ef8366d56e428a52"
+WORKSHOP_SHA256 = "509ed2ba36c6015736c85f9e990537e1bcf6ba8e7bc5451a21a8cc461aa5fdaf"
+PATCH_SHA256 = "ebbbc33d1c5477d6659b95f4c5dcc3effb5c0279ba1cc621f57b66070616453f"
 LAVISH_VERSION = "0.1.100"
 PNPM_VERSION = "11.1.1"
 LAVISH = f"lavish-axi-{LAVISH_VERSION}.tgz"
@@ -448,6 +448,7 @@ def rebuild(folder, output, scratch, env, identity, digest, workshop=False):
     run(source, env, "npm", "pack", "--offline", "--ignore-scripts", "--pack-destination", str(output),
         "--json", prefix=prefix)
     if workshop:
+        print(f"Workshop archive SHA-256: {sha256(output / LAVISH)}")
         require_sha256(output / LAVISH, WORKSHOP_SHA256)
         check_workshop(source, output / LAVISH, env, prefix)
     write_json(output / "build.json", {

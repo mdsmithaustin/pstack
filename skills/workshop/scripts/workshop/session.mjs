@@ -376,7 +376,7 @@ async function checkResumePort(dir, port, wasLive) {
   return live
 }
 
-function sameRevision(state, other) {
+export function sameRevision(state, other) {
   return state.key === other?.key && state.sequence === other?.sequence && state.workspace === other?.workspace
 }
 
@@ -1423,7 +1423,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket, exchange } = {}) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket, currentReview, exchange } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
@@ -1447,6 +1447,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   let state
   if (existing) {
     const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
+    if (currentReview && !currentReview(JSON.parse(saved))) return { event: 'busy' }
     state = JSON.parse(saved, moduleStore(dir).unpack)
     if (currentPacket?.(state) === false) return { event: 'waiting' }
     if (listener && state.receipt) return { event: 'busy' }
@@ -1995,8 +1996,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
       if (stopped) {
         const previous = state
-        const saved = JSON.parse(read(stateFile), moduleStore(dir).unpack)
-        state = sameReview(saved) ? saved : { ...previous, ended: false }
+        const bytes = read(stateFile)
+        const saved = JSON.parse(bytes)
+        const current = sameReview(saved) && (sameRevision(previous, saved) ||
+          (previous.workspace && Number.isSafeInteger(saved.sequence) && saved.sequence >= previous.sequence))
+        state = current ? JSON.parse(bytes, moduleStore(dir).unpack) : { ...previous, ended: false }
         const refreshRevision = !sameRevision(previous, state)
         const restoredRevision = refreshRevision && previous.workspace && previous.sequence === state.sequence
           ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined
@@ -2025,6 +2029,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   async function connection() {
     const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
     async function request(route, options, timeout) {
+      if (currentReview && (!sameRevision(state, parse(stateFile)) || !currentReview(state)))
+        throw new ReviewChanged(stateFile)
       const replying = options.method === 'POST'
       let response, payload
       try {
@@ -2555,6 +2561,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return unsaved(error, guard && feedbackGuard(feedbackFile))
       }
     }
+    if (currentReview) verifyEntry(stateFile, originals.get('state.json'))
     const reviews = [],
       outcomes = []
     let model = structuredClone(current()),

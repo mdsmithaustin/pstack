@@ -98,9 +98,11 @@ The CLI rejects
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.
 
-The pilot checks the frame workspace before advancing the revision sequence,
+The pilot defers early updates until the canvas is ready. A foreign snapshot
+fails the refresh after a save, so the editor keeps the edit and reports how
+to recover. It checks the workspace before advancing the revision sequence,
 caching a snapshot or replaying it. The recipe verifies the resulting archive
-against SHA-256 `3b7fee373919c7377679748a8c3219daab8d933637c13bcc87ac5f5306fe7b69`
+against SHA-256 `509ed2ba36c6015736c85f9e990537e1bcf6ba8e7bc5451a21a8cc461aa5fdaf`
 before running the packed tests.
 
 The recipe runs the SDK and packed-client tests. It appends the pilot chrome

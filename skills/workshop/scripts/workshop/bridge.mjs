@@ -202,7 +202,8 @@ function renderPresence(state) {`,
           .then(async response=>{
             const result=await response.json();
             if(!response.ok){reply(result.error||"Save refused.");await refreshWorkshop();return}
-            await refreshWorkshop();
+            try {await refreshWorkshop(result.sequence)}
+            catch {return reply("Saved. Reload to see the current revision before editing again.")}
             reply("");
           }).catch(()=>reply("Check the session and reload before retrying."));
         return;
@@ -219,11 +220,11 @@ function renderPresence(state) {`,
       src = src.replace(/\bLavish\b/g, 'PStack Workshop')
       replace(
         'let agentPresence = "waiting";',
-        'let agentPresence = "waiting", workshopSeq = 0, workshopWorkspace, focusBrief = "", answerDraft;',
+        'let agentPresence = "waiting", workshopSeq = 0, workshopWorkspace, workshopReady = Promise.withResolvers(), focusBrief = "", answerDraft;',
       )
       replace(
         '  if (msg.type === "lavish:queuePrompt") {',
-        '  if(msg.type==="alignment-focus") { focusBrief=String(msg.focus||""); answerDraft=msg.draft; }\n  if (msg.type === "lavish:queuePrompt") {',
+        '  if(msg.type==="alignment-focus") { focusBrief=String(msg.focus||""); answerDraft=msg.draft; workshopReady.resolve(); }\n  if (msg.type === "lavish:queuePrompt") {',
       )
       replace(
         '  const clean = { ...prompt };\n  delete clean[internalQueueKeyField];',
@@ -279,11 +280,13 @@ function renderPresence(state) {`,
   patch(
     'chrome-client.js',
     reload,
-    `async function refreshWorkshop(){
+    `async function refreshWorkshop(minimum=0){
   const response=await fetch('/artifact/'+encodeURIComponent(key)+'/snapshot.json',{cache:'no-store'});
   if(!response.ok)throw Error('Could not read workshop revision');
   const snapshot=await response.json();
-  if(snapshot.workspace!==workshopWorkspace)return;
+  if(snapshot.workspace!==undefined)await workshopReady.promise;
+  if(snapshot.workspace!==workshopWorkspace||!Number.isSafeInteger(snapshot.sequence)||snapshot.sequence<minimum)
+    throw Error("Workshop revision unavailable");
   const restored=snapshot.restoredRevision;
   if(snapshot.sequence<workshopSeq)return;
   if(snapshot.sequence===workshopSeq&&

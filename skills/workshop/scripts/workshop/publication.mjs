@@ -93,7 +93,7 @@ export function verifyPublicationLinks(folder, staging = folder) {
 export function verifyEntry(file, original) {
   const entry = fs.lstatSync(file, stat)
   if (!entry || entry.dev !== original.identity.dev || entry.ino !== original.identity.ino ||
-      (original.target !== undefined && (!entry.isSymbolicLink() || fs.readlinkSync(file) !== original.target)) ||
+      (original.target !== undefined && (!entry.isSymbolicLink() || path.resolve(path.dirname(file), fs.readlinkSync(file)) !== original.target)) ||
       (original.bytes && !fs.readFileSync(file).equals(original.bytes))) throw new ReviewChanged(file)
 }
 
@@ -203,7 +203,7 @@ export function installOutput(from, dest, original, incoming) {
     try {
       verifyEntry(from, incoming)
       if (incoming.target !== undefined) {
-        if (!fs.lstatSync(dest).isSymbolicLink() || fs.readlinkSync(dest) !== incoming.target) throw new ReviewChanged(dest)
+        if (!fs.lstatSync(dest).isSymbolicLink() || path.resolve(path.dirname(dest), fs.readlinkSync(dest)) !== incoming.target) throw new ReviewChanged(dest)
       } else verifyEntry(dest, incoming)
     } catch (error) {
       const entry = fs.lstatSync(dest, stat)

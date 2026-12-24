@@ -348,6 +348,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (from === ${JSON.stringify(stateFile)}) {
         const state = JSON.parse(fs.readFileSync(from))
         state.workspace = crypto.randomUUID()
+        if (process.env.LIVE) delete state.receipt
         state.key = crypto.randomUUID()
         state.sequence += Number(process.env.ADVANCE)
         fs.writeFileSync(from + '.foreign', JSON.stringify(state))
@@ -470,6 +471,18 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.existsSync(pause), false)
   }
   try {
+    assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
+      env: { ...process.env, ADVANCE: '1', LIVE: '1' }, stdio: 'pipe', timeout: 15000,
+    }), /review changed.*retry/i)
+    const batch = dir + '/feedback-' + (waiting.rounds.length + 1) + '.json'
+    fs.writeFileSync(batch, JSON.stringify([{ uid: 'held', tag: 'message', prompt: 'Held question' }]), { flag: 'wx' })
+    try {
+      await stillListening(fs.readFileSync(stateFile + '.foreign'))
+      assert.equal((await fetch(first.url)).status, 200)
+    } finally {
+      fs.rmSync(batch, { force: true })
+      install(waiting)
+    }
     stopFixture(cache, dir + '/runtime', port)
     afterReply = undefined
     identity = health
