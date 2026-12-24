@@ -1812,7 +1812,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     publish()
     return status()
   }
-  async function openEditor() {
+  async function openEditor(restoredRevision) {
     const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
     if (existing && (!present(file) || !hasSiteAssets(dir, state))) {
       restoreSite(dir, state, null, install => {
@@ -1822,6 +1822,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
         render({
           restore: install,
+          restoredRevision,
           stage(dest, text) {
             const name = path.relative(dir, dest)
             if (!dest.startsWith(site + '/') || present(dest)) return
@@ -1992,12 +1993,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return status()
       }
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
-      const saved = stopped && JSON.parse(read(stateFile), moduleStore(dir).unpack)
-      if (sameReview(saved)) {
-        const refreshRevision = !sameRevision(state, saved)
+      if (stopped) {
         const previous = state
-        state = saved
-        await openEditor()
+        const saved = JSON.parse(read(stateFile), moduleStore(dir).unpack)
+        state = sameReview(saved) ? saved : { ...previous, ended: false }
+        const refreshRevision = !sameRevision(previous, state)
+        const restoredRevision = refreshRevision && previous.workspace && previous.sequence === state.sequence
+          ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined
+        await openEditor(restoredRevision)
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
         if (refreshRevision) {
@@ -2008,8 +2011,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           }
           restoreSite(dir, state, null, install => render({
             restore: install,
-            restoredRevision: previous.workspace && previous.sequence === state.sequence
-              ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined,
+            restoredRevision,
             stage(dest, text) {
               if (revisionFiles.includes(dest)) install(dest, Buffer.from(text), originals.get(path.relative(dir, dest)))
             },

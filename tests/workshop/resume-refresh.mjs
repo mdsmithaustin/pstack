@@ -65,10 +65,12 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     await page.close()
     const connected = await browser.newPage()
     connected.setDefaultTimeout(6500)
+    let reload
     let connections = 0
     let suppressReload = true
     await connected.routeWebSocket('**/events/**', socket => {
       connections++
+      reload = () => socket.send(JSON.stringify({ type: 'reload' }))
       const server = socket.connectToServer()
       server.onMessage(message => {
         if (!suppressReload || JSON.parse(message).type !== 'reload') socket.send(message)
@@ -83,6 +85,12 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     const artifact = await (await payload.elementHandle()).ownerFrame()
     const draft = connected.locator('#chatInput')
     await draft.fill('Unsent draft')
+    const injected = connected.waitForResponse(response => response.url().endsWith('/snapshot.json') && response.status() === 200)
+    await connected.route('**/snapshot.json', route => route.fulfill({
+      json: { ...initial, key: 'foreign', workspace: 'other', sequence: Number.MAX_SAFE_INTEGER },
+    }), { times: 1 })
+    reload()
+    assert.equal((await (await injected).json()).workspace, 'other')
     const { key, url } = run('open')
     assert.equal(url, first.url)
     const changes = ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, 'Reissue'])
@@ -98,49 +106,58 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     console.log('Live graph shows Reissue without a reload event or reconnect and kept the unsent draft.')
     suppressReload = false
     const stateFile = path.join(dir, 'state.json')
-    const before = JSON.parse(fs.readFileSync(stateFile))
-    assert.ok(before.sequence > initial.sequence)
-    assert.equal(before.workspace, initial.workspace)
-    const restoredKey = crypto.randomUUID()
-    const edit = pathToFileURL(path.join(dir, 'edit-on-close.mjs'))
-    fs.writeFileSync(edit, `
-      import fs from 'node:fs'
-      const rename = fs.renameSync
-      const file = ${JSON.stringify(stateFile)}
-      fs.renameSync = (from, to) => {
-        if (from === file || from === file + '.new') {
-          const state = JSON.parse(fs.readFileSync(file))
-          fs.writeFileSync(file + '.other', JSON.stringify({ ...state, key: ${JSON.stringify(restoredKey)} }))
-          rename(file + '.other', file)
+    async function restoreAfterClose(missing) {
+      const before = JSON.parse(fs.readFileSync(stateFile))
+      assert.ok(before.sequence > initial.sequence)
+      assert.equal(before.workspace, initial.workspace)
+      const restoredKey = crypto.randomUUID()
+      const edit = pathToFileURL(path.join(dir, 'edit-on-close.mjs'))
+      fs.writeFileSync(edit, `
+        import fs from 'node:fs'
+        const rename = fs.renameSync
+        const file = ${JSON.stringify(stateFile)}
+        fs.renameSync = (from, to) => {
+          if (from === file || from === file + '.new') {
+            const state = JSON.parse(fs.readFileSync(file))
+            fs.writeFileSync(file + '.other', JSON.stringify({ ...state, key: ${JSON.stringify(restoredKey)} }))
+            rename(file + '.other', file)
+          }
+          return rename(from, to)
         }
-        return rename(from, to)
+      `)
+      if (missing) {
+        fs.unlinkSync(dir + '/site/index.html')
+        fs.unlinkSync(dir + '/site/snapshot.json')
       }
-    `)
-    assert.throws(() => execFileSync(process.execPath, ['--import', edit.href, scripts + '/workshop.mjs', 'close', dir],
-      { stdio: 'pipe', timeout: 15000 }), error => error.status === 1 && /review changed.*retry/i.test(error.stderr))
-    const snapshot = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
-    assert.equal(snapshot.workspace, before.workspace)
-    assert.equal(snapshot.key, restoredKey)
-    assert.equal(snapshot.sequence, before.sequence)
-    assert.deepEqual(snapshot.restoredRevision, { from: before.key, to: restoredKey, sequence: before.sequence })
-    try {
-      await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key, restoredKey)
-    } finally {
-      assert.equal(connected.url(), first.url)
-      assert.equal(await draft.inputValue(), 'Unsent draft')
+      assert.throws(() => execFileSync(process.execPath, ['--import', edit.href, scripts + '/workshop.mjs', 'close', dir],
+        { stdio: 'pipe', timeout: 15000 }), error => error.status === 1 && /review changed.*retry/i.test(error.stderr))
+      const snapshot = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
+      assert.equal(snapshot.workspace, before.workspace)
+      assert.equal(snapshot.key, restoredKey)
+      assert.equal(snapshot.sequence, before.sequence)
+      assert.deepEqual(snapshot.restoredRevision, { from: before.key, to: restoredKey, sequence: before.sequence })
+      try {
+        await artifact.waitForFunction(key => JSON.parse(document.querySelector('#payload').textContent).key === key, restoredKey)
+      } finally {
+        assert.equal(connected.url(), first.url)
+        assert.equal(await draft.inputValue(), 'Unsent draft')
+      }
+      await connected.evaluate(async saved => {
+        const frame = document.querySelector('#artifact').contentWindow
+        for (const change of [
+          { key: 'older', sequence: saved.sequence - 1 },
+          { key: saved.restoredRevision.from, restoredRevision: undefined },
+          { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
+          { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
+        ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }, snapshot)
+      assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
+      await savedGraph.getByText('Reissue').first().waitFor()
+      return restoredKey
     }
-    await connected.evaluate(async saved => {
-      const frame = document.querySelector('#artifact').contentWindow
-      for (const change of [
-        { key: 'older', sequence: saved.sequence - 1 },
-        { key: saved.restoredRevision.from, restoredRevision: undefined },
-        { key: 'other', workspace: 'unrelated', restoredRevision: { from: saved.key, to: 'other', sequence: saved.sequence } },
-        { key: 'foreign', workspace: 'unrelated', sequence: saved.sequence + 1 },
-      ]) frame.postMessage({ type: 'workshop-update', snapshot: { ...saved, ...change } }, location.origin)
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    }, snapshot)
-    assert.deepEqual(JSON.parse(await payload.textContent()), snapshot)
-    await savedGraph.getByText('Reissue').first().waitFor()
+    await restoreAfterClose(false)
+    const restoredKey = await restoreAfterClose(true)
     await frame.getByRole('button', { name: 'Sticky notes', exact: true }).first().click()
     const dialog = frame.locator('dialog[open]')
     await dialog.getByLabel('Sticky note').fill('Check the restored proposal')

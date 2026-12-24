@@ -350,6 +350,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         state.workspace = crypto.randomUUID()
         state.key = crypto.randomUUID()
         state.sequence += Number(process.env.ADVANCE)
+        fs.writeFileSync(from + '.foreign', JSON.stringify(state))
         fs.writeFileSync(from + '.other', JSON.stringify(state))
         rename(from + '.other', from)
       }
@@ -358,6 +359,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   `)
   for (const ADVANCE of ['0', '1']) {
     workshop('reopen')
+    fs.writeFileSync(listener, JSON.stringify({ pid: process.pid, harness: 'grok' }))
+    const activeListener = workshop('status').listener
+    assert.ok(activeListener)
     const before = JSON.parse(fs.readFileSync(stateFile))
     const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
     assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
@@ -368,6 +372,13 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(other.sequence, before.sequence + Number(ADVANCE))
     assert.equal(other.url, before.url)
     assert.equal(other.port, before.port)
+    const restored = await fetch(first.url, { signal: AbortSignal.timeout(3000) })
+    assert.equal(restored.status, 200)
+    assert.equal(restored.url, first.url)
+    assert.deepEqual(workshop('status').listener, activeListener)
+    assert.deepEqual(fs.readFileSync(stateFile), fs.readFileSync(stateFile + '.foreign'))
+    fs.unlinkSync(listener)
+    fs.unlinkSync(stateFile + '.foreign')
     assert.deepEqual(fs.readFileSync(dir + '/site/snapshot.json'), snapshot)
     install(before)
   }

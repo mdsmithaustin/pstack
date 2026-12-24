@@ -169,6 +169,7 @@ function renderPresence(state) {`,
       replace(
         message,
         `  if(msg.type==="workshop-tab" && event.ports[0] && !ended) {
+        workshopWorkspace=msg.workspace;
         const port=event.ports[0], slot="workshop:unsaved:"+key;
         port.onmessage=({data:{id,value}})=>{
           if(ended || artifactLoadToken!==messageToken)return port.close();
@@ -218,7 +219,7 @@ function renderPresence(state) {`,
       src = src.replace(/\bLavish\b/g, 'PStack Workshop')
       replace(
         'let agentPresence = "waiting";',
-        'let agentPresence = "waiting", workshopSeq = 0, focusBrief = "", answerDraft;',
+        'let agentPresence = "waiting", workshopSeq = 0, workshopWorkspace, focusBrief = "", answerDraft;',
       )
       replace(
         '  if (msg.type === "lavish:queuePrompt") {',
@@ -282,6 +283,7 @@ function renderPresence(state) {`,
   const response=await fetch('/artifact/'+encodeURIComponent(key)+'/snapshot.json',{cache:'no-store'});
   if(!response.ok)throw Error('Could not read workshop revision');
   const snapshot=await response.json();
+  if(snapshot.workspace!==workshopWorkspace)return;
   const restored=snapshot.restoredRevision;
   if(snapshot.sequence<workshopSeq)return;
   if(snapshot.sequence===workshopSeq&&

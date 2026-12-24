@@ -98,6 +98,11 @@ The CLI rejects
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.
 
+The pilot checks the frame workspace before advancing the revision sequence,
+caching a snapshot or replaying it. The recipe verifies the resulting archive
+against SHA-256 `3b7fee373919c7377679748a8c3219daab8d933637c13bcc87ac5f5306fe7b69`
+before running the packed tests.
+
 The recipe runs the SDK and packed-client tests. It appends the pilot chrome
 tests to the upstream fixture and selects only the `Workshop chrome` cases.
 Every named pilot test must pass before publication.

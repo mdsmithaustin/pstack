@@ -70,7 +70,7 @@ export async function recover(workspace) {
       } catch {}
       done(saved?.workspace === workspace && Date.now() - saved.at < 12 * 60 * 60 * 1000 ? saved : undefined)
     }
-    parent.postMessage({ type: 'workshop-tab', artifact_load_token: token }, location.origin, [port2])
+    parent.postMessage({ type: 'workshop-tab', workspace, artifact_load_token: token }, location.origin, [port2])
   })
 }
 

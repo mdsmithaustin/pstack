@@ -705,17 +705,18 @@
 -const copyUpdateKeyButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyUpdateKey"));
 -const copyShareSiteIdButton = /** @type {HTMLButtonElement} */ (document.getElementById("copyShareSiteId"));
  const endButton = /** @type {HTMLButtonElement} */ (document.getElementById("end"));
-@@ -201,3 +177,8 @@
+@@ -201,3 +177,9 @@
  let ended = false;
 -let agentPresence = "waiting";
 +let agentPresence = "waiting",
 +  workshopSeq = 0,
++  workshopWorkspace,
 +  whiteboardSeq = 0,
 +  latestSnapshot,
 +  readyFrame,
 +  canvasContext;
  const layoutGateEnabled = sessionData.layoutGateEnabled !== false;
-@@ -310,10 +291,10 @@
+@@ -310,10 +292,10 @@
  const SEND_STALLED_COPY =
 -  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while Lavish catches up, and check that the server is running.";
 +  "Still trying to send. Your feedback is saved in this tab. Keep this tab open while PStack Workshop catches up, and check that the server is running.";
@@ -731,12 +732,12 @@
 -  "Lavish did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
 +  "PStack Workshop did not answer the check, so this page cannot tell whether it is running. Try again in a moment.";
  let artifactLoadToken = "";
-@@ -624,3 +605,3 @@
+@@ -624,3 +606,3 @@
      anchorHtml(promptAnchor(prompt)) +
 -    userBubbleTextHtml(prompt, prompt.prompt) +
 +    userBubbleTextHtml(prompt, String(prompt.prompt || "").split("\n\nContext data:\n")[0]) +
      bubbleAttachmentsHtml(prompt) +
-@@ -922,3 +903,8 @@
+@@ -922,3 +904,8 @@
      anchorHtml(entry.anchor) +
 -    userBubbleTextHtml(entry, entry.text) +
 +    userBubbleTextHtml(
@@ -746,17 +747,17 @@
 +        .split("\n\nContext data:\n")[0],
 +    ) +
      bubbleAttachmentsHtml(entry) +
-@@ -934,3 +920,3 @@
+@@ -934,3 +921,3 @@
  // and time as `title` and `aria-label`, so hover and screen readers both say the word.
 -const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✅" };
 +const RECEIPT_EMOJI = { Seen: "\u{1F440}", Working: "\u{1F6E0}️", Done: "✓" };
 
-@@ -965,3 +951,3 @@
+@@ -965,3 +952,3 @@
    if (agentPresence === "listening") return "Delivering";
 -  return "Agent is busy; delivered on its next poll";
 +  return "Queued while the agent works";
  }
-@@ -1139,3 +1125,26 @@
+@@ -1139,3 +1126,26 @@
 
 +let waitingTimer,
 +  presenceVersion = 0;
@@ -783,13 +784,13 @@
 +}
 +function renderPresence(state) {
    agentPresence = state === "listening" || state === "external" || state === "working" ? state : "waiting";
-@@ -1157,3 +1166,4 @@
+@@ -1157,3 +1167,4 @@
      workingBubble.className = "bubble agent agent-working";
 -    workingBubble.innerHTML = '<span class="spinner"></span><span>Working...</span>';
 +    workingBubble.innerHTML =
 +      '<span class="spinner"></span><span>Updating the design… You can add another message.</span>';
      chatLog.appendChild(workingBubble);
-@@ -1172,8 +1182,9 @@
+@@ -1172,8 +1183,9 @@
  function chromeOutdatedCopy(reason) {
 -  if (reason === "upgrade") return "Lavish was updated. This page is running the previous version.";
 +  if (reason === "workshop-refresh") return "Refresh to load the workshop update.";
@@ -804,21 +805,21 @@
 +  if (reason === "stop") return "PStack Workshop was stopped. Reload after you start it again.";
 +  return "The PStack Workshop server this page was connected to is no longer running. Reloading will work once it is running again.";
  }
-@@ -1256,3 +1267,3 @@
+@@ -1256,3 +1268,3 @@
    el.innerHTML =
 -    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Lavish could not keep it open. Your text is kept here:</div>" +
 +    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so PStack Workshop could not keep it open. Your text is kept here:</div>" +
      '<div class="note-draft">' +
-@@ -1735,3 +1746,3 @@
+@@ -1735,3 +1747,3 @@
 
 -function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null) {
 +function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null, sendNow = false) {
    if ((preparation && !feedbackPreparations.has(preparation)) || (terminalSubmission && !preparation)) return false;
-@@ -1760,2 +1771,3 @@
+@@ -1760,2 +1772,3 @@
    persistQueuedPrompts();
 +  if (sendNow) requestSnapshot("submit", [prompt]);
    render();
-@@ -1767,2 +1779,12 @@
+@@ -1767,2 +1780,12 @@
    const clean = { ...prompt };
 +  if (canvasContext === null) throw Error("Invalid canvas context");
 +  if (canvasContext && !clean.prompt.startsWith("Workshop / ")) {
@@ -831,7 +832,7 @@
 +    clean.prompt += "\n\nCanvas focus: " + JSON.stringify(focus);
 +  }
    delete clean[internalQueueKeyField];
-@@ -2204,6 +2226,6 @@
+@@ -2204,6 +2227,6 @@
    }
 -  const body = { prompts: prompts.map(stripInternalPromptFields), domSnapshot: submission.domSnapshot };
 -  if (shouldEndSession) body.endSession = true;
@@ -840,28 +841,28 @@
 +    const body = { prompts: prompts.map(stripInternalPromptFields), domSnapshot: submission.domSnapshot };
 +    if (shouldEndSession) body.endSession = true;
      response = await fetch("/api/" + key + "/prompts", {
-@@ -2358,3 +2380,4 @@
+@@ -2358,3 +2381,4 @@
    layoutGateTitle.innerHTML = "Checking layout.<br>One moment.";
 -  layoutGateCopy.textContent = "Lavish is waiting for fonts and final geometry before revealing this artifact.";
 +  layoutGateCopy.textContent =
 +    "PStack Workshop is waiting for fonts and final geometry before revealing this artifact.";
  }
-@@ -2739,3 +2762,3 @@
+@@ -2739,3 +2763,3 @@
 
 -  warningsWrap.hidden = count === 0 || ended;
 +  warningsWrap.hidden = true;
    if (warningsWrap.hidden && warningsDrawerOpen) setWarningsDrawerOpen(false);
-@@ -3161,2 +3184,5 @@
+@@ -3161,2 +3185,5 @@
    ended = true;
 +  try {
 +    sessionStorage.removeItem("workshop:unsaved:" + key);
 +  } catch {}
    pendingAcknowledgements.clear();
-@@ -3167,3 +3193,2 @@
+@@ -3167,3 +3194,2 @@
    closeMenus();
 -  closeShareDialog();
    closeWarningsDrawer();
-@@ -3203,241 +3228,2 @@
+@@ -3203,241 +3229,2 @@
    requestSnapshot("copy");
 -}
 -
@@ -1103,7 +1104,7 @@
 -    sharePublishButton.disabled = false;
 -  }
  }
-@@ -3518,8 +3304,8 @@
+@@ -3518,8 +3305,8 @@
        setLayoutGateFailure(
 -        "Lavish could not load this artifact.",
 -        "The Lavish server did not answer this review's load request. It usually restarted while this page was opening. Check and reload to reconnect.",
@@ -1116,7 +1117,7 @@
 +          "PStack Workshop could not load this artifact.",
 +          "PStack Workshop is still not answering. Start it again with your agent, then use Check and reload.",
          ),
-@@ -4232,8 +4018,8 @@
+@@ -4232,8 +4019,8 @@
      setLayoutGateFailure(
 -      "Lavish is not running.",
 -      "The Lavish server restarted and did not come back. Start it again with your agent, then check and reload this page.",
@@ -1129,21 +1130,22 @@
 +        "PStack Workshop is not running.",
 +        "PStack Workshop is still not running. Start it again with your agent, then use Check and reload.",
        ),
-@@ -4285,3 +4071,3 @@
+@@ -4285,3 +4072,3 @@
              ? HEALTH_NO_ANSWER_COPY
 -            : "Lavish is still not running. Start it again, then use Check and reload.";
 +            : "PStack Workshop is still not running. Start it again, then use Check and reload.";
        }
-@@ -4312,3 +4098,3 @@
+@@ -4312,3 +4099,3 @@
        .trim();
 -    document.title = title ? title + " · Lavish" : loadTimeTitle;
 +    document.title = title || loadTimeTitle;
    }
-@@ -4344,2 +4130,70 @@
+@@ -4344,2 +4131,71 @@
      if (msg.type === "lavish:layoutDiagnostics") postToFrame({ type: "lavish:requestLayoutDiagnostics" });
 +    return;
 +  }
 +  if (msg.type === "workshop-tab" && event.ports[0] && !ended) {
++    workshopWorkspace = msg.workspace;
 +    readyFrame = undefined;
 +    canvasContext = undefined;
 +    const port = event.ports[0],
@@ -1210,7 +1212,7 @@
 +      })
 +      .catch(() => reply("Check the session and reload before retrying."));
      return;
-@@ -4390,4 +4244,23 @@
+@@ -4390,4 +4246,23 @@
    }
 +  if (msg.type === "alignment-focus") {
 +    try {
@@ -1228,14 +1230,14 @@
 +    }
 +    if (readyFrame !== messageToken) {
 +      readyFrame = messageToken;
-+      if (latestSnapshot) postToFrame({ type: "workshop-update", snapshot: latestSnapshot });
++      if (latestSnapshot && latestSnapshot.workspace === workshopWorkspace) postToFrame({ type: "workshop-update", snapshot: latestSnapshot });
 +    }
 +  }
    if (msg.type === "lavish:queuePrompt") {
 -    enqueuePrompt(msg.prompt);
 +    enqueuePrompt(msg.prompt, null, msg.sendNow === true);
      // Queued from inside the artifact, where the closed dock is the only sign it landed.
-@@ -4668,16 +4541,2 @@
+@@ -4668,16 +4543,2 @@
  copySnapshotButton.onclick = copyDomSnapshot;
 -exportArtifactButton.onclick = exportArtifact;
 -shareArtifactButton.onclick = openShareDialog;
@@ -1252,21 +1254,21 @@
 -copyShareSiteIdButton.onclick = () => copyToButton(shareSiteIdInput.value, copyShareSiteIdButton, "Copy site ID");
 -shareGenerateInput.onchange = syncSharePasswordInput;
  endButton.onclick = () => {
-@@ -4720,4 +4579,2 @@
+@@ -4720,4 +4581,2 @@
        closeWhiteboard();
 -    } else if (!shareDialog.hidden) {
 -      closeShareDialog();
      } else if (revisionsDrawerOpen) {
-@@ -4764,2 +4621,3 @@
+@@ -4764,2 +4623,3 @@
  let eventReconnectDelayMs = 500;
 +let liveEventsOpened = false;
  function connectLiveEvents() {
-@@ -4768,2 +4626,4 @@
+@@ -4768,2 +4628,4 @@
    socket.addEventListener("open", () => {
 +    if (liveEventsOpened && !ended) refreshWorkshop();
 +    liveEventsOpened = true;
      eventReconnectDelayMs = 500;
-@@ -4803,7 +4663,75 @@
+@@ -4803,7 +4665,76 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -1291,6 +1293,7 @@
 +  const response = await fetch("/artifact/" + encodeURIComponent(key) + "/snapshot.json", { cache: "no-store" });
 +  if (!response.ok) throw Error("Could not read workshop revision");
 +  const snapshot = await response.json();
++  if (snapshot.workspace !== workshopWorkspace) return;
 +  const { sequence } = snapshot;
 +  if (!Number.isSafeInteger(sequence) || sequence < minimum) throw Error("Workshop revision unavailable");
 +  const restored = snapshot.restoredRevision;
@@ -1346,7 +1349,7 @@
 +}
 +events.set("reload", () => refreshWorkshop());
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));
-@@ -4821,2 +4749,3 @@
+@@ -4821,2 +4752,3 @@
    noteAgentReply(entry.text);
 +  if (!ended) refreshWorkshop();
  });
