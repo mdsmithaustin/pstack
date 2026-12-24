@@ -889,6 +889,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (to === process.env.BATCH) {
         if (process.env.FAULT === 'space') throw Object.assign(Error('Disk full'), { code: 'ENOSPC' })
         link(from, to)
+        if (process.env.FAULT === 'edit') return fs.writeFileSync(to, 'Independent file')
+        if (process.env.FAULT === 'release') {
+          const read = fs.readFileSync
+          fs.readFileSync = (file, ...args) => {
+            const bytes = read(file, ...args)
+            if (file === to) {
+              fs.readFileSync = read
+              fs.writeFileSync(to, 'Independent file')
+            }
+            return bytes
+          }
+          return
+        }
         fs.unlinkSync(to)
         fs.writeFileSync(to, 'Independent file', { flag: 'wx' })
         return
@@ -964,17 +977,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       const { key, brief, notes } = JSON.parse(before)
       const proposal = path.join(temp, 'proposal-held.json')
       fs.writeFileSync(proposal, JSON.stringify({ key, changes: [['/title', 'Revised title']], reply: 'Updated.' }))
-      for (const FAULT of ['replace', 'space']) {
+      const edits = path.join(temp, 'edit-polls')
+      for (const FAULT of ['edit', 'release', 'replace', 'space']) {
+        const inPlace = FAULT === 'edit' || FAULT === 'release'
         assert.throws(() => execFileSync(process.execPath, ['--import', cleanup.href, launcher, 'next', dir, '1'], {
-          env: { ...process.env, POLL: outcome, POLLS: polls, BATCH: batch, FAULT }, stdio: 'pipe', timeout: 15000,
+          env: { ...process.env, POLL: outcome, POLLS: inPlace ? edits : polls, BATCH: batch, FAULT }, stdio: 'pipe', timeout: 15000,
         }), error => {
           assert.match(error.message, /polled feedback retained in feedback-\d+\.json\.new/i)
           assert.doesNotMatch(error.message, /Pending question/)
           return true
         })
-        if (FAULT === 'replace') {
+        if (FAULT === 'replace' || inPlace) {
           assert.equal(fs.readFileSync(batch, 'utf8'), 'Independent file')
-          fs.renameSync(batch, batch + '.competing')
+          assert.notEqual(fs.statSync(batch).ino, fs.statSync(batch + '.new').ino)
+          fs.renameSync(batch, batch + '.competing-' + FAULT)
         }
         assert.equal(fs.existsSync(batch), false)
         assert.throws(() => workshop('revise', proposal), /pending feedback.*json.new/i)
@@ -989,9 +1005,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
         assert.deepEqual(fs.readFileSync(stateFile), before)
         assert.deepEqual(JSON.parse(fs.readFileSync(batch + '.new')), [{ uid: 'first', tag: 'message', prompt: 'Pending question' }])
-        if (FAULT === 'replace') fs.renameSync(batch + '.new', batch + '.held')
+        if (FAULT === 'replace' || inPlace) fs.renameSync(batch + '.new', batch + '.held-' + FAULT)
         else fs.renameSync(batch + '.new', batch)
       }
+      assert.equal(fs.readFileSync(edits, 'utf8'), 'PP')
     }
     assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
     assert.deepEqual(fs.readFileSync(stateFile), before)
@@ -1089,7 +1106,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const preparedWrite = pathToFileURL(path.join(temp, 'prepared-write.mjs'))
   fs.writeFileSync(preparedWrite, `
     import fs from 'node:fs'
-    const { openSync, writeFileSync } = fs
+    const { openSync, writeFileSync, writeSync } = fs
     const { TARGET, MODE } = process.env
     let output, temporary
     fs.openSync = (file, ...args) => {
@@ -1100,16 +1117,22 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
       return fd
     }
-    fs.writeFileSync = (file, text, ...args) => {
-      if (file !== output) return writeFileSync(file, text, ...args)
-      output = undefined
+    let partial = false
+    fs.writeSync = (file, text, ...args) => {
+      if (file !== output) return writeSync(file, text, ...args)
       if (MODE === 'partial' || MODE === 'partial-edit') {
-        writeFileSync(file, text.slice(0, 4))
+        if (!partial) {
+          partial = true
+          return writeSync(file, text.subarray(0, 4))
+        }
+        output = undefined
         if (MODE === 'partial-edit') writeFileSync(temporary, 'Independent edit')
         throw Error('Incomplete write')
       }
-      writeFileSync(file, text, ...args)
+      output = undefined
+      const count = writeSync(file, text, ...args)
       writeFileSync(temporary, 'Independent edit')
+      return count
     }
   `)
   const beforeEdit = fs.readFileSync(stateFile)

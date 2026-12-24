@@ -67,15 +67,15 @@ try {
   const store = moduleStore(tmp)
   const a = JSON.stringify(m, store.pack)
   const next = apply(m, [['/experiments/0/title', 'Another timing study']])
-  const write = fs.writeFileSync
+  const write = fs.writeSync
   try {
-    fs.writeFileSync = (file, text, options) => {
-      write(file, text.slice(0, 5), options)
-      throw Error('Interrupted experiment')
+    fs.writeSync = (file, text) => {
+      fs.writeSync = () => { throw Error('Interrupted experiment') }
+      return write(file, text.slice(0, 5))
     }
     assert.throws(() => JSON.stringify(next, store.pack), /Interrupted experiment/)
   } finally {
-    fs.writeFileSync = write
+    fs.writeSync = write
   }
   const b = JSON.stringify(next, store.pack)
   assert.equal(fs.readdirSync(tmp + '/modules').length, m.experiments.length + 1)

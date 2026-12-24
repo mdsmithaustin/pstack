@@ -76,10 +76,10 @@ export async function checkFailedWrites(cache, dir) {
   const html = fs.readFileSync(page)
   for (const target of ['modules/', 'session.lock', 'session.lock.resume-', 'preparing', 'expected/state.json.new',
     'new/state.json.new', 'original/state.json.new', 'new/site/snapshot.json.new', 'index.html']) {
-    const modes = ['partial', 'edit', 'replace']
+    const modes = ['partial', 'edit', 'replace', 'truncate', 'uncertain']
     if (target === 'preparing') modes.push('occupied', 'replaced-directory')
     for (const mode of modes) {
-      const { openSync, writeFileSync } = fs
+      const { openSync, writeFileSync, writeSync } = fs
       const prior = new Set(fs.readdirSync(dir))
       if (target === 'index.html') fs.unlinkSync(page)
       let output, descriptor, expected
@@ -91,11 +91,26 @@ export async function checkFailedWrites(cache, dir) {
         }
         return fd
       }
-      fs.writeFileSync = (file, data, ...args) => {
-        if (file !== descriptor) return writeFileSync(file, data, ...args)
-        const prefix = Buffer.from(data).subarray(0, 2)
-        writeFileSync(file, prefix, ...args)
-        expected = mode === 'edit' ? Buffer.from('Independent edit') : prefix
+      fs.writeSync = (file, data, ...args) => {
+        if (file !== descriptor) return writeSync(file, data, ...args)
+        if (!expected) {
+          if (mode === 'uncertain') {
+            expected = data.subarray(0, 2)
+            writeSync(file, expected)
+            throw Error('Interrupted output')
+          }
+          if (mode === 'truncate' && data.length === 1) {
+            expected = Buffer.alloc(0)
+            const count = writeSync(file, data)
+            fs.truncateSync(output, 0)
+            return count
+          }
+          const length = Math.min(data.length - 1, mode === 'truncate' ? 4 : 2)
+          const remaining = mode === 'truncate' ? Math.min(2, length - 1) : length
+          expected = mode === 'edit' ? Buffer.from('Independent edit') : data.subarray(0, remaining)
+          if (length) return writeSync(file, data.subarray(0, length))
+        }
+        if (mode === 'truncate') fs.truncateSync(output, expected.length)
         if (mode === 'replace') fs.unlinkSync(output)
         if (mode === 'edit' || mode === 'replace') writeFileSync(output, expected)
         const folder = path.dirname(output)
@@ -112,7 +127,7 @@ export async function checkFailedWrites(cache, dir) {
         else if (target.startsWith('new/')) await assert.rejects(run('writeBrief', dir, { key: JSON.parse(state).key, action: 'poteto' }), failure)
         else await assert.rejects(run(target === 'session.lock' ? 'close' : 'open', dir), failure)
       } finally {
-        Object.assign(fs, { openSync, writeFileSync })
+        Object.assign(fs, { openSync, writeSync })
         if (target === 'index.html') fs.writeFileSync(page, html)
       }
       assert.ok(expected, target)

@@ -223,13 +223,14 @@ async function checkPublicationConflicts() {
       if (args[0] === 'wx' && typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new'))) walkthrough = fd
       return fd
     }
-    fs.writeFileSync = (file, ...args) => {
-      write(file, ...args)
-      if (process.env.MODE === 'prepare' && (file === walkthrough ||
-          (typeof file === 'string' && file.endsWith(path.join('new', 'site', 'walkthrough.html.new'))))) {
+    const writeSync = fs.writeSync
+    fs.writeSync = (file, ...args) => {
+      const count = writeSync(file, ...args)
+      if (process.env.MODE === 'prepare' && file === walkthrough) {
         walkthrough = undefined
         fs.appendFileSync(dest, ' ')
       }
+      return count
     }
     fs.copyFileSync = (source, file, ...args) => {
       if (path.basename(file) === path.basename(dest) && path.basename(path.dirname(file)).startsWith('resume-')) {
@@ -802,7 +803,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const preparation = preload('preparation.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { openSync, writeFileSync: write, symlinkSync } = fs
+    const { openSync, writeFileSync: write, writeSync, symlinkSync } = fs
     fs.symlinkSync = (from, to, ...args) => {
       if (process.env.STEP === 'prepared' && path.basename(to) === 'current') process.exit(17)
       return symlinkSync(from, to, ...args)
@@ -817,20 +818,23 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
       return fd
     }
-    fs.writeFileSync = (file, ...args) => {
-      if (process.env.STEP.startsWith('owner-') &&
-          (file === marker || (typeof file === 'string' && file.endsWith('/site-owner')))) {
-        write(file, args[0].slice(0, 4))
+    let partial = false
+    fs.writeSync = (file, data, ...args) => {
+      if (process.env.STEP.startsWith('owner-') && file === marker) {
+        if (!partial) {
+          partial = true
+          return writeSync(file, data.subarray(0, 4))
+        }
+        marker = undefined
         if (process.env.STEP === 'owner-edit') write(markerPath, 'Edit')
         else if (process.env.STEP !== 'owner-error') process.exit(17)
         throw Object.assign(Error('Interrupted ownership write'), { code: 'ENOSPC' })
       }
-      if (['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix)) &&
-          (file === target || (typeof file === 'string' && (file.endsWith(process.env.STEP) || file.endsWith(process.env.STEP + '.new'))))) {
-        write(file, Buffer.from(args[0]).subarray(0, 5))
+      if (file === target && ['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix))) {
+        writeSync(file, data.subarray(0, 5))
         process.exit(17)
       }
-      write(file, ...args)
+      return writeSync(file, data, ...args)
     }
     for (const method of ['renameSync', 'linkSync']) {
       const install = fs[method]
@@ -2121,15 +2125,15 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import fs from 'node:fs'
     import path from 'node:path'
     const open = fs.openSync
-    const write = fs.writeFileSync
+    const write = fs.writeSync
     let target
     fs.openSync = (name, flags, ...args) => {
       const fd = open(name, flags, ...args)
       if (flags === 'wx' && path.basename(name) === process.env.OUTPUT) target = fd
       return fd
     }
-    fs.writeFileSync = (file, data, ...args) => {
-      if (file === target || (typeof file === 'string' && path.basename(file) === process.env.OUTPUT)) {
+    fs.writeSync = (file, data, ...args) => {
+      if (file === target) {
         write(file, process.env.BETWEEN ? data : Buffer.from(data).subarray(0, 7), ...args)
         process.exit(17)
       }

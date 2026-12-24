@@ -111,7 +111,7 @@ try {
   fs.writeFileSync(captureFault, `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { openSync, writeFileSync, linkSync } = fs
+    const { openSync, writeFileSync, writeSync, linkSync } = fs
     const destination = ${JSON.stringify(destination)}
     let capture
     fs.openSync = (file, flags, ...args) => {
@@ -120,13 +120,15 @@ try {
           path.basename(path.dirname(file)).startsWith('resume-')) capture = fd
       return fd
     }
-    fs.writeFileSync = (file, bytes, ...args) => {
-      if (file === capture && process.env.PARTIAL) {
+    let partial = false
+    fs.writeSync = (file, bytes, ...args) => {
+      if (file !== capture || !process.env.PARTIAL) return writeSync(file, bytes, ...args)
+      if (partial) {
         capture = undefined
-        writeFileSync(file, bytes.subarray(0, 5), ...args)
         throw Object.assign(Error('Interrupted capture'), { code: 'ENOSPC' })
       }
-      return writeFileSync(file, bytes, ...args)
+      partial = true
+      return writeSync(file, bytes.subarray(0, 5))
     }
     fs.linkSync = (from, to) => {
       if (to === destination) writeFileSync(to, 'Independent capture', { flag: 'wx' })

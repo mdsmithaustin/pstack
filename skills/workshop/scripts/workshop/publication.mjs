@@ -99,11 +99,15 @@ export function verifyEntry(file, original) {
 export function writeOwned(fd, file, data) {
   const identity = fs.fstatSync(fd, { bigint: true })
   const bytes = Buffer.from(data)
+  let written = 0
   try {
-    fs.writeFileSync(fd, data)
+    while (written < bytes.length) {
+      const count = fs.writeSync(fd, bytes.subarray(written))
+      if (!count) throw Error('Incomplete write')
+      written += count
+    }
   } catch (error) {
-    const { size } = fs.fstatSync(fd, { bigint: true })
-    verifyEntry(file, { identity, bytes: bytes.subarray(0, Number(size)) })
+    verifyEntry(file, { identity, bytes: bytes.subarray(0, written) })
     fs.unlinkSync(file)
     throw error
   }

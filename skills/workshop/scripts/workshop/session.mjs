@@ -75,9 +75,20 @@ export function prepareSave(file, text, temp = file + '.new') {
   let linked = false
   return {
     discard() {
-      if (!matches(temp)) return
-      if (linked) verifyEntry(file, prepared)
-      fs.unlinkSync(temp)
+      const unchanged = matches(temp)
+      if (linked && fs.lstatSync(temp, { throwIfNoEntry: false })) verifyEntry(file, prepared)
+      if (unchanged) fs.unlinkSync(temp)
+    },
+    retain() {
+      if (matches(temp)) return true
+      if (!linked) return false
+      const { identity } = prepared
+      verifyEntry(temp, { identity })
+      const edited = fs.readFileSync(temp)
+      verifyEntry(file, { identity, bytes: edited })
+      discardOutput(temp, identity, edited)
+      writeExclusive(temp, prepared.bytes)
+      return true
     },
     matches,
     commit(exclusive, original) {
@@ -2514,7 +2525,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         batch.commit(true)
         batch.discard()
       } catch (error) {
-        return unsaved(error, batch?.matches(temp))
+        let retained
+        try {
+          retained = batch?.retain()
+        } catch (failure) {
+          return unsaved(failure)
+        }
+        return unsaved(error, retained)
       }
     }
     const reviews = [],
