@@ -27,7 +27,16 @@ class InstalledPersonaRegression(unittest.TestCase):
             shutil.copytree(ROOT / "skills", installed)
             adapter = (installed / "anyharness/references/harness-adapter.md").read_text()
             command = installed / "poteto-mode/scripts/subagents.py"
-            self.assertIn('python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief "<agent-name>"', adapter)
+            self.assertNotIn("poteto-mode/", adapter)
+            for caller, name in (
+                ("poteto-mode/references/delegation.md", '"<agent-name>"'),
+                ("no-comments/SKILL.md", "comment-sicko"),
+                ("show-me-your-work/SKILL.md", "trail-reviewer"),
+            ):
+                self.assertIn(
+                    f'python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief {name}',
+                    (installed / caller).read_text(),
+                )
             for alias, source in (
                 ("poteto-agent", "poteto-agent.md"),
                 ("trail-reviewer", "trail-reviewer.md"),
