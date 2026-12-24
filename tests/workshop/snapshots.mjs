@@ -304,6 +304,23 @@ try {
       assert.equal(response.url, review.url)
       await response.arrayBuffer()
     }
+    async function checkRevision(expected) {
+      const tab = await browser.newPage()
+      try {
+        tab.setDefaultTimeout(6500)
+        const loaded = tab.waitForResponse(r => new URL(r.url()).pathname.endsWith('/index.html'))
+        assert.equal((await tab.goto(review.url)).status(), 200)
+        assert.equal(tab.url(), review.url)
+        assert.equal((await loaded).status(), 200)
+        const payload = JSON.parse(await tab.frameLocator('#artifact').locator('#payload').textContent())
+        const snapshot = await tab.request.get(review.url.replace('/session/', '/artifact/') + '/snapshot.json')
+        assert.equal(snapshot.status(), 200)
+        for (const output of [payload, await snapshot.json()])
+          for (const field of ['key', 'sequence', 'workspace']) assert.equal(output[field], expected[field])
+      } finally {
+        await tab.close()
+      }
+    }
     const references = path.dirname(capture)
     const other = fs.readFileSync(temp + '/a.png')
     const state = replay + '/state.json'
@@ -340,6 +357,12 @@ try {
         { stdio: 'pipe' }), /digest mismatch/)
       assert.deepEqual(fs.readFileSync(capture), other)
       await checkEditor()
+      for (const name of ['index.html', 'snapshot.json']) fs.unlinkSync(replay + '/site/' + name)
+      fs.unlinkSync(capture)
+      assert.throws(() => execFileSync(process.execPath, ['--import', fault, '--import', pathToFileURL(edit).href, cli, 'close', replay],
+        { stdio: 'pipe' }), /digest mismatch/)
+      assert.deepEqual(fs.readFileSync(capture), other)
+      await checkRevision(JSON.parse(beforeClose))
       fs.unlinkSync(capture)
       assert.throws(() => run('close', replay), /cannot rename/i)
       assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(source))
@@ -348,6 +371,39 @@ try {
     } finally {
       fs.rmdirSync(blocked)
       fs.copyFileSync(source, capture)
+    }
+    const active = JSON.parse(execFileSync(process.execPath, [cli, 'open', replay, '--harness', 'grok'], {
+      env: { ...process.env, PATH: temp }, timeout: 20000,
+    }))
+    assert.ok(active.listener)
+    const replacement = replay + '/replace.mjs'
+    const prior = read(state)
+    const next = { ...prior, key: crypto.randomUUID() }
+    fs.writeFileSync(replacement, `
+      import fs from 'node:fs'
+      const rename = fs.renameSync
+      fs.renameSync = (from, to) => {
+        if (from === ${JSON.stringify(state)}) {
+          fs.unlinkSync(${JSON.stringify(capture)})
+          fs.writeFileSync(from, ${JSON.stringify(JSON.stringify(next))})
+        }
+        return rename(from, to)
+      }
+    `)
+    fs.renameSync(source, source + '.held')
+    try {
+      assert.throws(() => execFileSync(process.execPath, ['--import', pathToFileURL(replacement).href, cli, 'close', replay],
+        { stdio: 'pipe' }), /review changed/i)
+      assert.deepEqual(read(state), next)
+      assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(temp + '/c.png'))
+      assert.deepEqual(read(replay + '/site/snapshot.json').restoredRevision,
+        { from: prior.key, to: next.key, sequence: prior.sequence })
+      await checkRevision(next)
+      assert.deepEqual(run('status', replay).listener, active.listener)
+      assert.equal(run('open', replay).url, review.url)
+    } finally {
+      fs.renameSync(source + '.held', source)
+      run('pause', replay)
     }
     fs.unlinkSync(source)
     run('close', replay)

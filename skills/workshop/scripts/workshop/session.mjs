@@ -33,7 +33,7 @@ import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
 import { walkthrough } from './walkthrough.mjs'
-import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, pruneSnapshots } from './snapshots.mjs'
+import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, installCapture, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -359,7 +359,7 @@ function restoreSite(dir, state, guard, restore) {
   const install = siteInstaller(staging)
   try {
     if (!restore) {
-      prepareSnapshots(dir, state, dir + '/site')(install)
+      prepareSnapshots(dir, state, dir + '/site').install(install)
       const file = dir + '/site/walkthrough.html'
       if (!fs.existsSync(file)) install(file, walkthrough(dir, state))
     }
@@ -490,14 +490,14 @@ function releaseInstallation(file, source, identity = fs.lstatSync(file, { bigin
   fs.unlinkSync(file)
 }
 
-function renderOutputs(dir, state, { preview, step = 0, restoredRevision, stage, persist, markdownBrief = finalBrief(state) }) {
+function renderOutputs(dir, state, { preview, step = 0, restoredRevision, captures, stage, persist, markdownBrief = finalBrief(state) }) {
   const site = dir + '/site'
   const { key, brief, base, n, log, last, rounds } = state
   const draft = preview || state.draft, m = draft || base
   const label = preview ? 'Live preview' : draft ? 'Proposal on v' + n : 'Draft v' + n
   const data = {
     figma: (state.figma || state.nextFigma) && {
-      images: comparisonImages(dir, base, draft),
+      images: comparisonImages(dir, base, draft, captures),
       changed: subjects(draft)
         .filter(
           (q) =>
@@ -1748,8 +1748,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     for (const poll of review.polls || [])
       if (!poll.stale && stale(poll, review.draft || review.base)) poll.stale = true
   }
-  function prepareRestoration(review, restoredRevision) {
-    const snapshots = prepareSnapshots(dir, review, site)
+  function prepareRestoration(review, restoredRevision, buffered) {
+    const snapshots = prepareSnapshots(dir, review, site, { buffered })
     const outputs = new Map()
     const original = cmd === 'close' && review === state
     if (original && revisionFiles.every(dest => originals.has(path.relative(dir, dest)))) {
@@ -1761,16 +1761,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       refreshPolls(review)
       review.workspace ??= randomUUID()
       renderOutputs(dir, review, {
-        restoredRevision,
+        restoredRevision, captures: snapshots.assets,
         stage(dest, text) {
           if (dest.startsWith(site + '/')) outputs.set(dest, Buffer.from(text))
         },
       })
     }
-    return (install, stage) => {
-      snapshots(install)
-      for (const [dest, bytes] of outputs) stage(dest, bytes)
-    }
+    return { outputs, snapshots }
   }
   function render({ preview, step, stage, install } = {}) {
     const { key, base } = state
@@ -1789,7 +1786,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       stage(dir + '/poteto.md')
     }
     state.workspace ??= randomUUID()
-    prepareSnapshots(dir, { base, draft, walkthrough: state.walkthrough }, site)(install)
+    prepareSnapshots(dir, { base, draft, walkthrough: state.walkthrough }, site).install(install)
     renderOutputs(dir, state, { preview, step, stage, markdownBrief, persist })
   }
   if (cmd === 'status') return status()
@@ -1902,7 +1899,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
     if (!existing) return
     const missingAssets = () => resuming ? !hasSiteAssets(dir, state) :
-      generatedFiles.some(name => !present(path.join(site, name))) || !hasCaptures(dir, state)
+      generatedFiles.some(name => !present(path.join(site, name)))
     if (revisionFiles.some(dest => !present(dest)) || missingAssets()) {
       restore ??= prepareRestoration(state)
       restoreSite(dir, state, null, install => {
@@ -1910,10 +1907,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
           const dest = path.join(site, name)
           if (!present(dest)) capture(dest)
         }
-        restore(install, (dest, bytes) => {
-          if (present(dest)) return
+        if (resuming) restore.snapshots.install(install)
+        for (const [dest, bytes] of restore.outputs) {
+          if (present(dest)) continue
           originals.set(path.relative(dir, dest), { identity: install(dest, bytes), bytes })
-        })
+        }
       })
     }
   }
@@ -2089,7 +2087,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             const candidate = decodeReview(dir, bytes)
             const restoredRevision = previous.sequence === candidate.sequence
               ? { from: previous.key, to: candidate.key, sequence: candidate.sequence } : undefined
-            restore = prepareRestoration(candidate, restoredRevision)
+            restore = prepareRestoration(candidate, restoredRevision, fallback?.snapshots.assets)
             state = candidate
           }
         } catch {}
@@ -2106,10 +2104,21 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             const original = originals.get(path.relative(dir, dest))
             if (original) verifyEntry(dest, original)
           }
-          restoreSite(dir, state, null, install => restore(install, (dest, bytes) => {
-            if (revisionFiles.includes(dest)) install(dest, bytes, originals.get(path.relative(dir, dest)))
-          }))
         }
+        const recovery = restore ?? fallback
+        if (restore || recovery?.snapshots.assets.size) restoreSite(dir, state, null, install => {
+          if (restore) for (const dest of revisionFiles)
+            install(dest, restore.outputs.get(dest), originals.get(path.relative(dir, dest)))
+          let conflict
+          for (const [hash, bytes] of recovery.snapshots.assets) {
+            try {
+              installCapture(site, hash, bytes, install)
+            } catch (error) {
+              conflict ??= error
+            }
+          }
+          if (conflict) throw conflict
+        })
       }
       throw error
     }

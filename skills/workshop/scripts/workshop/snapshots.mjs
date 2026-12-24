@@ -91,7 +91,7 @@ function publishedCapture(site, hash) {
 }
 
 function captureFile(dir, hash, site) {
-  return (site && publishedCapture(site, hash)) ?? path.join(folder(dir), hash + '.png')
+  return publishedCapture(site, hash) ?? path.join(folder(dir), hash + '.png')
 }
 
 function store(dir, assets, records, install) {
@@ -101,16 +101,15 @@ function store(dir, assets, records, install) {
     else if (!fs.lstatSync(dest).isFile() || !bytes.equals(fs.readFileSync(dest)))
       throw Error('Evidence digest mismatch')
   }
-  for (const [hash, bytes] of assets) {
-    const published = publishedCapture(dir, hash)
-    if (published) {
-      png(published, hash)
-      continue
-    }
-    const dest = path.join(folder(dir, true), hash + '.png')
-    if (install) install(dest, bytes)
-    else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
-  }
+  for (const [hash, bytes] of assets) installCapture(dir, hash, bytes, install)
+}
+
+export function installCapture(dir, hash, bytes, install) {
+  const published = publishedCapture(dir, hash)
+  if (published) return png(published, hash)
+  const dest = path.join(folder(dir, true), hash + '.png')
+  if (install) install(dest, bytes)
+  else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
 }
 
 const screen = z.strictObject({
@@ -169,17 +168,22 @@ export function captureHashes({ walkthrough, base, draft }, evidence) {
   return hashes
 }
 
-export function prepareSnapshots(from, review, to, includeRecords = false) {
+export function prepareSnapshots(from, review, to, { includeRecords, buffered } = {}) {
   const records = new Map()
   const assets = new Map()
   const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
-  for (const hash of captureHashes(review, includeRecords ? collect : undefined))
-    assets.set(hash, png(captureFile(from, hash, includeRecords ? undefined : to), hash))
-  return install => store(to, assets, records, install)
+  for (const hash of captureHashes(review, includeRecords ? collect : undefined)) {
+    const published = !includeRecords && publishedCapture(to, hash)
+    const retained = buffered?.get(hash)
+    if (published) assets.set(hash, png(published, hash))
+    else if (retained && digest(retained) === hash) assets.set(hash, retained)
+    else assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
+  }
+  return { assets, install: install => store(to, assets, records, install) }
 }
 
 export function copySnapshots(from, to, model, screens) {
-  prepareSnapshots(from, { base: model, walkthrough: screens }, to, true)()
+  prepareSnapshots(from, { base: model, walkthrough: screens }, to, { includeRecords: true }).install()
 }
 
 export function pruneSnapshots(site, visible) {
@@ -196,7 +200,7 @@ export function pruneSnapshots(site, visible) {
 
 // The sandboxed editor cannot read pixels from URL-backed images. Only inline the
 // changed pair while reviewing small captures, without relaxing the iframe sandbox.
-export function comparisonImages(dir, base, draft) {
+export function comparisonImages(dir, base, draft, assets) {
   const images = {}
   let remaining = 2 * 1024 * 1024
   for (const q of subjects(draft)) {
@@ -204,12 +208,12 @@ export function comparisonImages(dir, base, draft) {
     const after = q.reference?.snapshot?.sha256
     if (!before || !after || before === after) continue
     const files = [before, after].filter(hash => !images[hash])
-    const pairs = files.map(hash => [hash, captureFile(dir, hash, path.join(dir, 'site'))])
-    const size = pairs.reduce((sum, [, file]) => sum + fs.lstatSync(file).size, 0)
+    const pairs = files.map(hash => [hash, assets?.get(hash) ?? captureFile(dir, hash, path.join(dir, 'site'))])
+    const size = pairs.reduce((sum, [, file]) => sum + (Buffer.isBuffer(file) ? file.length : fs.lstatSync(file).size), 0)
     if (size > remaining) continue
     remaining -= size
     for (const [hash, file] of pairs)
-      images[hash] = 'data:image/png;base64,' + png(file, hash).toString('base64')
+      images[hash] = 'data:image/png;base64,' + (Buffer.isBuffer(file) ? file : png(file, hash)).toString('base64')
   }
   return images
 }
