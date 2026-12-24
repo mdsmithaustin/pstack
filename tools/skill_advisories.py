@@ -33,7 +33,6 @@ RULES = {
     "A8": "Does each route preserve provider, model and effort? Check native fields, CLI fallback and independent status.",
     "A9": "Is setup separate from invocation? Require consent for configuration changes and preserve unrelated settings.",
     "A10": "Can installed commands resolve their scripts and options without relying on a checkout or traversing a symlink?",
-    "A11": "Does the adapter resolve instructions and dispatch work? Leave acceptance, completion, read grouping and brief layout to the caller.",
     "P1": "Does the mode coordinate one task at a time, route corrections and queue unrelated work? Allow parallel units. Explicit agreement work goes to Alignment alone even for unattended or program-scale work.",
     "P2": "Do principles protect decisions across playbooks without taking over scheduling or mandating mechanics?",
     "P3": "Do ordered steps define observable outcomes and a closing reply, preserving judgment? Exempt nested Opening a PR.",
@@ -182,11 +181,6 @@ PROSE = {
     "A8": r"\b(?:silently (?:fall back to|substitute)|(?:inline|self)[ -]review (?:is|counts as) independent)\b",
     "A9": r"\b(?:run|use|invoke) \$(?:anyharness|setup-pstack) (?:to |before )(?:resolve|interpret|spawn|load)\b"
           r"|\boverwrite\b[^.]*\bwithout (?:asking|consent|approval)\b",
-    "A11": r"\b(?:define|set|apply|enforce)\b[^.]{0,90}\bacceptance criteria\b"
-           r"|\b(?:track|verify|reconcile)\b[^.]{0,80}\b(?:deliverables?|task completion|workflow obligations)\b"
-           r"|\b(?:read|group|split)\b[^.]{0,160}\bseparate (?:tool calls|reads)\b"
-           r"|\b(?:construct|write|render|format)\b[^.]{0,60}\bbriefs?\b[^.]{0,45}\btemplate\b"
-           r"|\bidentify\b[^.]{0,55}\bauthoriz\w*\b[^.]{0,65}\b(?:each|every) (?:individual )?(?:write|operation)\b",
     "P1": r"\b(?:skip|bypass) (?:the )?playbook (?:for|when|if) (?:a |the )?(?:simple|small|trivial)\b",
     "P4": r"\b(?:merge|combine) (?:two|multiple|all) steps (?:into|in) (?:a |one |the same )?(?:worklist )?item",
     "P6": r"\b(?:always|still) (?:execute|implement|build)\b[^.]*\bqueue[- ]only\b",
@@ -200,6 +194,14 @@ PROSE = {
     "P13": r"\b(?:remove|cut|rewrite|shorten)\b.{0,64}\b(?:just|solely|only) to (?:meet|fit|pass) (?:a |the )?(?:budget|lint|word limit)",
 }
 PATTERNS = {code: re.compile(pattern, re.I) for code, pattern in PROSE.items()}
+ADAPTER_POLICY = re.compile(
+    r"\b(?:define|set|apply|enforce)\b[^.]{0,90}\bacceptance criteria\b"
+    r"|\b(?:track|verify|reconcile)\b[^.]{0,80}\b(?:deliverables?|task completion|workflow obligations)\b"
+    r"|\b(?:read|group|split)\b[^.]{0,160}\bseparate (?:tool calls|reads)\b"
+    r"|\b(?:construct|write|render|format)\b[^.]{0,60}\bbriefs?\b[^.]{0,45}\btemplate\b"
+    r"|\bidentify\b[^.]{0,55}\bauthoriz\w*\b[^.]{0,65}\b(?:each|every) (?:individual )?(?:write|operation)\b",
+    re.I,
+)
 STEP = re.compile(r"^(\d+)\.\s+(.*)")
 SECTION = re.compile(r"\*\*([^*\n]+)\*\* section (?:of|in) $", re.I)
 SCRIPT = re.compile(r"""(?P<quote>["']?)<installed skills root>/(?P<file>[\w./-]+\.(?:py|ts|sh|mjs|js))(?P=quote)""")
@@ -323,9 +325,17 @@ def brief_warnings(root):
             yield f"{at} [P11] check branch and cleanup coverage for a committing builder"
 
 
-def boundary_warnings(rel, lines):
+def affirmative_match(pattern, plain):
+    hit = pattern.search(plain)
+    return hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", plain[:hit.start()], re.I)
+
+
+def boundary_warnings(rel, lines, references):
     text = "\n".join(line for _, line in lines)
     if rel == ADAPTER:
+        for number, line in lines:
+            if affirmative_match(ADAPTER_POLICY, references.sub(" ", line)):
+                yield f"{rel}:{number}: [G7] check whether this workflow policy belongs in the caller"
         for name, fields in (("Codex", ('fork_turns="none"', "agent_type", "model", "reasoning_effort")),
                              ("Claude Code", ("model", "effort")),
                              ("fx", ('action="message"', "agent", "message"))):
@@ -369,7 +379,7 @@ def instruction_warnings(root, docs, references, local_target):
     for rel, lines in docs.items():
         if rel.startswith("agents/") and not any(ADAPTER in line for _, line in lines):
             continue
-        yield from boundary_warnings(rel, lines)
+        yield from boundary_warnings(rel, lines, references)
         links = set()
         tokens = False
         if rel.startswith(BOOKS):
@@ -382,12 +392,9 @@ def instruction_warnings(root, docs, references, local_target):
             for code, pattern in PATTERNS.items():
                 if code == "A4" and rel.startswith(("skills/anyharness/", "skills/setup-pstack/")):
                     continue
-                if code == "A11" and rel != ADAPTER:
-                    continue
                 if code.startswith("P") and not rel.startswith((MODE, "agents/", "skills/figure-it-out/")):
                     continue
-                hit = pattern.search(plain)
-                if hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", plain[:hit.start()], re.I):
+                if affirmative_match(pattern, plain):
                     yield f"{at}: [{code}] {RULES[code]}"
             for policy in re.finditer(r"(?:^|[.!?] |^- )(Always|Never) ([^.!?\n]{18,})", plain):
                 subject = " ".join(policy[2].lower().split())
