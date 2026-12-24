@@ -394,6 +394,21 @@ esac
             if home:
                 self.git("remote", "remove", "no-mistakes")
 
+        self.git("remote", "add", "pstack-gatekeeper", self.home / "isolated.git")
+        readiness = self.call("readiness")
+        self.assertEqual(readiness["status"], "conflict")
+        reason = readiness["reason"]
+        self.assertIn("--launcher", reason)
+        self.assertIn("recover", reason)
+        self.assertNotIn("restore", reason.lower())
+        for command in ("status", "recover"):
+            result = self.status(command)
+            self.assertEqual(result["status"], "conflict")
+            self.assertIsNone(result["owner"])
+            self.assertEqual(result["reason"], reason)
+            if command == "recover":
+                self.assertEqual(result["next"], reason)
+
     def test_status_muted_offers(self):
         """G2-4 Keep existing status codes and muted offers."""
         self.install_launcher()

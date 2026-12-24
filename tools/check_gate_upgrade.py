@@ -416,10 +416,22 @@ def isolated_round_trip(source, pilot, package):
         engine = gate.parents[1] / "pstack-gatekeeper"
         if digest(engine) != receipt["files"][f'libexec/{receipt["build"]}/pstack-gatekeeper']:
             raise ValueError("The installed engine differs from the package")
+        current = Path(__file__).resolve().parents[1] / WRAPPER
         for cwd in (main, linked):
             if (call(launcher, "status", cwd=cwd)["owner"] != "pstack-gatekeeper"
                     or call(client, "readiness", cwd=cwd)["status"] != "conflict"):
                 raise ValueError("Ambiguous owner after the upgrade")
+            pilot_status = call(current, "readiness", cwd=cwd)
+            reason = pilot_status["reason"]
+            if (pilot_status["status"] != "conflict" or "--launcher" not in reason
+                    or "recover" not in reason or "restore" in reason.lower()):
+                raise ValueError("The current pilot must direct recovery to the isolated owner")
+            for endpoint in ("push", "pr"):
+                plan = subprocess.run([sys.executable, "-IB", current, "plan", "--endpoint", endpoint],
+                                      cwd=cwd, env=env, text=True, capture_output=True, timeout=30)
+                hold = json.loads(plan.stdout)
+                if plan.returncode != 2 or hold["route"] != "hold" or hold["reason"] != reason:
+                    raise ValueError("The current pilot must hold publication after the isolated upgrade")
             inventory = run(engine, "axi", "status", "--branch", "main", cwd=cwd)
             if "branch-publication.v1" not in inventory or gate.stem not in inventory:
                 raise ValueError("Missing installed branch inventory")

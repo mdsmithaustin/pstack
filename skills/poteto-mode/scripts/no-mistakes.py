@@ -212,6 +212,11 @@ def repository(brief=False, *, worktrees=None):
     required = brief or any(value and value != "absent" for value in (current, trusted))
     remote = "no-mistakes" in remotes
     if not remote and main and (managed().location(info) / "registered").exists():
+        if "pstack-gatekeeper" in remotes:
+            return dict(info, status="conflict",
+                        reason="The pilot registration may be retained after an isolated upgrade. "
+                               "Verify the owner with readiness --launcher and the trusted absolute PStack Gatekeeper path. "
+                               "Use that launcher's recover command before changing any routing. Do not switch gates.")
         return dict(info, status="conflict", reason="A managed registration lost its remote. Verify and restore the original routing before use.")
     if not remote and not required:
         return dict(info, status="off", reason="No local registration or known gate requirement.")
