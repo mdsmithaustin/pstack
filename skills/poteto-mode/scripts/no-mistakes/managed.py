@@ -264,7 +264,7 @@ def publication(info, git):
     if (not literal or literal.startswith("-") or re.search(r"[\x00-\x1f?#]", literal)
             or "@" in re.sub(r"^(?:ssh://)?git@", "", literal)):
         raise ValueError("Expected one credential-free origin")
-    roots = {info["root"], info["main"], *info.get("worktrees", ())}
+    roots = {info["root"], info["main"], *info.get("worktrees", ())} - {None}
     with ThreadPoolExecutor(max_workers=6) as pool:
         checks = []
         for root in roots:

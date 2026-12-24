@@ -307,6 +307,33 @@ class Routing(unittest.TestCase):
         db.close()
         self.assertEqual(f.call("readiness")["status"], "off")
 
+    def test_isolated_trial_requires_verified_registration(self):
+        """The packaged inspection contract requires a matching origin even through a home alias."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.wrapper = f.isolated_launcher()
+        home = f.root / "pstack-gatekeeper-trial"
+        home.mkdir()
+        f.env["PSTACK_GATEKEEPER_HOME"] = str(home)
+        engine, = (f.wrapper.parents[1] / "libexec").glob("*/pstack-gatekeeper")
+        subprocess.run([engine, "pstack-stage"], env=f.env, cwd=f.repo, check=True)
+        gate, = (home / "repos").iterdir()
+        f.git("remote", "add", "pstack-gatekeeper", gate)
+        for command in ("status", "recover"):
+            self.assertEqual(f.call(command)["status"], "trial")
+        f.git("remote", "set-url", "origin", f.root / "different.git")
+        alias = f.root / home.name.upper()
+        for command in ("status", "recover"):
+            self.assertEqual(f.call(command)["status"], "conflict")
+        if alias.exists():
+            self.assertTrue(alias.samefile(home))
+            f.env["PSTACK_GATEKEEPER_HOME"] = str(alias)
+            for command in ("status", "recover"):
+                result = f.call(command, code=2)
+                self.assertEqual(result["route"], "hold")
+                self.assertIn("exact name pstack-gatekeeper-trial", result["reason"])
+
     def test_isolated_recovery_checks_both_trial_homes_across_worktrees(self):
         """G7-1 A sibling registration survives remote removal without claiming unrelated clones."""
         f = test_managed_gate.ManagedGate()

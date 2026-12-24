@@ -619,9 +619,9 @@ def main():
         print(json.dumps(inspect_policy(repository(), binary, adapter["git"], managed, getattr(args, "key", None)), indent=2))
         return
     info = repository()
-    policy = None
-    if isolated and info["status"] in ("off", "trial", "managed") and info.get("route") != "hold":
-        policy = read_policy(info, binary)
+    if info.get("route") == "hold":
+        raise ValueError(info["reason"])
+    policy = read_policy(info, binary) if isolated and info["status"] in ("off", "trial", "managed") else None
     if policy and policy["tree_errors"]:
         raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
     result = status(info, policy["requirements"] if policy else ())

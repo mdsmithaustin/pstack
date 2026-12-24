@@ -143,6 +143,33 @@ class OfflineHelp(unittest.TestCase):
                 for consequence in consequences:
                     self.assertIn(consequence, guidance)
 
+    def test_settings_without_a_standard_main_checkout(self):
+        """Unregistered Git layouts support offline settings with a verifiable origin."""
+        root = self.repo.parent
+        separate, bare, linked = root / "separate", root / "admin.git", root / "linked"
+        child = self.repo / "child"
+        self.env["GIT_ALLOW_PROTOCOL"] = "file"
+        self.run_command("git", "clone", "-q", "--separate-git-dir", root / "metadata", self.repo, separate)
+        self.run_command("git", "clone", "-q", "--bare", self.repo, bare)
+        self.run_command("git", "-C", bare, "worktree", "add", "-q", linked, "main")
+        sibling = root / "sibling"
+        self.run_command("git", "-C", bare, "worktree", "add", "-qb", "topic", sibling)
+        self.run_command("git", "submodule", "add", "-q", self.repo, "child")
+        self.env["GIT_ALLOW_PROTOCOL"] = ""
+        key = "ci.rebase_behind"
+        for self.repo in (separate, child, sibling, linked):
+            with self.subTest(checkout=self.repo):
+                for args in (("show",), ("explain", key)):
+                    result = self.inspect("config", *args)
+                    self.assertEqual(result["status"], "off")
+                    self.assertIsNone(result["owner"])
+                    self.assertIn(key, result["effective"])
+                    self.assertNotIn("Cannot verify origin publication routing", result["holds"])
+        override = root / "topic.config"
+        self.run_command("git", "config", "--file", override, "remote.origin.pushurl", str(root / "other"))
+        self.run_command("git", "config", "includeIf.onbranch:topic.path", str(override))
+        self.assertIn("Cannot verify origin publication routing", self.inspect("config", "show")["holds"])
+
     def test_recover_keeps_its_own_next_step(self):
         recovery = self.inspect("recover")
         self.assertEqual(recovery["status"], "off")
