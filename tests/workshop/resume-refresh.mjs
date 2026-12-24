@@ -218,6 +218,19 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       await savedGraph.getByText('Reissue').first().waitFor()
       return restoredKey
     }
+    const dialog = frame.locator('dialog[open]')
+    async function addSticky(text) {
+      await frame.getByRole('button', { name: 'Sticky notes', exact: true }).first().click()
+      await dialog.getByLabel('Sticky note').fill(text)
+      await dialog.getByRole('button', { name: /^Add sticky ·/ }).click()
+    }
+    async function returnToGraph() {
+      await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+      await frame.getByRole('button', { name: 'Guided interview', exact: true }).first().click()
+      await frame.getByRole('button', { name: 'All tools +', exact: true }).click()
+      await frame.getByRole('button', { name: 'State diagram', exact: true }).first().click()
+      await savedGraph.getByText('Reissue').first().waitFor()
+    }
     await restoreAfterClose(false, true)
     for (const name of ['snapshot.json', 'index.html']) {
       for (const command of ['open', 'reopen', 'close']) {
@@ -237,14 +250,34 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         assert.equal(connected.url(), first.url)
         assert.equal(await draft.inputValue(), 'Unsent draft')
         assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).key, key)
+        const saved = JSON.parse(fs.readFileSync(stateFile))
+        const page = fs.readFileSync(dir + '/site/index.html', 'utf8')
+        const embedded = JSON.parse(page.split('id="payload">')[1].split('</script>')[0])
+        for (const revision of [embedded, JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))]) {
+          for (const field of ['key', 'workspace', 'sequence']) assert.equal(revision[field], saved[field])
+        }
+        const text = command + ' after restoring ' + name
+        await addSticky(text)
+        await artifact.evaluate(() => {
+          window.edited = false
+          window.addEventListener('workshop-updated', () => { window.edited = true }, { once: true })
+        })
+        const [response] = await Promise.all([
+          connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),
+          dialog.getByRole('button', { name: 'Save draft' }).click(),
+        ])
+        assert.equal(response.request().postDataJSON().key, key)
+        assert.equal(response.status(), 200)
+        assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === text))
+        await artifact.waitForFunction(() => window.edited)
+        await returnToGraph()
+        assert.equal(connected.url(), first.url)
+        assert.equal(await draft.inputValue(), 'Unsent draft')
       }
     }
     await restoreAfterClose(false)
     const restoredKey = await restoreAfterClose(true)
-    await frame.getByRole('button', { name: 'Sticky notes', exact: true }).first().click()
-    const dialog = frame.locator('dialog[open]')
-    await dialog.getByLabel('Sticky note').fill('Check the restored proposal')
-    await dialog.getByRole('button', { name: /^Add sticky ·/ }).click()
+    await addSticky('Check the restored proposal')
     suppressReload = true
     await connected.route('**/snapshot.json', route => route.fulfill({
       json: { ...initial, workspace: 'other', sequence: Number.MAX_SAFE_INTEGER },
@@ -262,11 +295,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     })
     reload()
     await artifact.waitForFunction(() => window.refreshed)
-    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-    await frame.getByRole('button', { name: 'Guided interview', exact: true }).first().click()
-    await frame.getByRole('button', { name: 'All tools +', exact: true }).click()
-    await frame.getByRole('button', { name: 'State diagram', exact: true }).first().click()
-    await savedGraph.getByText('Reissue').first().waitFor()
+    await returnToGraph()
     assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === 'Check the restored proposal'))
     assert.equal(connected.url(), first.url)
     assert.equal(await draft.inputValue(), 'Unsent draft')

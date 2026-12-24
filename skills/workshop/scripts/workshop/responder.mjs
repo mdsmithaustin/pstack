@@ -513,7 +513,7 @@ async function listen(dir, target) {
             notice.discard()
           }
         } catch {}
-        if (!signal.aborted) await once(signal, 'abort')
+        if (!signal.aborted && matches(file(dir))) await once(signal, 'abort')
         break
       }
       if (request.event === 'busy') {

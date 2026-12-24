@@ -388,6 +388,11 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         if (!conflict) state.workspace = crypto.randomUUID()
         if (conflict === 'incomplete') delete state.rounds
         if (conflict === 'base' || conflict === 'draft') state[conflict] = { title: 'Partial' }
+        if (conflict?.startsWith('nested-')) {
+          const model = structuredClone(state.base)
+          model.questions.push({ id: 'Q2', prompt: 'Continue?', recommendation: 'Yes', why: 'Confirm the change', when: '' })
+          state[conflict.slice(7)] = model
+        }
         if (conflict === 'module') state.base.experiments = [{ id: 'Unavailable', key: '0'.repeat(64) }]
         if (conflict === 'invalid') state.base.experiments = [null]
         if (process.env.LIVE) delete state.receipt
@@ -488,8 +493,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const snapshot = JSON.parse(fs.readFileSync(dir + '/site/snapshot.json'))
     const blocked = stateFile + '.blocked'
     const block = new URL('./publication-fault.mjs', import.meta.url)
-    for (const fault of [lost, block]) {
-      fs.unlinkSync(file)
+    const snapshotFile = dir + '/site/snapshot.json'
+    for (const missing of [file, snapshotFile]) for (const fault of [lost, block]) {
+      const pageBytes = fs.readFileSync(file)
+      fs.unlinkSync(missing)
       if (fault === block) fs.mkdirSync(blocked)
       try {
         const expected = fault === block ? /cannot rename.*state.json/i : /editor disconnected.*retry/i
@@ -504,6 +511,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         assert.equal(payload.key, JSON.parse(before).key)
         assert.deepEqual(payload.base, snapshot.base)
         assert.deepEqual(payload.draft, snapshot.draft)
+        if (missing === snapshotFile) assert.deepEqual(fs.readFileSync(file), pageBytes)
+        const restored = JSON.parse(fs.readFileSync(snapshotFile))
+        for (const field of ['key', 'sequence', 'workspace']) assert.equal(restored[field], JSON.parse(before)[field])
         assert.deepEqual(fs.readFileSync(stateFile), before)
         if (listening) await stillListening(before)
         else assert.equal(workshop('status').listener, null)
@@ -524,16 +534,16 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.existsSync(pause), false)
   }
   try {
-    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft']) {
+    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft', 'nested-base', 'nested-draft']) {
       const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
       const page = fs.readFileSync(dir + '/site/index.html')
-      if (CONFLICT === 'base' || CONFLICT === 'draft') fs.unlinkSync(dir + '/site/index.html')
+      if (CONFLICT === 'base' || CONFLICT === 'draft' || CONFLICT.startsWith('nested-')) fs.unlinkSync(dir + '/site/index.html')
       try {
         assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
           env: { ...process.env, CONFLICT, ADVANCE: CONFLICT === 'older' ? '-1' : '0', LIVE: '1' },
           stdio: 'pipe', timeout: 15000,
         }), /review changed.*retry/i)
-        if (CONFLICT === 'older')
+        if (CONFLICT === 'older' || CONFLICT.startsWith('nested-'))
           for (const cmd of ['open', 'reopen']) assert.throws(() => workshop(cmd), /review changed/i)
         await heartbeat()
         assert.equal((await fetch(first.url)).status, 200)
@@ -713,6 +723,24 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
     assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
     await recoverMissingPage(true)
+    const next = polling.rounds.length + 1
+    const recoveredBatch = path.join(dir, 'feedback-' + next + '.json')
+    fs.writeFileSync(recoveredBatch, JSON.stringify([{ uid: 'restored', tag: 'layout-warnings', prompt: 'Layout' }]), { flag: 'wx' })
+    install({ ...JSON.parse(openState), receipt: undefined })
+    for (let n = 0; n < 60; n++) {
+      const saved = JSON.parse(fs.readFileSync(stateFile))
+      if (saved.rounds.length === next && !saved.receipt) break
+      await delay(50)
+    }
+    const processed = JSON.parse(fs.readFileSync(stateFile))
+    assert.equal(processed.rounds[next - 1].summary, 'Layout diagnostics stay in the local workshop.')
+    assert.equal(processed.receipt, undefined)
+    assert.deepEqual(workshop('status').listener, active.listener)
+    fs.writeFileSync(dir + '/site/index.html', openPage)
+    fs.writeFileSync(dir + '/site/snapshot.json', openSnapshot)
+    fs.writeFileSync(stateFile, openState)
+    fs.unlinkSync(recoveredBatch)
+    fs.unlinkSync(path.join(dir, 'r' + next + '.json'))
     fs.mkdirSync(stateFile + '.new')
     try {
       await assert.rejects(promisify(execFile)(process.execPath, [launcher, 'close', dir], { timeout: 15000 }),

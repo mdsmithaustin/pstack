@@ -422,7 +422,9 @@ console.log(JSON.stringify(action
         const { openSync, renameSync, futimesSync } = fs
         let step
         function replace(at) {
-          if (step === at) renameSync(replacement, record)
+          if (step !== at) return
+          renameSync(replacement, record)
+          step = undefined
         }
         fs.openSync = (name, ...args) => {
           if (listener && typeof name === 'string' && name.endsWith('.json.new') &&

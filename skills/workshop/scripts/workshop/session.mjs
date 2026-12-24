@@ -28,6 +28,7 @@ import {
   mismatches,
 } from './brief.mjs'
 import fs from 'node:fs'
+import { isDeepStrictEqual } from 'node:util'
 import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
@@ -386,8 +387,7 @@ export function decodeReview(dir, bytes) {
       !Number.isSafeInteger(state.n) || !Array.isArray(state.log) || !Array.isArray(state.rounds) ||
       !state.last || typeof state.last !== 'object') throw new ReviewChanged(dir + '/state.json')
   for (const model of state.draft == null ? [state.base] : [state.base, state.draft]) {
-    if (Object.keys(check(model)).some(key => !Object.hasOwn(model, key)))
-      throw new ReviewChanged(dir + '/state.json')
+    if (!isDeepStrictEqual(model, check(model))) throw new ReviewChanged(dir + '/state.json')
   }
   return state
 }
@@ -602,7 +602,7 @@ function finishPublication(dir, staging, assets) {
     if (runtimeFiles.includes(path.basename(name)))
       return bytes && generatedBytes(dir, undefined, path.basename(name)).equals(bytes)
     if (!outputs) {
-      const state = JSON.parse(saved, moduleStore(dir).unpack)
+      const state = decodeReview(dir, saved)
       outputs = new Map()
       renderOutputs(dir, state, {
         stage(dest, text) {
@@ -1144,7 +1144,7 @@ function clearExchange(dir, original) {
   const packet = exchangeText(request)
   const design = exchangeText(pending)
   if (packet === undefined && design === undefined) return
-  const accepted = JSON.parse(read(original), moduleStore(dir).unpack).pending
+  const accepted = decodeReview(dir, read(original)).pending
   if (!accepted || (packet !== undefined && !matchingPacket(packet, accepted))) return
   const expected = JSON.stringify(accepted.model, null, 2)
   if (design !== undefined && design !== expected) return
@@ -1287,6 +1287,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     try {
       while (acquired) {
         try {
+          if (!owns(lock, Number(pidFile.identity.ino))) break
           const retained = hasDisplacement(dir)
           verifyEntry(lock, pidFile)
           if (retained) {
@@ -1866,7 +1867,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   async function openEditor(restoredRevision) {
     const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
-    if (existing && (!present(file) || !hasSiteAssets(dir, state))) {
+    if (existing && (revisionFiles.some(dest => !present(dest)) || !hasSiteAssets(dir, state))) {
       restoreSite(dir, state, null, install => {
         for (const name of runtimeFiles) {
           const dest = path.join(site, name)
