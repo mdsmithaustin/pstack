@@ -245,6 +245,10 @@ def repository(brief=False, *, worktrees=None):
         if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
             return dict(info, status="conflict", reason=f"Check the gate's {hook} hook.")
     if adapter.named(home, "pstack-nm-trial") or adapter.named(home.resolve(), "pstack-nm-trial"):
+        if home.name != "pstack-nm-trial":
+            return dict(info, status="trial", route="hold",
+                        reason="A private trial cannot publish. Set NM_HOME to the existing trial home "
+                               "with the exact name pstack-nm-trial. Do not switch gates.")
         trial_home(gate)
         return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
     return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
@@ -413,7 +417,7 @@ def readiness(args):
 def trial_home(gate):
     home = Path(os.environ.get("NM_HOME", ""))
     adapter = managed()
-    if (not home.is_absolute() or not adapter.named(home, "pstack-nm-trial") or home.is_symlink()
+    if (not home.is_absolute() or home.name != "pstack-nm-trial" or home.is_symlink()
             or not adapter.same_path(gate.resolve(), home.resolve() / "repos" / gate.name)):
         raise ValueError("Only a disposable gate inside the private pstack-nm-trial home can use these flags")
     return home.resolve()
@@ -566,7 +570,7 @@ def plan(args):
     status = info["status"]
     if status == "host":
         return dict(route=status, reason=info["reason"])
-    if status in ("conflict", "required"):
+    if status in ("conflict", "required") or info.get("route") == "hold":
         raise ValueError(info["reason"])
     if status == "managed":
         if args.endpoint not in ("push", "pr") or not args.harness or args.reviewer or args.coordinate or args.reuse_docs:
@@ -692,9 +696,9 @@ def docs_repair(args, data, reviewed):
     home = Path(os.environ.get("NM_HOME", ""))
     if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", reviewed):
         raise ValueError("Expected a full reviewed commit")
-    if (not home.is_absolute() or not managed().named(home, "pstack-nm-trial") or home.is_symlink()
+    if (not home.is_absolute() or home.name != "pstack-nm-trial" or home.is_symlink()
             or not re.fullmatch(r"[a-zA-Z0-9_-]+", repo) or not re.fullmatch(r"[a-zA-Z0-9_-]+", run["id"])):
-        raise ValueError("Expected a private trial repository")
+        raise ValueError("Expected a private trial repository with NM_HOME ending in pstack-nm-trial")
     gate = home.resolve() / "repos" / (repo + ".git")
     receipt = home.resolve() / "pstack-repairs" / (repo + ".json")
     if (receipt.resolve() != receipt or not receipt.is_file() or receipt.stat().st_size > 65536

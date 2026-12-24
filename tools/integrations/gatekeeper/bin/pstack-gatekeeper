@@ -156,6 +156,9 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
     root = inspection_home(info, managed)
     config = ""
     if root:
+        if root.name not in ("pstack-gatekeeper-trial", "pstack-gatekeeper"):
+            raise ValueError("Set PSTACK_GATEKEEPER_HOME to the existing home with the exact name "
+                             "pstack-gatekeeper-trial or pstack-gatekeeper. Do not switch gates.")
         config = root / "config.yaml"
         if config.is_symlink() or config.exists() and (not config.is_file() or config.stat().st_nlink != 1):
             raise ValueError("Check the private configuration path.")
@@ -216,7 +219,7 @@ def inspect_policy(info, binary, git, managed, key, enroll=False):
                 result["change"] = "Managed config.yaml is read-only. Propose a team policy change on the default branch."
             elif local["status"] == "conflict":
                 result["change"] = "Resolve the registration conflict before changing settings."
-            elif (options[key]["scope"] != "team" and root and managed.named(root, "pstack-gatekeeper-trial")
+            elif (options[key]["scope"] != "team" and root and root.name == "pstack-gatekeeper-trial"
                   and (os.access(config, os.W_OK) if config.exists()
                        else root.is_dir() and os.access(root, os.W_OK | os.X_OK))):
                 result["change"] = "Edit config.yaml in the trial home. Team policy takes precedence."
@@ -616,7 +619,9 @@ def main():
         print(json.dumps(inspect_policy(repository(), binary, adapter["git"], managed, getattr(args, "key", None)), indent=2))
         return
     info = repository()
-    policy = read_policy(info, binary) if isolated and info["status"] in ("off", "trial", "managed") else None
+    policy = None
+    if isolated and info["status"] in ("off", "trial", "managed") and info.get("route") != "hold":
+        policy = read_policy(info, binary)
     if policy and policy["tree_errors"]:
         raise ValueError(". ".join(policy["tree_errors"]) + ". Restore the missing Git objects before publication.")
     result = status(info, policy["requirements"] if policy else ())

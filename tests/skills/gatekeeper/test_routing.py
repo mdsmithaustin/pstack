@@ -213,8 +213,13 @@ class Routing(unittest.TestCase):
         trial = home.samefile(alias)
         self.assertEqual(f.call("readiness")["status"], "trial" if trial else "upstream")
         if trial:
+            self.assertIn("pstack-nm-trial", f.call("readiness")["reason"])
+            args = ("plan", "--endpoint", "trial", "--harness", "codex", "--builder", "feature", "--parent", "test@high")
+            for flags in ((), ("--accept", "0" * 64)):
+                self.assertIn("Set NM_HOME", f.call(*args, *flags, code=2)["reason"])
             f.env["NM_HOME"] = str(home)
             self.assertEqual(f.call("readiness")["status"], "trial")
+            self.assertEqual(f.call(*args)["route"], "trial")
             f.env["NM_HOME"] = str(alias)
             self.assertIn("cannot publish", f.call("plan", "--endpoint", "pr", code=2)["reason"])
         f.git("remote", "remove", "no-mistakes")
@@ -223,6 +228,45 @@ class Routing(unittest.TestCase):
         if trial:
             self.assertIn("legacy trial", f.call("plan", "--endpoint", "pr", code=2)["reason"])
         self.assertFalse(f.marker.exists())
+
+    def test_retained_trial_follows_checkout_identity(self):
+        """A case-only rename preserves the publication hold only for the registered checkout."""
+        f = test_managed_gate.ManagedGate()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        wrapper, launcher = f.wrapper, f.isolated_launcher()
+        old = f.repo
+        key = hashlib.sha256(os.fsencode(old)).hexdigest()[:12]
+        homes = (("NM_HOME", f.root / "pstack-nm-trial", "no-mistakes"),
+                 ("PSTACK_GATEKEEPER_HOME", f.root / "pstack-gatekeeper-trial", "pstack-gatekeeper"))
+        for _, home, remote in homes:
+            gate = home / "repos" / (key + ".git")
+            gate.mkdir(parents=True)
+            f.git("remote", "add", remote, gate)
+            with sqlite3.connect(home / "state.sqlite") as db:
+                db.execute("CREATE TABLE repos(id, working_path, upstream_url)")
+                db.execute("INSERT INTO repos VALUES (?, ?, '')", (key, str(old)))
+            db.close()
+            f.git("remote", "remove", remote)
+        f.repo = old.rename(old.with_name(old.name.upper()))
+        old.mkdir(exist_ok=True)
+        related = old.samefile(f.repo)
+        for key_name, home, _ in homes:
+            f.env[key_name] = str(home)
+            database = home / "state.sqlite"
+            before = database.read_bytes()
+            f.wrapper = wrapper
+            self.assertEqual(f.call("readiness")["status"], "conflict" if related else "off")
+            for endpoint in ("push", "pr"):
+                plan = f.call("plan", "--endpoint", endpoint, code=2 if related else 0)
+                self.assertEqual(plan["route"], "hold" if related else "pstack")
+            f.wrapper = launcher
+            result = f.call("recover")
+            self.assertEqual(result["status"], "conflict" if related else "off")
+            if related:
+                self.assertIn("trial remote", result["next"])
+            self.assertEqual(database.read_bytes(), before)
+            del f.env[key_name]
 
     def test_legacy_trial_survives_remote_removal(self):
         """G7-11 A missing legacy remote does not release a trial checkout."""
@@ -294,6 +338,8 @@ class Routing(unittest.TestCase):
                 self.assertTrue(alias.samefile(home))
                 f.env[key] = str(alias)
                 self.assertIn("trial remote", f.call("recover")["next"])
+                if key == "PSTACK_GATEKEEPER_HOME":
+                    self.assertIn("exact name pstack-gatekeeper-trial", f.call("config", "show", code=2)["reason"])
             del f.env[key]
         self.assertEqual(f.config.read_bytes(), before)
 

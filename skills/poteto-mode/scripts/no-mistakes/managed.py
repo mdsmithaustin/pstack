@@ -240,8 +240,16 @@ def trial_registrations(home, main, gate_id):
         raise ValueError("Invalid trial registration database.")
     try:
         with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            return db.execute("SELECT id, working_path, upstream_url FROM repos WHERE id = ? OR working_path = ?",
-                              (gate_id, main)).fetchall()
+            checkout = Path(main)
+            matches = []
+            for row in db.execute("SELECT id, working_path, upstream_url FROM repos"):
+                if row[0] == gate_id or row[1] == main:
+                    matches.append(row)
+                elif not isinstance(row[1], str) or not Path(row[1]).is_absolute():
+                    raise ValueError("Invalid trial working path.")
+                elif same_path(Path(row[1]).resolve(), checkout):
+                    matches.append(row)
+            return matches
     except sqlite3.Error as error:
         raise ValueError("Cannot read trial registrations.") from error
 
