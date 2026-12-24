@@ -105,6 +105,8 @@ class Routing(unittest.TestCase):
             info = f.call("readiness")
             self.assertEqual(info["status"], "conflict")
             self.assertNotIn("upstream_binary", info)
+            if path == home:
+                self.assertIn("unset NM_HOME", info["reason"])
             for command in ("status", "recover"):
                 self.assertEqual(f.status(command)["status"], "conflict")
             for endpoint in ("push", "pr"):
@@ -244,6 +246,7 @@ class Routing(unittest.TestCase):
                 self.assertEqual(hold["route"], "hold")
                 self.assertIn("--launcher", hold["reason"])
         f.env["NM_HOME"] = f.env.pop("PSTACK_GATEKEEPER_HOME")
+        self.assertIn("unset NM_HOME", f.call("readiness")["reason"])
         self.assertIn("--launcher", f.call("readiness")["reason"])
         self.assertIn("--launcher", f.call("plan", "--endpoint", "pr", code=2)["reason"])
         self.assertEqual(config.read_bytes(), before)
@@ -367,8 +370,21 @@ class Routing(unittest.TestCase):
         subprocess.run([engine, "pstack-stage"], env=f.env, cwd=f.repo, check=True)
         gate, = (home / "repos").iterdir()
         f.git("remote", "add", "pstack-gatekeeper", gate)
-        for command in ("status", "recover"):
-            self.assertEqual(f.call(command)["status"], "trial")
+        database = home / "state.sqlite"
+        before = f.config.read_bytes(), database.read_bytes()
+        with patch.dict(f.env, NM_HOME=str(home)):
+            for command in ("status", "recover"):
+                result = f.call(command)
+                self.assertEqual(result["status"], "conflict")
+                guidance = result["next"] if command == "recover" else result["reason"]
+                self.assertIn("unset NM_HOME", guidance)
+                self.assertIn("PSTACK_GATEKEEPER_HOME", guidance)
+            with patch.dict(f.env):
+                del f.env["NM_HOME"]
+                for command in ("status", "recover"):
+                    self.assertEqual(f.call(command)["status"], "trial")
+            self.assertEqual(f.env["NM_HOME"], str(home))
+        self.assertEqual((f.config.read_bytes(), database.read_bytes()), before)
         f.git("remote", "set-url", "origin", f.root / "different.git")
         alias = f.root / home.name.upper()
         for command in ("status", "recover"):

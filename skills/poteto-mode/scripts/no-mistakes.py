@@ -256,7 +256,10 @@ def repository(brief=False, *, worktrees=None):
         trial_home(gate)
         return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
     if adapter.named(home, "pstack-gatekeeper-trial") or adapter.named(home.resolve(), "pstack-gatekeeper-trial"):
-        return dict(info, status="conflict", reason="Restore the isolated trial remote and use --launcher for recovery. Do not switch gates.")
+        return dict(info, status="conflict",
+                    reason="Restore the original isolated trial remote. For this recovery invocation only, "
+                           "unset NM_HOME, set PSTACK_GATEKEEPER_HOME to the existing trial home and use "
+                           "--launcher with the trusted absolute path. Do not switch gates.")
     return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 
 
@@ -364,7 +367,10 @@ def pilot_repository(brief=False, *, inspect=False):
             return conflict("Pilot registration and remote disagree. Verify and restore the original routing.")
         if isolated:
             return conflict("Use the isolated PStack Gatekeeper launcher for recovery.")
-    recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery. Do not switch gates."
+    recovery = ("Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path. "
+                "If NM_HOME points to the isolated trial, restore its original remote if needed and "
+                "unset NM_HOME only for the isolated invocation with PSTACK_GATEKEEPER_HOME set to "
+                "the existing trial home. Do not switch gates.")
     if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
         return conflict(recovery)
     if (adapter.trial_conflict(worktrees, os.getenv("PSTACK_GATEKEEPER_HOME"))

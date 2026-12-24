@@ -515,7 +515,8 @@ def main():
         if managed.trial_conflict(worktrees, legacy_home, legacy_name="pstack-nm-trial"):
             return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
         if managed.trial_conflict(worktrees, legacy_home, legacy_name="pstack-gatekeeper-trial"):
-            return conflict("Restore the isolated trial remote and use PSTACK_GATEKEEPER_HOME for recovery. Do not switch gates.")
+            return conflict("Restore the original isolated trial remote if needed. For this isolated invocation only, "
+                            "unset NM_HOME and set PSTACK_GATEKEEPER_HOME to the existing trial home. Do not switch gates.")
         if enroll:
             info = adapter["repository"](worktrees=worktrees, inspect=True, common=common)
             if info["root"] != str(root):
