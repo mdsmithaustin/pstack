@@ -610,6 +610,8 @@ def upstream_binary(info):
     if not binary or not Path(binary).is_absolute():
         return None
     resolved = Path(binary).resolve()
+    if resolved.stat().st_nlink != 1:
+        return None
     parents = set(Path(binary).parents) | set(resolved.parents)
     if any(parent.samefile(root) for root in info["worktrees"] for parent in parents):
         return None

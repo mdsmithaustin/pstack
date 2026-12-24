@@ -85,6 +85,33 @@ class Routing(unittest.TestCase):
         self.assertEqual(plan["route"], "pstack")
         self.assertEqual(f.marker.read_text(), str(f.stock))
 
+    def test_hard_linked_executable_is_never_upstream(self):
+        """G7-7 A PATH entry sharing a checkout or pilot executable cannot be probed as independent."""
+        f = self.fixture
+        f.gate()
+        f.git("remote", "set-url", "origin", f.home / "target.git")
+        sibling = f.home / "sibling"
+        f.git("worktree", "add", "-qb", "sibling", sibling)
+        private = f.home / "pstack-nm"
+        private.mkdir()
+        for owner in (sibling, private):
+            with self.subTest(owner=owner):
+                alias = owner / "no-mistakes"
+                if owner == private:
+                    dispatcher = f.stock.rename(f.home / "dispatcher")
+                    f.stock.symlink_to(dispatcher)
+                alias.hardlink_to(f.stock.resolve())
+                result = f.call("readiness")
+                self.assertFalse(result["upstream_cli"])
+                self.assertNotIn("upstream_binary", result)
+                self.assertIsNone(result["offer"])
+                for endpoint in ("push", "pr"):
+                    plan = f.call("plan", "--endpoint", endpoint, "--reviewer", "codex/example@high", code=2)
+                    self.assertIn("outside this project", plan["reason"])
+                self.assertFalse(f.marker.exists())
+                alias.unlink()
+        self.assertEqual(f.call("readiness")["upstream_binary"], str(f.stock))
+
     def test_sibling_executable_is_never_upstream(self):
         """G7-7 A sibling checkout cannot supply the independent upstream CLI."""
         f = self.fixture
