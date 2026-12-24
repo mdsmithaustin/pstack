@@ -411,6 +411,83 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     assert.equal(connected.url(), first.url)
     assert.equal(await draft.inputValue(), 'Unsent draft')
     console.log('Restored the visible proposal after failed close and saved a note with the restored key.')
+    suppressReload = false
+    const older = fs.readFileSync(stateFile)
+    const { key: olderKey, sequence } = JSON.parse(older)
+    const currentKey = await restoreAfterClose(false)
+    const current = fs.readFileSync(stateFile)
+    const visible = await payload.textContent()
+    await artifact.evaluate(key => {
+      window.reversed = false
+      window.updates = 0
+      window.addEventListener('workshop-updated', () => window.updates++)
+      window.addEventListener('message', event => {
+        if (event.source === parent && event.data?.type === 'workshop-update' && event.data.snapshot.key === key)
+          window.reversed = true
+      })
+    }, olderKey)
+    const reverse = pathToFileURL(path.join(dir, 'reverse-on-close.mjs'))
+    fs.writeFileSync(reverse, `
+      import fs from 'node:fs'
+      const rename = fs.renameSync
+      const file = ${JSON.stringify(stateFile)}
+      fs.renameSync = (from, to) => {
+        rename(from, to)
+        if (from === file) fs.writeFileSync(file, ${JSON.stringify(older.toString())}, { flag: 'wx' })
+      }
+    `)
+    const outputs = [dir + '/site/index.html', dir + '/site/snapshot.json']
+    for (const file of outputs) fs.unlinkSync(file)
+    assert.throws(() => execFileSync(process.execPath, ['--import', reverse.href, scripts + '/workshop.mjs', 'close', dir],
+      { stdio: 'pipe', timeout: 15000 }), error => error.status === 1 && /review changed.*preserved.*retry/i.test(error.stderr))
+    const copies = fs.readdirSync(dir).filter(name => name.startsWith('state.json.displaced-'))
+    const copy = copies.find(name => fs.readFileSync(path.join(dir, name)).equals(current))
+    assert.ok(copy)
+    const retained = path.join(dir, copy)
+    const conflict = [stateFile, ...outputs].map(file => fs.readFileSync(file))
+    assert.deepEqual(conflict[0], older)
+    const reversed = JSON.parse(conflict[2])
+    assert.equal(reversed.key, olderKey)
+    assert.equal(reversed.sequence, sequence)
+    assert.deepEqual(reversed.restoredRevision, { from: currentKey, to: olderKey, sequence })
+    assert.deepEqual(JSON.parse(conflict[1].toString().split('id="payload">')[1].split('</script>')[0]), reversed)
+    await artifact.waitForFunction(() => window.reversed)
+    assert.equal(await payload.textContent(), visible)
+    await savedGraph.getByText('Reissue').first().waitFor()
+    await addSticky('After resolving the file conflict')
+    const saveDraft = dialog.getByRole('button', { name: 'Save draft' })
+    const [refused] = await Promise.all([
+      connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),
+      saveDraft.click(),
+    ])
+    assert.equal(refused.request().postDataJSON().key, currentKey)
+    assert.equal(refused.status(), 409)
+    await dialog.getByText(/draft changed.*compare your edits/i).waitFor()
+    assert.equal(await artifact.evaluate(() => window.updates), 0)
+    assert.equal(await payload.textContent(), visible)
+    assert.equal(connected.url(), first.url)
+    assert.equal(await draft.inputValue(), 'Unsent draft')
+    assert.deepEqual(fs.readFileSync(retained), current)
+    for (const [i, file] of [stateFile, ...outputs].entries()) {
+      assert.deepEqual(fs.readFileSync(file), conflict[i])
+      fs.renameSync(file, file + '.conflict')
+    }
+    fs.copyFileSync(retained, stateFile, fs.constants.COPYFILE_EXCL)
+    const resumed = run('open')
+    assert.equal(resumed.url, first.url)
+    assert.equal(resumed.key, currentKey)
+    await artifact.waitForFunction(() => window.updates > 0)
+    const [accepted] = await Promise.all([
+      connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),
+      saveDraft.click(),
+    ])
+    assert.equal(accepted.request().postDataJSON().key, currentKey)
+    assert.equal(accepted.status(), 200)
+    assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === 'After resolving the file conflict'))
+    assert.deepEqual(fs.readFileSync(retained), current)
+    for (const [i, file] of [stateFile, ...outputs].entries()) assert.deepEqual(fs.readFileSync(file + '.conflict'), conflict[i])
+    assert.equal(connected.url(), first.url)
+    assert.equal(await draft.inputValue(), 'Unsent draft')
   } finally {
     await browser.close()
   }

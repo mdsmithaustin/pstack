@@ -479,8 +479,7 @@ console.log(JSON.stringify(action
           return link(from, to)
         }
       `)
-      for (const harness of ['hermes', 'grok']) {
-        call('pause')
+      function installHarness(harness, privateFeedback) {
         const multi = harness === 'hermes'
         fs.writeFileSync(run + '/' + harness, `#!/usr/bin/env node
 const assert = require('node:assert/strict')
@@ -489,8 +488,11 @@ const messages = JSON.parse(input.trim().split('\\n').at(-1)).feedback.map(item 
 assert.equal(messages.length, 1)
 const [message] = messages
 require('node:fs').appendFileSync(${JSON.stringify(deliveries)}, JSON.stringify(messages) + '\\n')
-const privateMessage = message === 'Private feedback for ${harness}'
-if (!privateMessage) assert.match(message, /^(First submission|Second submission [0-9]+)$/)
+const privateMessage = ${privateFeedback}
+if (privateMessage) {
+  assert.ok(input.includes('Private feedback for ${harness}'))
+  assert.equal(message, 'Private feedback for ${harness}')
+} else assert.match(message, /^(First submission|Second submission [0-9]+)$/)
 assert.ok(!process.argv.join(' ').includes('Private feedback'))
 assert.equal(process.env.UNRELATED_SECRET, undefined)
 assert.equal(process.env.GROK_HOME, ${multi ? 'undefined' : JSON.stringify(env.GROK_HOME)})
@@ -498,12 +500,18 @@ assert.equal(process.env.XAI_API_KEY, ${multi ? 'undefined' : "'grok-only'"})
 assert.equal(process.env.TEST_API_KEY, ${multi ? "'selected-provider'" : 'undefined'})
 console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transport checked for ${harness}' : 'Received ' + message}))
 `, { mode: 0o700 })
+      }
+      for (const harness of ['hermes', 'grok']) {
+        call('pause')
+        const multi = harness === 'hermes'
+        installHarness(harness, true)
         if (!multi) env.NODE_OPTIONS = '--import=' + faultListener.href
         call('open', '--harness', harness, '--model', 'test', ...(multi ? ['--provider', 'test'] : []))
         delete env.NODE_OPTIONS
         await send('Private feedback for ' + harness)
         await p.locator('#chatLog').getByText('Private transport checked for ' + harness).first().waitFor()
       }
+      installHarness('grok', false)
       const stateFile = run + '/state.json'
       const state = () => JSON.parse(fs.readFileSync(stateFile))
       const waitForState = ready => waitForJson(stateFile, ready)
