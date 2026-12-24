@@ -219,10 +219,14 @@ def repository(brief=False, *, worktrees=None):
         return dict(info, status="host", reason="Return the branch and head to the gated host.")
     if not remote:
         return dict(info, status="required", reason="Gate required. Missing local registration.")
-    fetch = git("remote", "get-url", "--all", "no-mistakes")
-    push = git("remote", "get-url", "--push", "--all", "no-mistakes")
-    raw = git("config", "--get-all", "remote.no-mistakes.url")
-    raw_push = optional_git("config", "--get-all", "remote.no-mistakes.pushurl")
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        fetch_url = pool.submit(git, "remote", "get-url", "--all", "no-mistakes")
+        push_url = pool.submit(git, "remote", "get-url", "--push", "--all", "no-mistakes")
+        configured = pool.submit(git, "config", "--get-all", "remote.no-mistakes.url")
+        raw_push = optional_git("config", "--get-all", "remote.no-mistakes.pushurl")
+        fetch, push, raw = fetch_url.result(), push_url.result(), configured.result()
     gate = Path(fetch)
     if (fetch != push or raw != fetch or raw_push not in (None, fetch) or "\n" in fetch
             or not gate.is_absolute() or gate.parent.name != "repos"

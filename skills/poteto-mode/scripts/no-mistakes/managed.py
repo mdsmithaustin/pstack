@@ -130,16 +130,17 @@ def verify_checkout(git):
 
 
 def routes_agree(git, optional_git, folder, worktrees, common):
-    routing = gate_routing(git, optional_git, folder)
-    for sibling in map(Path, worktrees):
-        if sibling == folder:
-            continue
+    def verified_route(sibling):
         _, sibling_common = verify_worktree(partial(git, "-C", sibling), sibling)
         if sibling_common != common:
             raise ValueError("Cannot verify a registered worktree.")
-        if gate_routing(git, optional_git, sibling) != routing:
-            return False
-    return True
+        return gate_routing(git, optional_git, sibling)
+
+    siblings = (path for path in map(Path, worktrees) if path != folder)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        routes = pool.map(verified_route, siblings)
+        routing = gate_routing(git, optional_git, folder)
+        return all(route == routing for route in routes)
 
 
 def check_removal(git, optional_git, repository):
