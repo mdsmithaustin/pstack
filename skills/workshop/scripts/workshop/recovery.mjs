@@ -1,24 +1,36 @@
 import { z } from 'zod/v4'
 import { outcome, sticky } from './fields.mjs'
 
-export function restorationSource(revision) {
-  const { key, sequence, workspace, restoredRevision: marker } = revision
-  if (!workspace || !Number.isSafeInteger(sequence) || typeof key !== 'string' || !key ||
-      !marker || marker.to !== key ||
-      marker.sequence !== sequence || typeof marker.from !== 'string' || !marker.from || marker.from === key) return
-  const prior = marker.previous
-  if (prior !== undefined && (!prior || prior.previous !== undefined || prior.workspace !== workspace || prior.sequence !== sequence ||
-      prior.to !== marker.from || typeof prior.from !== 'string' || !prior.from ||
-      prior.from === marker.from || prior.from === key)) return
-  return marker
+export function restorationKeys({ key, sequence, workspace, restoredRevision: marker }) {
+  if (!workspace || !Number.isSafeInteger(sequence) || !marker || marker.to !== key ||
+      marker.sequence !== sequence || typeof key !== 'string' || !key ||
+      (marker.workspace !== undefined && marker.workspace !== workspace)) return
+  let keys = marker.keys
+  if (marker.previous !== undefined) {
+    const prior = marker.previous
+    if (keys !== undefined || !prior || prior.previous !== undefined || prior.keys !== undefined ||
+        prior.workspace !== workspace || prior.sequence !== sequence || prior.to !== marker.from) return
+    keys = [prior.from, marker.from]
+  } else if (keys === undefined) keys = [marker.from]
+  else if (marker.workspace !== workspace) return
+  if (!Array.isArray(keys) || !keys.length || keys.at(-1) !== marker.from ||
+      keys.some(value => typeof value !== 'string' || !value) ||
+      new Set([...keys, key]).size !== keys.length + 1) return
+  return keys
 }
 
 export function restores(current, next) {
   if (current.workspace !== next.workspace || current.sequence !== next.sequence) return false
-  const marker = restorationSource(next)
-  const prior = restorationSource(current)
-  return !!marker && (marker.from === current.key || marker.previous?.from === current.key) &&
-    next.key !== prior?.from && next.key !== prior?.previous?.from
+  const keys = restorationKeys(next)
+  const index = keys?.indexOf(current.key) ?? -1
+  if (index < 0) return false
+  const prior = restorationKeys(current)
+  if (!prior) return current.restoredRevision === undefined
+  const forward = new Set([...keys.slice(index + 1), next.key])
+  return prior.every((key, i) => {
+    const position = index - prior.length + i
+    return position < 0 ? !forward.has(key) : keys[position] === key
+  })
 }
 
 const field = z.string().max(800)

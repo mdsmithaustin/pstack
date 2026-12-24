@@ -32,7 +32,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { Readable } from 'node:stream'
 import path from 'node:path'
 import { bindings, pull, previewFrame } from './figma.mjs'
-import { restorationSource, restores } from './recovery.mjs'
+import { restorationKeys, restores } from './recovery.mjs'
 import { walkthrough } from './walkthrough.mjs'
 import { importScreens, frame, attach, comparisonImages, copySnapshots, captureHashes, prepareSnapshots, publishedCapture, installCapture, pruneSnapshots } from './snapshots.mjs'
 import { createServer } from 'node:net'
@@ -414,7 +414,7 @@ export function checkPublishedRevision(dir, state, originals) {
     }
     if (published?.workspace && published.key && Number.isSafeInteger(published.sequence)) revisions.push(published)
   }
-  const current = revisions.find(revision => sameRevision(state, revision) && restorationSource(revision))
+  const current = revisions.find(revision => sameRevision(state, revision) && restorationKeys(revision))
   for (const published of revisions) {
     if ((state.workspace && published.workspace !== state.workspace) || !Number.isSafeInteger(state.sequence) ||
         published.sequence > state.sequence) throw new ReviewChanged(dir + '/state.json')
@@ -1911,7 +1911,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       prepareSite(dir, state)
       publish()
     } else if (revisionFiles.some(dest => !originals.has(path.relative(dir, dest))) || !hasSiteAssets(dir, state)) {
-      const restore = prepareRestoration(state)
+      const restore = prepareRestoration(state, published?.restoredRevision)
       restoreSite(dir, state, null, install => {
         for (const name of runtimeFiles) {
           const dest = path.join(site, name)
@@ -2047,7 +2047,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
       if (wasOpen) {
-        fallback = prepareRestoration(state)
+        fallback = prepareRestoration(state, published?.restoredRevision)
         for (const hash of fallback.snapshots.assets.keys()) publishedCapture(site, hash)
       }
       state.ended = true
@@ -2090,10 +2090,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
               let restoredRevision
               if (sameRevision(visible, candidate)) restoredRevision = visible.restoredRevision
               else if (visible.sequence === candidate.sequence) {
-                const marker = restorationSource(visible)
+                const prior = restorationKeys(visible)
                 restoredRevision = { from: visible.key, to: candidate.key, sequence: candidate.sequence }
-                if (marker) restoredRevision.previous = {
-                  from: marker.from, to: marker.to, sequence: marker.sequence, workspace: visible.workspace,
+                if (prior) {
+                  restoredRevision.workspace = visible.workspace
+                  restoredRevision.keys = [...prior, visible.key]
                 }
                 if (!restores(visible, { ...candidate, restoredRevision })) return fallback
               }
@@ -2141,7 +2142,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
         state = previous
         try {
-          fallback ??= prepareRestoration(state)
+          fallback ??= prepareRestoration(state, published?.restoredRevision)
           if ([...revisionFiles, ...runtimeFiles.map(name => path.join(site, name))].some(dest => !fs.existsSync(dest)))
             reconcile(() => fallback)
         } finally {
