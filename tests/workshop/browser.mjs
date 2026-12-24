@@ -521,6 +521,8 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         const count = state().rounds.length
         const target = direct ? run + '/site/snapshot.json' : stateFile
         const original = fs.readFileSync(target)
+        const savedState = fs.readFileSync(stateFile)
+        if (direct) fs.appendFileSync(stateFile, ' ')
         fs.appendFileSync(target, ' ')
         if (direct) await p.locator('#send').click()
         else await send('First submission')
@@ -537,6 +539,11 @@ console.log(JSON.stringify({changes: [], reply: privateMessage ? 'Private transp
         assert.deepEqual(fs.readFileSync(feedback), firstBatch)
         assert.equal(state().rounds.length, count)
         assert.deepEqual(call('status').listener, live)
+        if (direct) {
+          assert.deepEqual(fs.readFileSync(stateFile), Buffer.concat([savedState, Buffer.from(' ')]))
+          fs.writeFileSync(stateFile, savedState)
+          assert.throws(() => call('open'), /review changed/i)
+        }
         fs.writeFileSync(target, original)
         fs.writeFileSync(attempts, '')
         fs.writeFileSync(block, 'all')

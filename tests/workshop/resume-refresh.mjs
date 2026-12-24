@@ -190,6 +190,7 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
         assert.equal(served.key, before.key)
         assert.equal(served.sequence, before.sequence)
         await fresh.close()
+        for (const cmd of ['open', 'reopen']) assert.throws(() => run(cmd), /review changed/i)
         assert.equal(fs.readFileSync(stateFile, 'utf8'), JSON.stringify({ ...before, sequence: before.sequence - 1, key: restoredKey }))
         fs.writeFileSync(stateFile, JSON.stringify(before))
         return

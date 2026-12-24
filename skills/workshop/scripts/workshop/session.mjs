@@ -380,6 +380,35 @@ export function sameRevision(state, other) {
   return state.key === other?.key && state.sequence === other?.sequence && state.workspace === other?.workspace
 }
 
+export function decodeReview(dir, bytes) {
+  const state = JSON.parse(bytes, moduleStore(dir).unpack)
+  if (!state?.key || typeof state.key !== 'string' || typeof state.brief !== 'string' ||
+      !Number.isSafeInteger(state.n) || !Array.isArray(state.log) || !Array.isArray(state.rounds) ||
+      !state.last || typeof state.last !== 'object') throw new ReviewChanged(dir + '/state.json')
+  check(state.base)
+  if (state.draft) check(state.draft)
+  return state
+}
+
+function checkPublishedRevision(state, originals, stateFile) {
+  if (!state.workspace) return
+  const page = originals.get(path.join('site', 'index.html'))?.bytes.toString()
+  const payload = page?.match(/<script type="application\/json" id="payload">([^<]+)<\/script>/)?.[1]
+  for (const bytes of [originals.get(path.join('site', 'snapshot.json'))?.bytes, payload]) {
+    if (!bytes) continue
+    let published
+    try {
+      published = JSON.parse(bytes)
+    } catch {
+      continue
+    }
+    if (!published?.workspace || !published.key || !Number.isSafeInteger(published.sequence)) continue
+    if (published.workspace !== state.workspace || !Number.isSafeInteger(state.sequence) ||
+        published.sequence > state.sequence || (published.sequence === state.sequence && published.key !== state.key))
+      throw new ReviewChanged(stateFile)
+  }
+}
+
 async function canResume(dir, guard, wasLive) {
   const state = parse(dir + '/state.json')
   const file = dir + '/site/index.html'
@@ -1155,6 +1184,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   const { reuseListener, wasLive } = options
   const stateFile = dir + '/state.json'
   if (!hasOutput(stateFile)) {
+    if (options.currentReview) return { event: 'busy' }
     if (cmd !== 'open' || !arg) throw Error('Open a new workshop with a design file first')
     fs.mkdirSync(dir, { recursive: true })
     if (fs.readdirSync(dir).length) throw Error('Use a new, empty workshop directory')
@@ -1427,6 +1457,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
+  if (!existing && currentReview) return { event: 'busy' }
   const publishing = existing && !['status', 'close', 'export'].includes(cmd)
   const originals = new Map()
   function capture(dest) {
@@ -1446,13 +1477,16 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   let state
   if (existing) {
-    const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
-    if (currentReview && !currentReview(JSON.parse(saved))) return { event: 'busy' }
-    state = JSON.parse(saved, moduleStore(dir).unpack)
+    try {
+      const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
+      if (currentReview && !currentReview(JSON.parse(saved))) return { event: 'busy' }
+      state = decodeReview(dir, saved)
+    } catch (error) {
+      if (currentReview) return { event: 'busy' }
+      throw error
+    }
     if (currentPacket?.(state) === false) return { event: 'waiting' }
     if (listener && state.receipt) return { event: 'busy' }
-    check(state.base)
-    if (state.draft) check(state.draft)
   } else {
     const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused, walkthrough: steps } = parse(arg)
     state = {
@@ -1736,6 +1770,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!entry.isFile()) throw new ReviewChanged(dest)
       capture(dest)
     }
+    if (resuming) checkPublishedRevision(state, originals, stateFile)
   }
   if (cmd === 'illustrate') {
     if (state.ended || status().key !== arg.key) return status()
@@ -1971,6 +2006,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (wasOpen) for (const dest of revisionFiles) {
         if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isFile()) capture(dest)
       }
+      if (wasOpen) checkPublishedRevision(state, originals, stateFile)
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -1996,11 +2032,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const stopped = wasOpen && await (prepared ? shutdownComplete(dir, state.port) : portFree(state.port))
       if (stopped) {
         const previous = state
-        const bytes = read(stateFile)
-        const saved = JSON.parse(bytes)
-        const current = sameReview(saved) && (sameRevision(previous, saved) ||
-          (previous.workspace && Number.isSafeInteger(saved.sequence) && saved.sequence >= previous.sequence))
-        state = current ? JSON.parse(bytes, moduleStore(dir).unpack) : { ...previous, ended: false }
+        state = { ...previous, ended: false }
+        try {
+          const bytes = read(stateFile)
+          const saved = JSON.parse(bytes)
+          if (previous.workspace && sameReview(saved) && Number.isSafeInteger(saved.sequence) &&
+              saved.sequence >= previous.sequence && !sameRevision(previous, saved))
+            state = decodeReview(dir, bytes)
+        } catch {}
         const refreshRevision = !sameRevision(previous, state)
         const restoredRevision = refreshRevision && previous.workspace && previous.sequence === state.sequence
           ? { from: previous.key, to: state.key, sequence: state.sequence } : undefined
@@ -2029,8 +2068,14 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   async function connection() {
     const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
     async function request(route, options, timeout) {
-      if (currentReview && (!sameRevision(state, parse(stateFile)) || !currentReview(state)))
-        throw new ReviewChanged(stateFile)
+      if (currentReview) {
+        try {
+          verifyEntry(stateFile, originals.get('state.json'))
+        } catch {
+          throw new ReviewChanged(stateFile)
+        }
+        if (!currentReview(state)) throw new ReviewChanged(stateFile)
+      }
       const replying = options.method === 'POST'
       let response, payload
       try {
@@ -2561,7 +2606,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return unsaved(error, guard && feedbackGuard(feedbackFile))
       }
     }
-    if (currentReview) verifyEntry(stateFile, originals.get('state.json'))
     const reviews = [],
       outcomes = []
     let model = structuredClone(current()),

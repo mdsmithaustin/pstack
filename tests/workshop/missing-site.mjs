@@ -2559,18 +2559,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const cleanup = preload('cleanup.mjs', `
     import fs from 'node:fs'
     import path from 'node:path'
+    let switched = false
     const rename = fs.renameSync
     fs.renameSync = (folder, target) => {
       if (process.env.DESTINATION && path.basename(folder).startsWith('resume-') &&
           fs.lstatSync(path.join(folder, 'current'), { throwIfNoEntry: false })?.isFile())
         throw Error('Portable cleanup interrupted')
       rename(folder, target)
+      if (path.basename(folder) === 'publish' && path.basename(target) === 'current') switched = true
     }
     const readlink = fs.readlinkSync
     fs.readlinkSync = (file, ...args) => {
       const target = readlink(file, ...args)
       if (typeof target !== 'string' || !target.includes('resume-')) return target
-      if (process.env.UNCERTAIN && file === path.normalize(process.env.DESTINATION))
+      if (switched && process.env.UNCERTAIN && file === path.normalize(process.env.DESTINATION))
         return target.replace(path.sep + 'current' + path.sep, path.sep + 'new' + path.sep)
       const native = path.win32.normalize(target).replaceAll(path.win32.sep, path.sep)
       return native.replace('resume-', './resume-')

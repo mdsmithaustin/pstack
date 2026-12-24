@@ -347,13 +347,25 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.renameSync = (from, to) => {
       if (from === ${JSON.stringify(stateFile)}) {
         const state = JSON.parse(fs.readFileSync(from))
-        state.workspace = crypto.randomUUID()
+        const conflict = process.env.CONFLICT
+        if (!conflict) state.workspace = crypto.randomUUID()
+        if (conflict === 'incomplete') delete state.rounds
+        if (conflict === 'module') state.base.experiments = [{ id: 'Unavailable', key: '0'.repeat(64) }]
+        if (conflict === 'invalid') state.base.experiments = [null]
         if (process.env.LIVE) delete state.receipt
         state.key = crypto.randomUUID()
         state.sequence += Number(process.env.ADVANCE)
-        fs.writeFileSync(from + '.foreign', JSON.stringify(state))
-        fs.writeFileSync(from + '.other', JSON.stringify(state))
+        const bytes = conflict === 'truncated' ? '{' : JSON.stringify(state)
+        fs.writeFileSync(from + '.foreign', bytes)
+        fs.writeFileSync(from + '.other', bytes)
         rename(from + '.other', from)
+        if (conflict === 'unreadable') {
+          const read = fs.readFileSync
+          fs.readFileSync = (file, ...args) => {
+            if (file === from) throw Object.assign(Error('Cannot read state'), { code: 'EACCES' })
+            return read(file, ...args)
+          }
+        }
       }
       rename(from, to)
     }
@@ -462,27 +474,52 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       }
     }
   }
-  async function stillListening(before) {
+  async function heartbeat() {
     const stamp = fs.statSync(listener).mtimeMs
     for (let n = 0; n < 60 && fs.statSync(listener).mtimeMs === stamp; n++) await delay(50)
     assert.ok(fs.statSync(listener).mtimeMs > stamp)
+  }
+  async function stillListening(before) {
+    await heartbeat()
     assert.deepEqual(workshop('status').listener, active.listener)
     assert.deepEqual(fs.readFileSync(stateFile), before)
     assert.equal(fs.existsSync(pause), false)
   }
   try {
+    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older']) {
+      const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
+      const page = fs.readFileSync(dir + '/site/index.html')
+      try {
+        assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
+          env: { ...process.env, CONFLICT, ADVANCE: CONFLICT === 'older' ? '-1' : '0', LIVE: '1' },
+          stdio: 'pipe', timeout: 15000,
+        }), /review changed.*retry/i)
+        if (CONFLICT === 'older')
+          for (const cmd of ['open', 'reopen']) assert.throws(() => workshop(cmd), /review changed/i)
+        await heartbeat()
+        assert.equal((await fetch(first.url)).status, 200)
+        assert.deepEqual(fs.readFileSync(stateFile), fs.readFileSync(stateFile + '.foreign'))
+        assert.deepEqual(fs.readFileSync(dir + '/site/snapshot.json'), snapshot)
+        assert.deepEqual(fs.readFileSync(dir + '/site/index.html'), page)
+      } finally {
+        install(waiting)
+      }
+      assert.deepEqual(workshop('open').listener, active.listener)
+    }
     assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
       env: { ...process.env, ADVANCE: '1', LIVE: '1' }, stdio: 'pipe', timeout: 15000,
     }), /review changed.*retry/i)
     const batch = dir + '/feedback-' + (waiting.rounds.length + 1) + '.json'
     fs.writeFileSync(batch, JSON.stringify([{ uid: 'held', tag: 'message', prompt: 'Held question' }]), { flag: 'wx' })
     try {
+      for (const cmd of ['open', 'reopen']) assert.throws(() => workshop(cmd), /review changed/i)
       await stillListening(fs.readFileSync(stateFile + '.foreign'))
       assert.equal((await fetch(first.url)).status, 200)
     } finally {
       fs.rmSync(batch, { force: true })
       install(waiting)
     }
+    assert.deepEqual(workshop('open').listener, active.listener)
     stopFixture(cache, dir + '/runtime', port)
     afterReply = undefined
     identity = health
@@ -604,6 +641,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.match(recovered.replyPending, /pause DIR.*check the conversation.*duplicate/i)
     assert.doesNotMatch(JSON.stringify(recovered), /Unconfirmed fixture reply/)
     const openState = fs.readFileSync(stateFile)
+    const openPage = fs.readFileSync(dir + '/site/index.html')
+    const openSnapshot = fs.readFileSync(dir + '/site/snapshot.json')
     const retainedBatch = path.join(dir, 'feedback-' + (JSON.parse(openState).rounds.length + 1) + '.json.new')
     fs.writeFileSync(retainedBatch, JSON.stringify([{ uid: 'held', tag: 'message', prompt: 'Held question' }]), { flag: 'wx' })
     try {
@@ -816,6 +855,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       await restored.close()
     }
     fs.writeFileSync(stateFile, openState)
+    fs.writeFileSync(dir + '/site/index.html', openPage)
+    fs.writeFileSync(dir + '/site/snapshot.json', openSnapshot)
     assert.deepEqual(workshop('open').listener, active.listener)
     assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).key, JSON.parse(openState).key)
     const closed = workshop('close')
