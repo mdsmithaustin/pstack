@@ -381,14 +381,17 @@ export function sameRevision(state, other) {
   return state.key === other?.key && state.sequence === other?.sequence && state.workspace === other?.workspace
 }
 
-export function decodeReview(dir, bytes) {
+export function decodeReview(dir, bytes, { allowMissingModel = false } = {}) {
   const state = JSON.parse(bytes, moduleStore(dir).unpack)
   if (!state?.key || typeof state.key !== 'string' || typeof state.brief !== 'string' ||
       !Number.isSafeInteger(state.n) || !Array.isArray(state.log) || !Array.isArray(state.rounds) ||
       !state.last || typeof state.last !== 'object') throw new ReviewChanged(dir + '/state.json')
   const models = [state.base]
   if (state.draft != null) models.push(state.draft)
-  if (state.pending?.model !== undefined) models.push(state.pending.model)
+  if (state.pending) {
+    if (state.pending.model === undefined && !allowMissingModel) throw new ReviewChanged(dir + '/state.json')
+    if (state.pending.model !== undefined) models.push(state.pending.model)
+  }
   for (const model of models) {
     if (!isDeepStrictEqual(model, check(model))) throw new ReviewChanged(dir + '/state.json')
   }
@@ -1126,7 +1129,7 @@ function exchangeText(file) {
 }
 
 export function matchesPending(packet, pending) {
-  return pending && packet?.key === pending.key && json(packet.feedback) === json(pending.feedback) &&
+  return pending?.model !== undefined && packet?.key === pending.key && json(packet.feedback) === json(pending.feedback) &&
     json(packet.design) === json(pending.model)
 }
 
@@ -1496,7 +1499,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     try {
       const saved = publishing || cmd === 'close' ? capture(stateFile) : read(stateFile)
       if (currentReview && !currentReview(JSON.parse(saved))) return { event: 'busy' }
-      state = decodeReview(dir, saved)
+      state = decodeReview(dir, saved, { allowMissingModel: cmd === 'status' || cmd === 'close' })
     } catch (error) {
       if (currentReview) return { event: 'busy' }
       throw error
@@ -2032,10 +2035,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const live = !disconnected && await checkPort(dir, state.port)
     const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port && saved.workspace === state.workspace
     const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
-    let prepared
+    let prepared, fallback
     try {
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
+      if (wasOpen) fallback = prepareRestoration(structuredClone(state))
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -2075,7 +2079,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             state = candidate
           }
         } catch {}
-        await openEditor(restore)
+        await openEditor(restore ?? fallback)
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
         if (restore) {
@@ -2834,7 +2838,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       throw Error('Focused grill is discussion only. Reply with a question or advice and no edits.')
     if (pending?.feedback.some(illustrationTarget) && (response.changes.length || response.briefEdit))
       throw Error('Example annotations cannot edit the interview or brief.')
-    let model = pending?.model || current()
+    let model = pending ? pending.model : current()
     if (response.chart || response.view) {
       const item = pending?.feedback[0]
       const focus = item?.focus && JSON.parse(item.focus)

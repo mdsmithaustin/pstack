@@ -285,6 +285,16 @@ try {
     const screen = read(replay + '/state.json').walkthrough[0]
     const capture = replay + '/site/references/' + screen.sha256 + '.png'
     fs.unlinkSync(capture)
+    const source = replay + '/references/' + screen.sha256 + '.png'
+    const saved = fs.readFileSync(replay + '/state.json')
+    fs.renameSync(source, source + '.held')
+    try {
+      assert.throws(() => run('close', replay), /ENOENT/)
+      assert.equal((await fetch(review.url)).status, 200)
+      assert.deepEqual(fs.readFileSync(replay + '/state.json'), saved)
+    } finally {
+      fs.renameSync(source + '.held', source)
+    }
     assert.equal(run('open', replay).url, review.url)
     assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(temp + '/c.png'))
     assert.equal(fs.readdirSync(replay + '/site/references').length, 3)

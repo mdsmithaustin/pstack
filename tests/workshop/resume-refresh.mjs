@@ -128,12 +128,20 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     const artifact = await (await payload.elementHandle()).ownerFrame()
     const draft = connected.locator('#chatInput')
     await draft.fill('Unsent draft')
-    const injected = connected.waitForResponse(response => response.url().endsWith('/snapshot.json') && response.status() === 200)
+    let injected
+    const retried = connected.waitForResponse(response => {
+      if (!response.url().endsWith('/snapshot.json') || response.status() !== 200) return false
+      if (injected) return true
+      injected = response
+      return false
+    })
     await connected.route('**/snapshot.json', route => route.fulfill({
       json: { ...initial, key: 'foreign', workspace: 'other', sequence: Number.MAX_SAFE_INTEGER },
     }), { times: 1 })
     reload()
-    assert.equal((await (await injected).json()).workspace, 'other')
+    const recovered = await retried
+    assert.equal((await injected.json()).workspace, 'other')
+    assert.equal((await recovered.json()).workspace, initial.workspace)
     const { key, url } = run('open')
     assert.equal(url, first.url)
     const changes = ['/edges/0/action', '/edges/1/action', '/cases/0/steps/0/action'].map(p => [p, 'Reissue'])

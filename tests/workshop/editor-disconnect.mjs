@@ -646,6 +646,11 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       install(waiting)
       fs.rmSync(entry, { recursive: true })
     }
+    install({ ...polling, pending: { key: polling.key, feedback: [{ uid: 'one', tag: 'message', prompt: 'Saved feedback' }] } })
+    await stillListening(fs.readFileSync(stateFile))
+    assert.equal(workshop('status').pending[0].prompt, 'Saved feedback')
+    for (const name of ['request.json', 'pending.json', 'request.json.new', 'pending.json.new'])
+      assert.equal(fs.existsSync(dir + '/' + name), false)
     install({ ...waiting, pending: { key: waiting.key, feedback: [] } })
     const feedback = fs.readFileSync(stateFile)
     for (let n = 0; n < 60 && fs.existsSync(dir + '/session.lock'); n++) await delay(50)
@@ -724,6 +729,26 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     await stillListening(openState)
     assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
     assert.equal((await (await fetch(origin + '/health')).json()).state_id, JSON.parse(health).state_id)
+    for (const name of ['index.html', 'snapshot.json']) {
+      const missing = dir + '/site/' + name
+      const original = fs.readFileSync(missing)
+      fs.unlinkSync(missing)
+      install({ ...JSON.parse(openState), notes: {} })
+      const malformed = fs.readFileSync(stateFile)
+      fs.mkdirSync(stateFile + '.blocked')
+      try {
+        const block = new URL('./publication-fault.mjs', import.meta.url)
+        await assert.rejects(promisify(execFile)(process.execPath, ['--import', block.href, launcher, 'close', dir],
+          { timeout: 15000 }), error => error.code === 1 && /notes/i.test(error.stderr))
+        assert.equal((await fetch(first.url)).status, 200)
+        assert.equal(fs.existsSync(missing), false)
+        await stillListening(malformed)
+      } finally {
+        fs.rmdirSync(stateFile + '.blocked')
+        fs.writeFileSync(stateFile, openState)
+        fs.writeFileSync(missing, original)
+      }
+    }
     await recoverMissingPage(true)
     const next = polling.rounds.length + 1
     const recoveredBatch = path.join(dir, 'feedback-' + next + '.json')
@@ -1469,17 +1494,21 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const beforeExchange = fs.readFileSync(stateFile)
   const noChange = path.join(temp, 'no-change.json')
   fs.writeFileSync(noChange, JSON.stringify({ key: JSON.parse(beforeExchange).pending.key, changes: [], reply: 'Received' }))
-  for (const nested of [false, true]) {
+  for (const defect of ['summary', 'nested', 'missing']) {
     const review = JSON.parse(beforeExchange)
     const model = review.pending.model
-    if (nested) {
+    if (defect === 'missing') delete review.pending.model
+    else if (defect === 'nested') {
       model.questions.push({ id: 'Q2', prompt: 'Continue?', recommendation: 'Yes', why: 'Confirm the change', when: '' })
     } else delete model.summary
     const malformed = Buffer.from(JSON.stringify(review))
     fs.writeFileSync(stateFile, malformed)
     try {
-      for (const cmd of ['exchange', 'preview', 'reply']) {
-        assert.throws(() => workshop(cmd, cmd === 'exchange' ? '1' : noChange), /review changed/i)
+      if (defect === 'missing') assert.deepEqual(workshop('status').pending, review.pending.feedback)
+      for (const cmd of ['next', 'exchange', 'preview', 'reply']) {
+        assert.throws(() => workshop(cmd, ['next', 'exchange'].includes(cmd) ? '1' : noChange), /review changed/i)
+        assert.equal(fs.existsSync(packet + '.new'), false)
+        assert.equal(fs.existsSync(design + '.new'), false)
         assert.deepEqual(fs.readFileSync(stateFile), malformed)
         assert.equal(fs.existsSync(packet), false)
         assert.equal(fs.existsSync(design), false)
