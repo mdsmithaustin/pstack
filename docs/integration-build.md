@@ -248,6 +248,46 @@ Stop on a nonzero exit or if the daemon remains active. Preview deactivation wit
 
 Review the preview and its effect, then repeat the command with `--accept '<digest>'` using the returned digest. With no previous generation, `rollback` also removes the registration and retains its data.
 
+### Resume an interrupted isolated trial
+
+This manual procedure is for the human trial operator. The Gatekeeper shortcut stops after inspection. The launcher's `recover` command gives guidance and does not resume a run.
+
+Use this procedure only for a disposable [direct engine trial](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) interrupted at Review. Keep the original local origin and offline test environment. Stop on any error, missing evidence or mismatch. Never initialize another trial or substitute another gate.
+
+1. Return to the original worktree. From your trial records, set `package` to the trusted package's original absolute directory and `home` to its existing absolute `pstack-gatekeeper-trial` directory. Set `branch` and `run_id` to the original branch name and run ID. Use a dedicated trial shell without `NM_HOME`. Verify the package and registration before starting the trial daemon.
+
+   ```sh
+   export PSTACK_GATEKEEPER_HOME="$home"
+   launcher="$package/bin/pstack-gatekeeper"
+   "$launcher" status
+   "$launcher" recover
+   ```
+
+2. Require `trial` with a null owner and the expected worktrees in both results. Confirm the original launcher verified the receipt and that the build matches your records. Set `build` to the `build` field in `"$package/receipt.json"`. Use only the engine that initialized this trial.
+
+   ```sh
+   binary="$package/libexec/$build/pstack-gatekeeper"
+   "$binary" daemon status
+   ```
+
+3. If the private daemon is stopped, run `"$binary" daemon start`. Leave a running daemon alone. Check custody and the original run.
+
+   ```sh
+   "$binary" axi status --branch "$branch"
+   "$binary" axi status --run "$run_id"
+   ```
+
+4. Require a complete inventory with the original run newest and no other active run. Check the repository, branch and full head against your records. Require a clean checkout, `branch_sync.state` of `pipeline_owned` and `next_action.code` of `continue_active_run`. Confirm that Review awaits approval on that run and that Push, PR and CI are all `skipped`.
+
+5. Read every finding and check `"$binary" axi respond --help`. Keep all [existing approval requirements](../skills/poteto-mode/references/gated-publish.md). Leave the run parked unless the operator explicitly approves this exact Review. Only after that approval, repeat both status checks and confirm nothing changed before responding.
+
+   ```sh
+   "$binary" axi respond --run "$run_id" --step review --action approve
+   "$binary" axi status --run "$run_id"
+   ```
+
+6. Stop at any new gate. Review approval grants no Test exception. Confirm the same run completed Test and Lint, Push, PR and CI stayed skipped, and the local origin refs remain unchanged. Follow the [trial shutdown instructions](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) only after all runs finish.
+
 ### Lifecycle routing checks
 
 Both the installed pilot and the packaged launcher check gate and origin routing across registered worktrees. Before changing a registration, they verify that Git will use the proposed gate path for fetch and push in every worktree, including when rolling back to a retained generation. A conditional `includeIf.hasconfig:` Git include blocks lifecycle previews and acceptance because changing the gate remote can change publication routing. Keep managed state outside every linked checkout, including when selecting `XDG_STATE_HOME`. Stop on refusal or a stale preview. After an approved change, rerun the same inspection and verify the expected state.

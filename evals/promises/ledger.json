@@ -5180,14 +5180,6 @@
    ],
    "text": "One prompt can carry a whole Project, from research through execution:"
   },
-  "16f0adf61a57": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names no-mistakes, or launched a headless Claude Code session with `claude -p` or `claude --print`."
-  },
   "171340620769": {
    "class": "context",
    "file": "07-overnight.md",
@@ -11767,6 +11759,14 @@
     "upstream"
    ],
    "text": "\"im going to bed\" is a session override. The agent stops asking and keeps going."
+  },
+  "b87f328867ca": {
+   "class": "context",
+   "file": "06-verify-and-ship.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names PStack Gatekeeper or the upstream gate, or launched a headless Claude Code session with `claude -p` or `claude --print`."
   },
   "b886ea55b0e1": {
    "class": "cursor-only",
