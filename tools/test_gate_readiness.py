@@ -250,7 +250,8 @@ other_running_run_ids[0]:' ;;
 *) touch "$HOME/invoked"; exit 9 ;;
 esac
 """)
-        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature")
+        args = ("plan", "--endpoint", "pr", "--harness", "codex", "--builder", "feature",
+                "--upstream-binary", self.call("readiness")["upstream_binary"])
         result = self.call(*args)
         self.assertEqual(result["route"], "gate-candidate")
         self.assertEqual(result["new_run_options"], [

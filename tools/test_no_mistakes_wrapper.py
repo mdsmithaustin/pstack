@@ -23,7 +23,7 @@ class TrialTest(unittest.TestCase):
         self.home = self.root / "pstack-nm-trial"
         self.gate = self.home / "repos" / "trial.git"
         self.gate.mkdir(parents=True)
-        self.args = argparse.Namespace(endpoint="trial", reviewer=None, brief_gated=False,
+        self.args = argparse.Namespace(endpoint="trial", upstream_binary=None, reviewer=None, brief_gated=False,
                                        harness="codex", provider=None, builder="feature", parent=None, reuse_docs=False, coordinate=None, accept=None)
         self.write(self.user, """review: ignored
 ## codex

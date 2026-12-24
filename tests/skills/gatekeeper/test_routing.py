@@ -71,6 +71,49 @@ class Routing(unittest.TestCase):
         self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
         self.assertFalse(f.marker.exists())
 
+    def test_upstream_plan_requires_the_confirmed_invocation_path(self):
+        """G7-7 A different PATH selection must receive no help or inventory requests."""
+        f = self.fixture
+        f.gate()
+        trusted = f.call("readiness")["upstream_binary"]
+        other = f.home / "other"
+        other.mkdir()
+        shutil.copy2(f.stock, other)
+        for endpoint in ("push", "pr"):
+            args = ("plan", "--endpoint", endpoint, "--reviewer", "codex/example@high")
+            for confirmation in ((), ("--upstream-binary", "no-mistakes")):
+                self.assertIn("--upstream-binary", f.call(*args, *confirmation, code=2)["reason"])
+            with patch.dict(f.env, PATH=str(other) + os.pathsep + f.env["PATH"]):
+                for legacy in (False, True):
+                    hold = f.call(*args, "--upstream-binary", trusted, legacy=legacy, code=2)
+                    self.assertIn("--upstream-binary", hold["reason"])
+                f.call(*args, "--upstream-binary", trusted, "--accept", "guess", code=2)
+        self.assertFalse(f.marker.exists())
+
+    def test_renamed_isolated_trial_cannot_become_upstream(self):
+        """G7-11 An isolated trial stays protected even when only NM_HOME points to it."""
+        f = self.fixture
+        main, linked = f.repo, f.home / "linked"
+        f.git("worktree", "add", "-qb", "linked", linked)
+        home = f.gate("pstack-gatekeeper-trial").parent.parent
+        alias = home.with_name(home.name.upper())
+        if not alias.exists():
+            alias.symlink_to(home, target_is_directory=True)
+        f.install_launcher()
+        for f.repo, path in ((main, home), (linked, alias)):
+            f.env["NM_HOME"] = str(path)
+            info = f.call("readiness")
+            self.assertEqual(info["status"], "conflict")
+            self.assertNotIn("upstream_binary", info)
+            for command in ("status", "recover"):
+                self.assertEqual(f.status(command)["status"], "conflict")
+            for endpoint in ("push", "pr"):
+                hold = f.call("plan", "--endpoint", endpoint, "--reviewer", "codex/example@high",
+                              "--upstream-binary", str(f.stock), code=2)
+                self.assertEqual(hold["route"], "hold")
+                self.assertEqual(hold["reason"], info["reason"])
+        self.assertFalse(f.marker.exists())
+
     def test_upstream_shim_keeps_its_invocation_name(self):
         """G7-7 A dispatcher selects the installed command by its invocation name."""
         f = self.fixture
@@ -81,7 +124,8 @@ class Routing(unittest.TestCase):
         dispatcher.write_text('#!/bin/sh\nprintf "%s" "$0" > "$HOME/invoked"\nexit 1\n')
         f.stock.symlink_to(dispatcher)
         self.assertEqual(f.call("readiness")["upstream_binary"], str(f.stock))
-        plan = f.call("plan", "--endpoint", "pr", "--reviewer", "codex/example@high")
+        plan = f.call("plan", "--endpoint", "pr", "--reviewer", "codex/example@high",
+                      "--upstream-binary", str(f.stock))
         self.assertEqual(plan["route"], "pstack")
         self.assertEqual(f.marker.read_text(), str(f.stock))
 
@@ -199,6 +243,9 @@ class Routing(unittest.TestCase):
                 hold = f.call(*args, code=2)
                 self.assertEqual(hold["route"], "hold")
                 self.assertIn("--launcher", hold["reason"])
+        f.env["NM_HOME"] = f.env.pop("PSTACK_GATEKEEPER_HOME")
+        self.assertIn("--launcher", f.call("readiness")["reason"])
+        self.assertIn("--launcher", f.call("plan", "--endpoint", "pr", code=2)["reason"])
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse(f.marker.exists())
 
@@ -368,6 +415,10 @@ class Routing(unittest.TestCase):
                 if key == "PSTACK_GATEKEEPER_HOME":
                     self.assertIn("exact name pstack-gatekeeper-trial", f.call("config", "show", code=2)["reason"])
             del f.env[key]
+            if key == "PSTACK_GATEKEEPER_HOME":
+                with patch.dict(f.env, NM_HOME=str(home)):
+                    for command in ("status", "recover"):
+                        self.assertIn("isolated trial remote", f.call(command)["reason"])
         self.assertEqual(f.config.read_bytes(), before)
 
     def test_private_state_checks_existing_ancestors_by_identity(self):
@@ -476,6 +527,15 @@ class Routing(unittest.TestCase):
         f.git("checkout", "-q", "HEAD~1")
         self.assertEqual(f.call("readiness")["route"], "hold")
         self.assertEqual(f.call("plan", "--endpoint", "pr", code=2)["route"], "hold")
+        launcher = f.home / "pstack-gatekeeper"
+        shutil.copy2(f.stock, launcher)
+        for key, status in (("PSTACK_GATEKEEPER_GATE", "outer-run"), ("NO_MISTAKES_GATE", "outer-run"),
+                            ("SANDBOX_NAME", "host")):
+            with patch.dict(f.env, {key: "1"}):
+                result = f.call("readiness", "--launcher", str(launcher))
+                self.assertEqual(result["status"], status)
+                self.assertNotIn("launcher", result)
+                self.assertFalse(f.marker.exists())
         f.env["PSTACK_GATEKEEPER_GATE"] = "1"
         self.assertEqual(f.call("readiness", "--launcher", "/missing")["status"], "outer-run")
         self.assertEqual(f.call("plan", "--endpoint", "pr")["route"], "outer-run")

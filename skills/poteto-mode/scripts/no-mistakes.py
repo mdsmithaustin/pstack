@@ -255,6 +255,8 @@ def repository(brief=False, *, worktrees=None):
                                "with the exact name pstack-nm-trial. Do not switch gates.")
         trial_home(gate)
         return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
+    if adapter.named(home, "pstack-gatekeeper-trial") or adapter.named(home.resolve(), "pstack-gatekeeper-trial"):
+        return dict(info, status="conflict", reason="Restore the isolated trial remote and use --launcher for recovery. Do not switch gates.")
     return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 
 
@@ -365,7 +367,8 @@ def pilot_repository(brief=False, *, inspect=False):
     recovery = "Check trial ownership with --launcher and the trusted absolute PStack Gatekeeper path before recovery. Do not switch gates."
     if any("pstack-gatekeeper" in git("-C", folder, "remote").splitlines() for folder in worktrees):
         return conflict(recovery)
-    if adapter.trial_conflict(worktrees, os.getenv("PSTACK_GATEKEEPER_HOME")):
+    if (adapter.trial_conflict(worktrees, os.getenv("PSTACK_GATEKEEPER_HOME"))
+            or adapter.trial_conflict(worktrees, os.getenv("NM_HOME"), legacy_name="pstack-gatekeeper-trial")):
         return conflict(recovery)
     if info["status"] != "trial" and adapter.trial_conflict(worktrees, os.getenv("NM_HOME"), legacy_name="pstack-nm-trial"):
         return conflict("Restore the legacy trial remote before proceeding. Do not switch gates.")
@@ -576,6 +579,8 @@ def plan(args):
         return dict(route=status, reason=info["reason"])
     if status in ("conflict", "required") or info.get("route") == "hold":
         raise ValueError(info["reason"])
+    if args.upstream_binary is not None and status != "upstream":
+        raise ValueError("The checkout no longer identifies an upstream gate. Check readiness again.")
     if status == "managed":
         if args.endpoint not in ("push", "pr") or not args.harness or args.reviewer or args.coordinate or args.reuse_docs:
             raise ValueError("Managed review needs a push or pr endpoint and Anyharness roles without trial overrides.")
@@ -604,14 +609,6 @@ def plan(args):
         raise ValueError("A private trial cannot publish. Never delegate it to the host gate.")
     if not info["branch"] or not info["head"]:
         raise ValueError("Expected a checked out branch with a commit")
-    if args.harness:
-        if args.reviewer:
-            raise ValueError("Choose one reviewer source")
-        models = model_preview(info, args)
-        if "issue" in models:
-            return dict(route="pstack", reason=models["issue"] + " Publishing stays gated.")
-        arm = models["reviewer"]
-        args = argparse.Namespace(endpoint=args.endpoint, reviewer="{agent}/{model}@{effort}".format(**arm))
     return upstream_plan(args, info)
 
 
@@ -646,12 +643,23 @@ def supports_handoff(binary):
 
 
 def upstream_plan(args, info):
-    profile = reviewer(args.reviewer)
-    if profile is None:
-        return {"route": "pstack", "reason": "No single supported resolved reviewer. Publishing stays gated."}
     binary = upstream_binary(info)
     if not binary:
         raise ValueError("Expected the existing upstream CLI outside this project")
+    if binary != args.upstream_binary:
+        raise ValueError("Confirm the absolute upstream_binary from readiness and pass it unchanged with --upstream-binary.")
+    selection = args.reviewer
+    if args.harness:
+        if args.reviewer:
+            raise ValueError("Choose one reviewer source")
+        models = model_preview(info, args)
+        if "issue" in models:
+            return dict(route="pstack", reason=models["issue"] + " Publishing stays gated.")
+        arm = models["reviewer"]
+        selection = "{agent}/{model}@{effort}".format(**arm)
+    profile = reviewer(selection)
+    if profile is None:
+        return {"route": "pstack", "reason": "No single supported resolved reviewer. Publishing stays gated."}
     if not supports_handoff(binary):
         return {"route": "pstack", "reason": "CLI lacks review handoff support. Publishing stays gated."}
     branch = info["branch"]
@@ -838,6 +846,7 @@ def main():
         command.add_argument("--parent", help="Launching session model@effort for inheritance.")
         command.add_argument("--builder", choices=("feature", "refactoring", "bug-fix", "perf-issue", "hillclimb", "default"))
     preview.add_argument("--endpoint", choices=("local", "push", "pr", "trial"), default="trial")
+    preview.add_argument("--upstream-binary", help="Confirmed absolute no-mistakes path from readiness for upstream plans.")
     preview.add_argument("--reviewer", help="Upstream only. One explicit provider/model@effort.")
     preview.add_argument("--coordinate", type=Path, metavar="CALLER_RESTRICTIONS",
                          help="Append step responsibilities to existing restrictions. Acceptance writes a private copy.")
@@ -869,6 +878,8 @@ def main():
         elif args.command in lifecycle:
             result = managed().switch(args.command, args.accept, pilot_repository, git, runtime() / "no-mistakes", REV)
         elif args.command in ("readiness", "plan") and args.launcher:
+            if args.command == "plan" and args.upstream_binary is not None:
+                raise ValueError("Choose only one gate. A trial launcher cannot plan upstream publication.")
             result = launcher_status(args)
             if args.command == "plan":
                 result.update(route="hold", reason="Disposable trials cannot publish. " + result["reason"])

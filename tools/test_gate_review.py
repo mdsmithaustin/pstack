@@ -82,7 +82,7 @@ class Plan(unittest.TestCase):
     def plan(self, endpoint="push", reviewer=REVIEWER, brief=False):
         with patch.object(gate, "read", side_effect=lambda *cmd: self.responses[cmd]), patch.object(gate, "pilot_repository", return_value=self.info):
             return gate.plan(argparse.Namespace(endpoint=endpoint, reviewer=reviewer, brief_gated=brief, harness=None,
-                                                accept=None, coordinate=None, reuse_docs=False))
+                                                accept=None, coordinate=None, reuse_docs=False, upstream_binary=self.binary))
 
     def test_new_project_ignores_installed_binary_and_uncommitted_config(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -130,7 +130,7 @@ class Plan(unittest.TestCase):
                 return self.responses[cmd]
             return probe
 
-        args = argparse.Namespace(endpoint="pr", reviewer=REVIEWER, brief_gated=False)
+        args = argparse.Namespace(endpoint="pr", reviewer=REVIEWER, harness=None, upstream_binary=self.binary)
         with patch.object(gate, "read", side_effect=fail_at("help")):
             self.assertEqual(gate.upstream_plan(args, self.info)["route"], "pstack")
         with patch.object(gate, "read", side_effect=fail_at("axi")), self.assertRaises(subprocess.CalledProcessError):

@@ -75,11 +75,12 @@ index b7305eb..f2e05e9 100644
 +        if result.get("build") == runtime().name:
 +            result["reason"] = "Use the registered PStack Gatekeeper binary and readiness environment. For new runs supply intent and the accepted plan's arguments exactly once. Reattach without launch arguments."
 +        return result
-@@ -246,2 +293,3 @@ def repository(brief=False):
+@@ -257 +304,2 @@ def repository(brief=False):
 -        return dict(info, status="trial", gate=str(gate), reason="Private trial only. No publication.")
--    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 +        return dict(info, status="trial", gate=str(gate),
 +                    reason="Private trial only. Use the packaged pstack-gatekeeper with the existing trial NM_HOME. No publication.")
+@@ -260 +308 @@ def repository(brief=False):
+-    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream gate.")
 +    return dict(info, status="upstream", gate=str(gate), reason="Keep the existing upstream no-mistakes registration.")
 @@ -416 +464 @@ def private_plan(args, info, models):
 -        subprocess.run([binary, "pstack-check", raw], check=True)
