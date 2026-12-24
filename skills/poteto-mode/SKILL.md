@@ -18,7 +18,7 @@ Each line is a condition, then what to do when it holds.
 
 - After each summary of earlier work or truncation notice → follow [recovery](references/recovery.md) before any action other than reading files, even when this skill is present in full. Only recovery performed after the latest summary or notice counts.
 - First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each PR `## Why` and final report with the goal.
-- Before scoping → check the README. Preserve documented promises in briefs and checks unless the user explicitly changes them.
+- Before deciding what to change → check the README and relevant project docs for promises about the affected behavior. Preserve those commitments unless the user explicitly changes them. Include them in builder and reviewer briefs and verify the result against them.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
 - A fork a run can settle → [prototype](playbooks/prototype.md). If materially different outcomes remain and the operator hasn’t settled or delegated the choice → use $workshop in conversation to ask which should happen.
 - Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
