@@ -111,11 +111,18 @@ try {
   fs.writeFileSync(captureFault, `
     import fs from 'node:fs'
     import path from 'node:path'
-    const { writeFileSync, linkSync } = fs
+    const { openSync, writeFileSync, linkSync } = fs
     const destination = ${JSON.stringify(destination)}
+    let capture
+    fs.openSync = (file, flags, ...args) => {
+      const fd = openSync(file, flags, ...args)
+      if (flags === 'wx' && path.basename(file) === path.basename(destination) &&
+          path.basename(path.dirname(file)).startsWith('resume-')) capture = fd
+      return fd
+    }
     fs.writeFileSync = (file, bytes, ...args) => {
-      if (typeof file === 'string' && path.basename(file) === path.basename(destination) &&
-          (file === destination || path.basename(path.dirname(file)).startsWith('resume-')) && process.env.PARTIAL) {
+      if (file === capture && process.env.PARTIAL) {
+        capture = undefined
         writeFileSync(file, bytes.subarray(0, 5), ...args)
         throw Object.assign(Error('Interrupted capture'), { code: 'ENOSPC' })
       }
@@ -132,8 +139,10 @@ try {
     assert.throws(() => execFileSync(process.execPath, ['--import', captureFault.href, cli, 'refresh', brief, input],
       { env: { ...process.env, PARTIAL: partial ? '1' : '' }, stdio: 'pipe' }), partial ? /Interrupted capture/ : /review changed/i)
     assert.deepEqual(fs.readFileSync(stateFile), before)
-    if (partial) assert.equal(fs.existsSync(destination), false)
-    else {
+    if (partial) {
+      assert.equal(fs.existsSync(destination), false)
+      assert.ok(!fs.readdirSync(brief).some(name => name.startsWith(captureHash + '.png.displaced-')))
+    } else {
       assert.equal(fs.readFileSync(destination, 'utf8'), 'Independent capture')
       fs.unlinkSync(destination)
       assert.equal(run('open', brief).url, info.url)

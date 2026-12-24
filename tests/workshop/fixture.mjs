@@ -76,7 +76,9 @@ export async function checkFailedWrites(cache, dir) {
   const html = fs.readFileSync(page)
   for (const target of ['modules/', 'session.lock', 'session.lock.resume-', 'preparing', 'expected/state.json.new',
     'new/state.json.new', 'original/state.json.new', 'new/site/snapshot.json.new', 'index.html']) {
-    for (const mode of ['partial', 'edit', 'replace']) {
+    const modes = ['partial', 'edit', 'replace']
+    if (target === 'preparing') modes.push('occupied', 'replaced-directory')
+    for (const mode of modes) {
       const { openSync, writeFileSync } = fs
       const prior = new Set(fs.readdirSync(dir))
       if (target === 'index.html') fs.unlinkSync(page)
@@ -95,7 +97,13 @@ export async function checkFailedWrites(cache, dir) {
         writeFileSync(file, prefix, ...args)
         expected = mode === 'edit' ? Buffer.from('Independent edit') : prefix
         if (mode === 'replace') fs.unlinkSync(output)
-        if (mode !== 'partial') writeFileSync(output, expected)
+        if (mode === 'edit' || mode === 'replace') writeFileSync(output, expected)
+        const folder = path.dirname(output)
+        if (mode === 'occupied') writeFileSync(path.join(folder, 'other'), 'Keep')
+        if (mode === 'replaced-directory') {
+          fs.renameSync(folder, folder + '.held')
+          fs.mkdirSync(folder)
+        }
         throw Error('Interrupted output')
       }
       try {
@@ -111,8 +119,20 @@ export async function checkFailedWrites(cache, dir) {
       assert.deepEqual(fs.readFileSync(dir + '/state.json'), state)
       const created = fs.readdirSync(dir).filter(name => !prior.has(name))
       const copies = created.filter(name => name.includes('.displaced-')).map(name => path.join(dir, name))
+      if (mode === 'partial' || mode === 'occupied' || mode === 'replaced-directory') {
+        assert.equal(fs.lstatSync(output, { throwIfNoEntry: false }), undefined, target)
+        assert.ok(!copies.some(file => file.includes(path.basename(output) + '.displaced-')), target)
+        const folder = path.dirname(output)
+        if (mode === 'occupied') assert.equal(fs.readFileSync(path.join(folder, 'other'), 'utf8'), 'Keep')
+        if (mode === 'replaced-directory') {
+          assert.deepEqual(fs.readdirSync(folder), [])
+          assert.deepEqual(fs.readFileSync(path.join(folder + '.held', 'preparing')), expected)
+        }
+        if (mode === 'partial' && target === 'preparing') assert.equal(fs.existsSync(folder), false)
+      }
       const retained = [output, ...copies].filter(file => fs.existsSync(file) && fs.readFileSync(file).equals(expected))
-      assert.equal(retained.length, mode === 'partial' ? 0 : 1, target + ' ' + mode)
+      if (mode === 'occupied' || mode === 'replaced-directory') assert.equal(retained.length, 0)
+      else assert.equal(retained.length, mode === 'partial' ? 0 : 1, target + ' ' + mode)
       for (const file of new Set([...retained, ...copies])) fs.unlinkSync(file)
       for (const name of created) if (name.startsWith('resume-')) fs.rmSync(path.join(dir, name), { recursive: true })
     }

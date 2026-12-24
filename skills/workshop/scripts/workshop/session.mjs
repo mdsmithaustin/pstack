@@ -886,8 +886,20 @@ function* completedCleanups(dir) {
 
 function preparePublication(dir) {
   const staging = fs.mkdtempSync(path.join(dir, 'resume-'))
-  writeExclusive(path.join(staging, 'preparing'), preparationId(staging))
-  return staging
+  const owner = preparationId(staging)
+  try {
+    writeExclusive(path.join(staging, 'preparing'), owner)
+    return staging
+  } catch (error) {
+    if (owner && preparationId(staging) === owner) {
+      try {
+        fs.rmdirSync(staging)
+      } catch (cleanup) {
+        if (!['ENOTEMPTY', 'EEXIST'].includes(cleanup.code)) throw cleanup
+      }
+    }
+    throw error
+  }
 }
 
 function* interruptedPublications(dir) {
@@ -2442,16 +2454,19 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       return status()
     if (state.pending) return status('poll')
     if (state.ended) return status()
+    const temp = feedbackFile + '.new'
+    function unsaved(error, retained = false) {
+      const advice = retained
+        ? `Polled feedback retained in ${path.basename(temp)}. Preserve both files and check the conversation before retrying.`
+        : pollAdvice
+      const message = 'Could not save polled feedback. Resolve the file error. ' + advice
+      if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
+      throw Error(message + ' ' + error.message, { cause: error })
+    }
+    if (fs.lstatSync(temp, { throwIfNoEntry: false })) return unsaved(Error('File exists: ' + temp))
     let feedback
     if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
     else {
-      function unsaved(error) {
-        const message = 'Could not save polled feedback. Resolve the file error. ' + pollAdvice
-        if (listener) return { event: 'unsaved', warning: `Run pause DIR. ${message} ${error.code || ''} ${path.basename(feedbackFile)}` }
-        throw Error(message + ' ' + error.message, { cause: error })
-      }
-      const temp = feedbackFile + '.new'
-      if (fs.lstatSync(temp, { throwIfNoEntry: false })) return unsaved(Error('File exists: ' + temp))
       const seconds = z.coerce
         .number()
         .int()
@@ -2476,10 +2491,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         seen.add(uid)
         return { ...item, uid }
       })
+      let batch
       try {
-        save(feedbackFile, JSON.stringify(feedback, null, 2), true)
+        batch = prepareSave(feedbackFile, JSON.stringify(feedback, null, 2))
+        batch.commit(true)
+        batch.discard()
       } catch (error) {
-        return unsaved(error)
+        return unsaved(error, batch?.matches(temp))
       }
     }
     const reviews = [],

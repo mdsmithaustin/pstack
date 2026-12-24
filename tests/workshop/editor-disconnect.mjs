@@ -885,6 +885,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.appendFileSync(process.env.POLLS, 'P')
       if (process.env.OBSTRUCT) fs.writeFileSync(process.env.OBSTRUCT, 'Independent file', { flag: 'wx' })
       const prompts = process.env.POLL === 'pending' ? [{ uid: 'first', tag: 'message', prompt: 'Pending question' }] : []
+      if (process.env.OBSTRUCT?.endsWith('.json')) prompts.push({ uid: 'second', tag: 'message', prompt: 'Another question' })
       const data = JSON.stringify({ status: prompts.length ? 'feedback' : 'ended', prompts })
       const response = Object.assign(Readable.from([Buffer.from(data)]), { statusCode: 200 })
       response.end = () => args.at(-1)(response)
@@ -915,6 +916,21 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       assert.equal(fs.existsSync(batch), false)
       assert.equal(fs.readFileSync(batch + '.new', 'utf8'), 'Independent file')
       assert.deepEqual(fs.readFileSync(stateFile), before)
+      fs.unlinkSync(batch + '.new')
+      assert.throws(() => poll(false, batch), error => {
+        assert.match(error.message, /polled feedback retained in feedback-\d+\.json\.new.*check the conversation/i)
+        assert.doesNotMatch(error.message, /Pending question|Another question/)
+        return true
+      })
+      assert.throws(() => poll(false), /could not save polled feedback/i)
+      assert.equal(fs.readFileSync(polls, 'utf8'), 'PP')
+      assert.equal(fs.readFileSync(batch, 'utf8'), 'Independent file')
+      assert.deepEqual(JSON.parse(fs.readFileSync(batch + '.new')), [
+        { uid: 'first', tag: 'message', prompt: 'Pending question' },
+        { uid: 'second', tag: 'message', prompt: 'Another question' },
+      ])
+      assert.deepEqual(fs.readFileSync(stateFile), before)
+      fs.unlinkSync(batch)
       fs.unlinkSync(batch + '.new')
     }
     assert.throws(() => poll(false), outcome === 'confirmation' ? /pause DIR.*receipt stays pending/i : /EISDIR/)
