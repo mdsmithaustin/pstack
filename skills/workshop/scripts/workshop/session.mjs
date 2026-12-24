@@ -75,7 +75,9 @@ export function prepareSave(file, text, temp = file + '.new') {
   try {
     fs.writeFileSync(fd, text)
   } catch (error) {
-    if (owns(temp, ino)) fs.unlinkSync(temp)
+    const identity = fs.fstatSync(fd, { bigint: true })
+    verifyEntry(temp, { identity, bytes: Buffer.from(text).subarray(0, Number(identity.size)) })
+    fs.unlinkSync(temp)
     throw error
   } finally {
     fs.closeSync(fd)

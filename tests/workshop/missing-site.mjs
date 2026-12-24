@@ -806,18 +806,22 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       if (process.env.STEP === 'prepared' && path.basename(to) === 'current') process.exit(17)
       return symlinkSync(from, to, ...args)
     }
-    let marker, target
+    let marker, markerPath, target
     fs.openSync = (file, ...args) => {
       const fd = openSync(file, ...args)
       if (args[0] === 'wx' && typeof file === 'string' && file.endsWith('/' + process.env.STEP + '.new')) target = fd
-      if (typeof file === 'string' && file.endsWith('/site-owner.new')) marker = fd
+      if (typeof file === 'string' && file.endsWith('/site-owner.new')) {
+        marker = fd
+        markerPath = file
+      }
       return fd
     }
     fs.writeFileSync = (file, ...args) => {
       if (process.env.STEP.startsWith('owner-') &&
           (file === marker || (typeof file === 'string' && file.endsWith('/site-owner')))) {
         write(file, args[0].slice(0, 4))
-        if (process.env.STEP !== 'owner-error') process.exit(17)
+        if (process.env.STEP === 'owner-edit') write(markerPath, 'Edit')
+        else if (process.env.STEP !== 'owner-error') process.exit(17)
         throw Object.assign(Error('Interrupted ownership write'), { code: 'ENOSPC' })
       }
       if (['original/', 'expected/', 'new/'].some(prefix => process.env.STEP.startsWith(prefix)) &&
@@ -978,6 +982,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.ok(displaced)
     assert.deepEqual(fs.readFileSync(path.join(dir, displaced)), complete && version === 'original' ? written : edit)
     if (command === 'close') assert.equal(workshop('reopen').url, first.url)
+  }
+  {
+    const before = fs.readFileSync(dir + '/state.json')
+    const interrupted = spawnSync(process.execPath, ['--import', preparation, launcher, 'open', dir], {
+      env: { ...env, STEP: 'owner-edit' }, encoding: 'utf8', timeout: 20000,
+    })
+    assert.equal(interrupted.status, 1, interrupted.stderr)
+    assert.match(interrupted.stderr, /review changed.*site-owner.new/i)
+    const staging = path.join(dir, fs.readdirSync(dir).find(name => name.startsWith('resume-') && name !== 'resume-unused'))
+    const marker = path.join(staging, 'site-owner.new')
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'Edit')
+    assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
+    fs.unlinkSync(marker)
+    assert.equal(workshop('open').url, first.url)
   }
   for (const step of ['state', 'prepared', 'unrenamed', 'old', 'new', 'original/state.json', 'original/site/snapshot.json',
     'new/state.json', 'new/brief.md', 'new/site/app.js', 'expected/site/index.html', 'owner-exit', 'owner-error', 'owner-partial']) {

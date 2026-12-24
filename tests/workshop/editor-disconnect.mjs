@@ -983,8 +983,9 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     fs.writeFileSync = (file, text, ...args) => {
       if (file !== output) return writeFileSync(file, text, ...args)
       output = undefined
-      if (MODE === 'partial') {
+      if (MODE === 'partial' || MODE === 'partial-edit') {
         writeFileSync(file, text.slice(0, 4))
+        if (MODE === 'partial-edit') writeFileSync(temporary, 'Independent edit')
         throw Error('Incomplete write')
       }
       writeFileSync(file, text, ...args)
@@ -1010,7 +1011,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   }
   obstruct(design)
   race(design, 'exchange', '1')
-  for (const target of [design, packet]) for (const mode of ['partial', 'edited']) {
+  for (const target of [design, packet]) for (const mode of ['partial', 'edited', 'partial-edit']) {
     const temporary = target + '.new'
     assert.throws(() => execFileSync(process.execPath, ['--import', preparedWrite.href, launcher, 'exchange', dir, '1'],
       { env: { ...process.env, TARGET: temporary, MODE: mode }, stdio: 'pipe', timeout: 15000 }),

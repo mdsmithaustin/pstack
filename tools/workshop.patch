@@ -1266,7 +1266,7 @@
 +    if (liveEventsOpened && !ended) refreshWorkshop();
 +    liveEventsOpened = true;
      eventReconnectDelayMs = 500;
-@@ -4803,7 +4663,73 @@
+@@ -4803,7 +4663,75 @@
 
 -events.set("reload", () => {
 -  resetFrame().then((reloaded) => {
@@ -1293,7 +1293,9 @@
 +  const snapshot = await response.json();
 +  const { sequence } = snapshot;
 +  if (!Number.isSafeInteger(sequence) || sequence < minimum) throw Error("Workshop revision unavailable");
-+  if (sequence > workshopSeq) {
++  const restored = snapshot.restoredRevision;
++  if (sequence > workshopSeq ||
++      (sequence === workshopSeq && restored && restored.to === snapshot.key && restored.sequence === sequence)) {
 +    if (!frame.contentWindow) throw Error("Workshop frame unavailable");
 +    postToFrame({ type: "workshop-update", snapshot });
 +    latestSnapshot = snapshot;
@@ -1344,7 +1346,7 @@
 +}
 +events.set("reload", () => refreshWorkshop());
  events.set("chrome-reload", (data) => reloadAfterServerRestart(String(data.reason || "")));
-@@ -4821,2 +4747,3 @@
+@@ -4821,2 +4749,3 @@
    noteAgentReply(entry.text);
 +  if (!ended) refreshWorkshop();
  });
