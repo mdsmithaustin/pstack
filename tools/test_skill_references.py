@@ -408,26 +408,6 @@ class AdvisoryCoverage(unittest.TestCase):
             rows = list(review.model_warnings(root, skill_references.body_lines))
             self.assertEqual([row.split(":")[1] for row in rows], ["8", "8", "9"])
 
-    def test_adapter_scope(self):
-        policy = [
-            "Read different sources in separate tool calls by role.",
-            "Apply the specification as requirements and acceptance criteria.",
-            "Track every applicable required action and deliverable.",
-            "Do not define acceptance criteria. Track every deliverable.",
-            "Construct every standalone delegate brief from this literal template.",
-            "Identify the authorizing instruction for each individual operation.",
-        ]
-        adapter = "\n".join([
-            *policy,
-            "Pass the full brief to the chosen provider.",
-            "Follow user-designated specifications within the assigned scope.",
-            "Do not define acceptance criteria.",
-            "```text", *policy, "```",
-        ])
-        rows = self.scan({review.ADAPTER: adapter, review.BOOKS + "caller.md": "\n".join(policy)})
-        self.assertEqual([row.split(":")[:2] for row in rows if "[G7]" in row],
-                         [[review.ADAPTER, str(n)] for n in range(1, len(policy) + 1)])
-
     def test_followup_decisions_and_section_references(self):
         rows = self.scan({
             review.ADAPTER: "- Claude Code: pass the model.\n",

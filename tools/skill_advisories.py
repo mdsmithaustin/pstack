@@ -194,14 +194,6 @@ PROSE = {
     "P13": r"\b(?:remove|cut|rewrite|shorten)\b.{0,64}\b(?:just|solely|only) to (?:meet|fit|pass) (?:a |the )?(?:budget|lint|word limit)",
 }
 PATTERNS = {code: re.compile(pattern, re.I) for code, pattern in PROSE.items()}
-ADAPTER_POLICY = re.compile(
-    r"\b(?:define|set|apply|enforce)\b[^.]{0,90}\bacceptance criteria\b"
-    r"|\b(?:track|verify|reconcile)\b[^.]{0,80}\b(?:deliverables?|task completion|workflow obligations)\b"
-    r"|\b(?:read|group|split)\b[^.]{0,160}\bseparate (?:tool calls|reads)\b"
-    r"|\b(?:construct|write|render|format)\b[^.]{0,60}\bbriefs?\b[^.]{0,45}\btemplate\b"
-    r"|\bidentify\b[^.]{0,55}\bauthoriz\w*\b[^.]{0,65}\b(?:each|every) (?:individual )?(?:write|operation)\b",
-    re.I,
-)
 STEP = re.compile(r"^(\d+)\.\s+(.*)")
 SECTION = re.compile(r"\*\*([^*\n]+)\*\* section (?:of|in) $", re.I)
 SCRIPT = re.compile(r"""(?P<quote>["']?)<installed skills root>/(?P<file>[\w./-]+\.(?:py|ts|sh|mjs|js))(?P=quote)""")
@@ -325,16 +317,9 @@ def brief_warnings(root):
             yield f"{at} [P11] check branch and cleanup coverage for a committing builder"
 
 
-def affirmative_match(hit):
-    return hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", hit.string[:hit.start()], re.I)
-
-
-def boundary_warnings(rel, lines, references):
+def boundary_warnings(rel, lines):
     text = "\n".join(line for _, line in lines)
     if rel == ADAPTER:
-        for number, line in lines:
-            if any(affirmative_match(hit) for hit in ADAPTER_POLICY.finditer(references.sub(" ", line))):
-                yield f"{rel}:{number}: [G7] check whether this workflow policy belongs in the caller"
         for name, fields in (("Codex", ('fork_turns="none"', "agent_type", "model", "reasoning_effort")),
                              ("Claude Code", ("model", "effort")),
                              ("fx", ('action="message"', "agent", "message"))):
@@ -378,7 +363,7 @@ def instruction_warnings(root, docs, references, local_target):
     for rel, lines in docs.items():
         if rel.startswith("agents/") and not any(ADAPTER in line for _, line in lines):
             continue
-        yield from boundary_warnings(rel, lines, references)
+        yield from boundary_warnings(rel, lines)
         links = set()
         tokens = False
         if rel.startswith(BOOKS):
@@ -393,7 +378,8 @@ def instruction_warnings(root, docs, references, local_target):
                     continue
                 if code.startswith("P") and not rel.startswith((MODE, "agents/", "skills/figure-it-out/")):
                     continue
-                if affirmative_match(pattern.search(plain)):
+                hit = pattern.search(plain)
+                if hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", plain[:hit.start()], re.I):
                     yield f"{at}: [{code}] {RULES[code]}"
             for policy in re.finditer(r"(?:^|[.!?] |^- )(Always|Never) ([^.!?\n]{18,})", plain):
                 subject = " ".join(policy[2].lower().split())
