@@ -413,6 +413,7 @@ class AdvisoryCoverage(unittest.TestCase):
             "Read different sources in separate tool calls by role.",
             "Apply the specification as requirements and acceptance criteria.",
             "Track every applicable required action and deliverable.",
+            "Do not define acceptance criteria. Track every deliverable.",
             "Construct every standalone delegate brief from this literal template.",
             "Identify the authorizing instruction for each individual operation.",
         ]

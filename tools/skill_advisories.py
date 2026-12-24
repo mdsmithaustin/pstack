@@ -325,16 +325,15 @@ def brief_warnings(root):
             yield f"{at} [P11] check branch and cleanup coverage for a committing builder"
 
 
-def affirmative_match(pattern, plain):
-    hit = pattern.search(plain)
-    return hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", plain[:hit.start()], re.I)
+def affirmative_match(hit):
+    return hit and not re.search(r"\b(?:never|not|avoid|without|don.t)\s+$", hit.string[:hit.start()], re.I)
 
 
 def boundary_warnings(rel, lines, references):
     text = "\n".join(line for _, line in lines)
     if rel == ADAPTER:
         for number, line in lines:
-            if affirmative_match(ADAPTER_POLICY, references.sub(" ", line)):
+            if any(affirmative_match(hit) for hit in ADAPTER_POLICY.finditer(references.sub(" ", line))):
                 yield f"{rel}:{number}: [G7] check whether this workflow policy belongs in the caller"
         for name, fields in (("Codex", ('fork_turns="none"', "agent_type", "model", "reasoning_effort")),
                              ("Claude Code", ("model", "effort")),
@@ -394,7 +393,7 @@ def instruction_warnings(root, docs, references, local_target):
                     continue
                 if code.startswith("P") and not rel.startswith((MODE, "agents/", "skills/figure-it-out/")):
                     continue
-                if affirmative_match(pattern, plain):
+                if affirmative_match(pattern.search(plain)):
                     yield f"{at}: [{code}] {RULES[code]}"
             for policy in re.finditer(r"(?:^|[.!?] |^- )(Always|Never) ([^.!?\n]{18,})", plain):
                 subject = " ".join(policy[2].lower().split())
