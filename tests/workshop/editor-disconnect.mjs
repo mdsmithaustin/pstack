@@ -54,6 +54,14 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
 
   // On 0de983c2 a disconnected editor could leave a saved review marked ended.
   const saved = fs.readFileSync(dir + '/state.json')
+  const legacy = temp + '/legacy'
+  fs.mkdirSync(legacy)
+  const base = {
+    title: 'Working brief', focus: 'Brief', delivery: null, architecture: [], guarantee: 'open', summary: '',
+    questions: [], edges: [], cases: [], tasks: [], unknowns: [], views: [], experiments: [],
+  }
+  fs.writeFileSync(legacy + '/state.json', JSON.stringify({ ...JSON.parse(saved), workspace: undefined, base }))
+  assert.equal(JSON.parse(execFileSync(process.execPath, [launcher, 'status', legacy])).key, first.key)
   fs.rmSync(dir + '/modules', { recursive: true, force: true })
   assert.equal(workshop('status').key, first.key)
   assert.equal(fs.existsSync(dir + '/modules'), false)
@@ -135,6 +143,22 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(dropProbe, false)
     assert.equal(server.listening, true)
     acknowledge = false
+    const competing = Buffer.from(JSON.stringify({ ...JSON.parse(pending), workspace: crypto.randomUUID(), key: crypto.randomUUID() }))
+    const published = fs.readFileSync(dir + '/site/snapshot.json')
+    fs.writeFileSync(dir + '/state.json', competing)
+    try {
+      for (const command of ['next', 'exchange', 'reply', 'revise', 'preview', 'resolve']) {
+        const args = command === 'resolve' ? [] : ['1']
+        await assert.rejects(promisify(execFile)(process.execPath, [launcher, command, dir, ...args]),
+          error => error.code === 1 && /review changed.*retry/i.test(error.stderr))
+        assert.deepEqual(requests.splice(0), [])
+        assert.deepEqual(fs.readFileSync(dir + '/state.json'), competing)
+        assert.deepEqual(fs.readFileSync(dir + '/site/snapshot.json'), published)
+        assert.equal(fs.existsSync(dir + '/request.json'), false)
+      }
+    } finally {
+      fs.writeFileSync(dir + '/state.json', saved)
+    }
     const poll = [['GET', '/api/poll', true]]
     await refused('next', poll)
     await refused('next', poll, /feedback.*resend/i)
@@ -281,6 +305,19 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.writeFileSync(dir + '/state.json', resumed)
       if (server.listening) await new Promise(resolve => server.close(resolve))
     }
+    const foreignReceipt = Buffer.from(JSON.stringify({ ...JSON.parse(resumed), workspace: crypto.randomUUID(), key: crypto.randomUUID() }))
+    fs.writeFileSync(dir + '/state.json', foreignReceipt)
+    try {
+      const response = await fetch(endpoint + '/brief', {
+        method: 'POST', headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'save', key: first.key, brief: 'Local edit', notes: [] }),
+      })
+      assert.equal(response.status, 409)
+      assert.match((await response.json()).error, /review changed/i)
+      assert.deepEqual(fs.readFileSync(dir + '/state.json'), foreignReceipt)
+    } finally {
+      fs.writeFileSync(dir + '/state.json', resumed)
+    }
     const conversation = page.locator('#chatLog')
     await page.locator('#chatInput').waitFor()
     assert.equal(workshop('next', '1').event, 'waiting')
@@ -350,6 +387,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
         const conflict = process.env.CONFLICT
         if (!conflict) state.workspace = crypto.randomUUID()
         if (conflict === 'incomplete') delete state.rounds
+        if (conflict === 'base' || conflict === 'draft') state[conflict] = { title: 'Partial' }
         if (conflict === 'module') state.base.experiments = [{ id: 'Unavailable', key: '0'.repeat(64) }]
         if (conflict === 'invalid') state.base.experiments = [null]
         if (process.env.LIVE) delete state.receipt
@@ -486,9 +524,10 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.existsSync(pause), false)
   }
   try {
-    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older']) {
+    for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft']) {
       const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
       const page = fs.readFileSync(dir + '/site/index.html')
+      if (CONFLICT === 'base' || CONFLICT === 'draft') fs.unlinkSync(dir + '/site/index.html')
       try {
         assert.throws(() => execFileSync(process.execPath, ['--import', foreign.href, launcher, 'close', dir], {
           env: { ...process.env, CONFLICT, ADVANCE: CONFLICT === 'older' ? '-1' : '0', LIVE: '1' },
@@ -1017,7 +1056,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(JSON.stringify(result).includes(question), false)
     assert.equal(JSON.parse(fs.readFileSync(stateFile)).receipt, 'Next decision · ' + question)
   }
-  install(settled)
+  install({ ...settled, sequence: JSON.parse(fs.readFileSync(stateFile)).sequence })
   const { prepareSave } = await import(pathToFileURL(path.join(cache, 'session.mjs')))
   for (const replacement of ['Original batch', 'Competing batch']) {
     const target = path.join(temp, 'exclusive.json')

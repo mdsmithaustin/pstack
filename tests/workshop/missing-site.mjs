@@ -1888,7 +1888,14 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     }
   }
   const priorReview = fs.readFileSync(dir + '/state.json')
+  const priorPage = fs.readFileSync(file)
+  const priorSnapshot = fs.readFileSync(dir + '/site/snapshot.json')
+  function restorePriorSite() {
+    fs.writeFileSync(file, priorPage)
+    fs.writeFileSync(dir + '/site/snapshot.json', priorSnapshot)
+  }
   async function recoverOutputs(optional, flags, editInPlace) {
+    restorePriorSite()
     const state = JSON.parse(priorReview)
     if (optional === 'poteto.md') {
       state.returnKey = state.key
@@ -1950,6 +1957,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     } finally {
       fs.unlinkSync(listenerFile)
     }
+    restorePriorSite()
     fs.writeFileSync(dir + '/state.json', priorReview)
     fs.unlinkSync(dir + '/' + optional)
     workshop('open')
@@ -1960,6 +1968,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     await recoverOutputs(optional, ['--import', afterSwitch], true)
   }
   for (const flags of [[], ['--import', denied]]) {
+    restorePriorSite()
     const state = JSON.parse(priorReview)
     state.returnKey = randomUUID()
     fs.writeFileSync(dir + '/state.json', JSON.stringify(state))

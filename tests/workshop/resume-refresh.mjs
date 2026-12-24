@@ -219,6 +219,26 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       return restoredKey
     }
     await restoreAfterClose(false, true)
+    for (const name of ['snapshot.json', 'index.html']) {
+      for (const command of ['open', 'reopen', 'close']) {
+        const output = path.join(dir, 'site', name)
+        const previous = fs.readFileSync(output)
+        const key = await restoreAfterClose(false)
+        await artifact.evaluate(() => {
+          window.resumed = false
+          window.addEventListener('workshop-updated', () => { window.resumed = true }, { once: true })
+        })
+        fs.writeFileSync(output, previous)
+        if (command === 'close') assert.equal(run('close').ended, true)
+        const resumed = run(command === 'close' ? 'reopen' : command)
+        assert.equal(resumed.url, first.url)
+        assert.equal(resumed.key, key)
+        await artifact.waitForFunction(() => window.resumed)
+        assert.equal(connected.url(), first.url)
+        assert.equal(await draft.inputValue(), 'Unsent draft')
+        assert.equal(JSON.parse(fs.readFileSync(dir + '/site/snapshot.json')).key, key)
+      }
+    }
     await restoreAfterClose(false)
     const restoredKey = await restoreAfterClose(true)
     await frame.getByRole('button', { name: 'Sticky notes', exact: true }).first().click()

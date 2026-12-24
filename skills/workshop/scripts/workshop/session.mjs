@@ -385,27 +385,35 @@ export function decodeReview(dir, bytes) {
   if (!state?.key || typeof state.key !== 'string' || typeof state.brief !== 'string' ||
       !Number.isSafeInteger(state.n) || !Array.isArray(state.log) || !Array.isArray(state.rounds) ||
       !state.last || typeof state.last !== 'object') throw new ReviewChanged(dir + '/state.json')
-  check(state.base)
-  if (state.draft) check(state.draft)
+  for (const model of state.draft == null ? [state.base] : [state.base, state.draft]) {
+    if (Object.keys(check(model)).some(key => !Object.hasOwn(model, key)))
+      throw new ReviewChanged(dir + '/state.json')
+  }
   return state
 }
 
-function checkPublishedRevision(state, originals, stateFile) {
-  if (!state.workspace) return
-  const page = originals.get(path.join('site', 'index.html'))?.bytes.toString()
+export function checkPublishedRevision(dir, state, originals) {
+  const bytes = name => originals ? originals.get(path.join('site', name))?.bytes : siteBytes(dir, name)
+  const page = bytes('index.html')?.toString()
   const payload = page?.match(/<script type="application\/json" id="payload">([^<]+)<\/script>/)?.[1]
-  for (const bytes of [originals.get(path.join('site', 'snapshot.json'))?.bytes, payload]) {
-    if (!bytes) continue
+  const revisions = []
+  for (const data of [bytes('snapshot.json'), payload]) {
+    if (!data) continue
     let published
     try {
-      published = JSON.parse(bytes)
+      published = JSON.parse(data)
     } catch {
       continue
     }
-    if (!published?.workspace || !published.key || !Number.isSafeInteger(published.sequence)) continue
-    if (published.workspace !== state.workspace || !Number.isSafeInteger(state.sequence) ||
-        published.sequence > state.sequence || (published.sequence === state.sequence && published.key !== state.key))
-      throw new ReviewChanged(stateFile)
+    if (published?.workspace && published.key && Number.isSafeInteger(published.sequence)) revisions.push(published)
+  }
+  const restored = revisions.find(revision => sameRevision(state, revision))?.restoredRevision
+  for (const published of revisions) {
+    if ((state.workspace && published.workspace !== state.workspace) || !Number.isSafeInteger(state.sequence) ||
+        published.sequence > state.sequence) throw new ReviewChanged(dir + '/state.json')
+    if (published.sequence === state.sequence && published.key !== state.key &&
+        !(restored?.from === published.key && restored.to === state.key && restored.sequence === state.sequence))
+      throw new ReviewChanged(dir + '/state.json')
   }
 }
 
@@ -431,7 +439,7 @@ async function canResume(dir, guard, wasLive) {
       !html.includes(payloadScript(data)) || !html.endsWith('</body></html>')) return false
   if (!hasSiteAssets(dir, state)) {
     if (!guard) return false
-    const saved = JSON.parse(read(dir + '/state.json'), moduleStore(dir).unpack)
+    const saved = decodeReview(dir, read(dir + '/state.json'))
     if (!sameRevision(state, saved)) throw new ReviewChanged(dir + '/state.json')
     restoreSite(dir, saved, guard)
     if (!hasSiteAssets(dir, saved)) throw new ReviewChanged(dir + '/site')
@@ -1391,7 +1399,11 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
     if (!request.pending || request.warning) return request
     const stem = dir + '/exchange-' + request.key
     const file = dir + '/request.json'
-    const readState = () => JSON.parse(read(stateFile), moduleStore(dir).unpack)
+    function readState() {
+      const state = decodeReview(dir, read(stateFile))
+      checkPublishedRevision(dir, state)
+      return state
+    }
     const saved = readState()
     const packet = { key: request.key, feedback: request.pending, design: saved.pending?.model }
     function currentPacket({ pending } = readState(), mode = 'wait') {
@@ -1485,7 +1497,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (currentReview) return { event: 'busy' }
       throw error
     }
-    if (currentPacket?.(state) === false) return { event: 'waiting' }
     if (listener && state.receipt) return { event: 'busy' }
   } else {
     const { brief, originalBrief, design, context, captures, reviewers: seats, notes, wording, focused, walkthrough: steps } = parse(arg)
@@ -1770,8 +1781,13 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!entry.isFile()) throw new ReviewChanged(dest)
       capture(dest)
     }
-    if (resuming) checkPublishedRevision(state, originals, stateFile)
   }
+  const revisionFiles = [site + '/snapshot.json', file]
+  if (cmd === 'close') for (const dest of revisionFiles) {
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isFile()) capture(dest)
+  }
+  if (existing) checkPublishedRevision(dir, state, cmd === 'export' ? undefined : originals)
+  if (currentPacket?.(state) === false) return { event: 'waiting' }
   if (cmd === 'illustrate') {
     if (state.ended || status().key !== arg.key) return status()
     const id = arg.id
@@ -1998,15 +2014,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const live = !disconnected && await checkPort(dir, state.port)
     const sameReview = saved => saved && !saved.ended && saved.url === state.url && saved.port === state.port && saved.workspace === state.workspace
     const wasOpen = !state.ended && (live || sameReview(liveBeforeClose))
-    const revisionFiles = [site + '/snapshot.json', file]
     let prepared
     try {
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
-      if (wasOpen) for (const dest of revisionFiles) {
-        if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isFile()) capture(dest)
-      }
-      if (wasOpen) checkPublishedRevision(state, originals, stateFile)
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -2068,14 +2079,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   async function connection() {
     const { client, origin, absolute, key, stateId } = await editorSession(dir, state)
     async function request(route, options, timeout) {
-      if (currentReview) {
-        try {
-          verifyEntry(stateFile, originals.get('state.json'))
-        } catch {
-          throw new ReviewChanged(stateFile)
-        }
-        if (!currentReview(state)) throw new ReviewChanged(stateFile)
+      try {
+        verifyEntry(stateFile, originals.get('state.json'))
+      } catch {
+        throw new ReviewChanged(stateFile)
       }
+      if (currentReview && !currentReview(state)) throw new ReviewChanged(stateFile)
       const replying = options.method === 'POST'
       let response, payload
       try {

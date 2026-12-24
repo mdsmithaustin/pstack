@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
-import { decodeReview, fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, takeFile } from './session.mjs'
+import { checkPublishedRevision, decodeReview, fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, takeFile } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
@@ -431,7 +431,10 @@ async function listen(dir, target) {
   function reviewState() {
     try {
       const saved = readOutput(dir + '/state.json')
-      if (currentReview(JSON.parse(saved))) return decodeReview(dir, saved)
+      if (!currentReview(JSON.parse(saved))) return
+      const state = decodeReview(dir, saved)
+      checkPublishedRevision(dir, state)
+      return state
     } catch {}
   }
   const warning = warningFile(dir, record.pid, fs.lstatSync(file(dir), { bigint: true }))
