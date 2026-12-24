@@ -247,7 +247,8 @@ def check(repo, base, wrapper):
                 "previous_build": old[1], "candidate_build": new[1]}
 
 
-def isolated_round_trip(previous, pilot, package):
+def isolated_round_trip(source, pilot, package):
+    previous = source / WRAPPER
     launcher = package / "bin/pstack-gatekeeper"
     receipt = json.loads((package / "receipt.json").read_bytes())
     digest = runpy.run_path(str(previous))["managed"]().file_hash
@@ -278,7 +279,7 @@ def isolated_round_trip(previous, pilot, package):
         shutil.copyfile(previous, client)
         shutil.copytree(previous.with_suffix(""), client.with_suffix(""))
         subprocess.run(["git", "apply", "--no-index", "--unidiff-zero",
-                        Path(__file__).resolve().parent / "integrations/candidate-wrapper.patch"],
+                        source / "tools/integrations/candidate-wrapper.patch"],
                        cwd=root, env=env, check=True)
         if (digest(client) != build["wrapper"] or digest(client.with_suffix("") / "managed.py") != build["managed"]
                 or any(digest(pilot / name) != build["files"][name] for name in ("pstack-gatekeeper", "LICENSE"))):
