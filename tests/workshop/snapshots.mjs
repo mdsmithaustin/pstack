@@ -298,6 +298,61 @@ try {
     assert.equal(run('open', replay).url, review.url)
     assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(temp + '/c.png'))
     assert.equal(fs.readdirSync(replay + '/site/references').length, 3)
+    async function checkEditor() {
+      const response = await fetch(review.url, { headers: { connection: 'close' } })
+      assert.equal(response.status, 200)
+      assert.equal(response.url, review.url)
+      await response.arrayBuffer()
+    }
+    const references = path.dirname(capture)
+    const other = fs.readFileSync(temp + '/a.png')
+    const state = replay + '/state.json'
+    const beforeClose = fs.readFileSync(state)
+    const blocked = state + '.blocked'
+    fs.mkdirSync(blocked)
+    try {
+      fs.writeFileSync(capture, other)
+      assert.throws(() => run('close', replay), /digest mismatch/)
+      assert.deepEqual(fs.readFileSync(capture), other)
+      await checkEditor()
+      fs.copyFileSync(source, capture)
+      fs.renameSync(references, references + '.held')
+      fs.writeFileSync(references, 'Independent file')
+      try {
+        assert.throws(() => run('close', replay), /local references directory/)
+        assert.equal(fs.readFileSync(references, 'utf8'), 'Independent file')
+        await checkEditor()
+      } finally {
+        fs.unlinkSync(references)
+        fs.renameSync(references + '.held', references)
+      }
+      const edit = replay + '/edit.mjs'
+      fs.writeFileSync(edit, `
+        import fs from 'node:fs'
+        const rename = fs.renameSync
+        fs.renameSync = (from, to) => {
+          if (from === ${JSON.stringify(state)}) fs.copyFileSync(${JSON.stringify(temp + '/a.png')}, ${JSON.stringify(capture)})
+          return rename(from, to)
+        }
+      `)
+      fs.unlinkSync(capture)
+      assert.throws(() => execFileSync(process.execPath, ['--import', fault, '--import', pathToFileURL(edit).href, cli, 'close', replay],
+        { stdio: 'pipe' }), /digest mismatch/)
+      assert.deepEqual(fs.readFileSync(capture), other)
+      await checkEditor()
+      fs.unlinkSync(capture)
+      assert.throws(() => run('close', replay), /cannot rename/i)
+      assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(source))
+      assert.deepEqual(fs.readFileSync(state), beforeClose)
+      await checkEditor()
+    } finally {
+      fs.rmdirSync(blocked)
+      fs.copyFileSync(source, capture)
+    }
+    fs.unlinkSync(source)
+    run('close', replay)
+    assert.equal(read(state).ended, true)
+    assert.deepEqual(fs.readFileSync(capture), fs.readFileSync(temp + '/c.png'))
   } finally {
     if (fs.existsSync(replay + '/state.json')) run('close', replay)
   }

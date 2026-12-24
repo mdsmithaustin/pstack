@@ -359,7 +359,7 @@ function restoreSite(dir, state, guard, restore) {
   const install = siteInstaller(staging)
   try {
     if (!restore) {
-      prepareSnapshots(dir, state)(dir + '/site', install)
+      prepareSnapshots(dir, state, dir + '/site')(install)
       const file = dir + '/site/walkthrough.html'
       if (!fs.existsSync(file)) install(file, walkthrough(dir, state))
     }
@@ -1749,18 +1749,26 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (!poll.stale && stale(poll, review.draft || review.base)) poll.stale = true
   }
   function prepareRestoration(review, restoredRevision) {
-    refreshPolls(review)
-    review.workspace ??= randomUUID()
-    const snapshots = prepareSnapshots(dir, review)
+    const snapshots = prepareSnapshots(dir, review, site)
     const outputs = new Map()
-    renderOutputs(dir, review, {
-      restoredRevision,
-      stage(dest, text) {
-        if (dest.startsWith(site + '/')) outputs.set(dest, Buffer.from(text))
-      },
-    })
+    const original = cmd === 'close' && review === state
+    if (original && revisionFiles.every(dest => originals.has(path.relative(dir, dest)))) {
+      for (const dest of revisionFiles) outputs.set(dest, originals.get(path.relative(dir, dest)).bytes)
+      const name = 'walkthrough.html'
+      outputs.set(site + '/' + name, siteBytes(dir, name) ?? generatedBytes(dir, review, name))
+    } else {
+      if (original) review = structuredClone(review)
+      refreshPolls(review)
+      review.workspace ??= randomUUID()
+      renderOutputs(dir, review, {
+        restoredRevision,
+        stage(dest, text) {
+          if (dest.startsWith(site + '/')) outputs.set(dest, Buffer.from(text))
+        },
+      })
+    }
     return (install, stage) => {
-      snapshots(site, install)
+      snapshots(install)
       for (const [dest, bytes] of outputs) stage(dest, bytes)
     }
   }
@@ -1781,7 +1789,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       stage(dir + '/poteto.md')
     }
     state.workspace ??= randomUUID()
-    prepareSnapshots(dir, { base, draft, walkthrough: state.walkthrough })(site, install)
+    prepareSnapshots(dir, { base, draft, walkthrough: state.walkthrough }, site)(install)
     renderOutputs(dir, state, { preview, step, stage, markdownBrief, persist })
   }
   if (cmd === 'status') return status()
@@ -1890,9 +1898,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     publish()
     return status()
   }
-  async function openEditor(restore) {
+  function restoreMissing(restore) {
     const present = dest => resuming ? originals.has(path.relative(dir, dest)) : fs.existsSync(dest)
-    if (existing && (revisionFiles.some(dest => !present(dest)) || !hasSiteAssets(dir, state))) {
+    if (!existing) return
+    const missingAssets = () => resuming ? !hasSiteAssets(dir, state) :
+      generatedFiles.some(name => !present(path.join(site, name))) || !hasCaptures(dir, state)
+    if (revisionFiles.some(dest => !present(dest)) || missingAssets()) {
       restore ??= prepareRestoration(state)
       restoreSite(dir, state, null, install => {
         for (const name of runtimeFiles) {
@@ -1905,6 +1916,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         })
       })
     }
+  }
+  async function openEditor() {
     const { session } = await editor([file, ...(cmd === 'reopen' ? ['--reopen'] : [])])
     if (!session?.url || (existing ? session.status !== 'opened' : session.status === 'ended'))
       throw Error('Review ended. Reopen only at the operator’s request.')
@@ -1917,6 +1930,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       prepareSite(dir, state)
       publish()
     }
+    restoreMissing()
     await openEditor()
     state.ended = false
     if (existing) {
@@ -2039,7 +2053,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     try {
       if (!live && liveBeforeClose) throw Error(`Could not confirm the review on port ${state.port}. Retry this command.`)
       checkClose(dir, state)
-      if (wasOpen) fallback = prepareRestoration(structuredClone(state))
+      if (wasOpen) fallback = prepareRestoration(state)
       state.ended = true
       const original = originals.get('state.json')
       verifyEntry(stateFile, original)
@@ -2079,7 +2093,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             state = candidate
           }
         } catch {}
-        await openEditor(restore ?? fallback)
+        try {
+          restoreMissing(restore ?? fallback)
+        } finally {
+          await openEditor()
+        }
         if (!await confirmReview(await editorSession(dir, state)))
           throw Error(`Could not restore the review on port ${state.port}. Retry open DIR.`, { cause: error })
         if (restore) {

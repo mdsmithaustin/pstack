@@ -81,6 +81,19 @@ function verifyNode(details, link) {
   if (details.frame.id !== id) throw Error('Evidence belongs to another Figma node')
 }
 
+function publishedCapture(site, hash) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid snapshot digest')
+  const references = path.join(site, 'references')
+  if (!fs.lstatSync(references, { throwIfNoEntry: false })) return
+  const file = path.join(folder(site), hash + '.png')
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) return file
+  fs.accessSync(references, fs.constants.W_OK | fs.constants.X_OK)
+}
+
+function captureFile(dir, hash, site) {
+  return (site && publishedCapture(site, hash)) ?? path.join(folder(dir), hash + '.png')
+}
+
 function store(dir, assets, records, install) {
   for (const [hash, bytes] of records) {
     const dest = path.join(folder(dir, true), hash + '.json')
@@ -89,9 +102,13 @@ function store(dir, assets, records, install) {
       throw Error('Evidence digest mismatch')
   }
   for (const [hash, bytes] of assets) {
+    const published = publishedCapture(dir, hash)
+    if (published) {
+      png(published, hash)
+      continue
+    }
     const dest = path.join(folder(dir, true), hash + '.png')
-    if (fs.existsSync(dest)) png(dest, hash)
-    else if (install) install(dest, bytes)
+    if (install) install(dest, bytes)
     else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
   }
 }
@@ -152,17 +169,17 @@ export function captureHashes({ walkthrough, base, draft }, evidence) {
   return hashes
 }
 
-export function prepareSnapshots(from, review, includeRecords = false) {
+export function prepareSnapshots(from, review, to, includeRecords = false) {
   const records = new Map()
   const assets = new Map()
   const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
   for (const hash of captureHashes(review, includeRecords ? collect : undefined))
-    assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
-  return (to, install) => store(to, assets, records, install)
+    assets.set(hash, png(captureFile(from, hash, includeRecords ? undefined : to), hash))
+  return install => store(to, assets, records, install)
 }
 
 export function copySnapshots(from, to, model, screens) {
-  prepareSnapshots(from, { base: model, walkthrough: screens }, true)(to)
+  prepareSnapshots(from, { base: model, walkthrough: screens }, to, true)()
 }
 
 export function pruneSnapshots(site, visible) {
@@ -187,7 +204,7 @@ export function comparisonImages(dir, base, draft) {
     const after = q.reference?.snapshot?.sha256
     if (!before || !after || before === after) continue
     const files = [before, after].filter(hash => !images[hash])
-    const pairs = files.map(hash => [hash, path.join(folder(dir), hash + '.png')])
+    const pairs = files.map(hash => [hash, captureFile(dir, hash, path.join(dir, 'site'))])
     const size = pairs.reduce((sum, [, file]) => sum + fs.lstatSync(file).size, 0)
     if (size > remaining) continue
     remaining -= size
