@@ -1618,12 +1618,17 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     import fs from 'node:fs'
     const { readFileSync, existsSync } = fs
     const { RESPONSE, STATE, MODE } = process.env
+    const { renameSync } = fs
+    if (MODE === 'answer') fs.renameSync = (from, to) => {
+      renameSync(from, to)
+      if (from === STATE && existsSync(RESPONSE + '.incoming')) renameSync(RESPONSE + '.incoming', RESPONSE)
+    }
     function change() {
       fs.renameSync(STATE + '.incoming', STATE)
     }
     fs.readFileSync = (file, ...args) => {
       const bytes = readFileSync(file, ...args)
-      if (file === RESPONSE) change()
+      if (file === RESPONSE && MODE !== 'answer') change()
       return bytes
     }
     fs.existsSync = file => {
@@ -1735,6 +1740,18 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(fs.readFileSync(batch, 'utf8'), replacement)
     fs.renameSync(batch, batch + '.independent')
     fs.renameSync(batch + '.held', batch)
+    assert.equal(workshop('open').url, first.url)
+    const pending = fs.readFileSync(stateFile)
+    const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
+    fs.writeFileSync(reply, JSON.stringify({ key, changes: [], reply: 'Superseded answer.' }))
+    fs.writeFileSync(reply + '.incoming', bytes, { flag: 'wx' })
+    assert.throws(() => execFileSync(process.execPath, ['--import', staleExchange.href, launcher, 'exchange', dir, '1'],
+      { env: { ...process.env, RESPONSE: reply, STATE: stateFile, MODE: 'answer' }, stdio: 'pipe', timeout: 15000 }),
+      /review changed.*state\.json/i)
+    assert.deepEqual(fs.readFileSync(stateFile), pending)
+    assert.deepEqual(fs.readFileSync(dir + '/site/snapshot.json'), snapshot)
+    assert.deepEqual(fs.readFileSync(packet), saved)
+    assert.equal(fs.readFileSync(reply, 'utf8'), bytes)
     assert.equal(workshop('open').url, first.url)
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')

@@ -1523,7 +1523,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
         continue
       }
       const response = read(reply)
-      const result = await session('reply', dir, response, stateFile, links, plan, { currentPacket, exchange: true })
+      const result = await session('reply', dir, response, stateFile, links, plan, { currentPacket, exchangeFile: reply })
       if (!result.validation) return result
       const previous = exchangeText(file)
       currentPacket()
@@ -1563,7 +1563,7 @@ export async function run(cmd, dir, arg, links, plan, options = {}) {
   }
 }
 
-async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket, currentReview, exchange } = {}) {
+async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose, disconnected, ensureListener, listener, guard, currentPacket, currentReview, exchangeFile } = {}) {
   const site = dir + '/site',
     file = site + '/index.html'
   const existing = hasOutput(stateFile)
@@ -1792,6 +1792,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   const polling = cmd === 'next' || cmd === 'listen'
   const originalReview = { ...state }
   let batchChecksum
+  function verifyInstallation() {
+    verifyFeedback()
+    if (exchangeFile && exchangeText(exchangeFile) !== arg) throw new ReviewChanged(exchangeFile)
+  }
   function verifyFeedback() {
     const retained = retainedFeedback(feedbackFile)
     if (retained) throw new ReviewChanged(retained)
@@ -1833,7 +1837,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         const pending = pendingFeedback()
         if (pending) throw Error(pending)
       }
-      switchPublication(staging, next, advancing || (polling && (state.pending || state.ended)) ? verifyFeedback : undefined)
+      switchPublication(staging, next, advancing || (polling && (state.pending || state.ended)) ? verifyInstallation : undefined)
       originals.set('state.json', { identity, bytes })
     } catch (error) {
       if (error instanceof ReviewChanged) throw error
@@ -2176,7 +2180,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         if (occupied || (server.status !== 'stopped' && !alreadyFree))
           throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
         checkClose(dir, state)
-        prepared.commit(false, original, verifyFeedback)
+        prepared.commit(false, original, verifyInstallation)
         if (!prepared.matches(stateFile)) throw new ReviewChanged(stateFile)
       } finally {
         prepared.discard()
@@ -2995,8 +2999,8 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
   try {
-    const value = exchange ? JSON.parse(arg) : typeof arg === 'string' ? parse(arg) : arg
-    if (exchange && typeof value === 'string') throw Error('Expected a reply object')
+    const value = exchangeFile ? JSON.parse(arg) : typeof arg === 'string' ? parse(arg) : arg
+    if (exchangeFile && typeof value === 'string') throw Error('Expected a reply object')
     const response = answer.parse(value)
     if (status().key !== response.key) throw Error('Stale revision')
     const pending = state.pending
@@ -3087,7 +3091,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     }
     return finish(model, response.reply, [...(pending?.outcomes || []), ...outcomes])
   } catch (error) {
-    if (!exchange) throw error
+    if (!exchangeFile) throw error
     return { validation: error.message.slice(0, 500) }
   }
 }

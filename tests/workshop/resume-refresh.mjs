@@ -36,6 +36,26 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     await graph.getByText('Retry').first().waitFor()
     const chat = page.locator('#chatInput')
     await chat.fill('Unsent draft')
+    await page.evaluate(() => {
+      let opened = 0, failed = false
+      window.WebSocket = class extends WebSocket {
+        constructor(...args) {
+          super(...args)
+          if (new URL(this.url).pathname.startsWith('/events/'))
+            this.addEventListener('open', () => { opened++ }, { once: true })
+        }
+      }
+      const request = window.fetch
+      window.fetch = async (url, options) => {
+        if (!String(url).endsWith('/snapshot.json')) return request(url, options)
+        const headers = new Headers(options?.headers)
+        headers.set('x-test-reconnect', String(opened))
+        if (failed) headers.set('x-test-retry', 'yes')
+        const response = await request(url, { ...options, headers })
+        if (response.status === 503) failed = true
+        return response
+      }
+    })
     for (const action of ['Resend', 'Retry', 'Resend', 'Reconnect', 'Recover']) {
       const { key, url } = run('open')
       assert.equal(url, first.url)
@@ -44,7 +64,8 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       let unavailable = false
       if (action === 'Recover') {
         await page.route('**/snapshot.json', route => {
-          if (!disconnected || unavailable) return route.continue()
+          if (!disconnected || unavailable || route.request().headers()['x-test-reconnect'] !== '2')
+            return route.continue()
           unavailable = true
           return route.fulfill({ status: 503 })
         })
@@ -54,7 +75,12 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
       assert.equal(run('revise', dir + '/edit.json').proposal, true)
       await Promise.all([
         graph.getByText(action).first().waitFor(),
-        missReload && page.waitForResponse(response => response.url().endsWith('/snapshot.json') && disconnected && response.ok()),
+        missReload && page.waitForResponse(response => {
+          if (!response.url().endsWith('/snapshot.json') || !disconnected || !response.ok()) return false
+          const headers = response.request().headers()
+          return action === 'Reconnect' ? headers['x-test-reconnect'] === '1' :
+            headers['x-test-reconnect'] === '2' && headers['x-test-retry'] === 'yes'
+        }),
       ])
       if (missReload) assert.equal(page.url(), first.url)
       if (action === 'Recover') assert.ok(unavailable)
