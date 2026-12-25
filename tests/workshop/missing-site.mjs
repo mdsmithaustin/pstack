@@ -495,7 +495,18 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   } finally {
     fs.unlinkSync(listenerFile)
   }
-  assert.equal(workshop('reopen').url, first.url)
+  const capturePath = '/references/' + JSON.parse(fs.readFileSync(dir + '/state.json')).walkthrough[0].sha256 + '.png'
+  const image = dir + capturePath
+  const publishedImage = dir + '/site' + capturePath
+  fs.renameSync(image, image + '.saved')
+  try {
+    const reopened = workshop('reopen')
+    assert.equal(reopened.url, first.url)
+    assert.equal(reopened.key, first.key)
+    assert.deepEqual(fs.readFileSync(publishedImage), fs.readFileSync(image + '.saved'))
+  } finally {
+    fs.renameSync(image + '.saved', image)
+  }
   const manual = resumeAfterPoll('open', [])
   assert.equal(manual.status, 0, manual.stderr)
   assert.equal(JSON.parse(manual.stdout).listener, null)
@@ -552,11 +563,12 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.deepEqual(fs.readFileSync(dir + '/state.json'), before)
     assertPublishedSequence(reviewState.sequence)
   }
-  const image = dir + '/references/' + reviewState.walkthrough[0].sha256 + '.png'
   fs.renameSync(image, image + '.saved')
+  fs.renameSync(publishedImage, publishedImage + '.saved')
   try {
     publicationFailure('open', /ENOENT.*\.png/)
   } finally {
+    fs.renameSync(publishedImage + '.saved', publishedImage)
     fs.renameSync(image + '.saved', image)
   }
   const current = dir + '/current.json'
