@@ -13,7 +13,7 @@ import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
 import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
-import { checkPublishedRevision, decodeReview, fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, takeFile } from './session.mjs'
+import { checkPublishedRevision, decodeReview, fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, splitFocus, takeFile } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
@@ -592,7 +592,7 @@ async function listen(dir, target) {
             const f = dir + '/feedback-' + id.slice(1) + '.json'
             const messages = fs.existsSync(f)
               ? JSON.parse(fs.readFileSync(f)).map(({ prompt }) =>
-                  prompt.split(/\n\n(?:Canvas focus:|Context data:)/)[0].slice(0, 1000),
+                  splitFocus(prompt)[0].split('\n\nContext data:')[0].slice(0, 1000),
                 )
               : []
             return { messages, summary }

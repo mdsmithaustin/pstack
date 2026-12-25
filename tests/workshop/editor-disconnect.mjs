@@ -806,12 +806,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const recoveredBatch = path.join(dir, 'feedback-' + next + '.json')
     fs.writeFileSync(recoveredBatch, JSON.stringify([{ uid: 'restored', tag: 'layout-warnings', prompt: 'Layout' }]), { flag: 'wx' })
     install({ ...JSON.parse(openState), receipt: undefined })
+    let processed
     for (let n = 0; n < 60; n++) {
-      const saved = JSON.parse(fs.readFileSync(stateFile))
-      if (saved.rounds.length === next && !saved.receipt) break
+      try {
+        const saved = JSON.parse(fs.readFileSync(stateFile))
+        if (saved.rounds.length === next && !saved.receipt) {
+          processed = saved
+          break
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+      }
       await delay(50)
     }
-    const processed = JSON.parse(fs.readFileSync(stateFile))
+    processed ??= JSON.parse(fs.readFileSync(stateFile))
     assert.equal(processed.rounds.length, next)
     assert.equal(processed.rounds[next - 1].summary, 'Layout diagnostics stay in the local workshop.')
     assert.equal(processed.receipt, undefined)
@@ -1716,6 +1724,49 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(workshop('open').url, first.url)
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
+  }
+  for (const change of ['button', 'message', 'legacy']) {
+    const state = JSON.parse(fs.readFileSync(stateFile))
+    const n = state.rounds.length + 1
+    const batch = path.join(dir, 'feedback-' + n + '.json')
+    const message = 'Pasted text\n\nCanvas focus: {}'
+    const focus = JSON.stringify({ revision: state.key })
+    const items = [
+      { uid: 'action', tag: 'button', prompt: 'Workshop / resume\n\nContext data:\n' + JSON.stringify({ key: state.key, command: 'resume' }) },
+      { uid: 'question', tag: 'message', prompt: message + '\n\nCanvas focus: ' + focus },
+    ]
+    const original = JSON.stringify(items)
+    fs.writeFileSync(batch, original, { flag: 'wx' })
+    const { key, pending } = workshop('next', '1')
+    assert.equal(pending.length, 1)
+    assert.equal(pending[0].prompt, message)
+    assert.equal(pending[0].focus, focus)
+    const saved = JSON.parse(fs.readFileSync(stateFile))
+    assert.equal(saved.pending.outcomes[0].uid, 'action')
+    const checksum = saved.pending.batchChecksum
+    assert.match(checksum, /^[a-f0-9]{64}$/)
+    if (change === 'legacy') {
+      delete saved.pending.batchChecksum
+      fs.writeFileSync(stateFile, JSON.stringify(saved))
+    }
+    const before = fs.readFileSync(stateFile)
+    if (change === 'button') items[0] = { uid: 'action', tag: 'message', prompt: 'Independent question' }
+    else items[1].prompt = items[1].prompt.replace('Pasted text', 'Changed text')
+    const replacement = JSON.stringify(items)
+    fs.writeFileSync(batch, replacement)
+    fs.writeFileSync(response, JSON.stringify({ key, changes: [], reply: 'Mixed feedback reviewed.' }))
+    assert.throws(() => workshop('reply', response), /review changed.*state\.json/i)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    assert.equal(fs.readFileSync(batch, 'utf8'), replacement)
+    fs.renameSync(batch, batch + '.independent')
+    fs.writeFileSync(batch, original, { flag: 'wx' })
+    assert.equal(workshop('open').url, first.url)
+    assert.equal(workshop('reply', response).reply, 'Mixed feedback reviewed.')
+    const resolved = fs.readFileSync(stateFile, 'utf8')
+    assert.equal(JSON.parse(resolved).pending, undefined)
+    assert.equal(JSON.parse(resolved).rounds.length, n)
+    assert.ok(!resolved.includes(checksum))
+    assert.ok(!fs.readFileSync(path.join(dir, 'r' + n + '.json'), 'utf8').includes(checksum))
   }
   for (const name of ['request.json', 'pending.json', 'reply']) {
     const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1

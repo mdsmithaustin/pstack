@@ -504,12 +504,20 @@ try {
     const round = read(state).rounds.length + 1
     fs.writeFileSync(replay + '/feedback-' + round + '.json',
       JSON.stringify([{ uid: 'restored', tag: 'layout-warnings', prompt: 'Layout' }]), { flag: 'wx' })
+    let processed
     for (let n = 0; n < 60; n++) {
-      const saved = read(state)
-      if (saved.rounds.length === round && !saved.receipt) break
+      try {
+        const saved = read(state)
+        if (saved.rounds.length === round && !saved.receipt) {
+          processed = saved
+          break
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error
+      }
       await delay(50)
     }
-    const processed = read(state)
+    processed ??= read(state)
     assert.equal(processed.rounds.length, round)
     assert.equal(processed.rounds[round - 1].summary, 'Layout diagnostics stay in the local workshop.')
     assert.equal(processed.receipt, undefined)

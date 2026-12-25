@@ -1070,7 +1070,16 @@ function retainedFeedback(file) {
     return `Pending feedback. Pause any listener with pause DIR. Preserve ${guard} and check the conversation before retrying.`
 }
 
-function matchesBatch(batch, { feedback, outcomes = [] }) {
+const batchDigest = batch => createHash('sha256').update(json(batch)).digest('hex')
+
+export function splitFocus(prompt) {
+  const delimiter = '\n\nCanvas focus: '
+  const at = prompt.lastIndexOf(delimiter)
+  return at < 0 ? [prompt] : [prompt.slice(0, at), prompt.slice(at + delimiter.length)]
+}
+
+function matchesBatch(batch, { feedback, outcomes = [], batchChecksum }) {
+  if (batchChecksum !== undefined && batchDigest(batch) !== batchChecksum) return false
   if (!Array.isArray(batch)) return false
   let reviewed = 0, handled = 0
   for (const { uid, tag, selector, text, attachments, prompt } of batch) {
@@ -1079,7 +1088,8 @@ function matchesBatch(batch, { feedback, outcomes = [] }) {
       continue
     }
     const item = feedback[reviewed++]
-    if (!item || prompt !== (item.focus === undefined ? item.prompt : item.prompt + '\n\nCanvas focus: ' + item.focus) ||
+    const [message, focus] = splitFocus(prompt)
+    if (!item || message !== item.prompt || focus !== item.focus ||
         !isDeepStrictEqual({ uid, tag, selector, text, attachments }, {
           uid: item.uid, tag: item.tag, selector: item.selector, text: item.text, attachments: item.attachments,
         })) return false
@@ -1721,23 +1731,23 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   const feedbackFile = nextFeedback(dir, state)
   const polling = cmd === 'next' || cmd === 'listen'
   const originalPending = state.pending
-  let feedback
+  let batchChecksum
   function verifyFeedback() {
     const retained = retainedFeedback(feedbackFile)
     if (retained) throw new ReviewChanged(retained)
     const entry = fs.lstatSync(feedbackFile, { throwIfNoEntry: false })
     if (!entry) return
-    if (entry.isFile() && (feedback || originalPending)) {
+    if (entry.isFile() && (batchChecksum || originalPending)) {
       try {
         const batch = parse(feedbackFile)
-        if (feedback ? json(batch) === json(feedback) : matchesBatch(batch, originalPending)) return
+        if (batchChecksum ? batchDigest(batch) === batchChecksum : matchesBatch(batch, originalPending)) return
       } catch {}
     }
     throw new ReviewChanged(feedbackFile)
   }
   function pendingFeedback() {
     return retainedFeedback(feedbackFile) ||
-      (!originalPending && !feedback && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
+      (!originalPending && !batchChecksum && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
   }
   function publish(options) {
     if (!existing) return render()
@@ -2700,6 +2710,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const held = feedbackGuard(feedbackFile)
     if (held || fs.lstatSync(temp, { throwIfNoEntry: false }))
       return unsaved(Error('File exists: ' + (held || temp)), held === path.basename(temp) ? undefined : held)
+    let feedback
     if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
     else {
       const seconds = z.coerce
@@ -2746,6 +2757,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         return unsaved(error, guard && feedbackGuard(feedbackFile))
       }
     }
+    batchChecksum = batchDigest(feedback)
     const reviews = [],
       outcomes = []
     let model = structuredClone(current()),
@@ -2846,7 +2858,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         }
         outcomes.push({ uid, verdict, reason })
       } else {
-        const [message, focus] = prompt.split('\n\nCanvas focus: ')
+        const [message, focus] = splitFocus(prompt)
         if (feedback.length === 1 && tag === 'message' && !attachments?.length &&
             /^https:\/\/(?:www\.)?figma\.com\/(?:design|file)\/\S+$/i.test(message.trim())) {
           try {
@@ -2928,7 +2940,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     }
     if (!reviews.length)
       return finish(model, outcomes.map((o) => o.reason).join(' '), outcomes, decision, submission)
-    state.pending = { key: randomUUID(), model, feedback: reviews, outcomes }
+    state.pending = { key: randomUUID(), model, feedback: reviews, outcomes, batchChecksum }
     publish({ stateOnly: 'Pending feedback saved.' })
     return status('poll')
   }
