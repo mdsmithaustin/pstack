@@ -1725,7 +1725,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
   }
-  for (const change of ['button', 'message', 'legacy']) {
+  for (const change of ['button', 'message', 'legacy', 'legacy-button', 'legacy-command', 'legacy-layout', 'legacy-focus']) {
     const state = JSON.parse(fs.readFileSync(stateFile))
     const n = state.rounds.length + 1
     const batch = path.join(dir, 'feedback-' + n + '.json')
@@ -1735,6 +1735,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       { uid: 'action', tag: 'button', prompt: 'Workshop / resume\n\nContext data:\n' + JSON.stringify({ key: state.key, command: 'resume' }) },
       { uid: 'question', tag: 'message', prompt: message + '\n\nCanvas focus: ' + focus },
     ]
+    if (change === 'legacy-layout') items[0] = { uid: 'action', tag: 'layout-warnings', prompt: 'Layout' }
+    if (change === 'legacy-focus') items[0] = { uid: 'action', tag: 'message', prompt: 'Question\n\nCanvas focus: {' }
     const original = JSON.stringify(items)
     fs.writeFileSync(batch, original, { flag: 'wx' })
     const { key, pending } = workshop('next', '1')
@@ -1745,23 +1747,32 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(saved.pending.outcomes[0].uid, 'action')
     const checksum = saved.pending.batchChecksum
     assert.match(checksum, /^[a-f0-9]{64}$/)
-    if (change === 'legacy') {
+    if (change.startsWith('legacy')) {
       delete saved.pending.batchChecksum
+      saved.pending.feedback[0].prompt = 'Pasted text'
+      saved.pending.feedback[0].focus = '{}'
       fs.writeFileSync(stateFile, JSON.stringify(saved))
     }
     const before = fs.readFileSync(stateFile)
-    if (change === 'button') items[0] = { uid: 'action', tag: 'message', prompt: 'Independent question' }
+    if (change === 'legacy-command') items[0].prompt = items[0].prompt.replaceAll('resume', 'poll')
+    else if (change === 'button' || change.startsWith('legacy-')) items[0] = { uid: 'action', tag: 'message', prompt: 'Independent question' }
     else items[1].prompt = items[1].prompt.replace('Pasted text', 'Changed text')
     const replacement = JSON.stringify(items)
     fs.writeFileSync(batch, replacement)
     fs.writeFileSync(response, JSON.stringify({ key, changes: [], reply: 'Mixed feedback reviewed.' }))
-    assert.throws(() => workshop('reply', response), /review changed.*state\.json/i)
+    const viaExchange = change === 'legacy-button'
+    if (viaExchange) {
+      assert.equal(workshop('exchange', '1').key, key)
+      fs.copyFileSync(response, dir + '/exchange-' + key + '.json', fs.constants.COPYFILE_EXCL)
+    }
+    const submit = () => viaExchange ? workshop('exchange', '1') : workshop('reply', response)
+    assert.throws(submit, /review changed.*state\.json/i)
     assert.deepEqual(fs.readFileSync(stateFile), before)
     assert.equal(fs.readFileSync(batch, 'utf8'), replacement)
     fs.renameSync(batch, batch + '.independent')
     fs.writeFileSync(batch, original, { flag: 'wx' })
     assert.equal(workshop('open').url, first.url)
-    assert.equal(workshop('reply', response).reply, 'Mixed feedback reviewed.')
+    assert.equal(submit().reply, 'Mixed feedback reviewed.')
     const resolved = fs.readFileSync(stateFile, 'utf8')
     assert.equal(JSON.parse(resolved).pending, undefined)
     assert.equal(JSON.parse(resolved).rounds.length, n)

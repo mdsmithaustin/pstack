@@ -1072,10 +1072,52 @@ function retainedFeedback(file) {
 
 const batchDigest = batch => createHash('sha256').update(json(batch)).digest('hex')
 
+const layoutReason = 'Layout diagnostics stay in the local workshop.'
+const focusReason = 'Check the current question and resend.'
+const focusDelimiter = '\n\nCanvas focus: '
+const buttonAction = prompt => JSON.parse(prompt.split('\n\nContext data:\n')[1])
+const workshopButton = (tag, prompt) => tag === 'button' && prompt.startsWith('Workshop / ')
+
 export function splitFocus(prompt) {
-  const delimiter = '\n\nCanvas focus: '
-  const at = prompt.lastIndexOf(delimiter)
-  return at < 0 ? [prompt] : [prompt.slice(0, at), prompt.slice(at + delimiter.length)]
+  const at = prompt.lastIndexOf(focusDelimiter)
+  return at < 0 ? [prompt] : [prompt.slice(0, at), prompt.slice(at + focusDelimiter.length)]
+}
+
+const outdatedReason = 'Outdated revision. Review the latest design and send again.'
+const separateDecision = 'Send keep or discard separately for a pending proposal.'
+const separateActions = new Map([
+  ['resume', 'This review has moved on.'],
+  ['figma', 'Check Figma separately from other feedback.'],
+  ['idea', 'Save the experiment separately after the current check.'],
+  ['poll', 'Send a poll action separately.'],
+  ['keep', separateDecision],
+  ['discard', separateDecision],
+])
+
+function matchesLegacyOutcome({ verdict, reason }, tag, prompt) {
+  if (tag === 'layout-warnings') return verdict === 'Deferred' && reason === layoutReason
+  if (workshopButton(tag, prompt)) {
+    if (reason === layoutReason || reason === focusReason) return false
+    let action
+    try {
+      action = buttonAction(prompt)
+    } catch (error) {
+      return verdict === 'Deferred' && reason === error.message.slice(0, 240)
+    }
+    if (reason === outdatedReason) return verdict === 'Deferred'
+    const separate = separateActions.get(action?.command)
+    if (separate) return verdict === 'Deferred' && reason === separate
+    return ![...separateActions.values()].includes(reason)
+  }
+  if (verdict !== 'Deferred' || reason !== focusReason) return false
+  const [, focus] = prompt.split(focusDelimiter)
+  if (!focus) return false
+  try {
+    JSON.parse(focus)
+    return false
+  } catch {
+    return true
+  }
 }
 
 function matchesBatch(batch, { feedback, outcomes = [], batchChecksum }) {
@@ -1084,11 +1126,12 @@ function matchesBatch(batch, { feedback, outcomes = [], batchChecksum }) {
   let reviewed = 0, handled = 0
   for (const { uid, tag, selector, text, attachments, prompt } of batch) {
     if (handled < outcomes.length && uid === outcomes[handled].uid) {
+      if (batchChecksum === undefined && !matchesLegacyOutcome(outcomes[handled], tag, prompt)) return false
       handled++
       continue
     }
     const item = feedback[reviewed++]
-    const [message, focus] = splitFocus(prompt)
+    const [message, focus] = batchChecksum === undefined ? prompt.split(focusDelimiter) : splitFocus(prompt)
     if (!item || message !== item.prompt || focus !== item.focus ||
         !isDeepStrictEqual({ uid, tag, selector, text, attachments }, {
           uid: item.uid, tag: item.tag, selector: item.selector, text: item.text, attachments: item.attachments,
@@ -2765,28 +2808,28 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       submission
     for (const { uid, prompt, tag, selector, text, attachments } of feedback) {
       if (tag === 'layout-warnings') {
-        outcomes.push({ uid, verdict: 'Deferred', reason: 'Layout diagnostics stay in the local workshop.' })
+        outcomes.push({ uid, verdict: 'Deferred', reason: layoutReason })
         continue
       }
-      if (tag === 'button' && prompt.startsWith('Workshop / ')) {
+      if (workshopButton(tag, prompt)) {
         let verdict = 'Proposed',
           reason = 'Updated the proposal.'
         try {
-          const p = JSON.parse(prompt.split('\n\nContext data:\n')[1])
+          const p = buttonAction(prompt)
           if (
             p.key !== state.key &&
             !(p.command === 'poll' && ['reply', 'close'].includes(p.action)) &&
             !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
           )
-            throw Error('Outdated revision. Review the latest design and send again.')
+            throw Error(outdatedReason)
           if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
+          const separate = separateActions.get(p.command)
+          if (separate && feedback.length !== 1) throw Error(separate)
           if (p.command === 'resume') {
-            if (feedback.length !== 1 || !['retry', 'changed'].includes(state.followUp?.kind))
-              throw Error('This review has moved on.')
+            if (!['retry', 'changed'].includes(state.followUp?.kind)) throw Error(separate)
             submission = { resume: true }
             reason = 'Reviewing your saved answers.'
           } else if (p.command === 'figma') {
-            if (feedback.length !== 1) throw Error('Check Figma separately from other feedback.')
             let result
             try {
               result = await sync()
@@ -2799,8 +2842,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             reason = result.reply
             verdict = result.changes.length ? 'Proposed' : 'Explained'
           } else if (p.command === 'idea') {
-            if (feedback.length !== 1 || state.followUp?.kind === 'pending' || state.checkRequest)
-              throw Error('Save the experiment separately after the current check.')
+            if (state.followUp?.kind === 'pending' || state.checkRequest) throw Error(separate)
             model = check(logIdea(model, p))
             const trial = p.observation && model.notebook[p.index].record
             reason =
@@ -2809,7 +2851,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
                 : 'Saved to the experiment notebook for ' + p.question + '.'
             submission = { idea: true }
           } else if (p.command === 'poll') {
-            if (feedback.length !== 1) throw Error('Send a poll action separately.')
             const preview = structuredClone(model)
             if (p.action === 'start') {
               const index = preview.questions.findIndex((q) => q.id === p.question)
@@ -2829,8 +2870,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
             if (p.action === 'close' && state.followUp?.kind === 'poll')
               submission = { advance: true }
           } else if (['keep', 'discard'].includes(p.command)) {
-            if (feedback.length !== 1 || !state.draft)
-              throw Error('Send keep or discard separately for a pending proposal.')
+            if (!state.draft) throw Error(separate)
             decision = p.command
             verdict = decision === 'keep' ? 'Kept' : 'Discarded'
             reason = decision === 'keep' ? 'Saved as the next draft.' : 'Restored the prior draft.'
@@ -2885,7 +2925,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         try {
           at = focus && JSON.parse(focus)
         } catch {
-          outcomes.push({ uid, verdict: 'Deferred', reason: 'Check the current question and resend.' })
+          outcomes.push({ uid, verdict: 'Deferred', reason: focusReason })
           continue
         }
         const view = single && displayRequest(message)
