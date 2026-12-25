@@ -138,6 +138,17 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       const endpoint = command === 'close' ? '/shutdown' : '/api/sessions'
       await refused(command, [['POST', endpoint, true]])
     }
+    holdShutdown = socket => {
+      dropProbe = true
+      socket.destroy()
+    }
+    await refused('close', [['POST', '/shutdown', true]], /editor disconnected/i)
+    assert.equal(dropProbe, false)
+    holdShutdown = undefined
+    afterReply = 'busy'
+    await refused('close', [['POST', '/shutdown', true]], /is in use.*port is free/i)
+    afterReply = undefined
+    identity = health
     acknowledge = true
     await refused('close', [['POST', '/shutdown', true]], /shutdown/i)
     assert.equal(dropProbe, false)

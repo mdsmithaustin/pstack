@@ -188,8 +188,8 @@ async function shutdownComplete(dir, saved) {
   async function stopped() {
     if (await portFree(saved)) return true
     const response = await freshHealth(origin).catch(() => null)
-    if (!response && await portFree(saved)) return true
-    if (response && await matchesEditor(response, stateId).catch(() => false)) return false
+    if (!response) return portFree(saved)
+    if (await matchesEditor(response, stateId).catch(() => false)) return false
     throw Error(`Port ${saved} is in use. Retry this command when the port is free.`)
   }
   while (Date.now() < deadline) {
@@ -1677,7 +1677,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     }
   }
   const persist = (write = save) => write(stateFile, JSON.stringify(state, pack, 2))
-  async function editor(args) {
+  async function editor(args, checkingShutdown = false) {
     const env = {
       PATH: hostPath,
       CODEX_HOME: process.env.CODEX_HOME,
@@ -1702,7 +1702,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       })
       return decode(output)
     } catch (error) {
-      if (existing) await checkPort(dir, state.port)
+      if (existing && !(checkingShutdown && error.status === editorDisconnected)) await checkPort(dir, state.port)
       if (error.status === editorDisconnected) throw Error(`Editor disconnected on port ${state.port}. Retry this command.`)
       throw error
     }
@@ -2174,7 +2174,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       if (fs.lstatSync(temporary, { throwIfNoEntry: false })) throw new ReviewChanged(temporary)
       prepared = persist((file, text) => prepareSave(file, text, temporary + '-' + randomUUID()))
       try {
-        const { server } = await editor(['stop', '--port', String(state.port)])
+        const { server } = await editor(['stop', '--port', String(state.port)], wasOpen)
         const occupied = await checkPort(dir, state.port)
         const alreadyFree = !live && server.status === 'not-running'
         if (occupied || (server.status !== 'stopped' && !alreadyFree))
