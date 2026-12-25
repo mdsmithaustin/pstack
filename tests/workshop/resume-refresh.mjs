@@ -406,12 +406,17 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     })
     reload()
     await artifact.waitForFunction(() => window.refreshed)
+    await dialog.getByText(/workshop changed.*compare your edits/i).waitFor()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await frame.locator('.brief-page').getByRole('button', { name: 'Review proposal', exact: true }).click()
+    suppressReload = false
+    await dialog.getByRole('button', { name: 'Keep proposal', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Combine separate edits' }).waitFor()
     await returnToGraph()
     assert.ok(JSON.parse(fs.readFileSync(stateFile)).notes.some(note => note.text === 'Check the restored proposal'))
     assert.equal(connected.url(), first.url)
     assert.equal(await draft.inputValue(), 'Unsent draft')
     console.log('Restored the visible proposal after failed close and saved a note with the restored key.')
-    suppressReload = false
     const older = fs.readFileSync(stateFile)
     const { key: olderKey, sequence } = JSON.parse(older)
     const currentKey = await restoreAfterClose(false)
@@ -455,6 +460,10 @@ await withReview(dir, dir, first.url, () => run('close'), async () => {
     assert.equal(await payload.textContent(), visible)
     await savedGraph.getByText('Reissue').first().waitFor()
     await addSticky('After resolving the file conflict')
+    await dialog.getByText(/workshop changed.*compare your edits/i).waitFor()
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+    await frame.locator('.brief-page').getByRole('button', { name: 'Review changes', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Combine separate edits' }).click()
     const saveDraft = dialog.getByRole('button', { name: 'Save draft' })
     const [refused] = await Promise.all([
       connected.waitForResponse(response => response.url().endsWith('/brief'), { timeout: 15000 }),

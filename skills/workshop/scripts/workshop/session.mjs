@@ -1703,6 +1703,11 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   const feedbackFile = nextFeedback(dir, state)
   const polling = cmd === 'next' || cmd === 'listen'
+  const processingFeedback = polling || !!state.pending
+  function pendingFeedback() {
+    return retainedFeedback(feedbackFile) ||
+      (!processingFeedback && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
+  }
   function publish(options) {
     if (!existing) return render()
     let staging, committing = false
@@ -1722,6 +1727,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const identity = fs.lstatSync(next, { bigint: true })
       const bytes = fs.readFileSync(next)
       if (roundCopy) verifyEntry(roundCopy.file, roundCopy)
+      if (!options?.stateOnly && nextFeedback(dir, state) !== feedbackFile) {
+        const pending = pendingFeedback()
+        if (pending) throw Error(pending)
+      }
       switchPublication(staging, next)
       originals.set('state.json', { identity, bytes })
     } catch (error) {
@@ -1801,10 +1810,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       throw Error('Review ended. Use reopen only at the operator’s request.')
   }
   if (publishing && !resuming && !polling) {
-    const retained = retainedFeedback(feedbackFile)
-    if (retained || (!state.pending && fs.existsSync(feedbackFile))) {
+    const pending = pendingFeedback()
+    if (pending) {
       if (listener) return { event: 'busy' }
-      throw Error(retained || 'Pending feedback. Run next DIR before retrying.')
+      throw Error(pending)
     }
   }
   if (publishing) {
@@ -2064,6 +2073,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         const alreadyFree = !live && server.status === 'not-running'
         if (occupied || (server.status !== 'stopped' && !alreadyFree))
           throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
+        checkClose(dir, state)
         prepared.commit(false, original)
         if (!prepared.matches(stateFile)) throw new ReviewChanged(stateFile)
       } finally {
