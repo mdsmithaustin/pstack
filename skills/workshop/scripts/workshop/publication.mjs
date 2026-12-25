@@ -307,7 +307,7 @@ export function verifyOutputs(staging, version, complete = false, assets, matche
   }
 }
 
-export function switchPublication(staging, from = path.join(staging, 'publish')) {
+export function switchPublication(staging, from = path.join(staging, 'publish'), beforeLink) {
   const linked = fs.lstatSync(from).isSymbolicLink()
   verifyPreparation(staging, linked && path.join(path.dirname(staging), 'site', path.basename(staging)))
   verifyPublicationLinks(staging)
@@ -324,7 +324,7 @@ export function switchPublication(staging, from = path.join(staging, 'publish'))
     installOutput(from, savedState(staging), state, {
       identity: fs.lstatSync(path.join(staging, 'new', 'state.json'), { bigint: true }),
       bytes: fs.readFileSync(path.join(staging, 'expected', 'state.json')),
-    })
+    }, beforeLink)
   } catch (error) {
     if (publicationVersion(staging) === 'new') return
     if (error instanceof ReviewChanged) throw error

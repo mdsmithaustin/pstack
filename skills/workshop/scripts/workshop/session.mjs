@@ -86,9 +86,9 @@ export function prepareSave(file, text, temp = file + '.new') {
       })
     },
     matches,
-    commit(exclusive, original) {
+    commit(exclusive, original, beforeLink) {
       if (!matches(temp)) throw new ReviewChanged(temp)
-      if (original) installOutput(temp, file, original, prepared)
+      if (original) installOutput(temp, file, original, prepared, beforeLink)
       else if (exclusive) {
         fs.linkSync(temp, file)
         linked = true
@@ -1070,6 +1070,23 @@ function retainedFeedback(file) {
     return `Pending feedback. Pause any listener with pause DIR. Preserve ${guard} and check the conversation before retrying.`
 }
 
+function matchesBatch(batch, { feedback, outcomes = [] }) {
+  if (!Array.isArray(batch)) return false
+  let reviewed = 0, handled = 0
+  for (const { uid, tag, selector, text, attachments, prompt } of batch) {
+    if (handled < outcomes.length && uid === outcomes[handled].uid) {
+      handled++
+      continue
+    }
+    const item = feedback[reviewed++]
+    if (!item || prompt !== (item.focus === undefined ? item.prompt : item.prompt + '\n\nCanvas focus: ' + item.focus) ||
+        !isDeepStrictEqual({ uid, tag, selector, text, attachments }, {
+          uid: item.uid, tag: item.tag, selector: item.selector, text: item.text, attachments: item.attachments,
+        })) return false
+  }
+  return reviewed === feedback.length && handled === outcomes.length
+}
+
 function checkClose(dir, state) {
   const file = nextFeedback(dir, state)
   const retained = retainedFeedback(file)
@@ -1703,10 +1720,24 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   const feedbackFile = nextFeedback(dir, state)
   const polling = cmd === 'next' || cmd === 'listen'
-  const processingFeedback = polling || !!state.pending
+  const originalPending = state.pending
+  let feedback
+  function verifyFeedback() {
+    const retained = retainedFeedback(feedbackFile)
+    if (retained) throw new ReviewChanged(retained)
+    const entry = fs.lstatSync(feedbackFile, { throwIfNoEntry: false })
+    if (!entry) return
+    if (entry.isFile() && (feedback || originalPending)) {
+      try {
+        const batch = parse(feedbackFile)
+        if (feedback ? json(batch) === json(feedback) : matchesBatch(batch, originalPending)) return
+      } catch {}
+    }
+    throw new ReviewChanged(feedbackFile)
+  }
   function pendingFeedback() {
     return retainedFeedback(feedbackFile) ||
-      (!processingFeedback && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
+      (!originalPending && !feedback && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
   }
   function publish(options) {
     if (!existing) return render()
@@ -1727,11 +1758,12 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       const identity = fs.lstatSync(next, { bigint: true })
       const bytes = fs.readFileSync(next)
       if (roundCopy) verifyEntry(roundCopy.file, roundCopy)
-      if (!options?.stateOnly && nextFeedback(dir, state) !== feedbackFile) {
+      const advancing = !options?.stateOnly && nextFeedback(dir, state) !== feedbackFile
+      if (advancing) {
         const pending = pendingFeedback()
         if (pending) throw Error(pending)
       }
-      switchPublication(staging, next)
+      switchPublication(staging, next, advancing || (polling && (state.pending || state.ended)) ? verifyFeedback : undefined)
       originals.set('state.json', { identity, bytes })
     } catch (error) {
       if (error instanceof ReviewChanged) throw error
@@ -2074,7 +2106,7 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
         if (occupied || (server.status !== 'stopped' && !alreadyFree))
           throw Error(`Could not confirm editor shutdown on port ${state.port}. Retry this command.`)
         checkClose(dir, state)
-        prepared.commit(false, original)
+        prepared.commit(false, original, verifyFeedback)
         if (!prepared.matches(stateFile)) throw new ReviewChanged(stateFile)
       } finally {
         prepared.discard()
@@ -2668,7 +2700,6 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
     const held = feedbackGuard(feedbackFile)
     if (held || fs.lstatSync(temp, { throwIfNoEntry: false }))
       return unsaved(Error('File exists: ' + (held || temp)), held === path.basename(temp) ? undefined : held)
-    let feedback
     if (fs.existsSync(feedbackFile)) feedback = parse(feedbackFile)
     else {
       const seconds = z.coerce

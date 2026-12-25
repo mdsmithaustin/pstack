@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import fs from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, get } from 'node:http'
 import { connect } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
@@ -442,21 +442,25 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const lateFeedback = pathToFileURL(path.join(temp, 'late-feedback.mjs'))
   fs.writeFileSync(lateFeedback, `
     import fs from 'node:fs'
-    const { openSync, linkSync } = fs
+    const { openSync, linkSync, renameSync } = fs
     function restore() {
       fs.writeFileSync(process.env.BATCH, process.env.HELD, { flag: 'wx' })
     }
+    fs.renameSync = (from, to) => {
+      renameSync(from, to)
+      if (process.env.INSTALL && from === ${JSON.stringify(stateFile)}) restore()
+    }
     fs.openSync = (name, ...args) => {
       const fd = openSync(name, ...args)
-      if (String(name).startsWith(${JSON.stringify(stateFile + '.new-')}) && args[0] === 'wx') restore()
+      if (!process.env.INSTALL && String(name).startsWith(${JSON.stringify(stateFile + '.new-')}) && args[0] === 'wx') restore()
       return fd
     }
     fs.linkSync = (from, to) => {
       linkSync(from, to)
-      if (to.endsWith('/current')) restore()
+      if (!process.env.INSTALL && to.endsWith('/current')) restore()
     }
   `)
-  async function restoreDuring(command) {
+  async function restoreDuring(command, duringInstall = false) {
     const before = fs.readFileSync(stateFile)
     const { rounds, key } = JSON.parse(before)
     const batch = path.join(dir, 'feedback-' + (rounds.length + 1) + '.json')
@@ -466,17 +470,25 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     const args = command === 'close' ? [] : [proposal]
     try {
       assert.throws(() => execFileSync(process.execPath, ['--import', lateFeedback.href, launcher, command, dir, ...args], {
-        env: { ...process.env, BATCH: batch, HELD: held }, stdio: 'pipe', timeout: 15000,
-      }), /pending feedback/i)
+        env: { ...process.env, BATCH: batch, HELD: held, INSTALL: duringInstall ? '1' : '' }, stdio: 'pipe', timeout: 15000,
+      }), duringInstall ? /review changed.*state\.json/i : /pending feedback/i)
       assert.deepEqual(fs.readFileSync(stateFile), before)
       assert.equal(fs.readFileSync(batch, 'utf8'), held)
-      assert.equal((await fetch(first.url, { signal: AbortSignal.timeout(3000) })).status, 200)
+      const [page] = await once(get(first.url, { agent: false, signal: AbortSignal.timeout(3000) }), 'response')
+      page.resume()
+      assert.equal(page.statusCode, 200)
+      if (duringInstall && command === 'revise') {
+        const staged = fs.readdirSync(dir).find(name => name.startsWith('resume-'))
+        assert.deepEqual(fs.readFileSync(path.join(dir, staged, 'original/state.json')), before)
+      }
       if (command === 'close') await stillListening(before)
     } finally {
       fs.rmSync(batch, { force: true })
     }
+    if (duringInstall && command === 'revise') assert.equal(workshop('open').url, first.url)
   }
   await restoreDuring('revise')
+  await restoreDuring('revise', true)
   const current = JSON.parse(fs.readFileSync(stateFile))
   install({ ...current, workspace: undefined })
   const prefix = dir + '/feedback-' + (JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1) + '.json.new.'
@@ -574,6 +586,7 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   }
   try {
     await restoreDuring('close')
+    await restoreDuring('close', true)
     for (const CONFLICT of ['truncated', 'incomplete', 'module', 'invalid', 'unreadable', 'older', 'base', 'draft', 'nested-base', 'nested-draft', 'notes-index.html', 'notes-snapshot.json']) {
       const snapshot = fs.readFileSync(dir + '/site/snapshot.json')
       const page = fs.readFileSync(dir + '/site/index.html')
@@ -1683,6 +1696,24 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     } finally {
       fs.rmdirSync(round)
     }
+    const batch = dir + '/feedback-' + n + '.json'
+    const before = fs.readFileSync(stateFile)
+    const replacement = JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Independent question' }])
+    fs.renameSync(batch, batch + '.held')
+    fs.writeFileSync(batch, replacement, { flag: 'wx' })
+    assert.throws(() => workshop('exchange', '1'), /review changed.*state\.json/i)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    assert.deepEqual(fs.readFileSync(packet), saved)
+    assert.equal(fs.readFileSync(reply, 'utf8'), bytes)
+    assert.equal(fs.readFileSync(batch, 'utf8'), replacement)
+    const staged = fs.readdirSync(dir).find(name => name.startsWith('resume-'))
+    assert.deepEqual(fs.readFileSync(path.join(dir, staged, 'original/state.json')), before)
+    assert.throws(() => workshop('close'), /pending feedback/i)
+    assert.deepEqual(fs.readFileSync(stateFile), before)
+    assert.equal(fs.readFileSync(batch, 'utf8'), replacement)
+    fs.renameSync(batch, batch + '.independent')
+    fs.renameSync(batch + '.held', batch)
+    assert.equal(workshop('open').url, first.url)
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
   }
