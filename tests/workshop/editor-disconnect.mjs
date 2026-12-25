@@ -1634,6 +1634,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
   const pendingBytes = fs.readFileSync(stateFile)
   const pendingDesign = fs.readFileSync(design)
   const replyFile = dir + '/exchange-' + exchange.key + '.json'
+  for (const extra of [{ independent: true }, { error: {} }, { error: 'x'.repeat(501) }]) {
+    const edited = JSON.stringify({ ...JSON.parse(valid), ...extra })
+    fs.writeFileSync(packet, edited)
+    assert.match(workshop('status').warning, /exchange conflict.*request.json/i)
+    assert.throws(() => workshop('exchange', '1'), /exchange conflict.*request.json/i)
+    fs.writeFileSync(replyFile, '{')
+    assert.throws(() => workshop('exchange', '1'), /exchange conflict.*request.json/i)
+    assert.equal(fs.readFileSync(packet, 'utf8'), edited)
+    assert.equal(fs.readFileSync(replyFile, 'utf8'), '{')
+    assert.deepEqual(fs.readFileSync(stateFile), pendingBytes)
+    assert.deepEqual(fs.readFileSync(design), pendingDesign)
+    fs.unlinkSync(replyFile)
+    fs.writeFileSync(packet, valid)
+  }
   for (const field of ['feedback', 'model']) for (const mode of ['apply', 'reject', 'timeout']) {
     const changed = JSON.parse(pendingBytes)
     if (field === 'feedback') changed.pending.feedback[0].prompt = 'Updated feedback'
@@ -1725,7 +1739,8 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(workshop('exchange', '1').reply, 'Saved after retry.')
     assert.equal(JSON.parse(fs.readFileSync(round)).reply, 'Saved after retry.')
   }
-  for (const change of ['button', 'message', 'legacy', 'legacy-button', 'legacy-command', 'legacy-layout', 'legacy-focus']) {
+  for (const change of ['button', 'message', 'legacy', 'legacy-button', 'legacy-command', 'legacy-layout', 'legacy-focus',
+    'legacy-answers', 'legacy-picked', 'legacy-outdated', 'legacy-invalid']) {
     const state = JSON.parse(fs.readFileSync(stateFile))
     const n = state.rounds.length + 1
     const batch = path.join(dir, 'feedback-' + n + '.json')
@@ -1735,6 +1750,12 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       { uid: 'action', tag: 'button', prompt: 'Workshop / resume\n\nContext data:\n' + JSON.stringify({ key: state.key, command: 'resume' }) },
       { uid: 'question', tag: 'message', prompt: message + '\n\nCanvas focus: ' + focus },
     ]
+    const questionnaire = ['legacy-answers', 'legacy-picked', 'legacy-outdated', 'legacy-invalid'].includes(change)
+    const action = { key: state.key, command: 'answers', answers: [0], picked: ['Q1'] }
+    const button = () => 'Workshop / answers\n\nContext data:\n' + JSON.stringify(action)
+    if (change === 'legacy-outdated') action.key = 'earlier'
+    if (change === 'legacy-invalid') action.answers = []
+    if (questionnaire) items[0].prompt = button()
     if (change === 'legacy-layout') items[0] = { uid: 'action', tag: 'layout-warnings', prompt: 'Layout' }
     if (change === 'legacy-focus') items[0] = { uid: 'action', tag: 'message', prompt: 'Question\n\nCanvas focus: {' }
     const original = JSON.stringify(items)
@@ -1754,13 +1775,21 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
       fs.writeFileSync(stateFile, JSON.stringify(saved))
     }
     const before = fs.readFileSync(stateFile)
-    if (change === 'legacy-command') items[0].prompt = items[0].prompt.replaceAll('resume', 'poll')
+    if (questionnaire) {
+      const deferred = ['legacy-outdated', 'legacy-invalid'].includes(change)
+      assert.equal(saved.pending.outcomes[0].verdict, deferred ? 'Deferred' : 'Proposed')
+      if (change === 'legacy-answers') action.answers = [1]
+      if (change === 'legacy-picked') action.picked = []
+      if (change === 'legacy-outdated') action.key = state.key
+      if (change === 'legacy-invalid') action.answers = [0]
+      items[0].prompt = button()
+    } else if (change === 'legacy-command') items[0].prompt = items[0].prompt.replaceAll('resume', 'poll')
     else if (change === 'button' || change.startsWith('legacy-')) items[0] = { uid: 'action', tag: 'message', prompt: 'Independent question' }
     else items[1].prompt = items[1].prompt.replace('Pasted text', 'Changed text')
     const replacement = JSON.stringify(items)
     fs.writeFileSync(batch, replacement)
     fs.writeFileSync(response, JSON.stringify({ key, changes: [], reply: 'Mixed feedback reviewed.' }))
-    const viaExchange = change === 'legacy-button'
+    const viaExchange = ['legacy-button', 'legacy-picked', 'legacy-invalid'].includes(change)
     if (viaExchange) {
       assert.equal(workshop('exchange', '1').key, key)
       fs.copyFileSync(response, dir + '/exchange-' + key + '.json', fs.constants.COPYFILE_EXCL)
@@ -1778,6 +1807,20 @@ await withReview(temp, dir, first.url, () => workshop('close'), async () => {
     assert.equal(JSON.parse(resolved).rounds.length, n)
     assert.ok(!resolved.includes(checksum))
     assert.ok(!fs.readFileSync(path.join(dir, 'r' + n + '.json'), 'utf8').includes(checksum))
+  }
+  {
+    const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1
+    fs.writeFileSync(dir + '/feedback-' + n + '.json', JSON.stringify([{ uid: 'item', tag: 'message', prompt: 'Check ownership' }]))
+    const { key } = workshop('exchange', '1')
+    const edited = JSON.stringify({ ...JSON.parse(fs.readFileSync(packet)), independent: true })
+    fs.writeFileSync(packet, edited)
+    const bytes = fs.readFileSync(design)
+    fs.writeFileSync(response, JSON.stringify({ key, changes: [], reply: 'Checked ownership.' }))
+    assert.equal(workshop('reply', response).reply, 'Checked ownership.')
+    assert.equal(fs.readFileSync(packet, 'utf8'), edited)
+    assert.deepEqual(fs.readFileSync(design), bytes)
+    fs.unlinkSync(packet)
+    fs.unlinkSync(design)
   }
   for (const name of ['request.json', 'pending.json', 'reply']) {
     const n = JSON.parse(fs.readFileSync(stateFile)).rounds.length + 1

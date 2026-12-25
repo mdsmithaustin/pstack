@@ -1075,7 +1075,6 @@ const batchDigest = batch => createHash('sha256').update(json(batch)).digest('he
 const layoutReason = 'Layout diagnostics stay in the local workshop.'
 const focusReason = 'Check the current question and resend.'
 const focusDelimiter = '\n\nCanvas focus: '
-const buttonAction = prompt => JSON.parse(prompt.split('\n\nContext data:\n')[1])
 const workshopButton = (tag, prompt) => tag === 'button' && prompt.startsWith('Workshop / ')
 
 export function splitFocus(prompt) {
@@ -1094,39 +1093,53 @@ const separateActions = new Map([
   ['discard', separateDecision],
 ])
 
-function matchesLegacyOutcome({ verdict, reason }, tag, prompt) {
-  if (tag === 'layout-warnings') return verdict === 'Deferred' && reason === layoutReason
+const proposalReason = 'Updated the proposal.'
+
+function buttonAction(prompt, { key, carryAnswers, frameReview }, mixed) {
+  const p = JSON.parse(prompt.split('\n\nContext data:\n')[1])
+  if (p.key !== key && !(p.command === 'poll' && ['reply', 'close'].includes(p.action)) &&
+      !(p.command === 'answers' && carryAnswers && carryAnswers === p.key))
+    throw Error(outdatedReason)
+  if (frameReview) throw Error('Finish the Figma review in the brief first.')
+  const separate = separateActions.get(p.command)
+  if (mixed && separate) throw Error(separate)
+  return p
+}
+
+function legacyOutcomeModel({ verdict, reason }, tag, prompt, revision, model) {
+  const deferred = message => verdict === 'Deferred' && reason === message ? model : undefined
+  if (tag === 'layout-warnings') return deferred(layoutReason)
   if (workshopButton(tag, prompt)) {
-    if (reason === layoutReason || reason === focusReason) return false
-    let action
     try {
-      action = buttonAction(prompt)
+      const action = buttonAction(prompt, revision, true)
+      const updated = control(structuredClone(model), action)
+      if (verdict === 'Proposed' && reason === proposalReason) return updated
     } catch (error) {
-      return verdict === 'Deferred' && reason === error.message.slice(0, 240)
+      return deferred(error.message.slice(0, 240))
     }
-    if (reason === outdatedReason) return verdict === 'Deferred'
-    const separate = separateActions.get(action?.command)
-    if (separate) return verdict === 'Deferred' && reason === separate
-    return ![...separateActions.values()].includes(reason)
-  }
-  if (verdict !== 'Deferred' || reason !== focusReason) return false
-  const [, focus] = prompt.split(focusDelimiter)
-  if (!focus) return false
-  try {
-    JSON.parse(focus)
-    return false
-  } catch {
-    return true
+  } else {
+    const [, focus] = prompt.split(focusDelimiter)
+    try {
+      if (focus) JSON.parse(focus)
+    } catch {
+      return deferred(focusReason)
+    }
   }
 }
 
-function matchesBatch(batch, { feedback, outcomes = [], batchChecksum }) {
+function matchesBatch(batch, revision) {
+  const { pending } = revision
+  const { feedback, outcomes = [], batchChecksum } = pending
+  let model = revision.draft || revision.base
   if (batchChecksum !== undefined && batchDigest(batch) !== batchChecksum) return false
   if (!Array.isArray(batch)) return false
   let reviewed = 0, handled = 0
   for (const { uid, tag, selector, text, attachments, prompt } of batch) {
     if (handled < outcomes.length && uid === outcomes[handled].uid) {
-      if (batchChecksum === undefined && !matchesLegacyOutcome(outcomes[handled], tag, prompt)) return false
+      if (batchChecksum === undefined) {
+        model = legacyOutcomeModel(outcomes[handled], tag, prompt, revision, model)
+        if (!model) return false
+      }
       handled++
       continue
     }
@@ -1137,7 +1150,8 @@ function matchesBatch(batch, { feedback, outcomes = [], batchChecksum }) {
           uid: item.uid, tag: item.tag, selector: item.selector, text: item.text, attachments: item.attachments,
         })) return false
   }
-  return reviewed === feedback.length && handled === outcomes.length
+  return reviewed === feedback.length && handled === outcomes.length &&
+    (batchChecksum !== undefined || isDeepStrictEqual(model, pending.model))
 }
 
 function checkClose(dir, state) {
@@ -1215,7 +1229,10 @@ function matchingPacket(text, pending) {
   } catch {
     return
   }
-  if (matchesPending(saved, pending)) return saved
+  if (!matchesPending(saved, pending)) return
+  if (Object.keys(saved).some(key => !['key', 'feedback', 'design', 'error'].includes(key))) return
+  if ('error' in saved && (typeof saved.error !== 'string' || !saved.error.trim() || saved.error.length > 500)) return
+  return saved
 }
 
 function clearExchange(dir, original) {
@@ -1773,24 +1790,24 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
   }
   const feedbackFile = nextFeedback(dir, state)
   const polling = cmd === 'next' || cmd === 'listen'
-  const originalPending = state.pending
+  const originalReview = { ...state }
   let batchChecksum
   function verifyFeedback() {
     const retained = retainedFeedback(feedbackFile)
     if (retained) throw new ReviewChanged(retained)
     const entry = fs.lstatSync(feedbackFile, { throwIfNoEntry: false })
     if (!entry) return
-    if (entry.isFile() && (batchChecksum || originalPending)) {
+    if (entry.isFile() && (batchChecksum || originalReview.pending)) {
       try {
         const batch = parse(feedbackFile)
-        if (batchChecksum ? batchDigest(batch) === batchChecksum : matchesBatch(batch, originalPending)) return
+        if (batchChecksum ? batchDigest(batch) === batchChecksum : matchesBatch(batch, originalReview)) return
       } catch {}
     }
     throw new ReviewChanged(feedbackFile)
   }
   function pendingFeedback() {
     return retainedFeedback(feedbackFile) ||
-      (!originalPending && !batchChecksum && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
+      (!originalReview.pending && !batchChecksum && fs.existsSync(feedbackFile) && 'Pending feedback. Run next DIR before retrying.')
   }
   function publish(options) {
     if (!existing) return render()
@@ -2813,18 +2830,10 @@ async function session(cmd, dir, arg, stateFile, links, plan, { liveBeforeClose,
       }
       if (workshopButton(tag, prompt)) {
         let verdict = 'Proposed',
-          reason = 'Updated the proposal.'
+          reason = proposalReason
         try {
-          const p = buttonAction(prompt)
-          if (
-            p.key !== state.key &&
-            !(p.command === 'poll' && ['reply', 'close'].includes(p.action)) &&
-            !(p.command === 'answers' && state.carryAnswers && state.carryAnswers === p.key)
-          )
-            throw Error(outdatedReason)
-          if (state.frameReview) throw Error('Finish the Figma review in the brief first.')
+          const p = buttonAction(prompt, state, feedback.length !== 1)
           const separate = separateActions.get(p.command)
-          if (separate && feedback.length !== 1) throw Error(separate)
           if (p.command === 'resume') {
             if (!['retry', 'changed'].includes(state.followUp?.kind)) throw Error(separate)
             submission = { resume: true }
