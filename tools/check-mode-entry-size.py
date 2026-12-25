@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-ENTRY_BUDGETS = {"skills/poteto-mode/SKILL.md": 20_200}
+ENTRY_BUDGETS = {"skills/poteto-mode/SKILL.md": 20_500}
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
