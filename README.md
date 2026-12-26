@@ -12,7 +12,7 @@ Start with an idea, an issue or a spec you already have. You decide how much to 
 
 See [working records](./skills/anyharness/references/task-records.md) for where PStack saves briefs, plans and logs and how it hands them off.
 
-[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply.
+[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply. Mode's [standing rules](./skills/poteto-mode/SKILL.md#standing-rules) cover preserving documented project commitments.
 
 ![Start with /poteto-mode and describe your goal. Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. If verification reveals unclear intent, return to alignment. If more evidence is needed, revisit the playbook. Once the outcome is established, stop at the authorized endpoint. Learning informs future work.](./docs/guide/images/trust-loop.svg)
 
@@ -315,7 +315,7 @@ pstack ships three named agents.
 - [Comment Sicko](./agents/comment-sicko.md) reviews comments, usually through [`/no-comments`](./skills/no-comments/SKILL.md). It edits scoped comments and reports code that should be refactored. It does not write application code.
 - [Trail reviewer](./agents/trail-reviewer.md) independently reviews a change or decision trail without editing it.
 
-[`/setup-pstack`](./skills/setup-pstack/SKILL.md) registers the agents on Claude Code and Codex. When a named agent is unavailable, the [adapter](./skills/anyharness/references/harness-adapter.md#spawn-agents-subagents-and-delegation) supplies its brief to the default agent.
+[`/setup-pstack`](./skills/setup-pstack/SKILL.md) registers the agents on Claude Code and Codex. When a named PStack agent is unavailable, the calling skill supplies its persona for the default agent's [standalone brief](./skills/anyharness/references/harness-adapter.md#standalone-delegate-briefs).
 
 ## principles
 

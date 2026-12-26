@@ -25,9 +25,7 @@ class InstalledPersonaRegression(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="pstack-copied-personas-") as temporary:
             installed = Path(temporary) / "installed skills"
             shutil.copytree(ROOT / "skills", installed)
-            adapter = (installed / "anyharness/references/harness-adapter.md").read_text()
             command = installed / "poteto-mode/scripts/subagents.py"
-            self.assertIn('python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief "<agent-name>"', adapter)
             for alias, source in (
                 ("poteto-agent", "poteto-agent.md"),
                 ("trail-reviewer", "trail-reviewer.md"),

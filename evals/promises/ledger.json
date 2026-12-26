@@ -96,7 +96,7 @@
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
-     "quote": "A markdown link in active instructions, such as `[file.md](file.md)`, includes further instructions unless its purpose is to supply task input or an example."
+     "quote": "When a Markdown link such as `[file.md](file.md)` appears in active instructions, follow the linked file as part of those instructions unless the surrounding text presents it as task input or an example."
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
@@ -2713,7 +2713,7 @@
   },
   "pause-safely-checkpoints-and-resume-note": {
    "check": "static",
-   "claim": "Pause safely runs only on an explicit pause, stops at a safe boundary, commits a wip checkpoint, and writes a resume note that Session pickup resumes from; keep going never pauses.",
+   "claim": "Pause safely runs only on an explicit pause, stops at a safe boundary, preserves the work with a wip checkpoint when possible, and writes a resume note that Session pickup resumes from; keep going never pauses.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
@@ -8951,6 +8951,15 @@
    ],
    "text": "Send the rewrite, or run `/sharpen` on it."
   },
+  "6f44b0dbe50b": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "pause-safely-checkpoints-and-resume-note",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Pause safely playbook](../../skills/poteto-mode/playbooks/pause-safely.md) finishes or backs out of the current step, preserves the work, and gives you the absolute path to a resume note."
+  },
   "6fd59d1053d1": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -11308,12 +11317,14 @@
    "text": "```text\n/show-me-your-work catch me up on what you did last night\n```"
   },
   "ad16723b4f8d": {
-   "class": "promise",
+   "class": "substituted",
    "file": "07-overnight.md",
+   "ported_as": [
+    "6f44b0dbe50b"
+   ],
    "promise": "pause-safely-checkpoints-and-resume-note",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Pause safely playbook](../../skills/poteto-mode/playbooks/pause-safely.md) finishes or backs out of the current step, commits a work-in-progress checkpoint, and writes a resume note."
   },
