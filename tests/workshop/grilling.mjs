@@ -376,6 +376,8 @@ try {
   for (const file of ['/site/index.html', '/site/snapshot.json', '/proposal.md'])
     assert.ok(!fs.readFileSync(dir + file, 'utf8').includes(ticket.request))
   call('pause')
+  const review = dir + '/' + state().rounds.at(-1).id + '-review.json'
+  assert.equal(JSON.parse(fs.readFileSync(review)).key, ticket.key)
   assert.deepEqual(call('watch', '1').checkRequest, ticket)
   const finding = tmp + '/finding.json'
   const result = {
@@ -400,6 +402,7 @@ try {
   await frame.locator('.round-status.review').waitFor()
   assert.equal(call('resolve', finding).followUp.kind, 'review')
   assert.equal(state().findings.length, 2)
+  assert.equal(JSON.parse(fs.readFileSync(review)).followUp.summary, 'Review the notification deadline.')
   assert.equal(state().draft.questions[4].answer, 1)
   const calls = JSON.parse(fs.readFileSync(tmp + '/calls'))
   assert.equal(calls.length, 7)

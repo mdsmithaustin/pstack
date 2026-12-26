@@ -67,10 +67,24 @@ try {
   const store = moduleStore(tmp)
   const a = JSON.stringify(m, store.pack)
   const next = apply(m, [['/experiments/0/title', 'Another timing study']])
+  const write = fs.writeSync
+  try {
+    fs.writeSync = (file, text) => {
+      fs.writeSync = () => { throw Error('Interrupted experiment') }
+      return write(file, text.slice(0, 5))
+    }
+    assert.throws(() => JSON.stringify(next, store.pack), /Interrupted experiment/)
+  } finally {
+    fs.writeSync = write
+  }
   const b = JSON.stringify(next, store.pack)
   assert.equal(fs.readdirSync(tmp + '/modules').length, m.experiments.length + 1)
   assert.deepEqual(JSON.parse(a, store.unpack), m)
   assert.deepEqual(JSON.parse(b, store.unpack), next)
+  const experiment = path.join(tmp, 'modules', JSON.parse(b).experiments[0].key + '.json')
+  fs.writeFileSync(experiment, 'Independent edit')
+  assert.throws(() => JSON.stringify(next, store.pack), /Experiment changed/)
+  assert.equal(fs.readFileSync(experiment, 'utf8'), 'Independent edit')
   const more = apply(m, [['/experiments/-', { ...m.experiments[0], id: 'IndependentStudy' }]])
   assert(more.experiments.length === 7 && JSON.stringify(more).length > 40000)
 } finally {

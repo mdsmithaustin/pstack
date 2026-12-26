@@ -1,6 +1,7 @@
 import { formats, chartExample } from './simulation.mjs'
 import { illustrations, illustrationInput, illustrationPrompt, exampleRequest, requests } from './illustrations.mjs'
 import { executable, hostEnv } from './host.mjs'
+import { once } from 'node:events'
 import { execFile, fork } from 'node:child_process'
 import { parseArgs, promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,11 +12,13 @@ import { fileURLToPath } from 'node:url'
 import { tally, challenge } from './polls.mjs'
 import { interviewInput } from './grilling.mjs'
 import { investigationPrompt, investigateInput } from './investigation.mjs'
-import { run } from './session.mjs'
+import { publicationVersion, readOutput, switchPublication, verifyPreparation, verifyPublicationLinks } from './publication.mjs'
+import { checkPublishedRevision, decodeReview, fileMatches, matchesPending, prepareSave, recoverableWrite, run, sameRevision, splitFocus, takeFile } from './session.mjs'
 import { scopedDecisions } from './focused.mjs'
 
 const here = fileURLToPath(import.meta.url)
 const file = (dir) => dir + '/listener.json'
+const warningFile = (dir, pid, entry) => file(dir) + `.warning-${pid}-${entry.dev}-${entry.ino}-${entry.birthtimeNs}`
 const stop = (dir) => dir + '/pause'
 const names = ['codex', 'claude-code', 'fx', 'pi', 'hermes', 'grok']
 
@@ -263,12 +266,25 @@ async function generate(target, input, signal, prompt = instruction) {
 }
 
 export function listener(dir) {
-  let record
+  let record, fd
   try {
-    record = JSON.parse(fs.readFileSync(file(dir)))
+    fd = fs.openSync(file(dir), 'r')
+    record = JSON.parse(fs.readFileSync(fd))
+    if (record.publishing && publicationVersion(path.join(dir, record.publishing)) === 'old') return null
+    delete record.publishing
+    if (!record.warning) {
+      const warning = warningFile(dir, record.pid, fs.fstatSync(fd, { bigint: true }))
+      try {
+        if (fs.lstatSync(warning, { throwIfNoEntry: false })?.isFile()) record.warning = fs.readFileSync(warning, 'utf8')
+      } catch (error) {
+        if (error.code !== 'ENOENT' && !recoverableWrite(error)) throw error
+      }
+    }
   } catch (error) {
     if (error.code === 'ENOENT') return null
     throw error
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
   }
   try {
     process.kill(record.pid, 0)
@@ -301,15 +317,17 @@ export async function pause(dir) {
   throw Error('Listener is still stopping. Check status before retrying.')
 }
 
-export async function launch(dir, target, investigator) {
+export async function launch(dir, target, investigator, commit) {
+  const stale = fs.lstatSync(file(dir), { throwIfNoEntry: false })
+  const matches = stale && fileMatches(stale.ino, fs.readFileSync(file(dir), 'utf8'))
   if (listener(dir)) throw Error('A listener is already active')
-  fs.rmSync(file(dir), { force: true })
+  if (matches) takeFile(file(dir), matches)
   fs.rmSync(stop(dir), { force: true })
   const env = { ...hostEnv('CODEX_HOME'), ...routeEnv(target), ...(investigator && routeEnv(investigator)) }
-  const child = fork(here, [dir, JSON.stringify(target)], {
+  const child = fork(here, [dir, JSON.stringify(target), ...(commit ? ['resume'] : [])], {
     detached: true, stdio: 'ignore', env, execArgv: [],
   })
-  return new Promise((resolve, reject) => {
+  if (!commit) return new Promise((resolve, reject) => {
     child.once('error', reject)
     child.once('exit', () => reject(Error('Workshop listener failed to start')))
     child.once('message', (record) => {
@@ -318,6 +336,61 @@ export async function launch(dir, target, investigator) {
       resolve(record)
     })
   })
+  const stopped = new AbortController()
+  child.once('exit', () => stopped.abort())
+  child.once('disconnect', () => stopped.abort())
+  async function receive() {
+    const signal = AbortSignal.any([stopped.signal, AbortSignal.timeout(5000)])
+    const [message] = await once(child, 'message', { signal }).catch(() => {
+      throw Error('Workshop listener failed to start. Retry this command.')
+    })
+    return message
+  }
+  let reservation
+  try {
+    const record = await receive()
+    await commit(async staging => {
+      const ready = file(staging + '/old')
+      reservation = prepareSave(file(dir), JSON.stringify({ ...record, publishing: path.basename(staging) }), ready)
+      try {
+        reservation.commit(true)
+      } catch (error) {
+        if (error.code === 'EEXIST') throw Error('A listener is already active')
+        throw error
+      }
+      child.send('activate', error => {
+        if (error) stopped.abort()
+      })
+      if (await receive() !== 'active') throw Error('Workshop listener failed to start. Retry this command.')
+      return async () => {
+        if (!reservation.matches(file(dir))) throw Error('A listener is already active')
+        if (child.connected) {
+          const done = once(stopped.signal, 'abort', { signal: AbortSignal.timeout(5000) })
+          child.send({ staging }, error => {
+            if (error) stopped.abort()
+          })
+          await done.catch(error => {
+            if (error.name !== 'AbortError') throw error
+          })
+        }
+        if (publicationVersion(staging) === 'new') return
+        verifyPreparation(staging)
+        verifyPublicationLinks(staging)
+        fs.rmSync(staging + '/publish', { force: true })
+        if (publicationVersion(staging) !== 'new')
+          throw Error('Workshop listener failed to start. Retry this command.')
+      }
+    })
+    return record
+  } catch (error) {
+    reservation?.discard()
+    if (reservation?.matches(file(dir))) takeFile(file(dir), reservation.matches, { restoreReplacement: true })
+    throw error
+  } finally {
+    if (child.connected) child.disconnect()
+    child.unref()
+    reservation?.discard()
+  }
 }
 
 async function listen(dir, target) {
@@ -325,30 +398,89 @@ async function listen(dir, target) {
   let nextCheck = Date.now() + target.watchFigma * 1000
   const controller = new AbortController()
   const { signal } = controller
-  fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
-  process.send(record)
+  let matches
+  if (process.argv[4] === 'resume') {
+    const released = once(process, 'disconnect')
+    const activation = once(process, 'message')
+    process.send(record)
+    const [message] = await Promise.race([activation, released])
+    if (message !== 'activate') return
+    const publication = once(process, 'message')
+    process.send('active')
+    const [{ staging } = {}] = await Promise.race([publication, released])
+    if (!staging) return
+    matches = fileMatches(fs.statSync(file(staging + '/old')).ino, JSON.stringify({ ...record, publishing: path.basename(staging) }))
+    if (!matches(file(dir))) return
+    switchPublication(staging)
+    process.disconnect()
+    if (!matches(file(dir))) return
+  } else {
+    fs.writeFileSync(file(dir), JSON.stringify(record), { flag: 'wx' })
+    matches = fileMatches(fs.lstatSync(file(dir)).ino, JSON.stringify(record))
+    process.send(record)
+  }
+  const snapshot = () => JSON.parse(readOutput(dir + '/site/snapshot.json'))
+  const { workspace, url, port } = JSON.parse(readOutput(dir + '/state.json'))
+  function currentReview(state) {
+    try {
+      return state.workspace === workspace && state.url === url && state.port === port && sameRevision(state, snapshot())
+    } catch {
+      return false
+    }
+  }
+  function reviewState() {
+    try {
+      const saved = readOutput(dir + '/state.json')
+      if (!currentReview(JSON.parse(saved))) return
+      const state = decodeReview(dir, saved)
+      checkPublishedRevision(dir, state)
+      return state
+    } catch {}
+  }
+  const warning = warningFile(dir, record.pid, fs.lstatSync(file(dir), { bigint: true }))
+  let notice
   let renewed = Date.now()
   const watch = setInterval(() => {
     if (fs.existsSync(stop(dir))) controller.abort()
     else if (Date.now() - renewed >= 1000) {
-      const now = new Date()
-      fs.utimesSync(file(dir), now, now)
-      renewed = now.getTime()
+      try {
+        const fd = fs.openSync(file(dir), 'r')
+        try {
+          if (!matches(fd) || !matches(file(dir))) return controller.abort()
+          const now = new Date()
+          fs.futimesSync(fd, now, now)
+          renewed = now.getTime()
+        } finally {
+          fs.closeSync(fd)
+        }
+      } catch (error) {
+        if (error.code === 'ENOENT') return controller.abort()
+        if (!recoverableWrite(error)) throw error
+      }
     }
   }, 200)
+  async function saveResult(cmd, arg, currentPacket) {
+    while (!signal.aborted) {
+      const result = await run(cmd, dir, arg, undefined, undefined, { listener: true, currentPacket, currentReview })
+      if (result.event !== 'busy') return result
+      await delay(100)
+    }
+    return { event: 'busy' }
+  }
   let illustrated
   async function illustrate(state) {
     const model = state.draft || state.base
     const questions = requests(model, state.illustrations)
     if (!questions.length) return
     const draw = async (batch, retry = false) => {
+      if (!sameRevision(state, reviewState())) return
       const input = illustrationInput(model, state, batch)
       if (retry) input.feedback = ['Invalid scene. Check question id, exact enum values and array lengths.']
       const raw = await generate(target, input, signal, illustrationPrompt)
       if (signal.aborted || !Array.isArray(raw?.scenes) || !raw.scenes.length) return
       const scenes = raw.scenes.filter(s => s?.kind && batch.some(q => q.id === s.id))
       const valid = illustrations(model, { scenes })
-      if (Object.keys(valid).length) await run('illustrate', dir, { key: state.key, raw: { scenes } })
+      if (Object.keys(valid).length) await saveResult('illustrate', { key: state.key, raw: { scenes } })
       const missed = batch.filter(q => !valid[q.id])
       if (!retry && missed.length && raw.scenes.length > Object.keys(valid).length) await draw(missed, true)
     }
@@ -358,25 +490,41 @@ async function listen(dir, target) {
   }
   try {
     for (;;) {
-      if (fs.existsSync(stop(dir))) break
+      if (signal.aborted || fs.existsSync(stop(dir))) break
       if (target.illustrate) {
-        const state = JSON.parse(fs.readFileSync(dir + '/state.json'))
-        if (state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
+        const state = reviewState()
+        if (state && state.key !== illustrated && !state.ended && !state.pending && !['pending', 'investigating'].includes(state.followUp?.kind)) {
           illustrated = state.key
           illustrate(state).catch(() => {
             if (!signal.aborted) fs.writeFileSync(dir + '/illustration-error.txt', 'Could not prepare the optional examples. The interview is unchanged.')
           })
         }
       }
-      const request = await run('listen', dir, '5')
-      if (fs.existsSync(stop(dir))) break
+      const request = await run('listen', dir, '5', undefined, undefined, { currentReview })
+      if (signal.aborted || fs.existsSync(stop(dir))) break
+      if (request.event === 'unsaved') {
+        try {
+          if (!matches(file(dir))) break
+          notice = prepareSave(warning, request.warning, file(dir) + '.new')
+          try {
+            if (!matches(file(dir))) break
+            notice.commit(true)
+          } finally {
+            notice.discard()
+          }
+        } catch {}
+        if (!signal.aborted && matches(file(dir))) await once(signal, 'abort')
+        break
+      }
       if (request.event === 'busy') {
         await delay(100)
         continue
       }
       if (request.ended || request.event === 'browser_disconnected' || request.artifact_failures) break
       if (!request.pending && request.checkRequest?.route === 'auto') {
-        const { investigation } = JSON.parse(fs.readFileSync(dir + '/state.json'))
+        const state = reviewState()
+        if (!state || state.checkRequest?.id !== request.checkRequest.id) continue
+        const { investigation } = state
         const { id, key } = request.checkRequest
         let result
         try {
@@ -387,7 +535,7 @@ async function listen(dir, target) {
             investigationPrompt,
           )
         } catch {}
-        if (!signal.aborted) await run('investigated', dir, { id, key, result })
+        if (!signal.aborted) await saveResult('investigated', { id, key, result })
         continue
       }
       if (!request.pending && request.followUp?.kind !== 'pending') await delay(80)
@@ -401,25 +549,31 @@ async function listen(dir, target) {
         !request.figma.error &&
         Date.now() >= nextCheck
       ) {
-        const check = await run('watch-figma', dir)
+        const check = await run('watch-figma', dir, undefined, undefined, undefined, { currentReview })
         if (check.event !== 'busy') nextCheck = Date.now() + target.watchFigma * 1000
         continue
       }
       if (request.pending || reviewing) {
+        const state = reviewState()
+        if (!state || (state.pending?.key ?? state.key) !== request.key) continue
         const {
           brief,
           originalBrief,
           illustrations: examples,
           rounds,
           base,
+          draft,
           focused,
           context,
           findings,
           investigation,
           n,
           polls = [],
-        } = JSON.parse(fs.readFileSync(dir + '/state.json'))
-        const design = JSON.parse(fs.readFileSync(request.design))
+          pending,
+        } = state
+        const currentPacket = state => !!matchesPending(request.packet, state.pending)
+        if (request.pending && !currentPacket({ pending })) continue
+        const design = request.pending ? pending.model : draft || base
         const input = {
           brief,
           originalBrief,
@@ -438,7 +592,7 @@ async function listen(dir, target) {
             const f = dir + '/feedback-' + id.slice(1) + '.json'
             const messages = fs.existsSync(f)
               ? JSON.parse(fs.readFileSync(f)).map(({ prompt }) =>
-                  prompt.split(/\n\n(?:Canvas focus:|Context data:)/)[0].slice(0, 1000),
+                  splitFocus(prompt)[0].split('\n\nContext data:')[0].slice(0, 1000),
                 )
               : []
             return { messages, summary }
@@ -447,6 +601,7 @@ async function listen(dir, target) {
         if (reviewing) {
           const data = { ...input, ...interviewInput(design) }
           for (const retry of [true, false]) {
+            if (!sameRevision(state, reviewState())) break
             let result
             try {
               result = await generate(target, data, signal, continuation)
@@ -454,22 +609,22 @@ async function listen(dir, target) {
               if (signal.aborted) break
             }
             if (signal.aborted) break
-            const outcome = await run('continuation', dir, { key: request.key, result, retry })
+            const outcome = await saveResult('continuation', { key: request.key, result, retry })
             if (!outcome.validation) break
             data.correction = { previous: result, error: outcome.validation }
           }
           continue
         }
-        const respond = (answer) => run('reply', dir, { ...answer, key: request.key })
+        const respond = (answer) => saveResult('reply', { ...answer, key: request.key }, currentPacket)
         try {
           const id = request.pending.length === 1 && exampleRequest(request.pending[0])
           if (id) {
             const question = design.questions.find(q => q.id === id)
-            const previous = JSON.parse(fs.readFileSync(dir + '/state.json')).illustrations?.[id]
+            const previous = examples?.[id]
             const feedback = request.pending.map(item => item.prompt)
             const input = illustrationInput(design, { brief, context }, [{ ...question, subject: design.title }])
             const raw = await generate(target, { ...input, previous, feedback }, signal, illustrationPrompt)
-            if (!signal.aborted) await run('illustrate', dir, { key: request.key, raw, id })
+            if (!signal.aborted) await saveResult('illustrate', { key: request.key, raw, id }, currentPacket)
             continue
           }
           const item = request.pending.length === 1 && request.pending[0]
@@ -488,6 +643,7 @@ async function listen(dir, target) {
           if (!signal.aborted) await respond(response)
         } catch {
           if (signal.aborted) break
+          if (!sameRevision(state, reviewState())) continue
           const status = await run('status', dir)
           if (status.key !== request.key) throw Error('Reply delivery failed')
           await respond({
@@ -508,7 +664,8 @@ async function listen(dir, target) {
   } finally {
     controller.abort()
     clearInterval(watch)
-    fs.rmSync(file(dir), { force: true })
+    if (matches(file(dir))) takeFile(file(dir), matches, { restoreReplacement: true })
+    if (notice?.matches(warning)) takeFile(warning, notice.matches, { restoreReplacement: true })
   }
 }
 

@@ -1,6 +1,6 @@
 import { Interview as Decision } from './Interview.jsx'
 import { Notebook } from './Ideas.jsx'
-import { recover, restoreInterview } from './recovery.mjs'
+import { recover, restoreInterview, forwardRestoration } from './recovery.mjs'
 import { simulate, chartExample } from './simulation.mjs'
 import { Canvas } from './Canvas.jsx'
 import React, { useState, useContext, useEffect, useRef } from 'react'
@@ -368,8 +368,14 @@ function App({ resume }) {
     function receive(ev) {
       if (ev.source !== window.parent || ev.origin !== location.origin || ev.data?.type !== 'workshop-update')
         return
-      const next = ev.data.snapshot
-      if (!next || next.sequence <= d.sequence) return
+      let next = ev.data.snapshot
+      if (!next || next.workspace !== d.workspace || next.sequence < d.sequence) return
+      if (next.sequence === d.sequence) {
+        const restoredRevision = forwardRestoration(d, next)
+        if (!restoredRevision) return
+        document.querySelector('#payload').textContent = json(next)
+        next = { ...next, restoredRevision }
+      }
       const result = reconcile({ saved, m, widgets, example }, next)
       const savedDetails = [...document.querySelectorAll('details')].map((el) => [
         el.closest('[id]').id,

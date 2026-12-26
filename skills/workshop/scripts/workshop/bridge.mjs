@@ -130,6 +130,12 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      replace('    eventReconnectDelayMs = 500;', `    if (liveEventFailures && !ended) events.get("reload")();
+    eventReconnectDelayMs = 500;`)
+      replace(
+        '  noteAgentReply(entry.text);',
+        '  noteAgentReply(entry.text);\n  if (!ended) events.get("reload")();',
+      )
       // Check the local listener only across gaps in the editor's long poll.
       replace(
         'function setAgentPresence(state) {',
@@ -163,6 +169,7 @@ function renderPresence(state) {`,
       replace(
         message,
         `  if(msg.type==="workshop-tab" && event.ports[0] && !ended) {
+        workshopWorkspace=msg.workspace;
         const port=event.ports[0], slot="workshop:unsaved:"+key;
         port.onmessage=({data:{id,value}})=>{
           if(ended || artifactLoadToken!==messageToken)return port.close();
@@ -195,7 +202,8 @@ function renderPresence(state) {`,
           .then(async response=>{
             const result=await response.json();
             if(!response.ok){reply(result.error||"Save refused.");await refreshWorkshop();return}
-            await refreshWorkshop();
+            try {await refreshWorkshop(result.sequence)}
+            catch {return reply("Saved. Reload to see the current revision before editing again.")}
             reply("");
           }).catch(()=>reply("Check the session and reload before retrying."));
         return;
@@ -212,11 +220,11 @@ function renderPresence(state) {`,
       src = src.replace(/\bLavish\b/g, 'PStack Workshop')
       replace(
         'let agentPresence = "waiting";',
-        'let agentPresence = "waiting", workshopSeq = 0, focusBrief = "", answerDraft;',
+        'let agentPresence = "waiting", workshopSeq = 0, workshopWorkspace, workshopReady = Promise.withResolvers(), focusBrief = "", answerDraft;',
       )
       replace(
         '  if (msg.type === "lavish:queuePrompt") {',
-        '  if(msg.type==="alignment-focus") { focusBrief=String(msg.focus||""); answerDraft=msg.draft; }\n  if (msg.type === "lavish:queuePrompt") {',
+        '  if(msg.type==="alignment-focus") { focusBrief=String(msg.focus||""); answerDraft=msg.draft; workshopReady.resolve(); }\n  if (msg.type === "lavish:queuePrompt") {',
       )
       replace(
         '  const clean = { ...prompt };\n  delete clean[internalQueueKeyField];',
@@ -272,11 +280,17 @@ function renderPresence(state) {`,
   patch(
     'chrome-client.js',
     reload,
-    `async function refreshWorkshop(){
+    `async function refreshWorkshop(minimum=0){
   const response=await fetch('/artifact/'+encodeURIComponent(key)+'/snapshot.json',{cache:'no-store'});
   if(!response.ok)throw Error('Could not read workshop revision');
   const snapshot=await response.json();
-  if(snapshot.sequence<=workshopSeq)return;
+  if(snapshot.workspace!==undefined)await workshopReady.promise;
+  if(snapshot.workspace!==workshopWorkspace||!Number.isSafeInteger(snapshot.sequence)||snapshot.sequence<minimum)
+    throw Error("Workshop revision unavailable");
+  const restored=snapshot.restoredRevision;
+  if(snapshot.sequence<workshopSeq)return;
+  if(snapshot.sequence===workshopSeq&&
+     (!restored||restored.to!==snapshot.key||restored.sequence!==snapshot.sequence))return;
   workshopSeq=snapshot.sequence;
   postToFrame({type:'workshop-update',snapshot});
   if(snapshot.streaming)return;

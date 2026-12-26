@@ -98,6 +98,13 @@ The CLI rejects
 Check `$work/workshop/build.json` for `patch_sha256` and the verified `dist`
 file inventory under `files`.
 
+The pilot defers early updates until the canvas is ready. A foreign snapshot
+fails the refresh after a save, so the editor keeps the edit and reports how
+to recover. It checks the workspace before advancing the revision sequence,
+caching a snapshot or replaying it. The recipe verifies the resulting archive
+against `WORKSHOP_SHA256` in [rebuild_workshop.py](rebuild_workshop.py)
+before running the packed tests.
+
 The recipe runs the SDK and packed-client tests. It appends the pilot chrome
 tests to the upstream fixture and selects only the `Workshop chrome` cases.
 Every named pilot test must pass before publication.

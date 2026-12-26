@@ -81,18 +81,48 @@ function verifyNode(details, link) {
   if (details.frame.id !== id) throw Error('Evidence belongs to another Figma node')
 }
 
-function store(dir, assets, records = new Map()) {
+function checkDigest(hash) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid snapshot digest')
+}
+
+export function publishedCapture(site, hash) {
+  checkDigest(hash)
+  const references = path.join(site, 'references')
+  if (!fs.lstatSync(references, { throwIfNoEntry: false })) return
+  const file = path.join(folder(site), hash + '.png')
+  if (fs.lstatSync(file, { throwIfNoEntry: false })) return png(file, hash)
+  fs.accessSync(references, fs.constants.W_OK | fs.constants.X_OK)
+}
+
+function captureBytes(dir, hash, site, buffered) {
+  checkDigest(hash)
+  const retained = buffered?.get(hash)
+  if (retained && digest(retained) === hash) return retained
+  try {
+    return png(path.join(folder(dir), hash + '.png'), hash)
+  } catch (error) {
+    const published = site && publishedCapture(site, hash)
+    if (published) return published
+    throw error
+  }
+}
+
+function store(dir, assets, records, install) {
   for (const [hash, bytes] of records) {
     const dest = path.join(folder(dir, true), hash + '.json')
     if (!fs.existsSync(dest)) fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
     else if (!fs.lstatSync(dest).isFile() || !bytes.equals(fs.readFileSync(dest)))
       throw Error('Evidence digest mismatch')
   }
-  for (const [hash, bytes] of assets) {
-    const dest = path.join(folder(dir, true), hash + '.png')
-    if (fs.existsSync(dest)) png(dest, hash)
-    else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
-  }
+  for (const [hash, bytes] of assets) installCapture(dir, hash, bytes, install)
+}
+
+export function installCapture(dir, hash, bytes, install) {
+  const published = publishedCapture(dir, hash)
+  if (published) return published
+  const dest = path.join(folder(dir, true), hash + '.png')
+  if (install) install(dest, bytes)
+  else fs.writeFileSync(dest, bytes, { flag: 'wx', mode: 0o600 })
 }
 
 const screen = z.strictObject({
@@ -136,40 +166,49 @@ export function frameLinks(dir, reference) {
   return [...targets]
 }
 
-function copy(from, to, models, includeRecords, screens) {
-  const records = new Map()
-  const assets = new Map()
-  for (const { sha256: hash } of screens || [])
-    if (hash && !assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
-  for (const model of models) {
+export function captureHashes({ walkthrough, base, draft }, evidence) {
+  const hashes = new Set()
+  for (const { sha256 } of walkthrough || []) if (sha256) hashes.add(sha256)
+  for (const model of [base, draft]) {
     for (const { reference } of subjects(model)) {
       if (!reference?.snapshot) continue
       if (!frame(reference.url)) throw Error('Snapshot requires a Figma frame link')
-      const { sha256: hash, evidence: record } = reference.snapshot
-      if (record && includeRecords) records.set(record, readEvidence(folder(from), record, reference.url))
-      if (!assets.has(hash)) assets.set(hash, png(path.join(folder(from), hash + '.png'), hash))
+      const { sha256, evidence: record } = reference.snapshot
+      if (record) evidence?.(record, reference.url)
+      hashes.add(sha256)
     }
   }
-  store(to, assets, records)
-  return new Set(assets.keys())
+  return hashes
+}
+
+export function prepareSnapshots(from, review, to, { includeRecords, buffered } = {}) {
+  const records = new Map()
+  const assets = new Map()
+  const collect = (hash, url) => records.set(hash, readEvidence(folder(from), hash, url))
+  for (const hash of captureHashes(review, includeRecords ? collect : undefined))
+    assets.set(hash, captureBytes(from, hash, includeRecords ? undefined : to, buffered))
+  return { assets, install: install => store(to, assets, records, install) }
 }
 
 export function copySnapshots(from, to, model, screens) {
-  copy(from, to, [model], true, screens)
+  prepareSnapshots(from, { base: model, walkthrough: screens }, to, { includeRecords: true }).install()
 }
 
-export function publishSnapshots(dir, site, screens, ...models) {
-  const visible = copy(dir, site, models, false, screens)
+export function pruneSnapshots(site, visible) {
   if (!fs.existsSync(path.join(site, 'references'))) return
   const sub = folder(site)
   for (const name of fs.readdirSync(sub)) {
-    if (/^[a-f0-9]{64}\.png$/.test(name) && !visible.has(name.slice(0, 64))) fs.unlinkSync(path.join(sub, name))
+    const hash = name.slice(0, 64)
+    if (!/^[a-f0-9]{64}\.png$/.test(name) || visible.has(hash)) continue
+    const file = path.join(sub, name)
+    png(file, hash)
+    fs.unlinkSync(file)
   }
 }
 
 // The sandboxed editor cannot read pixels from URL-backed images. Only inline the
 // changed pair while reviewing small captures, without relaxing the iframe sandbox.
-export function comparisonImages(dir, base, draft) {
+export function comparisonImages(dir, base, draft, assets) {
   const images = {}
   let remaining = 2 * 1024 * 1024
   for (const q of subjects(draft)) {
@@ -177,12 +216,11 @@ export function comparisonImages(dir, base, draft) {
     const after = q.reference?.snapshot?.sha256
     if (!before || !after || before === after) continue
     const files = [before, after].filter(hash => !images[hash])
-    const pairs = files.map(hash => [hash, path.join(folder(dir), hash + '.png')])
-    const size = pairs.reduce((sum, [, file]) => sum + fs.lstatSync(file).size, 0)
+    const pairs = files.map(hash => [hash, captureBytes(dir, hash, path.join(dir, 'site'), assets)])
+    const size = pairs.reduce((sum, [, bytes]) => sum + bytes.length, 0)
     if (size > remaining) continue
     remaining -= size
-    for (const [hash, file] of pairs)
-      images[hash] = 'data:image/png;base64,' + png(file, hash).toString('base64')
+    for (const [hash, bytes] of pairs) images[hash] = 'data:image/png;base64,' + bytes.toString('base64')
   }
   return images
 }

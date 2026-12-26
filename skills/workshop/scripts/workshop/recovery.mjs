@@ -1,6 +1,35 @@
 import { z } from 'zod/v4'
 import { outcome, sticky } from './fields.mjs'
 
+export function restorationKeys({ key, sequence, workspace, restoredRevision: marker }) {
+  if (!workspace || !Number.isSafeInteger(sequence) || !marker || marker.to !== key ||
+      marker.sequence !== sequence || typeof key !== 'string' || !key ||
+      (marker.workspace !== undefined && marker.workspace !== workspace)) return
+  if (marker.previous !== undefined || (marker.keys !== undefined && marker.workspace !== workspace)) return
+  const keys = marker.keys === undefined ? [marker.from] : marker.keys
+  if (!Array.isArray(keys) || !keys.length || keys.at(-1) !== marker.from ||
+      keys.some(value => typeof value !== 'string' || !value) ||
+      new Set([...keys, key]).size !== keys.length + 1) return
+  return keys
+}
+
+export function forwardRestoration(current, next) {
+  if (current.workspace !== next.workspace || current.sequence !== next.sequence) return
+  const keys = restorationKeys(next)
+  const index = keys?.indexOf(current.key) ?? -1
+  if (index < 0) return
+  if (current.restoredRevision === undefined) return next.restoredRevision
+  const prior = restorationKeys(current)
+  if (!prior) return
+  const overlap = Math.min(index, prior.length)
+  for (let i = 1; i <= overlap; i++) {
+    if (prior.at(-i) !== keys[index - i]) return
+  }
+  const history = prior.length > index ? [...prior, ...keys.slice(index)] : keys
+  if (new Set([...history, next.key]).size !== history.length + 1) return
+  return { ...next.restoredRevision, workspace: current.workspace, keys: history }
+}
+
 const field = z.string().max(800)
 const revision = z.object({ key: z.uuid(), n: z.int().positive(), brief: z.string() })
 const notes = z.array(sticky)
@@ -70,7 +99,7 @@ export async function recover(workspace) {
       } catch {}
       done(saved?.workspace === workspace && Date.now() - saved.at < 12 * 60 * 60 * 1000 ? saved : undefined)
     }
-    parent.postMessage({ type: 'workshop-tab', artifact_load_token: token }, location.origin, [port2])
+    parent.postMessage({ type: 'workshop-tab', workspace, artifact_load_token: token }, location.origin, [port2])
   })
 }
 
