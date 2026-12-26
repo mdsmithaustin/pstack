@@ -102,7 +102,7 @@ The pilot defers early updates until the canvas is ready. A foreign snapshot
 fails the refresh after a save, so the editor keeps the edit and reports how
 to recover. It checks the workspace before advancing the revision sequence,
 caching a snapshot or replaying it. The recipe verifies the resulting archive
-against SHA-256 `509ed2ba36c6015736c85f9e990537e1bcf6ba8e7bc5451a21a8cc461aa5fdaf`
+against `WORKSHOP_SHA256` in [rebuild_workshop.py](rebuild_workshop.py)
 before running the packed tests.
 
 The recipe runs the SDK and packed-client tests. It appends the pilot chrome
