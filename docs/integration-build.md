@@ -25,7 +25,7 @@ Both skills also ship [generated build input records](../tools/integrations/READ
 
 ## Prepare Workshop before going offline
 
-Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. Preparation needs npm for a new build and can download packages, so run it while online. Text interviews need no Workshop cache.
+Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. Source preparation needs npm for a new build and can download packages, so run it while online. Text interviews need no Workshop cache.
 
 To check directly, use Node 22 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
 
@@ -36,16 +36,33 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current build is absent. The `mise` and `npm` fields report executables on PATH. Preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
-- `incomplete` lists missing files. Leave that cache intact. To build elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
+- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, follow the [pilot recovery instructions](#use-the-private-macos-pilot-offline). The `mise` and `npm` fields report executables on PATH. Source preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
+- `incomplete` lists missing files. Leave that cache intact. To prepare elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
-To populate a missing cache, run
+To build a missing source cache when no compatible pilot is selected, run
 
 ```sh
 node .agents/skills/workshop/scripts/workshop.mjs prepare
 ```
 
-A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
+A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The source cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
+
+### Use the private macOS pilot offline
+
+If you have the verified pilot archive and matching Workshop skill, use native Node 26.13.1 on Apple silicon. Run this command once from the directory that contains your local `.agents` installation. Substitute the path to your archive.
+
+```sh
+node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/pstack-workshop.tar.gz
+node .agents/skills/workshop/scripts/workshop.mjs readiness
+```
+
+The launcher accepts only the pinned pilot archive. It checks the skill, Node version and archive SHA-256 before extracting the runtime with macOS tar. A nonzero exit means preparation failed. It never downloads packages or builds from source on this path.
+
+Confirm `ready` at the printed `prebuilt-` cache path, then invoke `/workshop` as usual. Matching installations using the same cache location reuse the pilot and leave the source cache intact. The pilot directory is keyed by the archive SHA-256. Preserve the private selection file beside it, named by appending `.selected` to the runtime directory name.
+
+If `readiness` reports `not-prepared` for the selected pilot, repeat the archive command to restore it. If it reports `incomplete`, preserve the damaged cache and prepare the pilot from the archive under a fresh absolute `XDG_CACHE_HOME`. Use that same cache location for subsequent sessions. While the pilot is selected, plain `prepare` reuses a ready runtime or fails when it is absent or incomplete. Session commands also fail in those cases. After a skill or Node update, check readiness again before you prepare. Other versions can use the source build.
+
+### Reopen existing drafts
 
 After preparing PStack Workshop, you can reopen drafts created with Alignment Workshop. New walkthroughs, ballots, and architect briefs use the PStack Workshop name. Your original draft text, including any use of the former name, is preserved.
 
