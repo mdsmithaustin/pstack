@@ -79,6 +79,13 @@ try {
   assert.throws(() => launch('reopen', dir), /cache incomplete/)
   assert.throws(() => launch('prepare'), /cache incomplete/)
   fs.renameSync(style + '.saved', style)
+  const manifest = 'node_modules/@toon-format/toon/package.json'
+  const file = path.join(cache, manifest)
+  fs.renameSync(file, file + '.saved')
+  assert.deepEqual(ready().missing, [manifest])
+  assert.throws(() => launch('reopen', dir), /cache incomplete/)
+  assert.throws(() => launch('prepare'), /cache incomplete/)
+  fs.renameSync(file + '.saved', file)
   fs.unlinkSync(path.join(cache, 'session.mjs'))
   assert.deepEqual(ready().missing, ['session.mjs'])
   assert.throws(() => launch('reopen', dir))

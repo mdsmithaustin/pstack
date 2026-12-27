@@ -30,8 +30,14 @@ function buildPlan(archive) {
   if (archive && !compatible) throw Error('This Workshop pilot requires the matching skill and native Node 26.13.1 on Apple silicon.')
   const selection = pilot + '.selected'
   const modules = files.filter((file) => file.endsWith('.mjs'))
-  if (archive || (compatible && cacheStat(selection))) {
-    const required = [...modules.filter((file) => file !== 'build.mjs'), ...files.filter((file) => file.endsWith('.css'))]
+  if (archive || (compatible && pilotSelected(selection))) {
+    const required = [
+      ...modules.filter((file) => file !== 'build.mjs'),
+      ...files.filter((file) => file.endsWith('.css')),
+      'node_modules/@toon-format/toon/package.json',
+      'node_modules/jsep/package.json',
+      'node_modules/zod/package.json',
+    ]
     return { root, target: pilot, required, selection }
   }
   return { source, files, grilling, root, required: modules, target: path.join(root, key) }
@@ -43,6 +49,13 @@ function cacheStat(file) {
   if (stat.isSymbolicLink() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o022))))
     throw Error(`Use a private cache. Check ownership, permissions and symlinks at ${file}.`)
   return stat
+}
+
+function pilotSelected(selection) {
+  const stat = cacheStat(selection)
+  if (!stat) return false
+  if (!stat.isFile() || stat.size) throw Error(`Invalid Workshop pilot selection at ${selection}.`)
+  return true
 }
 
 function inspectCache({ required, target }) {
@@ -130,7 +143,13 @@ function prepare(archive) {
   if (bytes && createHash('sha256').update(bytes).digest('hex') !== pilotDigest)
     throw Error('Workshop archive SHA-256 does not match the macOS pilot.')
   if (!checkedCache(plan)) populate(plan, bytes)
-  if (bytes && !cacheStat(plan.selection)) fs.writeFileSync(plan.selection, '', { flag: 'wx' })
+  if (bytes) {
+    try {
+      fs.writeFileSync(plan.selection, '', { flag: 'wx' })
+    } catch (err) {
+      if (err.code !== 'EEXIST' || !pilotSelected(plan.selection)) throw err
+    }
+  }
   return plan.target
 }
 
