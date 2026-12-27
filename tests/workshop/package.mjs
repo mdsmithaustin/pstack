@@ -38,6 +38,9 @@ try {
   for (const file of ['assets/NOTICE.txt', 'assets/mermaid.min.js', 'grilling.md', 'editor/LICENSE', 'editor/THIRD-PARTY-NOTICES.md']) {
     assert.ok(read('runtime/' + file).length)
   }
+  for (const file of ['build.mjs', 'node_modules/esbuild', 'node_modules/@esbuild']) {
+    assert.equal(fs.existsSync(path.join(root, 'runtime', file)), false, file)
+  }
   assert.deepEqual(fs.globSync('**/SKILL.md', { cwd: root }), [])
   assert.match(read('README.md').toString(), /node workshop.mjs open/)
   assert.deepEqual(JSON.parse(read('sample.json')), JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'press.json'))))

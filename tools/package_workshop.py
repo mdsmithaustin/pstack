@@ -40,10 +40,12 @@ def package(root, runtime, output):
         add(root / "tests/workshop/press.json", "sample.json")
         add(root / "build.json", "editor-build.json")
         for file in sorted(runtime.iterdir()):
+            if file.name == "build.mjs":
+                continue
             if file.name in ("editor", "assets", "grilling.md", "NOTICE.txt") or file.suffix in (".mjs", ".css"):
                 add(file, "runtime/" + file.name)
         for dependency in sorted((runtime / "node_modules").iterdir()):
-            if dependency.name not in (".bin", ".package-lock.json", "lavish-axi"):
+            if dependency.name not in (".bin", ".package-lock.json", "lavish-axi", "esbuild", "@esbuild"):
                 add(dependency, "runtime/node_modules/" + dependency.name)
 
 
