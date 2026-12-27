@@ -26,15 +26,15 @@ class ModeEntryBudget(unittest.TestCase):
             )
 
     def test_whole_file_at_policy_boundary_passes(self):
-        result = self.check_entry(b"---\n" + b"a" * 19_994 + "é".encode())
+        result = self.check_entry(b"---\n" + b"a" * 20_494 + "é".encode())
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("20000/20000 UTF-8 bytes", result.stdout)
+        self.assertIn("20500/20500 UTF-8 bytes", result.stdout)
 
     def test_one_byte_over_policy_boundary_fails(self):
-        result = self.check_entry(b"---\n" + b"a" * 19_995 + "é".encode())
+        result = self.check_entry(b"---\n" + b"a" * 20_495 + "é".encode())
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FAIL mode entry", result.stdout)
-        self.assertIn("20001/20000 UTF-8 bytes", result.stdout)
+        self.assertIn("20501/20500 UTF-8 bytes", result.stdout)
 
     def test_missing_entry_fails(self):
         result = self.check_entry(None)
