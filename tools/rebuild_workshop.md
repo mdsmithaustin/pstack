@@ -149,7 +149,8 @@ before discarding the copy. Full browser verification runs separately.
 
 ## Package the offline Mac pilot
 
-Use a clean checkout on Apple silicon with the Mac inputs collected above.
+Use a clean checkout on Apple silicon with native arm64 Python and Node
+and the Mac inputs collected above.
 Set `digest` to the source store inventory SHA-256. The builder uses the
 locked Workshop tarballs from `inputs/reference` except the published editor.
 It rebuilds the editor and prepares the runtime in a temporary directory.
@@ -179,10 +180,9 @@ sandbox-exec -p '(version 1) (allow default) (deny network*)
 A nonzero exit or a missing `reopen` result means verification failed.
 Check that both results show the same edit and editor client hash.
 
-For one reviewer, transfer the archive privately. In a fresh directory
-on an Apple silicon Mac with Node 26.13.1, run `tar -xzf pstack-workshop.tar.gz`.
-Follow [the included guide](workshop/README.md) in `pstack-workshop/README.md`.
-The reviewer needs no package manager, prepared cache or network beyond loopback.
+Transfer the archive privately to one reviewer. Have them run
+`tar -xzf pstack-workshop.tar.gz` in a fresh directory and follow
+[the included guide](workshop/README.md) in `pstack-workshop/README.md`.
 
 ## Compare against the npm reference
 

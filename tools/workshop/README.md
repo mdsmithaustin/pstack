@@ -1,6 +1,8 @@
 # Edit the sample brief on your Mac
 
-Use Node 26.13.1 on Apple silicon, a browser and a free local port.
+Use native Node 26.13.1 on an Apple silicon Mac and a browser.
+Workshop selects a free local port. You need no package manager, prepared
+cache or network access beyond loopback.
 This offline pilot is for one reviewer. Keep the extracted folder private.
 
 1. In Terminal, open the extracted `pstack-workshop` folder with `cd`.
