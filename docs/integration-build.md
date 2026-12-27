@@ -58,7 +58,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 
 The launcher checks the skill, Node version, and archive SHA-256 before it extracts the runtime with macOS tar. A nonzero exit means preparation failed. It never downloads packages or builds from source on this path.
 
-Confirm `ready` at the printed `prebuilt-` cache path, then invoke `/workshop` as usual. Matching installations reuse the pilot and leave the source cache intact. After a skill or Node update, check readiness again before you prepare. Other versions can use the source build.
+Confirm `ready` at the printed `prebuilt-` cache path, then invoke `/workshop` as usual. Matching installations reuse the pilot and leave the source cache intact. The private Workshop cache stores the selection beside the runtime. If the selected directory disappears, repeat the archive command to restore it. Plain preparation will stop without building. After a skill or Node update, check readiness again before you prepare. Other versions can use the source build.
 
 ### Reopen existing drafts
 

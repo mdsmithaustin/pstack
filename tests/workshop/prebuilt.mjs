@@ -55,7 +55,6 @@ try {
         assert.ok(state().brief.includes(edit))
       } else {
         await editor.getByText(edit, { exact: true }).click({ trial: true })
-        if (process.argv[3]) await page.screenshot({ path: process.argv[3] })
       }
       await page.close()
       launch('close', dir)
@@ -67,6 +66,19 @@ try {
     if (fs.existsSync(path.join(dir, 'state.json')) && !state().ended) launch('close', dir)
   }
   assert.throws(() => launch('prepare', '--prebuilt', path.join(dir, 'state.json')))
+  fs.rmSync(cache, { recursive: true })
+  assert.equal(ready().cache, cache)
+  assert.equal(ready().status, 'not-prepared')
+  assert.throws(() => launch('prepare'), /--prebuilt/)
+  assert.throws(() => launch('reopen', dir), /--prebuilt/)
+  assert.equal(launch('prepare', '--prebuilt', process.argv[2]), cache)
+  assert.equal(ready().status, 'ready')
+  const style = path.join(cache, 'walkthrough.css')
+  fs.renameSync(style, style + '.saved')
+  assert.deepEqual(ready().missing, ['walkthrough.css'])
+  assert.throws(() => launch('reopen', dir), /cache incomplete/)
+  assert.throws(() => launch('prepare'), /cache incomplete/)
+  fs.renameSync(style + '.saved', style)
   fs.unlinkSync(path.join(cache, 'session.mjs'))
   assert.deepEqual(ready().missing, ['session.mjs'])
   assert.throws(() => launch('reopen', dir))

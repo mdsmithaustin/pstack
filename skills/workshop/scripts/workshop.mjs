@@ -28,10 +28,13 @@ function buildPlan(archive) {
   const pilot = path.join(root, 'prebuilt-' + pilotDigest)
   const compatible = key === '100b990ea372cfc3682805b0' && process.version === 'v26.13.1'
   if (archive && !compatible) throw Error('This Workshop pilot requires the matching skill and native Node 26.13.1 on Apple silicon.')
-  if (archive || (compatible && cacheStat(pilot))) {
-    return { root, target: pilot, files: files.filter((file) => file !== 'build.mjs'), prebuilt: true }
+  const selection = pilot + '.selected'
+  const modules = files.filter((file) => file.endsWith('.mjs'))
+  if (archive || (compatible && cacheStat(selection))) {
+    const required = [...modules.filter((file) => file !== 'build.mjs'), ...files.filter((file) => file.endsWith('.css'))]
+    return { root, target: pilot, required, selection }
   }
-  return { source, files, grilling, root, target: path.join(root, key) }
+  return { source, files, grilling, root, required: modules, target: path.join(root, key) }
 }
 
 function cacheStat(file) {
@@ -42,7 +45,7 @@ function cacheStat(file) {
   return stat
 }
 
-function inspectCache({ files, target }) {
+function inspectCache({ required, target }) {
   const root = path.dirname(target)
   const suite = path.dirname(root)
   for (const dir of [path.dirname(suite), suite, root, target]) {
@@ -50,8 +53,8 @@ function inspectCache({ files, target }) {
     if (!stat) return { status: 'not-prepared' }
     if (!stat.isDirectory()) throw Error(`Expected a private cache directory at ${dir}.`)
   }
-  const required = [
-    ...files.filter((name) => name.endsWith('.mjs')),
+  const missing = [
+    ...required,
     'grilling.md',
     'assets/app.js',
     'assets/mermaid.min.js',
@@ -64,8 +67,7 @@ function inspectCache({ files, target }) {
     'node_modules/@toon-format/toon/dist/index.mjs',
     'node_modules/jsep/dist/jsep.js',
     'node_modules/zod/v4/index.js',
-  ]
-  const missing = required.filter((file) => {
+  ].filter((file) => {
     const parts = file.split('/')
     const name = parts.pop()
     let dir = target
@@ -87,17 +89,20 @@ function readiness() {
   }
 }
 
-function checkedCache(files, target) {
-  const result = inspectCache({ files, target })
+function checkedCache(plan) {
+  const result = inspectCache(plan)
   if (result.status === 'incomplete')
-    throw Error(`Workshop cache incomplete at ${target}. Check ${result.missing.join(', ')}.`)
+    throw Error(`Workshop cache incomplete at ${plan.target}. Check ${result.missing.join(', ')}.`)
   return result.status === 'ready'
 }
 
 function preparedCache() {
-  const { files, target } = buildPlan()
-  if (!checkedCache(files, target)) throw Error('Run workshop.mjs prepare before starting a visual workshop.')
-  return target
+  const plan = buildPlan()
+  if (!checkedCache(plan)) {
+    const command = plan.selection ? 'prepare --prebuilt ARCHIVE' : 'prepare'
+    throw Error(`Run workshop.mjs ${command} before starting a visual workshop.`)
+  }
+  return plan.target
 }
 
 function buildSource({ source, files, grilling }, tmp) {
@@ -121,12 +126,17 @@ function buildSource({ source, files, grilling }, tmp) {
 
 function prepare(archive) {
   const plan = buildPlan(archive)
-  const { root, files, target, prebuilt } = plan
   const bytes = archive && fs.readFileSync(archive)
   if (bytes && createHash('sha256').update(bytes).digest('hex') !== pilotDigest)
     throw Error('Workshop archive SHA-256 does not match the macOS pilot.')
-  if (checkedCache(files, target)) return target
-  if (prebuilt && !bytes) throw Error('Workshop pilot cache disappeared. Prepare it again with --prebuilt.')
+  if (!checkedCache(plan)) populate(plan, bytes)
+  if (bytes && !cacheStat(plan.selection)) fs.writeFileSync(plan.selection, '', { flag: 'wx' })
+  return plan.target
+}
+
+function populate(plan, bytes) {
+  const { root, target, selection } = plan
+  if (selection && !bytes) throw Error('Workshop pilot cache disappeared. Prepare it again with --prebuilt.')
   fs.mkdirSync(root, { recursive: true })
   const tmp = fs.mkdtempSync(path.join(root, 'build-'))
   try {
@@ -135,17 +145,17 @@ function prepare(archive) {
         cwd: tmp, input: bytes, env: hostEnv(),
       })
     } else buildSource(plan, tmp)
-    if (!checkedCache(files, tmp)) throw Error('Workshop build directory disappeared')
+    if (!checkedCache({ ...plan, target: tmp })) throw Error('Workshop build directory disappeared')
     try {
       fs.renameSync(tmp, target)
     } catch (err) {
-      if (!checkedCache(files, target)) throw err
+      if (!checkedCache(plan)) throw err
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }
-  return target
 }
+
 const [cmd, folder, ...args] = process.argv.slice(2)
 try {
   if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
