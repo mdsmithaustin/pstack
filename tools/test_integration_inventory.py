@@ -161,7 +161,7 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(components[GATE]["evidence"]["tools"], {"skills": "1.11.0", "node": "26.13.1"})
         tools = components[WORKSHOP]["evidence"]["tools"]
         self.assertEqual(tools["skills"], "1.11.0")
-        self.assertEqual(tools["playwright"], "1.66.0")
+        self.assertEqual(tools["playwright"], "1.66.1")
         self.assertEqual(tools["java"], "25")
         self.assertEqual(tools["tlc"], {
             "version": "1.7.4",
