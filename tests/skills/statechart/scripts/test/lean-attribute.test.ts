@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { Event, Goal, Script, Step } from "../../../../../skills/statechart/scripts/lean/ir.ts";
 import { attribute } from "../../../../../skills/statechart/scripts/lean/passes/attribute.ts";
 import { checkTree } from "../../../../../skills/statechart/scripts/lean/passes/check.ts";
@@ -332,8 +332,8 @@ function genTree(branching: number[]): { root: GenNode; allIds: number[] } {
   return { root, allIds };
 }
 
-test("fast-check: random proof trees with injected no-op wrappers and rolled-back dead branches preserve exact attribution", () => {
-  fc.assert(
+test("fast-check: random proof trees with injected no-op wrappers and rolled-back dead branches preserve exact attribution", async () => {
+  await fc.assert(
     fc.property(
       fc.array(fc.integer({ min: 0, max: 3 }), { minLength: 1, maxLength: 10 }),
       fc.array(fc.boolean(), { minLength: 1, maxLength: 20 }),
