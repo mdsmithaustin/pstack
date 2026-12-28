@@ -96,7 +96,7 @@
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
-     "quote": "A markdown link in active instructions, such as `[file.md](file.md)`, includes further instructions unless its purpose is to supply task input or an example."
+     "quote": "When a Markdown link such as `[file.md](file.md)` appears in active instructions, follow the linked file as part of those instructions unless the surrounding text presents it as task input or an example."
     },
     {
      "file": "skills/anyharness/references/harness-adapter.md",
@@ -1047,7 +1047,7 @@
   },
   "decision-log-local-by-default": {
    "check": "static",
-   "claim": "The decision log stays uncommitted by default and is committed only when the work is ambitious enough that a reviewer needs it.",
+   "claim": "The decision log stays local for review, even on ambitious projects.",
    "evidence": [
     {
      "file": "skills/show-me-your-work/SKILL.md",
@@ -1055,7 +1055,7 @@
     },
     {
      "file": "skills/show-me-your-work/SKILL.md",
-     "quote": "Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result."
+     "quote": "Give authorized reviewers access to the trail without committing it."
     }
    ],
    "harness_sensitive": false,
@@ -1065,11 +1065,11 @@
   },
   "decision-log-tsv-columns-and-path": {
    "check": "script",
-   "claim": "log.sh writes a TSV with the header ts, phase, decision, why, evidence, result, and the skill keeps it at decisions.tsv or .audit/<task-slug>.tsv.",
+   "claim": "log.sh appends rows at the supplied path under a single TSV header (ts, phase, decision, why, evidence, result). PStack’s ignore rules keep .audit/<task-slug>/decisions.tsv out of broad staging.",
    "harness_sensitive": false,
    "owners": [
     "skills/show-me-your-work/scripts/log.sh",
-    "skills/show-me-your-work/SKILL.md"
+    ".gitignore"
    ]
   },
   "default-endpoint-local-branch-without-remote": {
@@ -2713,7 +2713,7 @@
   },
   "pause-safely-checkpoints-and-resume-note": {
    "check": "static",
-   "claim": "Pause safely runs only on an explicit pause, stops at a safe boundary, commits a wip checkpoint, and writes a resume note that Session pickup resumes from; keep going never pauses.",
+   "claim": "Pause safely runs only on an explicit pause, stops at a safe boundary, preserves the work with a wip checkpoint when possible, and writes a resume note that Session pickup resumes from; keep going never pauses.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
@@ -2725,7 +2725,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
-     "quote": "Commit uncommitted edits as one clear `wip:` commit on the current branch so nothing is lost."
+     "quote": "Leave working records and unrelated edits out. Commit the task changes as one clear `wip:` commit on the current branch so nothing is lost."
     },
     {
      "file": "skills/poteto-mode/playbooks/pause-safely.md",
@@ -4182,6 +4182,57 @@
    ],
    "scenario": "why-then-how-run"
   },
+  "working-records-local-by-default": {
+   "check": "static",
+   "claim": "Keep saved task records local by default and hand off a readable revision without requiring a shared service or committing a plan.",
+   "evidence": [
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "A tracker or design tool is optional."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Give each authorized owner a readable copy of the relevant source and its revision, including acceptance status."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Before committing, inspect the staged diff."
+    },
+    {
+     "file": "skills/anyharness/references/task-records.md",
+     "quote": "Before publishing, inspect the full change against its base."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
+     "quote": "Default to `.audit/<task-slug>/plan.md`"
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/research.md",
+     "quote": "default to `.audit/<task-slug>/research.md`"
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "Keep briefs, plans, research, reviews and logs in ignored `.audit/<task-slug>/` by default."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/alignment.md",
+     "quote": "When saving, follow [working records](../../anyharness/references/task-records.md)."
+    },
+    {
+     "file": "skills/workshop/SKILL.md",
+     "quote": "When saving a session or a brief, follow [working records](../anyharness/references/task-records.md)."
+    }
+   ],
+   "harness_sensitive": false,
+   "owners": [
+    "skills/anyharness/references/task-records.md",
+    "skills/poteto-mode/SKILL.md",
+    "skills/poteto-mode/playbooks/alignment.md",
+    "skills/poteto-mode/playbooks/multi-phase-plan.md",
+    "skills/poteto-mode/playbooks/research.md",
+    "skills/workshop/SKILL.md"
+   ]
+  },
   "worklist-falls-back-to-numbered-list": {
    "check": "live",
    "claim": "When the structured task tool is off, poteto-mode requires the same worklist as a numbered list with states in chat. Retained runs show inconsistent compliance.",
@@ -5129,14 +5180,6 @@
    ],
    "text": "One prompt can carry a whole Project, from research through execution:"
   },
-  "16f0adf61a57": {
-   "class": "context",
-   "file": "06-verify-and-ship.md",
-   "sources": [
-    "port"
-   ],
-   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names no-mistakes, or launched a headless Claude Code session with `claude -p` or `claude --print`."
-  },
   "171340620769": {
    "class": "context",
    "file": "07-overnight.md",
@@ -5496,6 +5539,15 @@
     "port"
    ],
    "text": "The UI bullet above hides a real requirement."
+  },
+  "1d781d6dc933": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "Saved plans, briefs and research default to the local, Git-ignored `.audit/<task-slug>/` directory."
   },
   "1d7e92d5286e": {
    "class": "promise",
@@ -6177,11 +6229,16 @@
    "text": "Confirm discovery in your installed version."
   },
   "2dac5d5b6b16": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "1d781d6dc933",
+    "c14adbe8b4e1",
+    "9eda831e7fdb",
+    "a9e3d25b4355"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "For a project that spans many days, you can commit the plan to the repo for a while so other agents see the work in progress."
   },
@@ -7134,18 +7191,6 @@
     "port"
    ],
    "text": "A skipped step stays visible with `skipped: <reason>`."
-  },
-  "43e02298cf4e": {
-   "also": [
-    "opening-a-pr-gated-restack-uses-rerun"
-   ],
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-publish-never-bypasses",
-   "sources": [
-    "port"
-   ],
-   "text": "When a repository gates pushes through [no-mistakes](https://kunchenguid.github.io/no-mistakes/), the agent publishes each branch and opens each PR through the no-mistakes pipeline, and restacks with `no-mistakes rerun` once a run ends."
   },
   "43e2ba7f1ac7": {
    "class": "context",
@@ -8198,6 +8243,15 @@
    ],
    "text": "You don't write a spec."
   },
+  "60cbbdf0970c": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-restack-uses-rerun",
+   "sources": [
+    "port"
+   ],
+   "text": "After the run ends or the monitor stops, the agent uses the same verified path with `rerun --base-branch <new-base>` to restack or retarget the branch."
+  },
   "61b9825f7364": {
    "class": "substituted",
    "file": "08-principles.md",
@@ -8896,6 +8950,15 @@
     "upstream"
    ],
    "text": "Send the rewrite, or run `/sharpen` on it."
+  },
+  "6f44b0dbe50b": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "pause-safely-checkpoints-and-resume-note",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Pause safely playbook](../../skills/poteto-mode/playbooks/pause-safely.md) finishes or backs out of the current step, preserves the work, and gives you the absolute path to a resume note."
   },
   "6fd59d1053d1": {
    "class": "context",
@@ -10616,6 +10679,15 @@
    ],
    "text": "Next: [Set up pstack](./01-setup.md)."
   },
+  "9eda831e7fdb": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "For example, give the next owner a private copy of the accepted brief and its revision if their worktree cannot read yours."
+  },
   "9f0e608eebc1": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -11046,6 +11118,15 @@
    ],
    "text": "Prompt plainly, watch where agents fail, and add a skill or a check when the same failure shows up twice."
   },
+  "a9e3d25b4355": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "Keep the plan out of commits and put verified behavior in the maintained guide."
+  },
   "a9e537532361": {
    "class": "cursor-only",
    "file": "01-setup.md",
@@ -11236,12 +11317,14 @@
    "text": "```text\n/show-me-your-work catch me up on what you did last night\n```"
   },
   "ad16723b4f8d": {
-   "class": "promise",
+   "class": "substituted",
    "file": "07-overnight.md",
+   "ported_as": [
+    "6f44b0dbe50b"
+   ],
    "promise": "pause-safely-checkpoints-and-resume-note",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Pause safely playbook](../../skills/poteto-mode/playbooks/pause-safely.md) finishes or backs out of the current step, commits a work-in-progress checkpoint, and writes a resume note."
   },
@@ -11688,6 +11771,14 @@
    ],
    "text": "\"im going to bed\" is a session override. The agent stops asking and keeps going."
   },
+  "b87f328867ca": {
+   "class": "context",
+   "file": "06-verify-and-ship.md",
+   "sources": [
+    "port"
+   ],
+   "text": "A run is unattended when you started an Autopilot run, said you're stepping away or not to wait for you, gave a grant that names PStack Gatekeeper or the upstream gate, or launched a headless Claude Code session with `claude -p` or `claude --print`."
+  },
   "b886ea55b0e1": {
    "class": "cursor-only",
    "file": "09-make-it-yours.md",
@@ -11991,6 +12082,15 @@
    ],
    "text": "The [Opening a PR playbook](../../skills/poteto-mode/playbooks/opening-a-pr.md) works from a worktree, rebases the work into small landable commits, cleans the diff, writes a one-minute briefing as the body, and opens the PR ready."
   },
+  "c14adbe8b4e1": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "working-records-local-by-default",
+   "sources": [
+    "port"
+   ],
+   "text": "You can work without an issue tracker or a design tool."
+  },
   "c19a8e5553df": {
    "class": "promise",
    "file": "08-principles.md",
@@ -12088,6 +12188,14 @@
     "port"
    ],
    "text": "Start your prompts to the coordinator with `/poteto-mode`, and the subagents it spawns follow the playbooks."
+  },
+  "c359025067f9": {
+   "class": "context",
+   "file": "01-setup.md",
+   "sources": [
+    "port"
+   ],
+   "text": "For disposable trials with the isolated package, [check PStack Gatekeeper settings offline](../gatekeeper.md) before approving activation or team policy."
   },
   "c374ce62b8ae": {
    "class": "promise",
@@ -12554,6 +12662,15 @@
     "port"
    ],
    "text": "Prototypes answer questions a sketch cannot settle, a README or tutorial sets the target, and the written plan comes last."
+  },
+  "cde5facb86fd": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-publish-never-bypasses",
+   "sources": [
+    "port"
+   ],
+   "text": "For gated pushes, the agent follows the [gated publication procedure](../../skills/poteto-mode/references/gated-publish.md) and uses the verified absolute path to the gate executable to publish each branch and open each PR."
   },
   "cdfce35645fc": {
    "also": [
@@ -14610,11 +14727,16 @@
    "text": "Approve the plan before starting a run."
   },
   "fe99bd246dda": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "1d781d6dc933",
+    "c14adbe8b4e1",
+    "9eda831e7fdb",
+    "a9e3d25b4355"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Delete it when the work lands."
   },

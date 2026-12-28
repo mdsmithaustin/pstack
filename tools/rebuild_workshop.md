@@ -147,6 +147,50 @@ The trial closes the session and discards the session, cache and copy on
 exit. If startup fails after writing session state, it attempts shutdown
 before discarding the copy. Full browser verification runs separately.
 
+## Package the offline Mac pilot
+
+Use a clean checkout on Apple silicon with native arm64 Python and Node
+and the Mac inputs collected above.
+Set `digest` to the source store inventory SHA-256. The builder uses the
+locked Workshop tarballs from `inputs/reference` except the published editor.
+It rebuilds the editor and prepares the runtime in a temporary directory.
+
+```sh
+archive="$work/pstack-workshop.tar.gz"
+sandbox-exec -p '(version 1) (allow default) (deny network*)' \
+  python3 tools/package_workshop.py "$work/inputs/source" --store-digest "$digest" \
+  --tarballs "$work/inputs/reference" "$archive"
+```
+
+A nonzero exit or missing archive means the build failed.
+Save the printed SHA-256 with the archive. The included `editor-build.json`
+records the editor build, macOS version and Node ABI.
+
+For the browser check, install the [Workshop test dependencies](../tests/workshop/README.md#figma-decisions)
+on the builder and set `CHROME` to your Chromium executable.
+The check runs a fresh copy with only Node on its path.
+
+```sh
+sandbox-exec -p '(version 1) (allow default) (deny network*)
+  (allow network-inbound network-bind (local ip "localhost:*"))
+  (allow network-outbound (remote ip "localhost:*"))' \
+  node tests/workshop/package.mjs "$archive"
+```
+
+A nonzero exit or a missing `reopen` result means verification failed.
+Check that both results show the same edit and editor client hash.
+
+For the pinned archive accepted by the installed Workshop launcher, repeat
+the browser check with `node tests/workshop/prebuilt.mjs "$archive"` in place
+of `package.mjs`. The test intercepts the release request and serves the supplied bytes.
+It checks download errors, offline reuse, recovery and incomplete cache refusal.
+
+Transfer the archive privately to one reviewer. For the existing Workshop
+skill, follow the [offline preparation guide](../docs/integration-build.md#prepare-the-macos-release-offline).
+For the standalone sample, have the reviewer run
+`tar -xzf pstack-workshop.tar.gz` in a fresh directory and follow
+[the included guide](workshop/README.md) in `pstack-workshop/README.md`.
+
 ## Compare against the npm reference
 
 In the same offline environment, mount the reference inputs read-only
@@ -180,5 +224,4 @@ archive SHA-256 values to check byte reproducibility. Missing or
 modified inputs must fail before the build.
 
 The recipe is a source reconstruction trial. Platform images, restored
-browser checks, the installer switch, and independent
-backup qualification are subsequent work.
+browser checks, and independent backup qualification are subsequent work.

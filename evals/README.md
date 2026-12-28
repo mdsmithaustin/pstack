@@ -3,9 +3,7 @@
 The [suite outcomes and evaluation contract](framework.md) connects existing
 documentation promises to spec adherence, code quality, erosion, delivery through
 PR acceptance, and total effort. It separates agreed evaluation policy from
-implemented checks and remaining decisions. It records the full agreed alignment
-after the evaluation and suite grilling. The [suite alignment assessment](suite-alignment-audit.md)
-maps the agreed principles to existing mechanisms and remaining gaps.
+implemented checks and remaining decisions.
 
 This directory holds public development corpora for `verify-commands`,
 `spec-probes`, `runtime-probes`, and `unslop`. The corpora compare the harness's isolated
@@ -90,8 +88,7 @@ Live promise verdicts are bound to the files they tested. [`promises/freshness.p
 reports the promises a change left without current evidence and plans the cheapest
 cases that would settle them. It runs no model.
 
-The [coverage audit](coverage-audit.md) records the current routing and migration
-decisions. The [structured signoff pilot](results/2026-11-08-eval-efficiency.md)
+The [structured signoff pilot](results/2026-11-08-eval-efficiency.md)
 closed after four answers tied on task acceptance; it authorizes no follow-on calls. Each maintained manifest has an `evaluation_policy` with its decision,
 unique coverage, rerun condition, reason for model use, and existing deterministic
 checks. `tools/test_eval_artifacts.py` enforces those fields and check paths in CI,

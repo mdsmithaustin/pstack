@@ -1,8 +1,14 @@
 # PStack Workshop
 
-Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session. For `not-prepared`, explain that preparation may download locked dependencies and runs a local build. Only with the operator’s authorization run `node "$W" prepare`, then confirm readiness. Preparation uses `mise exec -- npm ci` when mise is on PATH and direct `npm ci` otherwise, with install scripts disabled. If preparation is declined or fails, stay in conversation. Leave incomplete caches intact.
+Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session.
 
-Use a trusted private cache. Keep the session in a private directory alongside the task artifacts. Only its `site` folder is for the browser. Use sanitized examples. Sent feedback includes the current view and local choices.
+If the operator supplies a local macOS archive, use native Node 26.13.1 on Apple silicon. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
+
+For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned Mac release from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. Other targets build locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
+
+Only with the operator's authorization run `node "$W" prepare` for a missing cache, then confirm readiness. If preparation is declined or fails, stay in conversation. Leave incomplete caches intact.
+
+Use a trusted private cache. Default to a private `.audit/<task-slug>/workshop/` directory for the session. Only its `site` folder is for the browser. Use sanitized examples. Sent feedback includes the current view and local choices.
 
 Start with `{"brief":"…","design":{"title":"…"}}`. Keep the original request and current wording. Use the sticky board for ideas or objections and the brief editor for changes. An artifact or interview can be added later.
 

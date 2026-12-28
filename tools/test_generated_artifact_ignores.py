@@ -12,6 +12,11 @@ ROOT = Path(__file__).resolve().parent.parent
 GENERATED = (
     "skills-lock.json",
     ".audit/run/decisions.tsv",
+    ".audit/run/brief.md",
+    ".audit/run/plan.md",
+    ".audit/run/research.md",
+    ".audit/run/workshop/design.json",
+    ".audit/run/review.md",
     "decisions.tsv",
     "children.tsv",
     ".claude/scheduled_tasks.lock",
@@ -33,8 +38,9 @@ MAINTAINED = (
     ".claude/settings.json",
     ".claude/agents/reviewer.md",
     ".skill-ci.toml",
-    "docs/research/findings.md",
-    "docs/research/decisions.tsv",
+    "docs/research/methodology.md",
+    "docs/guide/migration-plan.md",
+    "examples/decisions.tsv",
     "examples/children.tsv",
     "examples/skills-lock.json",
     "examples/.agents/skills/SKILL.md",
@@ -72,6 +78,56 @@ class GeneratedArtifactsStayOutOfGit(unittest.TestCase):
             cwd=self.repo, check=True, capture_output=True, text=True,
         ).stdout.rstrip("\0").split("\0")
         self.assertEqual(sorted(inventory), sorted((".gitignore", *MAINTAINED)))
+
+    def test_local_exclusions_in_a_project_without_shared_rules(self) -> None:
+        (self.repo / ".gitignore").unlink()
+        for rule, pattern in ((".git/info/exclude", "/.audit/"), (".audit/.gitignore", "*")):
+            with self.subTest(rule=rule):
+                exclude = self.repo / rule
+                exclude.parent.mkdir(parents=True, exist_ok=True)
+                exclude.write_text(pattern + "\n")
+                brief = self.repo / ".audit/export/brief.md"
+                brief.parent.mkdir(parents=True, exist_ok=True)
+                brief.write_text("Revision 3")
+                subprocess.run(["git", "-c", "core.excludesFile=/dev/null", "check-ignore",
+                                "-q", ".audit/export/brief.md"], cwd=self.repo, check=True)
+                subprocess.run(["git", "-c", "core.excludesFile=/dev/null", "add", "-A"],
+                               cwd=self.repo, check=True)
+                self.assertEqual(subprocess.check_output(["git", "ls-files"], cwd=self.repo), b"")
+                exclude.unlink()
+
+    def test_private_handoff_between_worktrees_without_a_remote(self) -> None:
+        def git(cwd, *args):
+            return subprocess.check_output(
+                ["git", "-c", "core.excludesFile=/dev/null", "-c", "commit.gpgSign=false",
+                 "-c", "user.name=Fixture", "-c", "user.email=fixture", *args],
+                cwd=cwd, text=True,
+            )
+
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "Ignore task records")
+        owner = self.repo / "owner"
+        git(self.repo, "worktree", "add", "-q", "--detach", owner)
+        brief = Path(".audit/export/brief.md")
+        source = self.repo / brief
+        source.parent.mkdir(parents=True)
+        accepted = "Accepted revision 3. Export headers even for zero rows."
+        source.write_text(accepted)
+        self.assertFalse((owner / brief).exists())
+        (owner / brief).parent.mkdir(parents=True)
+        shutil.copyfile(source, owner / brief)
+        self.assertEqual((owner / brief).read_text(), accepted)
+        self.assertEqual(git(owner, "check-ignore", str(brief)).strip(), str(brief))
+        subprocess.run(
+            ["bash", ROOT / "skills/show-me-your-work/scripts/log.sh",
+             brief.parent / "decisions.tsv", "review", "keep headers", "empty exports",
+             brief, "confirmed"],
+            cwd=owner, check=True,
+        )
+        self.assertTrue((owner / brief.parent / "decisions.tsv").is_file())
+        (owner / "README.md").write_text("Empty exports include headers.")
+        git(owner, "add", "-A")
+        self.assertEqual(git(owner, "diff", "--cached", "--name-only"), "README.md\n")
 
     def test_maintained_skills_are_inventoried_and_staged(self) -> None:
         for path in (

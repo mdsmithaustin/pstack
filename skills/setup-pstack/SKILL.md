@@ -1,6 +1,6 @@
 ---
 name: setup-pstack
-description: Set up pstack on this machine. Runs the anyharness setup for the models file and harness tool settings, then registers pstack's agents and checks local code search. Optionally check or prepare Workshop for offline use, prepare the private no-mistakes binary or manage a checkout’s gate. Use for /setup-pstack or "set up pstack".
+description: Set up pstack on this machine. Runs the anyharness setup for the models file and harness tool settings, then registers pstack's agents and checks local code search. Optionally check or prepare Workshop for offline use, prepare PStack Gatekeeper or manage a checkout’s gate. Use for /setup-pstack or "set up pstack".
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Setup pstack
 
-For a request limited to Workshop or no-mistakes, run only the requested steps below and report their results. Workshop is step 4. No-mistakes uses step 5. Otherwise run full setup. Check against the installed suite. To get newer recommendations, update the skills first and rerun setup. Never update skills or tools silently.
+For a request limited to Workshop or a gate, run only the requested steps below and report their results. Workshop is step 4. PStack Gatekeeper uses step 5. Otherwise run full setup. Check against the installed suite. To get newer recommendations, update the skills first and rerun setup. Never update skills or tools silently.
 
 During full setup, check `command -v mise` and `mise --version`. If available, inspect `mise config ls`, `mise ls` and `mise which <command>` alongside the active path. Respect project pins. A shim can exist without a working tool. Confirm the CLI launches before calling it installed. If a harness like pi needs repair, offer its existing manager and version first. For pi on mise, offer `mise use --global --pin npm:@earendil-works/pi-coding-agent@<version>` with a verified version. Ask before changing user settings.
 
@@ -41,7 +41,10 @@ During full setup, check `command -v mise` and `mise --version`. If available, i
 
    - A nonzero exit means the check failed. Report the error and skip preparation. The check needs the Workshop skill and Node 22 or later.
    - Report the JSON `status` and `cache` path. `ready` means the local editor and renderer files are present. For `incomplete`, report `missing` and leave the cache intact. Explain that the user can select a fresh absolute `XDG_CACHE_HOME` for preparation, verification and later Workshop sessions. Do not switch directories automatically.
-   - For `not-prepared`, report missing tooling if both `npm` and `mise` are false. Otherwise, during full setup, use %ask once to offer preparation or skipping if undecided. Explain that preparation may download locked dependencies to build Lavish and OpenUI. It uses npm through mise when present on PATH and direct npm otherwise. Run the command below only when the user chose preparation, the status is `not-prepared` and either tool is present. Report a failed mise invocation without switching installers.
+   - If the user supplies a local macOS archive, use native Node 26.13.1 on Apple silicon. Set `archive` to the supplied path. Run `node "<installed skills root>/workshop/scripts/workshop.mjs" prepare --prebuilt "$archive"` offline. On success, confirm `ready` at the printed path. On failure, report the error and stop Workshop preparation.
+   - For `not-prepared` with a `prebuilt-` cache, explain that preparation downloads and verifies the pinned Mac release from PStack Builds on GitHub. It needs neither npm nor mise. Never switch to a source build.
+   - For other `not-prepared` caches, report missing tooling and skip preparation if both `npm` and `mise` are false. Otherwise explain that the source build may download locked dependencies. It uses npm through mise when present on PATH and direct npm otherwise. Report a failed mise invocation without switching installers.
+   - During full setup, use %ask once to offer preparation or skipping if undecided. Run the command below only for a missing cache when the user chose preparation and the required tools are available.
 
    ```sh
    node "<installed skills root>/workshop/scripts/workshop.mjs" prepare
@@ -49,17 +52,20 @@ During full setup, check `command -v mise` and `mise --version`. If available, i
 
    A nonzero exit means preparation failed. After success, repeat the check and confirm `ready` for the same path. Report any other result as unverified. This prepares local files only. Hosted models and remote services still need a connection.
 
-5. **Check the wrapped no-mistakes build and any checkout registration.** Respect a request to skip. In a Git working tree, run the command below. Outside Git, replace `readiness` with `build-status` to check only the host cache. Never fall back to a host check after a checkout error.
+5. **Check the PStack Gatekeeper pilot and any checkout registration.** Respect a request to skip. In a Git working tree, run the command below. Outside Git, replace `readiness` with `build-status` to check only the host cache. Never fall back to a host check after a checkout error.
 
    ```sh
    python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" readiness
    ```
 
-   - Report the pinned `private_build.revision`, build `key` and `cached` when present. A cached binary is ready for use but says nothing about activation. For `managed`, compare the verified active `build` with the key. For `upstream` with `upstream_cli`, report the trusted external CLI's `no-mistakes --version` separately if available. A CLI release cannot identify the gate or the private patch.
+   - If a dependency is missing, stop and explain how to restore the matching Poteto Mode and Anyharness skills. Preserve local edits. Never substitute another gate.
+   - Only for an explicit disposable trial, append `--launcher "/absolute/package/bin/pstack-gatekeeper"` to readiness. Use the trusted path the operator supplied. On a nonzero exit, stop and report the error. On `host`, `outer-run`, or missing `launcher`, report the reason and stop. Report the owner, worktrees, and any hold. For `config show` and `config explain KEY`, use only the verified `launcher` returned by readiness. Stop before pilot setup, offers, or enrollment.
+   - For `route: hold`, report the reason and stop even if the pilot is `off`.
+   - Report the pinned `private_build.revision`, build `key` and `cached` when present. A cached binary is ready for use but says nothing about activation. For `managed`, compare the verified active `build` with the key. Only for `upstream`, confirm `upstream_binary` matches the trusted upstream installation before running that absolute path with `--version`. A CLI release cannot identify the gate or the private patch.
    - For a managed gate or proposed transition, show `publication.push` and `publication.pr` from readiness. Both must match the intended `origin`. Additional remotes such as `upstream` can track other projects. Stop before preparing a gate or retiring an existing one if the destinations are missing, ambiguous or different from the user's intent. A host-only cache request still works.
    - For checkout checks only, if the brief requires a gate, add `--brief-gated`. For a requested model preview, add `--harness <current harness> --builder <playbook role>`. Supply the actual session provider and parent model with effort only when needed. Never guess a role or model.
    - On a nonzero exit, report the error and stop this check. Otherwise report `status`, `reason`, `warnings` and anything unchecked. Distinguish missing private build tools from upstream requirements. For a requested preview, report the reviewer, builder and prose choices under `models` or explain `models.issue`. Each role needs one supported provider, model and explicit effort. A linked worktree shares its main checkout's gate.
-   - `off` leaves ordinary work alone. Keep `upstream` active during handoff planning. Migration remains blocked until reversible repository-scoped stock retirement with history retained is proven. A `trial` is disposable. For `required` or `conflict`, report that gated publication is blocked. For `host` or `outer-run`, leave control with the host or active run.
-   - Stop for check-only requests. For full setup, follow [wrapper offers](../poteto-mode/references/wrapper-offers.md) using the returned `offer`. Honor explicit preparation or configuration requests even when offers are muted. For checkout changes follow [managed no-mistakes](references/managed-no-mistakes.md). Never start a run or publish during setup.
+   - `off` leaves ordinary work alone. Keep `upstream` active during handoff planning. Migration remains blocked until reversible repository-scoped stock retirement with history retained is proven. A `trial` is disposable. For `required` or `conflict`, report that gated publication is blocked. For `host` or `outer-run`, stop and leave control with the host or active run.
+   - Stop for check-only requests. For full setup, follow [wrapper offers](../poteto-mode/references/wrapper-offers.md) using the returned `offer`. Honor explicit preparation or configuration requests even when offers are muted. For checkout changes follow [managed PStack Gatekeeper](references/managed-no-mistakes.md). Never start a run or publish during setup.
 
 6. **Reply** with what the anyharness setup reported, then each agent file as installed, unchanged or conflict, and say that a harness lists new agents only in a new session. Report search results separately for this session and the delegate. Name anything missing, degraded or untested and which installs or repairs you made.

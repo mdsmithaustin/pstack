@@ -23,7 +23,7 @@ class TrialTest(unittest.TestCase):
         self.home = self.root / "pstack-nm-trial"
         self.gate = self.home / "repos" / "trial.git"
         self.gate.mkdir(parents=True)
-        self.args = argparse.Namespace(endpoint="trial", reviewer=None, brief_gated=False,
+        self.args = argparse.Namespace(endpoint="trial", upstream_binary=None, reviewer=None, brief_gated=False,
                                        harness="codex", provider=None, builder="feature", parent=None, reuse_docs=False, coordinate=None, accept=None)
         self.write(self.user, """review: ignored
 ## codex
@@ -76,9 +76,9 @@ default: other@high""")
 
     def test_only_reviewed_disposable_plan_returns_arguments(self):
         with (patch.object(trial, "runtime", return_value=self.root),
-              patch.object(trial, "repository", side_effect=self.repository),
+              patch.object(trial, "pilot_repository", side_effect=self.repository),
               patch.object(Path, "home", return_value=self.user),
-              patch.dict(os.environ, {"NM_HOME": str(self.home)}),
+              patch.dict(os.environ, {"NM_HOME": str(self.home)}, clear=True),
               patch.object(trial.subprocess, "run") as run):
             plan = trial.plan(self.args)
             self.assertNotIn("arguments", plan)
@@ -111,9 +111,9 @@ default: other@high""")
         rules = self.root / "rules"
         rules.write_bytes(b"Only local targets.\r\n")
         with (patch.object(trial, "runtime", return_value=self.root),
-              patch.object(trial, "repository", side_effect=self.repository),
+              patch.object(trial, "pilot_repository", side_effect=self.repository),
               patch.object(Path, "home", return_value=self.user),
-              patch.dict(os.environ, {"NM_HOME": str(self.home)}),
+              patch.dict(os.environ, {"NM_HOME": str(self.home)}, clear=True),
               patch.object(trial.subprocess, "run")):
             original = trial.plan(self.args)
             self.assertNotIn("documentation", original)
@@ -163,3 +163,89 @@ default: other@high""")
             with self.assertRaisesRegex(ValueError, "cache"):
                 trial.prepare()
             run.assert_not_called()
+
+
+class ReleaseTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.target = self.root / trial.RELEASE_KEY
+        self.binary = self.target / "no-mistakes"
+        self.release = b"pinned release"
+        self.local = self.root / "pstack-gatekeeper-darwin-arm64"
+        self.local.write_bytes(self.release)
+        digest = trial.hashlib.sha256(self.release).hexdigest()
+        for change in (patch.object(trial, "runtime", return_value=self.target),
+                       patch.object(trial, "RELEASE_SHA256", digest)):
+            change.start()
+            self.addCleanup(change.stop)
+
+    def serve(self, body):
+        def curl(argv, **_):
+            self.assertEqual(argv[0], "curl")
+            self.assertEqual(argv[-1], trial.RELEASE_URL)
+            Path(argv[argv.index("-o") + 1]).write_bytes(body)
+        return patch.object(trial.subprocess, "run", side_effect=curl)
+
+    def assert_installed(self):
+        self.assertEqual(self.binary.read_bytes(), self.release)
+        self.assertEqual(self.binary.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((self.target / "LICENSE").read_bytes(), trial.PATCH.with_name("LICENSE").read_bytes())
+        self.assertEqual(sorted(path.name for path in self.root.iterdir()), sorted([self.target.name, self.local.name]))
+
+    def test_matching_mac_downloads_and_reuses_the_release_without_go(self):
+        with self.serve(self.release) as run, patch.object(trial, "prepare") as source:
+            self.assertEqual(trial.install(), self.binary)
+            self.assertEqual(run.call_count, 1)
+            self.assert_installed()
+            self.assertEqual(trial.install(), self.binary)
+            self.assertEqual(run.call_count, 1)
+            source.assert_not_called()
+
+    def test_invalid_or_missing_release_leaves_no_cache(self):
+        failure = trial.subprocess.CalledProcessError(22, "curl")
+        with patch.object(trial, "prepare") as source:
+            with self.serve(b"other"), self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                trial.install()
+            with (patch.object(trial.subprocess, "run", side_effect=failure),
+                  self.assertRaisesRegex(ValueError, "download failed.*--prebuilt")):
+                trial.install()
+            self.local.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                trial.install(self.local)
+            source.assert_not_called()
+        self.assertFalse(self.target.exists())
+
+    def test_local_release_installs_offline_and_keeps_an_existing_cache(self):
+        with patch.object(trial.subprocess, "run") as run:
+            self.assertEqual(trial.install(self.local), self.binary)
+            self.assert_installed()
+            self.binary.write_bytes(b"existing build")
+            self.assertEqual(trial.install(self.local), self.binary)
+            self.local.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                trial.install(self.local)
+            run.assert_not_called()
+        self.assertEqual(self.binary.read_bytes(), b"existing build")
+
+    def test_invalid_cache_blocks_preparation(self):
+        self.target.mkdir()
+        self.binary.touch(mode=0o600)
+        with patch.object(trial.subprocess, "run") as run:
+            for prebuilt in (None, self.local):
+                with self.assertRaisesRegex(ValueError, "Invalid private build cache"):
+                    trial.install(prebuilt)
+            run.assert_not_called()
+
+    def test_other_builds_keep_the_source_path(self):
+        other = self.root / ("0" * 24)
+        with (patch.object(trial, "runtime", return_value=other),
+              patch.object(trial, "prepare", return_value=other / "no-mistakes") as source,
+              patch.object(trial.subprocess, "run") as run):
+            self.assertEqual(trial.install(), other / "no-mistakes")
+            source.assert_called_once_with()
+            with self.assertRaisesRegex(ValueError, "matching skill on Apple silicon"):
+                trial.install(self.local)
+            run.assert_not_called()
+        self.assertFalse(other.exists())

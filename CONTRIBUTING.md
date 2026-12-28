@@ -56,6 +56,14 @@ npm exec --yes --package=skills@1.11.0 -- python3 -m unittest -v tests/skills/ga
 
 A nonzero exit or a summary without all five tests means the check failed.
 
+Run the Gatekeeper routing checks from the repository root. They cover owner selection, linked worktrees, recovery holds, and the exclusions for disposable trials.
+
+```sh
+python3 -m unittest -v tests/skills/gatekeeper/test_routing.py
+```
+
+A nonzero exit or a zero-test summary leaves the routing check incomplete.
+
 When you change `gated-publish.md` or `usage-limit-recovery.md` under `skills/poteto-mode/references/`, update the corresponding SHA-256 digest in [Gatekeeper’s reference check](skills/gatekeeper/scripts/check-references.py). Run the installation tests to catch stale digests.
 
 The pre-commit hook runs the cross-suite-reference and personal-path checks with the main checkout's `.venv/bin/python`, from any worktree, and `skill-ci check --fast`, which runs the frontmatter, trigger declaration coverage, content, and staged PII checks. The personal-path pre-commit check uses `--source index` to inspect staged blobs, even when unstaged edits differ. The pre-push hook uses `--source pre-push` with Lefthook stdin forwarding to inspect each nondeleted local tip supplied by Git, and runs the full `skill-ci check`. It scans tip snapshots, not published base history. The default working-tree mode remains the gate and CI interface. For the full skill checks, hook configuration check, and whitespace check:

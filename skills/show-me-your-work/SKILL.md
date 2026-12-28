@@ -1,6 +1,6 @@
 ---
 name: show-me-your-work
-description: "Keep a reviewable decision trail for explicit requests, unattended work, or loop runs: a TSV log with one row per decision (what, why, evidence, result). Local by default; commit it when a reviewer needs the trail to trust the result. Use for /show-me-your-work, unattended or loop runs, or work a human reviews after stepping away."
+description: "Keep a reviewable decision trail for explicit requests, unattended work, or loop runs: a TSV log with one row per decision (what, why, evidence, result). Keep the log local and share authorized evidence for review. Use for /show-me-your-work, unattended or loop runs, or work a human reviews after stepping away."
 disable-model-invocation: true
 ---
 
@@ -47,9 +47,9 @@ A run is one agent conversation, including its later turns and any summary of it
 
 ## Where it lives
 
-By default the log is a working artifact, not committed. Keep it at `.audit/<task-slug>/decisions.tsv` in the checkout you work in, and leave it out of git.
+By default the log is a working artifact, not committed. Keep it at `.audit/<task-slug>/decisions.tsv` in the lead’s retained checkout and leave it out of Git.
 
-Commit it only when the work is ambitious enough that a reviewer needs the trail to trust the result.
+If you cannot access that checkout, hand your local rows back to the lead before cleanup. Follow [working records](../anyharness/references/task-records.md). Give authorized reviewers access to the trail without committing it.
 
 ## Rules
 
@@ -68,7 +68,7 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
+Before handing back, spawn @trail-reviewer@trail-reviewer, a reviewer on another vendor's model than the one that did the work. If the named agent is unavailable, supply the default agent with the output of `python3 "<installed skills root>/poteto-mode/scripts/subagents.py" brief trail-reviewer`. State the model and effort it ran on in the verdict and the reply. Never pick a model that the role's line does not name. When it names no other vendor's model, run the role as resolved and say the review is same-vendor. Self-review is not a substitute. When a plan also asks for independent scrutiny of the diff, give this one reviewer the diff and the trail. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.
@@ -79,7 +79,7 @@ Every reply for a run that produced a trail ends with an "Attention" section. Le
 
 ## Reviewing the trail
 
-Read top to bottom, follow the evidence pointers, spot-check. GitHub renders a committed TSV as a table. `column -s$'\t' -t decisions.tsv` renders it in a terminal.
+Read top to bottom, follow the evidence pointers, spot-check. From the task directory, `column -s$'\t' -t decisions.tsv` renders it in a terminal.
 
 ## Composing this skill
 

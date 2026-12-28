@@ -146,7 +146,7 @@ bun "<skill>/scripts/attachment.mjs" fetch --host <host> "$url"
 
 The editor's `<img width=... alt=... src="...">` markup passes `url` and `check`. Author the recap with the Markdown image form and the alt text from [the block](references/block.md). `stamp` preserves the image form in the body it reads. Hosting the image in the repository or as a release asset is not part of this skill.
 
-Post it as a PR comment, never in the PR body. In a repository gated by no-mistakes, the gate owns the PR body.
+Post it as a PR comment, never in the PR body. In a gated repository, the selected gate owns the PR body.
 
 ## Reply
 

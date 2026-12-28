@@ -809,6 +809,11 @@
 -    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so Lavish could not keep it open. Your text is kept here:</div>" +
 +    "<small>Unsent annotation</small><div>The artifact removed or replaced what this note was attached to, so PStack Workshop could not keep it open. Your text is kept here:</div>" +
      '<div class="note-draft">' +
+@@ -1493,3 +1504,3 @@
+ // so a stored preference cannot hide the phone dock.
+-const panelCollapsedStorageKey = "lavish-axi:panel-collapsed";
++const panelCollapsedStorageKey = "workshop:panel-collapsed";
+ let panelCollapsed = readPanelCollapsed();
 @@ -1735,3 +1746,3 @@
 
 -function enqueuePrompt(rawPrompt, /** @type {FeedbackPreparation | null} */ preparation = null) {
