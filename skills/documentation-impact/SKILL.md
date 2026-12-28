@@ -47,7 +47,7 @@ Consider these document types where the change affects them:
 
 Search for old names, old values, and contradictory examples beyond files already changed. Read the matched claims in context. A recent timestamp, a path match, generated prose, or a rendered diagram cannot establish factual accuracy.
 
-For each affected reader task, identify the maintained document or explain why no document needs a change. Existing docs may already be correct. Internal refactoring may leave every documented contract unchanged. Do not create filler docs to make the pass appear productive.
+For each affected reader task, identify the maintained document or explain why no document needs a change. Existing docs may already be correct. Internal refactoring may leave every documented contract unchanged. Check that maintained docs stand alone. Keep working briefs, plans, research notes and review reports out of the change. Flag references that require private records. Preserve maintained specifications, reproducible checks and instructions readers still need after delivery.
 
 ## Update or inspect
 

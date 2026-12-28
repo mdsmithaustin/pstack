@@ -10,7 +10,9 @@ This independent community port of [Poteto’s Cursor plugin](https://github.com
 
 Start with an idea, an issue or a spec you already have. You decide how much to settle up front. A brief can capture what matters to you and which decisions you’re leaving to the agent. You don’t need to write a technical spec.
 
-[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply.
+See [working records](./skills/anyharness/references/task-records.md) for where PStack saves briefs, plans and logs and how it hands them off.
+
+[Poteto Mode](./skills/poteto-mode/SKILL.md) coordinates the [loop](./docs/guide/README.md#how-pstack-earns-trust) from your intent to an [authorized endpoint](./skills/poteto-mode/references/endpoint.md). You can ask for an answer backed by evidence, local commits or a pull request ready for review. Project rules and permissions still apply. Mode's [standing rules](./skills/poteto-mode/SKILL.md#standing-rules) cover preserving documented project commitments.
 
 ![Start with /poteto-mode and describe your goal. Human intent shapes alignment, constraints and authority. These inform Poteto Mode. Principles guide both Mode and the playbook. Specialist skills and agents do the work. If verification reveals unclear intent, return to alignment. If more evidence is needed, revisit the playbook. Once the outcome is established, stop at the authorized endpoint. Learning informs future work.](./docs/guide/images/trust-loop.svg)
 
@@ -79,15 +81,17 @@ For an existing installation, check the shared `.agents/skills` directory (or `~
 
 **Repair a missing link.** Reinstalling a skill can overwrite edits in its shared copy. If the agent used a symlink, confirm the shared skill still contains `SKILL.md` and the agent path is entirely absent, including any dangling symlink. Recreate only that link without forcing replacement. For example, from `.claude/skills`, run `ln -s ../../.agents/skills/poteto-mode poteto-mode` for a missing Poteto Mode link. Leave independent copies, existing links and local edits intact. If the original layout is unclear, stop and check it before making changes.
 
-After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If the check fails or cannot run, Gatekeeper reports readiness and the gap, then stops before any gate command.
+After readiness, Gatekeeper checks the SHA-256 digests of [gated-publish.md](./skills/poteto-mode/references/gated-publish.md) and [usage-limit-recovery.md](./skills/poteto-mode/references/usage-limit-recovery.md) under the selected agent's `poteto-mode/references/`. Identical files pass even across revisions. If trial readiness returns a verified launcher, it has already run that launcher's `status` inspection. If the reference check fails or cannot run, Gatekeeper reports readiness and the gap, then takes no further action.
 
 Keep a separate copy of local edits. Compare changed files with the source at Gatekeeper's revision. Restore missing or changed files from that revision only when you can preserve those edits. If you need different rules, leave the shortcut on hold. Run the status check again after repair.
 
-Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. Gatekeeper checks the [existing registration](./docs/integration-build.md#check-no-mistakes-for-one-checkout) and consults the upstream no-mistakes skill only for a confirmed upstream registration. The separate `/no-mistakes` skill belongs to upstream no-mistakes. Installing Gatekeeper leaves repository registration unchanged. For offline status and recovery without the shortcut, see the [local Gatekeeper package](./docs/integration-build.md#build-and-use-the-local-gatekeeper-package). [Migration remains blocked](./docs/stock-handoff-probe.md).
+Use `/gatekeeper check gate status` or `$gatekeeper check gate status` to check readiness and branch custody where available, without committing or publishing. The pilot is the default. Installing the shortcut leaves registration unchanged. The separate `/no-mistakes` skill belongs to upstream no-mistakes. See [gate readiness and direct checks](./docs/integration-build.md#check-no-mistakes-for-one-checkout).
+
+For a disposable trial, give Gatekeeper the trusted absolute path to the launcher you want to check. For direct inspection and recovery without the shortcut, see the [local Gatekeeper package](./docs/integration-build.md#build-and-use-the-local-gatekeeper-package). Before approving activation or team policy, [check the trial's settings offline](./docs/gatekeeper.md).
 
 For explicit run and recovery requests through the shortcut, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
-- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md).
+- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md). [Upstream migration remains blocked](./docs/stock-handoff-probe.md).
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
@@ -114,9 +118,9 @@ start a fresh session and rerun [`/setup-pstack`](#get-started) to review old mo
 
 check the tools you need for your workflow:
 
-- **python3.** runs agent registration, delegate briefs and the code search check. worktree cleanup needs Python 3.9 or later. Anyharness's Claude Code and Codex tool settings checks need Python 3.7 or later. Inspecting the Codex plan setting needs Python 3.11 or later. the optional no-mistakes gate needs Python 3.12 or later for [build preparation](./docs/integration-build.md#prepare-and-activate).
+- **python3.** runs agent registration, delegate briefs and the code search check. worktree cleanup needs Python 3.9 or later. Anyharness's Claude Code and Codex tool settings checks need Python 3.7 or later. Inspecting the Codex plan setting needs Python 3.11 or later. See [PStack Gatekeeper's preparation requirements](./docs/integration-build.md#prepare-and-activate).
 - **bun.** runs the GitHub PR watcher and the merge gate. if the watcher cannot run, see the [`gh` status fallback in Babysit](./skills/poteto-mode/playbooks/babysit.md#babysit). PR recap can [run bun through npx](./skills/pr-recap/references/sketch.md#setup) to draw sketches, and node can run the attachment helper.
-- **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later. prepare the pinned editor and renderer once with `/setup-pstack` or [the preparation command](./docs/integration-build.md#prepare-workshop-before-going-offline). preparation runs npm through mise when available. a text interview needs neither. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
+- **node.** a visual [Workshop](./skills/workshop/references/interactive-workshop.md) needs Node 22 or later. prepare the pinned editor and renderer once with `/setup-pstack` or [the preparation guide for the Mac release and other targets](./docs/integration-build.md#prepare-workshop-before-going-offline). a text interview needs neither Node nor a prepared cache. its live Figma check uses the Codex CLI's signed-in Figma MCP connection, and local captures work without it. on native Windows, follow the [statechart instructions for Node](./skills/statechart/SKILL.md#run). on POSIX systems, the [statechart launcher](./skills/statechart/scripts/statechart) accepts a supported version of Node or Bun, or Deno 2.0 or newer.
 - **gh.** the default CLI for opening, watching, and landing GitHub pull requests. the playbooks use the Origin CLI when it can resolve the repository.
 
 notes by CLI. confirm discovery in your installed version:
@@ -137,7 +141,7 @@ New here? The [PStack guide](./docs/guide/README.md) walks you through a first r
 
 By default, roles inherit your session’s model. You can [choose a different model for a role](#make-it-yours).
 
-Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [private no-mistakes build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
+Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [PStack Gatekeeper pilot build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
 
 Before an attended run, `/poteto-mode` can offer [upstream handoff planning](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
 
@@ -311,7 +315,7 @@ pstack ships three named agents.
 - [Comment Sicko](./agents/comment-sicko.md) reviews comments, usually through [`/no-comments`](./skills/no-comments/SKILL.md). It edits scoped comments and reports code that should be refactored. It does not write application code.
 - [Trail reviewer](./agents/trail-reviewer.md) independently reviews a change or decision trail without editing it.
 
-[`/setup-pstack`](./skills/setup-pstack/SKILL.md) registers the agents on Claude Code and Codex. When a named agent is unavailable, the [adapter](./skills/anyharness/references/harness-adapter.md#spawn-agents-subagents-and-delegation) supplies its brief to the default agent.
+[`/setup-pstack`](./skills/setup-pstack/SKILL.md) registers the agents on Claude Code and Codex. When a named PStack agent is unavailable, the calling skill supplies its persona for the default agent's [standalone brief](./skills/anyharness/references/harness-adapter.md#standalone-delegate-briefs).
 
 ## principles
 

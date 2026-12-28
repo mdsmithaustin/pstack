@@ -4,14 +4,14 @@ Use the readiness result from step 5. These commands apply to the main checkout 
 
 ## Confirm the destination
 
-For activation, transition and upgrade, show the repository for both pushes and PRs before preparing a build. Check `publication.push` and `publication.pr` against the user's intent. The managed gate targets `origin` for both. A remote named `upstream` can track another project. The status `upstream` means the original no-mistakes installation owns the gate. These are independent.
+For activation, transition and upgrade, show the repository for both pushes and PRs before preparing a build. Check `publication.push` and `publication.pr` against the user's intent. The managed gate targets `origin` for both. A remote named `upstream` can track another project. The status `upstream` means the upstream gate owns publication. The remote name does not select an owner.
 
 If the user pushes to a fork and opens PRs against its parent, stop. Keep their existing publishing workflow. Never infer the PR base from a remote name, a forge CLI default or the mere presence of a fork. Never change remotes to force eligibility.
 
 ## Managed operations
 
 1. For `off` or `required`, use `activate` only on request. For `managed`, use the requested operation. `upgrade` creates a separate gate for the installed suite. `rollback` restores the previous gate or removes the registration if there is no previous gate. `deactivate` removes the local registration regardless of version. Each version keeps its own history. A team requirement still blocks publication without a gate.
-2. For activation or upgrade with a missing build, explain that preparation downloads and verifies pinned source, runs Go tests and caches a private binary. Use Python 3.12 or later, Git, curl and a compatible local Go toolchain. Only with permission for preparation, run `python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" prepare` without readiness flags. Check the exit code and repeat readiness.
+2. For activation or upgrade with a missing build, explain that preparation caches a private binary. With `private_build.release` true, it downloads the pinned Apple silicon release and checks its SHA-256 without Go. Otherwise it downloads and verifies pinned source and runs Go tests, which needs Python 3.12 or later, Git, curl and a compatible local Go toolchain. Only with permission for preparation, follow [wrapper offers](../../poteto-mode/references/wrapper-offers.md#preparation-and-activation) for the command, without readiness flags. Check the exit code and repeat readiness.
 3. Preview the requested operation. Replace the placeholder with the operation name.
 
    ```sh
@@ -24,7 +24,7 @@ If the user pushes to a fork and opens PRs against its parent, stop. Keep their 
 
 ## Transition from upstream
 
-A transition would apply to the same checkout and all linked worktrees. The existing gate remains active throughout planning. Migration is blocked until stock no-mistakes supports a proven reversible retirement of one repository that preserves its history and excludes the inactive gate's authority. A request to prepare the binary alone ends after the cache check.
+A transition would apply to the same checkout and all linked worktrees. The existing gate remains active throughout planning. Migration is blocked until the upstream gate supports a proven reversible retirement of one repository that preserves its history and excludes the inactive gate's authority. A request to prepare the binary alone ends after the cache check.
 
 Use these checks to plan a possible future transition. Do not retire the upstream registration or activate the managed gate as part of this handoff.
 

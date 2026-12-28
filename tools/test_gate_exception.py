@@ -65,7 +65,7 @@ class GateException(unittest.TestCase):
             ("failed-no-record", 2, "NO VERDICT: run 01M765HEYR39DY25N2X6VQZJKF (failed) ended failed"),
             ("round-1-record", 3, "run 01M75NQEKPN4N4VPNHXXNZR5NQ (running) records a Test exception"),
             ("round-2-record-gone", 0, "an exception in an earlier Test round of this run is not ruled out"),
-            ("branch-form", 2, "Pass `no-mistakes axi status --run <run-id>` output"),
+            ("branch-form", 2, "Pass the selected gate's `axi status --run <run-id>` output"),
             ("gate-error", 2, "UNREAD: the gate returned an error"),
         ):
             with self.subTest(status=status):
