@@ -1,6 +1,6 @@
 {
-  "tests/package-lock.json": "3c6e17ff828b2d78a2d3723f04d6b59b556c00d77f212c6ec251077eb4ba2f65",
-  "tests/package.json": "dede91576fdbf035337882fb2b8d6b5f27d1c3c640c360f4e29d297fad392e67",
+  "tests/package-lock.json": "ec945872c81dfe261f55919a606496c9b23006b7acd3d5063e758a1bffc1ddca",
+  "tests/package.json": "815b3ee633c0c99380c00157035ebc710e6f1bd94569209f972aed1094851074",
   "workshop/Architecture.jsx": "4862df6daa9a851ba22d2cbaaed41bc4153589beedc5dbbdd85701e09641ba1a",
   "workshop/Brief.jsx": "35bb9a9b9c5fa4273443a42dd2a9cdc3ecdab10f148fe9dd68c8b106588e350e",
   "workshop/Canvas.jsx": "9c12a180982d39b9c9f634a444ae408eafea2ab6a8508a14bb883eaf3f2a8076",
