@@ -10,9 +10,15 @@ import shutil
 import subprocess
 import tempfile
 
+from check_gate_upgrade import retained_source
+
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
 WORKSHOP = Path("skills/workshop/scripts/workshop")
+LAVISH = {
+    "0.1.100": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+               "ci-inputs-lavish-axi-0.1.100/lavish-axi-0.1.100.tgz",
+}
 
 
 def run(cwd, *command, **kwargs):
@@ -57,7 +63,7 @@ def gate(root, revision, digest):
     archive = None
     patch = original["PATCH"]
     if revision and revision != pin:
-        old = original["unpack"](original["download"](root.parent), root.parent)
+        old = original["unpack"](retained_source(original, root.parent), root.parent)
         replace(wrapper, pin, revision)
         replace(wrapper, checksum, digest)
         candidate = runpy.run_path(str(wrapper))
@@ -66,11 +72,21 @@ def gate(root, revision, digest):
         patch.write_bytes(replay(old, new, patch))
     elif digest and checksum != digest:
         raise ValueError("Cannot change the digest of the pinned revision")
+    else:
+        archive = retained_source(original, root.parent)
     binary = candidate["prepare"](archive)
     if binary.with_name("LICENSE").read_bytes() != patch.with_name("LICENSE").read_bytes():
         raise ValueError("Review the changed no-mistakes license")
     return {"revision": candidate["REV"], "sha256": candidate["SHA256"],
             "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+
+
+def retain_lavish(lock):
+    locked = json.loads(lock.read_text())["packages"]["node_modules/lavish-axi"]
+    url = LAVISH.get(locked["version"])
+    if not url:
+        raise ValueError(f"No retained lavish-axi {locked['version']}. Retain it before pinning.")
+    replace(lock, f'"resolved": "{locked["resolved"]}"', f'"resolved": "{url}"')
 
 
 def workshop(root, lavish, openui):
@@ -95,8 +111,15 @@ def workshop(root, lavish, openui):
         if f"{package}@{version or deps[package]}" not in notices:
             raise ValueError(f"Update NOTICE.txt for {package} and review its license")
     tests = root / "tests/workshop"
-    run(tests, "bash", "journeys/gate.sh")
-    run(tests, "npm", "test")
+    lock = folder / "package-lock.json"
+    original = lock.read_bytes()
+    if os.environ.get("GITHUB_ACTIONS") == "true" and lavish in ("", deps["lavish-axi"]):
+        retain_lavish(lock)
+    try:
+        run(tests, "bash", "journeys/gate.sh")
+        run(tests, "npm", "test")
+    finally:
+        lock.write_bytes(original)
     packages = json.loads((folder / "package-lock.json").read_text())["packages"]
     selected = {}
     for name, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):

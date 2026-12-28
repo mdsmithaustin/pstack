@@ -18,6 +18,19 @@ WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
 # The first PR introduces the wrapper. Its parent has no suite to extract.
 PILOT_REV = "a409f1eb5702f7a714c64d5e323349fdfbc24fd7"
 PILOT_SHA = "b0b74842f39acae7c1ffb430c548ec3e6213ddeab3d5c2c3b39c978659101570"
+SOURCES = {
+    "91d52d7b96068808cfc2f49c872b81957028a3fc": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+                                                "gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz",
+}
+
+
+def retained_source(wrapper, directory):
+    url = SOURCES.get(wrapper["REV"])
+    if not url:
+        raise ValueError(f"No retained no-mistakes source for {wrapper['REV']}. Retain it before pinning.")
+    archive = directory / (wrapper["REV"] + ".tar.gz")
+    subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", archive, url], check=True)
+    return archive
 
 
 def base_wrapper(repo, base, candidate, directory):
@@ -241,6 +254,8 @@ def check(repo, base, wrapper):
         if old == new:
             return {"status": "unchanged", "base": base}
         print(f"Testing no-mistakes {old} -> {new} -> {old}", flush=True)
+        # The base wrapper downloads upstream source on a cache miss. Build from the retained copy instead.
+        prior["prepare"].__globals__["download"] = lambda work: retained_source(prior, work)
         prior["prepare"]()
         round_trip(previous, wrapper, old, new)
         return {"status": "passed", "base": base, "from": old[0], "to": new[0],
