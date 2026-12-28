@@ -42,7 +42,7 @@ interface Scenario {
   readonly host?: string;
   readonly secondInventory?: Fixture["artifacts"];
 }
-function command(scenario: Scenario = {}): { code: number; report: FailedCheckEvidence; output: string; requests: string[][] } {
+function command(scenario: Scenario = {}): { code: number | null; report: FailedCheckEvidence; output: string; requests: string[][] } {
   const directory = mkdtempSync(join(tmpdir(), "failed-check-evidence-"));
   const input = scenario.input ?? fixture();
   try {
