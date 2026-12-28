@@ -33,7 +33,7 @@ test('Workshop and stock Lavish reuse a port without sharing Conversation settin
   const stock = (...args) => run([path.join(cache, 'node_modules/lavish-axi/dist/cli.mjs'), ...args], {
     HOME: home, PATH: process.env.PATH,
     LAVISH_AXI_PORT: port, LAVISH_AXI_HOST: '127.0.0.1', LAVISH_AXI_LINK_HOST: '127.0.0.1',
-    LAVISH_AXI_STATE_DIR: path.join(home, 'stock'), LAVISH_AXI_TELEMETRY: '0',
+    LAVISH_AXI_STATE_DIR: path.join(home, 'stock [review]'), LAVISH_AXI_TELEMETRY: '0',
   })
   const file = path.join(home, 'draft.html')
   fs.writeFileSync(file, '<h1>Stock draft</h1>')
