@@ -20,6 +20,8 @@ test('Workshop and stock Lavish reuse a port without sharing Conversation settin
   if (path.basename(cache).startsWith('prebuilt-')) {
     stockRoot = home
     env.XDG_CACHE_HOME = process.env.XDG_CACHE_HOME
+    assert.equal(JSON.parse(run([launcher, 'readiness'], env)).status, 'ready',
+      'Run workshop.mjs prepare --prebuilt ARCHIVE under a temporary absolute XDG_CACHE_HOME and rerun with it.')
     for (const file of ['package.json', 'package-lock.json'])
       fs.copyFileSync(path.join(path.dirname(launcher), 'workshop', file), path.join(stockRoot, file))
     execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stockRoot })

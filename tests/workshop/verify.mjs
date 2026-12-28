@@ -32,6 +32,10 @@ try {
 } finally {
   fs.rmSync(cache, { recursive: true })
 }
+const ambient = inspect(process.env)
+if (path.basename(ambient.cache).startsWith('prebuilt-'))
+  assert.equal(ambient.status, 'ready',
+    'Run workshop.mjs prepare --prebuilt ARCHIVE under a temporary absolute XDG_CACHE_HOME and rerun with it.')
 const root = execFileSync(process.execPath, [launcher, 'prepare'], { encoding: 'utf8' }).trim()
 const offline = { ...process.env, PATH: '' }
 const warm = inspect(offline)

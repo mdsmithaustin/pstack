@@ -59,7 +59,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 
 Both preparation methods check the skill and verify archive SHA-256 `998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6` before extraction with macOS tar. The local command checks the supplied archive even when the cache is ready. A nonzero exit means the command failed. Confirm `ready` at the printed `prebuilt-` path before opening a session.
 
-Plain `prepare` reuses a complete cache under the same digest offline. Session commands never download or build. If the skill does not match, restore the matching version. Preserve older caches and the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
+Plain `prepare` reuses a complete cache under the same digest offline. Session commands never download or build. If the skill does not match, restore the matching version. On that target, Workshop refuses an edited skill or a trial dependency bump instead of building from source. To test such a change, run the source build under another supported Node version, or publish a matching release and update the pin. Preserve older caches and the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
 
 ### Reopen existing drafts
 
