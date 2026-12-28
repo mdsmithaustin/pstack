@@ -1,8 +1,10 @@
+import inspect
 import json
 import os
 from pathlib import Path
 import runpy
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +16,11 @@ import rebase_integrations as build
 ROOT = Path(__file__).resolve().parents[1]
 PIN = runpy.run_path(str(ROOT / build.WRAPPER))["REV"]
 LOCK = ROOT / build.WORKSHOP / "package-lock.json"
+REGISTRY = "https://registry.npmjs.org/lavish-axi/-/lavish-axi-9.9.9.tgz"
+RETAINED = "https://retained.invalid/lavish-axi-9.9.9.tgz"
+FIXTURE_LOCK = json.dumps({"packages": {
+    "node_modules/lavish-axi": {"version": "9.9.9", "resolved": REGISTRY, "integrity": "sha512-lavish"},
+    "node_modules/@openuidev/react-lang": {"version": "8.8.8", "integrity": "sha512-openui"}}}, indent=2) + "\n"
 CURL = """import json, os, shutil, sys
 url = sys.argv[-1]
 with open(os.environ["SHIM_LOG"], "a") as log:
@@ -105,28 +112,35 @@ class RetainedInputs(unittest.TestCase):
         patch_file.write_text("--- a/pipeline\n+++ b/pipeline\n@@ -1,0 +2 @@\n+private\n")
         return wrapper.with_suffix("")
 
-    def write_workshop(self, gate_exit=0, drift=""):
+    def write_workshop(self, gate_exit=0, edit=""):
         folder = self.root / build.WORKSHOP
         folder.mkdir(parents=True)
-        for name in ("package.json", "package-lock.json", "NOTICE.txt", "bridge.mjs"):
-            shutil.copyfile(ROOT / build.WORKSHOP / name, folder / name)
-        os.environ["SHIM_LOCK"] = str(folder / "package-lock.json")
+        (folder / "package.json").write_text(json.dumps(
+            {"dependencies": {"lavish-axi": "9.9.9", "@openuidev/react-lang": "8.8.8"}}))
+        (folder / "NOTICE.txt").write_text("lavish-axi@9.9.9\n@openuidev/react-lang@8.8.8\n")
+        (folder / "bridge.mjs").write_text("if (version !== '9.9.9') throw Error()\n")
+        lock = folder / "package-lock.json"
+        lock.write_bytes(FIXTURE_LOCK.encode())
+        os.environ["SHIM_LOCK"] = str(lock)
         gate = self.root / "tests/workshop/journeys/gate.sh"
         gate.parent.mkdir(parents=True)
         gate.write_text('''printf 'gate %s\\n' "$(grep -o 'https://[^"]*/lavish-axi-[0-9.]*[.]tgz' "$SHIM_LOCK")" >> "$SHIM_LOG"\n'''
-                        f"printf '{drift}' >> \"$SHIM_LOCK\"\nexit {gate_exit}\n")
-        return folder / "package-lock.json"
+                        f"{edit}\nexit {gate_exit}\n")
+        retained = patch.object(build, "LAVISH", {"9.9.9": RETAINED})
+        retained.start()
+        self.addCleanup(retained.stop)
+        return lock
 
     def test_current_pins_have_retained_copies(self):
-        self.assertIn(PIN, upgrade.SOURCES)
+        self.assertIn(PIN, build.SOURCES)
         self.assertIn(json.loads(LOCK.read_text())["packages"]["node_modules/lavish-axi"]["version"], build.LAVISH)
 
     def test_pinned_gate_builds_from_the_retained_source(self):
         folder = self.write_gate(PIN)
-        self.serve(upgrade.SOURCES[PIN], b"one\ntwo\n")
+        self.serve(build.SOURCES[PIN], b"one\ntwo\n")
         self.assertEqual(build.gate(self.root, "", "")["revision"], PIN)
         self.assertEqual((folder / "built/source").read_bytes(), b"one\ntwo\n")
-        self.assertEqual(self.calls(), ["curl " + upgrade.SOURCES[PIN]])
+        self.assertEqual(self.calls(), ["curl " + build.SOURCES[PIN]])
 
     def test_unretained_gate_pin_fails_without_a_download(self):
         self.write_gate("f" * 40)
@@ -136,13 +150,13 @@ class RetainedInputs(unittest.TestCase):
 
     def test_explicit_trial_replays_the_patch_from_the_retained_source(self):
         folder = self.write_gate(PIN)
-        self.serve(upgrade.SOURCES[PIN], b"one\ntwo\n")
+        self.serve(build.SOURCES[PIN], b"one\ntwo\n")
         revision = "e" * 40
         self.assertEqual(build.gate(self.root, revision, "b" * 64)["revision"], revision)
         self.assertEqual((self.tmp / f"no-mistakes-{PIN}/pipeline").read_text(), "one\nprivate\ntwo\n")
         self.assertEqual((self.tmp / f"no-mistakes-{revision}/pipeline").read_text(), "upstream\none\nprivate\ntwo\n")
         self.assertEqual((folder / "built/source").read_text(), "upstream\none\ntwo\n")
-        self.assertEqual(self.calls(), ["curl " + upgrade.SOURCES[PIN]])
+        self.assertEqual(self.calls(), ["curl " + build.SOURCES[PIN]])
 
     def test_upgrade_check_builds_the_base_from_the_retained_source(self):
         wrapper = ROOT / build.WRAPPER
@@ -151,62 +165,79 @@ class RetainedInputs(unittest.TestCase):
         prior.write_text(f'from pathlib import Path\nREV = "{PIN}"\nSHA256 = "{candidate["SHA256"]}"\n'
                          'def runtime():\n    return Path("base-build")\n'
                          'def prepare(archive):\n    Path(__file__).with_name("built").write_bytes(archive.read_bytes())\n')
-        self.serve(upgrade.SOURCES[PIN], b"retained source")
+        self.serve(build.SOURCES[PIN], b"retained source")
         with patch.object(upgrade, "base_wrapper", return_value=prior), patch.object(upgrade, "round_trip") as trip:
             self.assertEqual(upgrade.check(ROOT, "a" * 40, wrapper)["status"], "passed")
         trip.assert_called_once()
         self.assertEqual(prior.with_name("built").read_bytes(), b"retained source")
-        self.assertEqual(self.calls(), ["curl " + upgrade.SOURCES[PIN]])
+        self.assertEqual(self.calls(), ["curl " + build.SOURCES[PIN]])
+
+    def test_retained_gate_url_is_a_recipe_input(self):
+        metadata = json.loads((ROOT / build.WRAPPER.with_suffix("") / "build-inputs.json").read_text())
+        source = Path(inspect.getsourcefile(build.retained_source)).relative_to(ROOT).as_posix()
+        self.assertIn(source, metadata["inputs"]["files"])
+
+    def test_upgrade_check_rejects_a_base_without_the_wrapper(self):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        git = lambda *args: subprocess.check_output(["git", *args], cwd=repo, text=True).strip()
+        git("init", "-q")
+        git("-c", "user.name=fixture", "-c", "user.email=fixture", "commit", "-q", "--allow-empty", "-m", "base")
+        previous = self.tmp / "previous"
+        with self.assertRaisesRegex(ValueError, "no Gatekeeper wrapper"):
+            upgrade.base_wrapper(repo, git("rev-parse", "HEAD"), previous)
+        self.assertFalse(previous.exists())
 
     def test_ci_build_takes_pinned_lavish_from_the_retained_copy_and_restores_the_lock(self):
         lock = self.write_workshop()
-        original = lock.read_bytes()
         os.environ["GITHUB_ACTIONS"] = "true"
-        url = build.LAVISH["0.1.100"]
-        self.assertEqual(build.workshop(self.root, "", "")["lavish-axi"]["version"], "0.1.100")
-        self.assertEqual(self.calls(), ["gate " + url, "npm test " + url])
-        self.assertEqual(lock.read_bytes(), original)
+        self.assertEqual(build.workshop(self.root, "", "")["lavish-axi"]["version"], "9.9.9")
+        self.assertEqual(self.calls(), ["gate " + RETAINED, "npm test " + RETAINED])
+        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
 
     def test_failed_ci_tests_restore_the_lock(self):
         lock = self.write_workshop(gate_exit=3)
-        original = lock.read_bytes()
         os.environ["GITHUB_ACTIONS"] = "true"
-        with self.assertRaises(build.subprocess.CalledProcessError):
+        with self.assertRaises(subprocess.CalledProcessError):
             build.workshop(self.root, "", "")
-        self.assertEqual(self.calls(), ["gate " + build.LAVISH["0.1.100"]])
-        self.assertEqual(lock.read_bytes(), original)
+        self.assertEqual(self.calls(), ["gate " + RETAINED])
+        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
 
     def test_lock_drift_during_tests_stays_visible(self):
+        crlf = ('python3 -c "import os, pathlib; p = pathlib.Path(os.environ[\'SHIM_LOCK\']); '
+                'p.write_bytes(p.read_bytes().replace(bytes([10]), bytes([13, 10])))"')
+        drifts = (('''printf ' ' >> "$SHIM_LOCK"''', FIXTURE_LOCK.encode() + b" "),
+                  (crlf, FIXTURE_LOCK.encode().replace(b"\n", b"\r\n")))
         for ci in ("true", ""):
-            with self.subTest(ci=ci):
-                shutil.rmtree(self.root, ignore_errors=True)
-                lock = self.write_workshop(drift=" ")
-                original = lock.read_bytes()
-                os.environ["GITHUB_ACTIONS"] = ci
-                build.workshop(self.root, "", "")
-                self.assertEqual(lock.read_bytes(), original + b" ")
+            for edit, expected in drifts:
+                with self.subTest(ci=ci, edit=edit):
+                    shutil.rmtree(self.root, ignore_errors=True)
+                    lock = self.write_workshop(edit=edit)
+                    os.environ["GITHUB_ACTIONS"] = ci
+                    build.workshop(self.root, "", "")
+                    self.assertEqual(lock.read_bytes(), expected)
 
     def test_unretained_lavish_pin_fails_before_tests(self):
         lock = self.write_workshop()
-        lock.write_text(lock.read_text().replace('"version": "0.1.100"', '"version": "0.1.99"'))
+        lock.write_text(FIXTURE_LOCK.replace('"version": "9.9.9"', '"version": "9.9.8"'))
         original = lock.read_bytes()
         os.environ["GITHUB_ACTIONS"] = "true"
-        with self.assertRaisesRegex(ValueError, "No retained lavish-axi 0.1.99"):
+        with self.assertRaisesRegex(ValueError, "No retained lavish-axi 9.9.8"):
             build.workshop(self.root, "", "")
         self.assertEqual(self.calls(), [])
         self.assertEqual(lock.read_bytes(), original)
 
     def test_local_build_keeps_the_stock_lock_for_the_mac_release_match(self):
-        self.write_workshop()
-        stock = json.loads(LOCK.read_text())["packages"]["node_modules/lavish-axi"]["resolved"]
+        lock = self.write_workshop()
         build.workshop(self.root, "", "")
-        self.assertEqual(self.calls(), ["gate " + stock, "npm test " + stock])
+        self.assertEqual(self.calls(), ["gate " + REGISTRY, "npm test " + REGISTRY])
+        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
 
     def test_explicit_lavish_trial_keeps_the_registry_route(self):
         self.write_workshop()
         os.environ["GITHUB_ACTIONS"] = "true"
-        self.assertEqual(build.workshop(self.root, "0.1.101", "")["lavish-axi"]["version"], "0.1.101")
-        self.assertFalse([call for call in self.calls() if build.LAVISH["0.1.100"] in call])
+        self.assertEqual(build.workshop(self.root, "9.9.10", "")["lavish-axi"]["version"], "9.9.10")
+        self.assertFalse([call for call in self.calls() if RETAINED in call])
         self.assertEqual(self.calls()[-1].split()[:2], ["npm", "test"])
 
 if __name__ == "__main__":

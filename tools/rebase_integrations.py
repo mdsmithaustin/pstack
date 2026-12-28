@@ -10,11 +10,13 @@ import shutil
 import subprocess
 import tempfile
 
-from check_gate_upgrade import retained_source
-
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
 WORKSHOP = Path("skills/workshop/scripts/workshop")
+SOURCES = {
+    "91d52d7b96068808cfc2f49c872b81957028a3fc": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+                                                "gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz",
+}
 LAVISH = {
     "0.1.100": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
                "ci-inputs-lavish-axi-0.1.100/lavish-axi-0.1.100.tgz",
@@ -30,10 +32,19 @@ def git(cwd, *args, **kwargs):
 
 
 def replace(path, old, new):
-    content = path.read_text()
-    if content.count(old) != 1:
+    content = path.read_bytes()
+    if content.count(old.encode()) != 1:
         raise ValueError(f"Expected one {old!r} in {path.name}")
-    path.write_text(content.replace(old, new))
+    path.write_bytes(content.replace(old.encode(), new.encode()))
+
+
+def retained_source(wrapper, directory):
+    url = SOURCES.get(wrapper["REV"])
+    if not url:
+        raise ValueError(f"No retained no-mistakes source for {wrapper['REV']}. Retain it before pinning.")
+    archive = directory / (wrapper["REV"] + ".tar.gz")
+    subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", archive, url], check=True)
+    return archive
 
 
 def replay(old, new, patch):

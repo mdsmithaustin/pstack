@@ -59,7 +59,7 @@ class IntegrationCI(unittest.TestCase):
             git("add", "skills")
             base = git("write-tree")
             path.write_text("working tree")
-            previous = upgrade.base_wrapper(root, base, {}, root / "previous")
+            previous = upgrade.base_wrapper(root, base, root / "previous")
             self.assertEqual(previous.read_text(), "base")
             self.assertEqual((previous.with_suffix("") / "anyharness.patch").read_text(), "base")
 
@@ -129,7 +129,7 @@ class IntegrationCI(unittest.TestCase):
             prior.with_suffix("").mkdir()
             (prior.with_suffix("") / "anyharness.patch").write_text("distinct build")
             with patch.object(upgrade, "base_wrapper", return_value=prior), \
-                    patch.object(upgrade, "retained_source", return_value=Path(tmp) / "base.tar.gz"), \
+                    patch.object(build, "retained_source", return_value=Path(tmp) / "base.tar.gz"), \
                     patch.object(upgrade, "round_trip") as trip:
                 result = upgrade.check(ROOT, "a" * 40, wrapper)
             trip.assert_called_once()
