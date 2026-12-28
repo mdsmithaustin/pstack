@@ -42,7 +42,7 @@ try {
       const client = page.waitForResponse(new URL('/chrome-client.js', url).href)
       await page.goto(url.href)
       const digest = createHash('sha256').update(await (await client).body()).digest('hex')
-      assert.equal(digest, '8453c2643342f5ca65a935f7e764288efc7e3e45e8af7f2e13b4b4fad61b51ab')
+      assert.equal(digest, 'd13928fbd376790d16500d66f1b71847e854d8f1075aba39f6da26802734b62b')
       const frame = page.frameLocator('#artifact')
       const editor = frame.locator('.ProseMirror')
       await editor.waitFor()

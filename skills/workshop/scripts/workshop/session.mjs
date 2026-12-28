@@ -346,12 +346,27 @@ async function session(cmd, dir, arg, stateFile, links, plan) {
       LAVISH_AXI_PORT: String(state.port),
       LAVISH_AXI_DISCONNECT_GRACE_MS: '3600000',
     }
-    const output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
-      input,
-      env,
-      encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024,
-    })
+    let output
+    try {
+      output = execFileSync(process.execPath, [root + '/editor/dist/cli.mjs', ...args], {
+        input,
+        env,
+        encoding: 'utf8',
+        maxBuffer: 16 * 1024 * 1024,
+      })
+    } catch (error) {
+      if (cmd !== 'reopen' && cmd !== 'close') throw error
+      let message
+      try {
+        message = decode(error.stdout)?.error
+      } catch {
+        throw error
+      }
+      if (typeof message === 'string' && message.startsWith(`Port ${state.port} is served by another PStack Workshop installation at `)) {
+        throw Error(`Port ${state.port} is in use by another installation. Retry ${cmd} when the port is free.`)
+      }
+      throw error
+    }
     return decode(output)
   }
   const current = () => state.draft || state.base

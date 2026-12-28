@@ -66,6 +66,10 @@ If `readiness` reports `not-prepared` for the selected pilot, repeat the archive
 
 After preparing PStack Workshop, you can reopen drafts created with Alignment Workshop. New walkthroughs, ballots, and architect briefs use the PStack Workshop name. Your original draft text, including any use of the former name, is preserved.
 
+If another Lavish or Workshop installation occupies a session's saved port, `close` and `reopen` report the conflict without exposing the other installation's local paths. Retry the same command when the port is free.
+
+Workshop saves its Conversation panel preference separately from Lavish in the same browser, even when the editors reuse a loopback port. An older shared panel preference no longer applies to Workshop.
+
 Installing the suite and preparing Workshop leave no-mistakes alone. Neither registers a gate nor starts a daemon. Repository opt-in stays separate.
 
 ## Check no-mistakes for one checkout

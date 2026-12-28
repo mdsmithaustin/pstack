@@ -130,6 +130,7 @@ export function editor(dir) {
       )
     }
     if (file === 'chrome-client.js') {
+      replace('"lavish-axi:panel-collapsed"', '"workshop:panel-collapsed"')
       // Check the local listener only across gaps in the editor's long poll.
       replace(
         'function setAgentPresence(state) {',
