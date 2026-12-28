@@ -4,13 +4,26 @@ import path from 'node:path'
 import os from 'node:os'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
+import { gunzipSync } from 'node:zlib'
 import { executable, hostEnv } from './workshop/host.mjs'
 import { pathToFileURL } from 'node:url'
 
 process.umask(0o077)
 
-const releaseUrl = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
-const releaseDigest = '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6'
+const releases = {
+  'darwin-arm64': {
+    key: '85a567f9fa12b876945516d1',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz',
+    digest: '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6',
+  },
+  'linux-x64': {
+    key: 'ccc8245086de533e0e218ff7',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-7166bb68b/pstack-workshop-linux-x64.tar.gz',
+    digest: '6a6b8899a7934cdbe0993592f4de3269583d7b036a6808f9670a70dd59fafdd5',
+    lavish: '0.1.100',
+  },
+}
+const retained = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/'
 
 function buildPlan(archive) {
   const source = path.join(import.meta.dirname, 'workshop')
@@ -27,8 +40,8 @@ function buildPlan(archive) {
   const root = path.join(base, 'pstack', 'workshop')
   const key = hash.digest('hex').slice(0, 24)
   const modules = files.filter((file) => file.endsWith('.mjs'))
-  const mac = process.platform === 'darwin' && process.arch === 'arm64' && process.version === 'v26.13.1'
-  if (mac && key === '85a567f9fa12b876945516d1') {
+  const release = process.version === 'v26.13.1' ? releases[process.platform + '-' + process.arch] : undefined
+  if (release?.key === key) {
     const required = [
       ...modules.filter((file) => file !== 'build.mjs'),
       ...files.filter((file) => file.endsWith('.css')),
@@ -36,12 +49,17 @@ function buildPlan(archive) {
       'node_modules/jsep/package.json',
       'node_modules/zod/package.json',
     ]
-    return { root, target: path.join(root, 'prebuilt-' + releaseDigest), required }
+    return { root, release, target: path.join(root, 'prebuilt-' + release.digest), required }
   }
-  if (archive || mac) {
-    const { dependencies } = JSON.parse(fs.readFileSync(path.join(source, 'package.json')))
-    if (archive || !dependencies['lavish-axi'].startsWith('file:'))
-      throw Error('This Workshop release requires the matching skill and native Node 26.13.1 on Apple silicon.')
+  if (archive || release) {
+    const lavish = JSON.parse(fs.readFileSync(path.join(source, 'package.json'))).dependencies['lavish-axi']
+    let developer = lavish.startsWith('file:')
+    if (!developer && release?.lavish) {
+      const locked = JSON.parse(fs.readFileSync(path.join(source, 'package-lock.json'))).packages['node_modules/lavish-axi']
+      developer = locked.resolved.startsWith(retained) || (lavish !== release.lavish && lavish === locked.version)
+    }
+    if (archive || !developer)
+      throw Error('This Workshop release requires the matching skill and native Node 26.13.1 on Apple silicon or Linux x64.')
   }
   return { source, files, grilling, root, required: modules, target: path.join(root, key) }
 }
@@ -130,9 +148,9 @@ function buildSource({ source, files, grilling }, tmp) {
   execFileSync(process.execPath, ['build.mjs'], opts)
 }
 
-async function downloadRelease() {
+async function downloadRelease({ url }) {
   try {
-    const response = await fetch(releaseUrl)
+    const response = await fetch(url)
     if (!response.ok) throw Error(`HTTP ${response.status}`)
     return Buffer.from(await response.arrayBuffer())
   } catch (error) {
@@ -145,10 +163,10 @@ async function prepare(archive) {
   const ready = checkedCache(plan)
   if (ready && !archive) return plan.target
   let bytes
-  if (!plan.source) {
-    bytes = archive ? fs.readFileSync(archive) : await downloadRelease()
-    if (createHash('sha256').update(bytes).digest('hex') !== releaseDigest)
-      throw Error('Workshop archive SHA-256 mismatch. Use prepare --prebuilt ARCHIVE with the pinned macOS release.')
+  if (plan.release) {
+    bytes = archive ? fs.readFileSync(archive) : await downloadRelease(plan.release)
+    if (createHash('sha256').update(bytes).digest('hex') !== plan.release.digest)
+      throw Error('Workshop archive SHA-256 mismatch. Use prepare --prebuilt ARCHIVE with the pinned release for this platform.')
   }
   if (!ready) populate(plan, bytes)
   return plan.target
@@ -160,8 +178,8 @@ function populate(plan, bytes) {
   const tmp = fs.mkdtempSync(path.join(root, 'build-'))
   try {
     if (bytes) {
-      execFileSync('/usr/bin/tar', ['-xzf', '-', '--strip-components', '2', 'pstack-workshop/runtime'], {
-        cwd: tmp, input: bytes, env: hostEnv(),
+      execFileSync('/usr/bin/tar', ['-xf', '-', '--strip-components', '2', 'pstack-workshop/runtime'], {
+        cwd: tmp, input: gunzipSync(bytes), env: hostEnv(),
       })
     } else buildSource(plan, tmp)
     if (!checkedCache({ ...plan, target: tmp })) throw Error('Workshop build directory disappeared')

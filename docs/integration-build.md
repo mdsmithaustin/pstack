@@ -18,14 +18,14 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
-| Workshop | Mac release pin, exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
+| Workshop | Mac and Linux release pins, exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
 | Poteto Mode | Private no-mistakes wrapper, Mac release pin, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 Both skills also ship [generated build input records](../tools/integrations/README.md#format) for the inventory pilot.
 
 ## Prepare Workshop before going offline
 
-Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon with native Node 26.13.1, the matching skill uses the pinned PStack release. Other targets use the source build. Text interviews need no Workshop cache.
+Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon and Linux x64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
 
 To check directly, use Node 22 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
 
@@ -36,7 +36,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads `pstack-workshop-darwin-arm64.tar.gz` from the `workshop-macos-arm64-f031207a2` release of `mdsmithaustin/pstack-builds` on GitHub. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local archive](#prepare-the-macos-release-offline). This path requires neither npm nor a compiler.
+- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads the platform's release from `mdsmithaustin/pstack-builds` on GitHub. Apple silicon uses `pstack-workshop-darwin-arm64.tar.gz` from `workshop-macos-arm64-f031207a2`. Linux x64 uses `pstack-workshop-linux-x64.tar.gz` from `workshop-linux-x64-7166bb68b`. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or use a local archive for [macOS](#prepare-the-macos-release-offline) or [Linux](#prepare-the-linux-release-offline). This path requires neither npm nor a compiler.
 - For a source build, the `mise` and `npm` fields report executables on PATH. Source preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
 - `incomplete` lists missing files. Leave that cache intact. To prepare elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
@@ -60,6 +60,19 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 Both preparation methods check the skill and verify archive SHA-256 `998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6` before extraction with macOS tar. The local command checks the supplied archive even when the cache is ready. A nonzero exit means the command failed. Confirm `ready` at the printed `prebuilt-` path before opening a session.
 
 Plain `prepare` reuses a complete cache under the same digest offline. Session commands never download or build. On that target, readiness, preparation and sessions refuse an edited skill or a trial dependency bump. The isolated source builder can still use plain `prepare` with a local `file:` editor dependency. To test ordinary skill changes, run under another supported Node version. A matching new release and pin are required to use those changes on the release path. Preserve older caches and the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
+
+### Prepare the Linux release offline
+
+Use native Node 26.13.1 on Linux x64. Substitute the path to the pinned archive.
+
+```sh
+node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/pstack-workshop-linux-x64.tar.gz
+node .agents/skills/workshop/scripts/workshop.mjs readiness
+```
+
+Both preparation methods check the skill and verify archive SHA-256 `6a6b8899a7934cdbe0993592f4de3269583d7b036a6808f9670a70dd59fafdd5` before extraction with `/usr/bin/tar`. Neither needs npm or a compiler. A nonzero exit means the command failed. Confirm `ready` at the printed `prebuilt-` path before opening a session. Plain `prepare` reuses a complete cache under the same digest offline.
+
+As on macOS, readiness, preparation and sessions refuse an edited skill, and a local `file:` editor dependency still selects the source build. Two developer routes also select the source build on Linux x64. One is an exact Lavish version other than the shipped 0.1.100 that matches the lockfile, as in an [upstream trial](#trial-an-upstream-update). The other is a lockfile that points the Lavish package to its retained PStack Builds copy, as the required GitHub Actions job does. To test other skill changes, run under another supported Node version. A matching new release and pin are required to use those changes on the release path.
 
 ### Reopen existing drafts
 
@@ -406,7 +419,7 @@ Use **Build optional integrations** under Actions on a trusted revision. A blank
 
 The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. Workshop refreshes package and lock versions, the Lavish version guard and notice versions in a temporary copy. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch`. Inspect the patch and lock changes. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
 
-For local testing use Python 3.12 or later, Go 1.25, Node 22.20 or later, npm, Git, jq, curl, Java 25 and TLC 1.7.4. On Apple silicon, follow the [Node version guidance for testing skill changes](#prepare-the-macos-release-offline). Set `JAVA` and `TLA2TOOLS` to the absolute paths of the Java executable and jar, or install both through mise. Use a fresh output directory. Set `CHROME` to an existing Chromium executable to reuse it, or let Playwright install a temporary headless shell. From the fork root run
+For local testing use Python 3.12 or later, Go 1.25, Node 22.20 or later, npm, Git, jq, curl, Java 25 and TLC 1.7.4. The command uses a fresh `XDG_CACHE_HOME`, so on Apple silicon and Linux x64 run it under another supported Node version, as the [macOS](#prepare-the-macos-release-offline) and [Linux](#prepare-the-linux-release-offline) guidance describes. Set `JAVA` and `TLA2TOOLS` to the absolute paths of the Java executable and jar, or install both through mise. Use a fresh output directory. Set `CHROME` to an existing Chromium executable to reuse it, or let Playwright install a temporary headless shell. From the fork root run
 
 ```sh
 set -eu
