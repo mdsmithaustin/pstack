@@ -1,4 +1,3 @@
-"""Offline tests that required integration builds read pinned upstream inputs only from retained copies."""
 import json
 import os
 from pathlib import Path
@@ -106,7 +105,7 @@ class RetainedInputs(unittest.TestCase):
         patch_file.write_text("--- a/pipeline\n+++ b/pipeline\n@@ -1,0 +2 @@\n+private\n")
         return wrapper.with_suffix("")
 
-    def write_workshop(self, gate_exit=0):
+    def write_workshop(self, gate_exit=0, drift=""):
         folder = self.root / build.WORKSHOP
         folder.mkdir(parents=True)
         for name in ("package.json", "package-lock.json", "NOTICE.txt", "bridge.mjs"):
@@ -115,7 +114,7 @@ class RetainedInputs(unittest.TestCase):
         gate = self.root / "tests/workshop/journeys/gate.sh"
         gate.parent.mkdir(parents=True)
         gate.write_text('''printf 'gate %s\\n' "$(grep -o 'https://[^"]*/lavish-axi-[0-9.]*[.]tgz' "$SHIM_LOCK")" >> "$SHIM_LOG"\n'''
-                        f"exit {gate_exit}\n")
+                        f"printf '{drift}' >> \"$SHIM_LOCK\"\nexit {gate_exit}\n")
         return folder / "package-lock.json"
 
     def test_current_pins_have_retained_copies(self):
@@ -151,9 +150,7 @@ class RetainedInputs(unittest.TestCase):
         prior = self.tmp / "base.py"
         prior.write_text(f'from pathlib import Path\nREV = "{PIN}"\nSHA256 = "{candidate["SHA256"]}"\n'
                          'def runtime():\n    return Path("base-build")\n'
-                         'def download(work):\n    raise AssertionError("upstream download")\n'
-                         'def prepare():\n    Path(__file__).with_name("built").write_bytes('
-                         'download(Path(__file__).parent).read_bytes())\n')
+                         'def prepare(archive):\n    Path(__file__).with_name("built").write_bytes(archive.read_bytes())\n')
         self.serve(upgrade.SOURCES[PIN], b"retained source")
         with patch.object(upgrade, "base_wrapper", return_value=prior), patch.object(upgrade, "round_trip") as trip:
             self.assertEqual(upgrade.check(ROOT, "a" * 40, wrapper)["status"], "passed")
@@ -178,6 +175,16 @@ class RetainedInputs(unittest.TestCase):
             build.workshop(self.root, "", "")
         self.assertEqual(self.calls(), ["gate " + build.LAVISH["0.1.100"]])
         self.assertEqual(lock.read_bytes(), original)
+
+    def test_lock_drift_during_tests_stays_visible(self):
+        for ci in ("true", ""):
+            with self.subTest(ci=ci):
+                shutil.rmtree(self.root, ignore_errors=True)
+                lock = self.write_workshop(drift=" ")
+                original = lock.read_bytes()
+                os.environ["GITHUB_ACTIONS"] = ci
+                build.workshop(self.root, "", "")
+                self.assertEqual(lock.read_bytes(), original + b" ")
 
     def test_unretained_lavish_pin_fails_before_tests(self):
         lock = self.write_workshop()

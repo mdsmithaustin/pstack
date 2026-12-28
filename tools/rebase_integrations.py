@@ -86,7 +86,9 @@ def retain_lavish(lock):
     url = LAVISH.get(locked["version"])
     if not url:
         raise ValueError(f"No retained lavish-axi {locked['version']}. Retain it before pinning.")
-    replace(lock, f'"resolved": "{locked["resolved"]}"', f'"resolved": "{url}"')
+    redirect = f'"resolved": "{locked["resolved"]}"', f'"resolved": "{url}"'
+    replace(lock, *redirect)
+    return redirect
 
 
 def workshop(root, lavish, openui):
@@ -112,14 +114,15 @@ def workshop(root, lavish, openui):
             raise ValueError(f"Update NOTICE.txt for {package} and review its license")
     tests = root / "tests/workshop"
     lock = folder / "package-lock.json"
-    original = lock.read_bytes()
+    redirect = None
     if os.environ.get("GITHUB_ACTIONS") == "true" and lavish in ("", deps["lavish-axi"]):
-        retain_lavish(lock)
+        redirect = retain_lavish(lock)
     try:
         run(tests, "bash", "journeys/gate.sh")
         run(tests, "npm", "test")
     finally:
-        lock.write_bytes(original)
+        if redirect:
+            replace(lock, *reversed(redirect))
     packages = json.loads((folder / "package-lock.json").read_text())["packages"]
     selected = {}
     for name, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):

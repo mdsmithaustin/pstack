@@ -254,9 +254,7 @@ def check(repo, base, wrapper):
         if old == new:
             return {"status": "unchanged", "base": base}
         print(f"Testing no-mistakes {old} -> {new} -> {old}", flush=True)
-        # The base wrapper downloads upstream source on a cache miss. Build from the retained copy instead.
-        prior["prepare"].__globals__["download"] = lambda work: retained_source(prior, work)
-        prior["prepare"]()
+        prior["prepare"](retained_source(prior, Path(tmp)))
         round_trip(previous, wrapper, old, new)
         return {"status": "passed", "base": base, "from": old[0], "to": new[0],
                 "previous_build": old[1], "candidate_build": new[1]}

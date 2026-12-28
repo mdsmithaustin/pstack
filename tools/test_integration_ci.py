@@ -125,10 +125,12 @@ class IntegrationCI(unittest.TestCase):
         wrapper = ROOT / upgrade.WRAPPER
         with tempfile.TemporaryDirectory() as tmp:
             prior = Path(tmp) / "old.py"
-            prior.write_text(wrapper.read_text() + "\ndef prepare(): pass\n")
+            prior.write_text(wrapper.read_text() + "\ndef prepare(archive): pass\n")
             prior.with_suffix("").mkdir()
             (prior.with_suffix("") / "anyharness.patch").write_text("distinct build")
-            with patch.object(upgrade, "base_wrapper", return_value=prior), patch.object(upgrade, "round_trip") as trip:
+            with patch.object(upgrade, "base_wrapper", return_value=prior), \
+                    patch.object(upgrade, "retained_source", return_value=Path(tmp) / "base.tar.gz"), \
+                    patch.object(upgrade, "round_trip") as trip:
                 result = upgrade.check(ROOT, "a" * 40, wrapper)
             trip.assert_called_once()
             self.assertNotEqual(result["previous_build"], result["candidate_build"])
