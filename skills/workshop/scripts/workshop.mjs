@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url'
 
 process.umask(0o077)
 
-const pilotDigest = '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6'
+const releaseUrl = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
+const releaseDigest = '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6'
 
 function buildPlan(archive) {
   const source = path.join(import.meta.dirname, 'workshop')
@@ -25,12 +26,9 @@ function buildPlan(archive) {
   if (!path.isAbsolute(base)) throw Error('Use an absolute path for XDG_CACHE_HOME.')
   const root = path.join(base, 'pstack', 'workshop')
   const key = hash.digest('hex').slice(0, 24)
-  const pilot = path.join(root, 'prebuilt-' + pilotDigest)
-  const compatible = key === '85a567f9fa12b876945516d1' && process.version === 'v26.13.1'
-  if (archive && !compatible) throw Error('This Workshop pilot requires the matching skill and native Node 26.13.1 on Apple silicon.')
-  const selection = pilot + '.selected'
   const modules = files.filter((file) => file.endsWith('.mjs'))
-  if (archive || (compatible && pilotSelected(selection))) {
+  const mac = process.platform === 'darwin' && process.arch === 'arm64' && process.version === 'v26.13.1'
+  if (mac && key === '85a567f9fa12b876945516d1') {
     const required = [
       ...modules.filter((file) => file !== 'build.mjs'),
       ...files.filter((file) => file.endsWith('.css')),
@@ -38,7 +36,12 @@ function buildPlan(archive) {
       'node_modules/jsep/package.json',
       'node_modules/zod/package.json',
     ]
-    return { root, target: pilot, required, selection }
+    return { root, target: path.join(root, 'prebuilt-' + releaseDigest), required }
+  }
+  if (archive || mac) {
+    const { dependencies } = JSON.parse(fs.readFileSync(path.join(source, 'package.json')))
+    if (archive || !dependencies['lavish-axi'].startsWith('file:'))
+      throw Error('This Workshop release requires the matching skill and native Node 26.13.1 on Apple silicon.')
   }
   return { source, files, grilling, root, required: modules, target: path.join(root, key) }
 }
@@ -49,13 +52,6 @@ function cacheStat(file) {
   if (stat.isSymbolicLink() || (process.getuid && (stat.uid !== process.getuid() || (stat.mode & 0o022))))
     throw Error(`Use a private cache. Check ownership, permissions and symlinks at ${file}.`)
   return stat
-}
-
-function pilotSelected(selection) {
-  const stat = cacheStat(selection)
-  if (!stat) return false
-  if (!stat.isFile() || stat.size) throw Error(`Invalid Workshop pilot selection at ${selection}.`)
-  return true
 }
 
 function inspectCache({ required, target }) {
@@ -111,10 +107,7 @@ function checkedCache(plan) {
 
 function preparedCache() {
   const plan = buildPlan()
-  if (!checkedCache(plan)) {
-    const command = plan.selection ? 'prepare --prebuilt ARCHIVE' : 'prepare'
-    throw Error(`Run workshop.mjs ${command} before starting a visual workshop.`)
-  }
+  if (!checkedCache(plan)) throw Error('Run workshop.mjs prepare before starting a visual workshop.')
   return plan.target
 }
 
@@ -137,25 +130,32 @@ function buildSource({ source, files, grilling }, tmp) {
   execFileSync(process.execPath, ['build.mjs'], opts)
 }
 
-function prepare(archive) {
-  const plan = buildPlan(archive)
-  const bytes = archive && fs.readFileSync(archive)
-  if (bytes && createHash('sha256').update(bytes).digest('hex') !== pilotDigest)
-    throw Error('Workshop archive SHA-256 does not match the macOS pilot.')
-  if (!checkedCache(plan)) populate(plan, bytes)
-  if (bytes) {
-    try {
-      fs.writeFileSync(plan.selection, '', { flag: 'wx' })
-    } catch (err) {
-      if (err.code !== 'EEXIST' || !pilotSelected(plan.selection)) throw err
-    }
+async function downloadRelease() {
+  try {
+    const response = await fetch(releaseUrl)
+    if (!response.ok) throw Error(`HTTP ${response.status}`)
+    return Buffer.from(await response.arrayBuffer())
+  } catch (error) {
+    throw Error(`Workshop release download failed (${error.message}). Retry or use prepare --prebuilt ARCHIVE.`)
   }
+}
+
+async function prepare(archive) {
+  const plan = buildPlan(archive)
+  const ready = checkedCache(plan)
+  if (ready && !archive) return plan.target
+  let bytes
+  if (!plan.source) {
+    bytes = archive ? fs.readFileSync(archive) : await downloadRelease()
+    if (createHash('sha256').update(bytes).digest('hex') !== releaseDigest)
+      throw Error('Workshop archive SHA-256 mismatch. Use prepare --prebuilt ARCHIVE with the pinned macOS release.')
+  }
+  if (!ready) populate(plan, bytes)
   return plan.target
 }
 
 function populate(plan, bytes) {
-  const { root, target, selection } = plan
-  if (selection && !bytes) throw Error('Workshop pilot cache disappeared. Prepare it again with --prebuilt.')
+  const { root, target } = plan
   fs.mkdirSync(root, { recursive: true })
   const tmp = fs.mkdtempSync(path.join(root, 'build-'))
   try {
@@ -179,8 +179,8 @@ const [cmd, folder, ...args] = process.argv.slice(2)
 try {
   if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
   if (cmd === 'readiness' && folder === undefined) console.log(JSON.stringify(readiness()))
-  else if (cmd === 'prepare' && folder === undefined) console.log(prepare())
-  else if (cmd === 'prepare' && folder === '--prebuilt' && args.length === 1 && args[0]) console.log(prepare(args[0]))
+  else if (cmd === 'prepare' && folder === undefined) console.log(await prepare())
+  else if (cmd === 'prepare' && folder === '--prebuilt' && args.length === 1 && args[0]) console.log(await prepare(args[0]))
   else if (
     folder &&
     [

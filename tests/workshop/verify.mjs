@@ -14,8 +14,14 @@ try {
   assert.equal(cold.npm, false)
   assert.deepEqual(fs.readdirSync(cache), [])
   assert.equal(path.dirname(cold.cache), path.join(cache, 'pstack', 'workshop'))
-  assert.throws(() => execFileSync(process.execPath, [launcher, 'prepare'], { env, stdio: 'pipe' }), /npm/)
-  assert.deepEqual(fs.readdirSync(path.dirname(cold.cache)), [])
+  if (path.basename(cold.cache).startsWith('prebuilt-')) {
+    const offline = '--import=data:text/javascript,globalThis.fetch=async()=>new%20Response(null,{status:503})'
+    assert.throws(() => execFileSync(process.execPath, [offline, launcher, 'prepare'], { env, stdio: 'pipe' }), /503/)
+    assert.deepEqual(fs.readdirSync(cache), [])
+  } else {
+    assert.throws(() => execFileSync(process.execPath, [launcher, 'prepare'], { env, stdio: 'pipe' }), /npm/)
+    assert.deepEqual(fs.readdirSync(path.dirname(cold.cache)), [])
+  }
   fs.mkdirSync(cold.cache, { recursive: true })
   const partial = inspect(env)
   assert.equal(partial.status, 'incomplete')
@@ -159,7 +165,7 @@ for (const policy of ['wait', 'queue'])
               }
 console.log(n, 'delivery traces passed')
 
-const example = JSON.parse(fs.readFileSync(root + '/example.json')).design
+const example = JSON.parse(fs.readFileSync(path.join(path.dirname(launcher), 'workshop/example.json'))).design
 const design = check(example)
 const format = fs.readFileSync(
   path.resolve(import.meta.dirname, '../../skills/workshop/references/workshop-design.md'),

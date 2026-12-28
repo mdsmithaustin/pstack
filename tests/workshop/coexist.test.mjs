@@ -14,8 +14,17 @@ test('Workshop and stock Lavish reuse a port without sharing Conversation settin
   const dir = path.join(home, 'review')
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
   const env = { ...process.env, XDG_CACHE_HOME: home }
+  const { cache } = JSON.parse(run([launcher, 'readiness'], env))
   const workshop = (cmd, ...args) => JSON.parse(run([launcher, cmd, dir, ...args], env))
-  const cache = run([launcher, 'prepare'], env).trim()
+  let stockRoot = cache
+  if (path.basename(cache).startsWith('prebuilt-')) {
+    stockRoot = home
+    env.XDG_CACHE_HOME = process.env.XDG_CACHE_HOME
+    for (const file of ['package.json', 'package-lock.json'])
+      fs.copyFileSync(path.join(path.dirname(launcher), 'workshop', file), path.join(stockRoot, file))
+    execFileSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: stockRoot })
+  }
+  run([launcher, 'prepare'], env)
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   t.after(() => browser.close())
   const page = await browser.newPage()
@@ -30,7 +39,7 @@ test('Workshop and stock Lavish reuse a port without sharing Conversation settin
     workshop('close')
   }
 
-  const stock = (...args) => run([path.join(cache, 'node_modules/lavish-axi/dist/cli.mjs'), ...args], {
+  const stock = (...args) => run([path.join(stockRoot, 'node_modules/lavish-axi/dist/cli.mjs'), ...args], {
     HOME: home, PATH: process.env.PATH,
     LAVISH_AXI_PORT: port, LAVISH_AXI_HOST: '127.0.0.1', LAVISH_AXI_LINK_HOST: '127.0.0.1',
     LAVISH_AXI_STATE_DIR: path.join(home, 'stock [review]'), LAVISH_AXI_TELEMETRY: '0',

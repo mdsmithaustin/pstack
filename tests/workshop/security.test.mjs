@@ -7,7 +7,7 @@ import test from 'node:test'
 
 const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
 
-function fixture(t) {
+function fixture(t, { localEditor = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'private workshop-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const env = { PATH: dir, XDG_CACHE_HOME: dir, UNRELATED_SECRET: 'private' }
@@ -16,7 +16,17 @@ function fixture(t) {
 echo "$0 $*:$UNRELATED_SECRET" >> "${log}"
 exit 41
 `, { mode: 0o700 })
-  const run = (...args) => execFileSync(process.execPath, [launcher, ...args], {
+  let tool = launcher
+  if (localEditor) {
+    const skill = path.join(dir, 'skill')
+    fs.cpSync(path.resolve(path.dirname(launcher), '..'), skill, { recursive: true })
+    tool = path.join(skill, 'scripts/workshop.mjs')
+    const manifest = path.join(skill, 'scripts/workshop/package.json')
+    const pkg = JSON.parse(fs.readFileSync(manifest))
+    pkg.dependencies['lavish-axi'] = 'file:///editor.tgz'
+    fs.writeFileSync(manifest, JSON.stringify(pkg))
+  }
+  const run = (...args) => execFileSync(process.execPath, [tool, ...args], {
     env, encoding: 'utf8', stdio: 'pipe',
   })
   return { dir, log, stub, run }
@@ -37,7 +47,7 @@ test('only explicit preparation can install packages or build the editor', (t) =
 
 for (const tools of [['npm'], ['mise'], ['mise', 'npm']]) {
   test('locked install with ' + tools.join(' and ') + ' on PATH', (t) => {
-    const { dir, log, stub, run } = fixture(t)
+    const { dir, log, stub, run } = fixture(t, { localEditor: true })
     tools.forEach(stub)
     const ready = JSON.parse(run('readiness'))
     assert.equal(ready.mise, tools.includes('mise'))

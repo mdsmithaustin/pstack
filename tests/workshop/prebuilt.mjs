@@ -11,7 +11,9 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Workshop home '))
 const skill = path.join(home, '.agents/skills/workshop')
 const dir = path.join(home, 'session')
 const env = { HOME: home, TMPDIR: home, PATH: path.join(home, 'bin') }
-const launch = (...args) => execFileSync('node', [path.join(skill, 'scripts/workshop.mjs'), ...args], {
+const requests = path.join(home, 'requests')
+const intercept = path.join(home, 'release.mjs')
+const launch = (...args) => execFileSync('node', ['--import', intercept, path.join(skill, 'scripts/workshop.mjs'), ...args], {
   env, encoding: 'utf8', stdio: 'pipe',
 }).trim()
 const ready = () => JSON.parse(launch('readiness'))
@@ -21,12 +23,28 @@ try {
   fs.cpSync(path.join(import.meta.dirname, '../../skills/workshop'), skill, { recursive: true })
   fs.mkdirSync(env.PATH)
   fs.copyFileSync(process.execPath, path.join(env.PATH, 'node'))
-  const source = ready()
-  assert.equal(source.status, 'not-prepared')
-  assert.equal(source.npm || source.mise, false)
-  const cache = launch('prepare', '--prebuilt', process.argv[2])
-  assert.notEqual(cache, source.cache)
-  assert.equal(fs.existsSync(source.cache), false)
+  fs.writeFileSync(intercept, `
+    import fs from 'node:fs'
+    globalThis.fetch = async url => {
+      fs.appendFileSync(${JSON.stringify(requests)}, String(url) + '\\n')
+      if (!process.env.RESPONSE) return new Response(null, { status: 404 })
+      return new Response(fs.readFileSync(process.env.RESPONSE))
+    }
+  `)
+  const cold = ready()
+  assert.equal(cold.status, 'not-prepared')
+  assert.equal(cold.npm || cold.mise, false)
+  assert.equal(path.basename(cold.cache), 'prebuilt-998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6')
+  assert.throws(() => launch('reopen', dir), /workshop.mjs prepare/)
+  assert.equal(fs.existsSync(requests), false)
+  assert.throws(() => launch('prepare'), /404.*--prebuilt/)
+  env.RESPONSE = intercept
+  assert.throws(() => launch('prepare'), /SHA-256/)
+  assert.equal(ready().status, 'not-prepared')
+  env.RESPONSE = process.argv[2]
+  const cache = launch('prepare')
+  delete env.RESPONSE
+  assert.equal(cache, cold.cache)
   assert.equal(fs.existsSync(path.join(cache, 'build.mjs')), false)
   assert.equal(ready().status, 'ready')
   assert.equal(ready().cache, cache)
@@ -69,8 +87,7 @@ try {
   fs.rmSync(cache, { recursive: true })
   assert.equal(ready().cache, cache)
   assert.equal(ready().status, 'not-prepared')
-  assert.throws(() => launch('prepare'), /--prebuilt/)
-  assert.throws(() => launch('reopen', dir), /--prebuilt/)
+  assert.throws(() => launch('reopen', dir), /workshop.mjs prepare/)
   assert.equal(launch('prepare', '--prebuilt', process.argv[2]), cache)
   assert.equal(ready().status, 'ready')
   const style = path.join(cache, 'walkthrough.css')
@@ -90,6 +107,12 @@ try {
   assert.deepEqual(ready().missing, ['session.mjs'])
   assert.throws(() => launch('reopen', dir))
   assert.throws(() => launch('prepare'))
+  fs.appendFileSync(path.join(skill, 'references/grilling.md'), 'changed')
+  assert.throws(() => launch('prepare'), /matching skill/)
+  assert.throws(() => launch('prepare', '--prebuilt', process.argv[2]), /matching skill/)
+  const url = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
+  assert.deepEqual(fs.readFileSync(requests, 'utf8').trim().split('\n'), [url, url, url])
+  console.log('Verified one release request per cold prepare and offline reuse.')
 } finally {
   fs.rmSync(home, { recursive: true, force: true })
 }

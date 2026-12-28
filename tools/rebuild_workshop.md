@@ -180,13 +180,13 @@ sandbox-exec -p '(version 1) (allow default) (deny network*)
 A nonzero exit or a missing `reopen` result means verification failed.
 Check that both results show the same edit and editor client hash.
 
-For the private archive accepted by the installed Workshop launcher, repeat
+For the pinned archive accepted by the installed Workshop launcher, repeat
 the browser check with `node tests/workshop/prebuilt.mjs "$archive"` in place
-of `package.mjs`. This also checks selected runtime reuse, recovery and
-incomplete cache refusal.
+of `package.mjs`. The test intercepts the release request and serves the supplied bytes.
+It checks download errors, offline reuse, recovery and incomplete cache refusal.
 
 Transfer the archive privately to one reviewer. For the existing Workshop
-skill, follow the [installed pilot preparation guide](../docs/integration-build.md#use-the-private-macos-pilot-offline).
+skill, follow the [offline preparation guide](../docs/integration-build.md#prepare-the-macos-release-offline).
 For the standalone sample, have the reviewer run
 `tar -xzf pstack-workshop.tar.gz` in a fresh directory and follow
 [the included guide](workshop/README.md) in `pstack-workshop/README.md`.
