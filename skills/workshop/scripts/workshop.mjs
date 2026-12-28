@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 
 process.umask(0o077)
 
-const pilotDigest = '670a520a4bbd44182cc6c221a7b72d51bafb41b93aa59c5a9333fc3aa9f01d00'
+const pilotDigest = 'fc5952db6232d451a60c33633fda7b3043d1af95dd148c7b444766fd811d9585'
 
 function buildPlan(archive) {
   const source = path.join(import.meta.dirname, 'workshop')
@@ -26,7 +26,7 @@ function buildPlan(archive) {
   const root = path.join(base, 'pstack', 'workshop')
   const key = hash.digest('hex').slice(0, 24)
   const pilot = path.join(root, 'prebuilt-' + pilotDigest)
-  const compatible = key === '100b990ea372cfc3682805b0' && process.version === 'v26.13.1'
+  const compatible = key === '5a10432a72a47ccbf292f49a' && process.version === 'v26.13.1'
   if (archive && !compatible) throw Error('This Workshop pilot requires the matching skill and native Node 26.13.1 on Apple silicon.')
   const selection = pilot + '.selected'
   const modules = files.filter((file) => file.endsWith('.mjs'))
