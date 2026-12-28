@@ -19,7 +19,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
 | Workshop | Mac release pin, exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
-| Poteto Mode | Private no-mistakes wrapper, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
+| Poteto Mode | Private no-mistakes wrapper, Mac release pin, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 Both skills also ship [generated build input records](../tools/integrations/README.md#format) for the inventory pilot.
 
@@ -119,7 +119,11 @@ For an existing upstream gate, setup can offer handoff planning only. Keep the g
 
 ### Prepare and activate
 
-To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision before building. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A new build needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it. A cache hit reuses the binary.
+To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision before building. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. A cache hit reuses the binary offline, including one built from source.
+
+On Apple silicon, the matching skill reports `private_build.release` as true. Preparation downloads `pstack-gatekeeper-darwin-arm64` from the `gatekeeper-macos-arm64-f640bc52f` release of `mdsmithaustin/pstack-builds` on GitHub. It needs only curl. It checks SHA-256 `0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c` before installing the executable with the skill's license. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local copy](#prepare-the-macos-gatekeeper-release-offline).
+
+Other targets, and an edited patch on Apple silicon, use the source build. It needs curl, Git and a compatible local Go toolchain. The build downloads pinned source, checks its digest, applies the patch, tests and compiles it.
 
 For a project-local Codex installation, run these commands at the checkout root. Stop on any nonzero exit.
 
@@ -131,6 +135,17 @@ python3 -IB "$wrapper" readiness
 ```
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
+
+#### Prepare the macOS Gatekeeper release offline
+
+Substitute the path to a copy of the pinned release asset.
+
+```sh
+python3 -IB "$wrapper" prepare --prebuilt /path/to/pstack-gatekeeper-darwin-arm64
+python3 -IB "$wrapper" readiness
+```
+
+The command checks the same SHA-256 without network access, even when the cache is ready, and keeps an existing cache. Other targets and an edited patch refuse `--prebuilt`.
 
 For an offline engine build, follow the [offline Gatekeeper build recipe](../tools/integrations/gate.md). To package the launcher with its private engine, see [Build and use the local Gatekeeper package](#build-and-use-the-local-gatekeeper-package).
 
