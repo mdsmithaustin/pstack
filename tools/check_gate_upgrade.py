@@ -1,7 +1,6 @@
 """Exercise managed gate upgrades and rollbacks in a disposable repository."""
 from contextlib import closing
 import filecmp
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,32 +14,22 @@ import sys
 import tempfile
 
 WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
-# The first PR introduces the wrapper. Its parent has no suite to extract.
-PILOT_REV = "a409f1eb5702f7a714c64d5e323349fdfbc24fd7"
-PILOT_SHA = "b0b74842f39acae7c1ffb430c548ec3e6213ddeab3d5c2c3b39c978659101570"
 
 
-def base_wrapper(repo, base, candidate, directory):
+def base_wrapper(repo, base, directory):
     if not re.fullmatch("[0-9a-f]{40}", base):
         raise ValueError("Expected an immutable pull request base SHA")
 
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=repo)
 
+    if not git("ls-tree", base, "--", str(WRAPPER)):
+        raise ValueError(f"Base {base} has no Gatekeeper wrapper to compare against")
     previous = directory / WRAPPER.name
     previous.with_suffix("").mkdir(parents=True)
-    if git("ls-tree", base, "--", str(WRAPPER)):
-        for name in ("no-mistakes.py", "no-mistakes/managed.py", "no-mistakes/anyharness.patch",
-                     "no-mistakes/LICENSE"):
-            (directory / name).write_bytes(git("show", f"{base}:{WRAPPER.parent / name}"))
-    else:
-        print("First managed release. Reconstructing the previous pilot pin.", flush=True)
-        patch = candidate["PATCH"]
-        if hashlib.sha256(patch.read_bytes()).hexdigest() != "e3ff70a7b2a22ed1e162ad214b686944add4f139b1e9d5ff8deb85ed21e57ccf":
-            raise ValueError("Cannot reconstruct the pilot with a different patch")
-        shutil.copytree(patch.parent, previous.with_suffix(""), dirs_exist_ok=True)
-        source = Path(candidate["__file__"]).read_text()
-        previous.write_text(source.replace(candidate["REV"], PILOT_REV).replace(candidate["SHA256"], PILOT_SHA))
+    for name in ("no-mistakes.py", "no-mistakes/managed.py", "no-mistakes/anyharness.patch",
+                 "no-mistakes/LICENSE"):
+        (directory / name).write_bytes(git("show", f"{base}:{WRAPPER.parent / name}"))
     return previous
 
 
@@ -230,9 +219,11 @@ def round_trip(previous, candidate, old, new, *, package=None):
 
 
 def check(repo, base, wrapper):
+    from rebase_integrations import retained_source
+
     candidate = runpy.run_path(str(wrapper))
     with tempfile.TemporaryDirectory() as tmp:
-        previous = base_wrapper(repo, base, candidate, Path(tmp))
+        previous = base_wrapper(repo, base, Path(tmp))
         prior = runpy.run_path(str(previous))
         if prior["REV"] == candidate["REV"] and prior["SHA256"] != candidate["SHA256"]:
             raise ValueError("Source digest changed without a new revision")
@@ -241,7 +232,7 @@ def check(repo, base, wrapper):
         if old == new:
             return {"status": "unchanged", "base": base}
         print(f"Testing no-mistakes {old} -> {new} -> {old}", flush=True)
-        prior["prepare"]()
+        prior["prepare"](retained_source(prior, Path(tmp)))
         round_trip(previous, wrapper, old, new)
         return {"status": "passed", "base": base, "from": old[0], "to": new[0],
                 "previous_build": old[1], "candidate_build": new[1]}

@@ -104,6 +104,52 @@ def prepare(archive=None):
     return binary
 
 
+RELEASE_KEY = "f7a0022e15820ca6aa090d15"
+RELEASE_URL = ("https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+               "gatekeeper-macos-arm64-f640bc52f/pstack-gatekeeper-darwin-arm64")
+RELEASE_SHA256 = "0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c"
+
+
+def install(prebuilt=None):
+    target = runtime()
+    binary = target / "no-mistakes"
+    if target.name != RELEASE_KEY:
+        if prebuilt:
+            raise ValueError("The pinned PStack Gatekeeper release needs the matching skill on Apple silicon.")
+        return prepare()
+    if cached_binary(binary) and not prebuilt:
+        return binary
+    if not cached_binary(binary) and (binary.exists() or binary.is_symlink() or target.is_symlink()):
+        raise ValueError("Invalid private build cache. Inspect it before preparing again.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+        dist = Path(directory) / "dist"
+        dist.mkdir()
+        executable = dist / binary.name
+        if prebuilt:
+            shutil.copyfile(prebuilt, executable)
+        else:
+            try:
+                subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "300", "-o", executable, RELEASE_URL],
+                               check=True)
+            except subprocess.CalledProcessError as error:
+                raise ValueError("PStack Gatekeeper release download failed. "
+                                 "Retry or use prepare --prebuilt PATH.") from error
+        if hashlib.sha256(executable.read_bytes()).hexdigest() != RELEASE_SHA256:
+            raise ValueError("PStack Gatekeeper release SHA-256 mismatch. "
+                             "Use prepare --prebuilt PATH with the pinned macOS release.")
+        if cached_binary(binary):
+            return binary
+        executable.chmod(0o700)
+        shutil.copyfile(PATCH.with_name("LICENSE"), dist / "LICENSE")
+        try:
+            dist.rename(target)
+        except OSError:
+            if not cached_binary(binary):
+                raise
+    return binary
+
+
 def section(path, harness):
     if path.is_symlink() or path.parent.is_symlink():
         raise ValueError("Review the model file directly before using a linked path")
@@ -294,7 +340,7 @@ def build_status():
     binary = runtime() / "no-mistakes"
     return dict(
         revision=REV, key=binary.parent.name,
-        cached=cached_binary(binary),
+        cached=cached_binary(binary), release=binary.parent.name == RELEASE_KEY,
         python_3_12=sys.version_info >= (3, 12),
         tools={name: bool(shutil.which(name)) for name in ("git", "go", "curl")},
     )
@@ -842,7 +888,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("build-status", help="Check the private build cache outside a checkout.")
-    subs.add_parser("prepare", help="Build and cache the private binary.")
+    setup = subs.add_parser("prepare", allow_abbrev=False,
+                            help="Install the pinned macOS release, or elsewhere build and cache the private binary.")
+    setup.add_argument("--prebuilt", type=Path, metavar="PATH",
+                       help="Install a local copy of the pinned macOS release without downloading.")
     lifecycle = ("activate", "upgrade", "rollback", "deactivate")
     for action in lifecycle:
         operation = subs.add_parser(action, allow_abbrev=False, help="Preview or confirm this checkout's " + action)
@@ -885,7 +934,7 @@ def main():
         elif args.command == "prepare":
             if "NO_MISTAKES_GATE" in os.environ or "PSTACK_GATEKEEPER_GATE" in os.environ:
                 raise ValueError("Do not prepare a trial inside a validation step")
-            result = dict(binary=str(prepare()), revision=REV)
+            result = dict(binary=str(install(args.prebuilt)), revision=REV)
         elif args.command in lifecycle:
             result = managed().switch(args.command, args.accept, pilot_repository, git, runtime() / "no-mistakes", REV)
         elif args.command in ("readiness", "plan") and args.launcher:
