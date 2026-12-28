@@ -15,7 +15,7 @@ Explicit requests always work. To restore offers on request, run `git config --l
 
 ## Preparation and activation
 
-For approved preparation with `private_build.cached` false and `private_build.release` true, verify curl runs. Go is never used. A failed download or SHA-256 mismatch stops preparation without a source build. If the user supplies a local copy of the pinned release, set `release` to its path and append `--prebuilt "$release"` to the command below to prepare offline. With `private_build.release` false, verify Python 3.12 or later, Git, curl and a compatible Go toolchain actually run. For a mise shim without an active Go version, use an installed compatible version for this command with `mise exec go@<version> --`. Run the following command and repeat the original check. Stop on error, a changed key or a missing cache entry.
+For approved preparation with `private_build.cached` false, use Python 3.12 or later. With `private_build.release` true, Git and Go are never used. If the user supplies a local copy of the pinned release, set `release` to its path and append `--prebuilt "$release"` to the command below to prepare offline without curl. Otherwise verify curl runs for the download. A failed download or SHA-256 mismatch stops preparation without a source build. With `private_build.release` false, verify Git, curl and a compatible Go toolchain actually run. For a mise shim without an active Go version, use an installed compatible version for this command with `mise exec go@<version> --`. Run the following command and repeat the original check. Stop on error, a changed key or a missing cache entry.
 
 ```sh
 python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" prepare
