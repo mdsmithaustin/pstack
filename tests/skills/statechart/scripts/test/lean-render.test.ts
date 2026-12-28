@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { encodeText, renderFlow } from "../../../../../skills/statechart/scripts/lean/backends/mermaid.ts";
 import type { Flow, FlowShape } from "../../../../../skills/statechart/scripts/lean/ir.ts";
 
@@ -194,7 +194,7 @@ test("fast-check: hostile labels across all flowchart shapes parse in mermaid 11
     .map((parts) => parts.join(" "));
 
   await fc.assert(
-    fc.asyncProperty(
+    fc.property(
       hostileString,
       fc.array(
         fc.record({

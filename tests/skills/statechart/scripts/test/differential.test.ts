@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skip = !process.env.TLA2TOOLS && "set TLA2TOOLS to the path of tla2tools.jar to run TLC";
@@ -400,7 +400,7 @@ test(
   { skip },
   async () => {
     await fc.assert(
-      fc.asyncProperty(MODEL.map(caseOf), async (c) => {
+      fc.property(MODEL.map(caseOf), async (c) => {
         await answer(c);
       }),
       {
@@ -408,7 +408,6 @@ test(
         seed: process.env.STATECHART_DIFFERENTIAL_SEED
           ? Number(process.env.STATECHART_DIFFERENTIAL_SEED)
           : undefined,
-        includeErrorInReport: true,
       },
     );
   },
