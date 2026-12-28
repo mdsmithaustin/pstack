@@ -224,5 +224,4 @@ archive SHA-256 values to check byte reproducibility. Missing or
 modified inputs must fail before the build.
 
 The recipe is a source reconstruction trial. Platform images, restored
-browser checks, the installer switch, and independent
-backup qualification are subsequent work.
+browser checks, and independent backup qualification are subsequent work.

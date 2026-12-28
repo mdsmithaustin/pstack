@@ -1,6 +1,22 @@
 # PStack Workshop
 
-Run `node tests/workshop/verify.mjs` with Node 22+ and npm. The test explicitly prepares a private editor and renderer under the user cache. For manual sessions, follow the [Workshop readiness and preparation guide](../../docs/integration-build.md#prepare-workshop-before-going-offline), using `skills/workshop/scripts/workshop.mjs` from the repository root. Session commands never install dependencies. For editor updates, follow the [dependency update procedure](../../docs/integration-build.md#review-dependency-updates).
+Run `node tests/workshop/verify.mjs` with Node 22 or later. Use a private test cache. On the source build path, the test prepares the editor and renderer with npm. On the Mac release path, `verify.mjs` and `coexist.test.mjs` require a ready cache before they run preparation.
+
+## Prepare a test cache
+
+For the Mac release, set `archive` to the absolute path of the pinned local archive described in the [Workshop preparation guide](../../docs/integration-build.md#prepare-the-macos-release-offline). From the repository root, run
+
+```sh
+XDG_CACHE_HOME=$(mktemp -d) && export XDG_CACHE_HOME &&
+node skills/workshop/scripts/workshop.mjs prepare --prebuilt "$archive" &&
+node skills/workshop/scripts/workshop.mjs readiness
+```
+
+Stop if any command exits nonzero or readiness reports a status other than `ready`. Keep the same `XDG_CACHE_HOME` for the tests. The browser suite still needs npm for its test dependencies and the stock Lavish coexistence check.
+
+## Manual sessions
+
+For manual sessions, follow the [Workshop readiness and preparation guide](../../docs/integration-build.md#prepare-workshop-before-going-offline), using `skills/workshop/scripts/workshop.mjs` from the repository root. For editor updates, follow the [dependency update procedure](../../docs/integration-build.md#review-dependency-updates).
 
 Use `node skills/workshop/scripts/workshop.mjs open /path/to/new-session tests/workshop/orders.json` to explore the original order lab. Only this demonstration selects the returns policy tools. Use the example beside the launcher for an unrelated invitation design. Actual requests supply their own model. The Workshop skill resolves the optional `alignment-workshop` role using Anyharness. Append the resulting flags to `open`, for example `--harness codex --model gpt-6.2-sol --effort medium`. Omitting the flags leaves a new session in manual mode. The local listener runs after the launch command exits. A completed round or feedback requiring interpretation starts a fresh model call. The launcher bundles the shared grilling reference with the listener. CLI tool restrictions vary by harness. Use sanitized examples and a trusted local session. Check `status`, use `pause` for manual review and `close` when finished.
 

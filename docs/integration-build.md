@@ -36,7 +36,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads `pstack-workshop-darwin-arm64.tar.gz` from the `workshop-macos-arm64-f031207a2` release of `mdsmithaustin/pstack-builds` on GitHub. A failed download or SHA-256 mismatch stops preparation. Retry or [use a local archive](#prepare-the-macos-release-offline). This path requires neither npm nor a compiler.
+- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads `pstack-workshop-darwin-arm64.tar.gz` from the `workshop-macos-arm64-f031207a2` release of `mdsmithaustin/pstack-builds` on GitHub. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local archive](#prepare-the-macos-release-offline). This path requires neither npm nor a compiler.
 - For a source build, the `mise` and `npm` fields report executables on PATH. Source preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
 - `incomplete` lists missing files. Leave that cache intact. To prepare elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
@@ -59,7 +59,7 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 
 Both preparation methods check the skill and verify archive SHA-256 `998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6` before extraction with macOS tar. The local command checks the supplied archive even when the cache is ready. A nonzero exit means the command failed. Confirm `ready` at the printed `prebuilt-` path before opening a session.
 
-Plain `prepare` reuses a complete cache under the same digest offline. Session commands never download or build. If the skill does not match, restore the matching version. On that target, Workshop refuses an edited skill or a trial dependency bump instead of building from source. To test such a change, run the source build under another supported Node version, or publish a matching release and update the pin. Preserve older caches and the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
+Plain `prepare` reuses a complete cache under the same digest offline. Session commands never download or build. On that target, readiness, preparation and sessions refuse an edited skill or a trial dependency bump. The isolated source builder can still use plain `prepare` with a local `file:` editor dependency. To test ordinary skill changes, run under another supported Node version. A matching new release and pin are required to use those changes on the release path. Preserve older caches and the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
 
 ### Reopen existing drafts
 
@@ -383,7 +383,7 @@ Use **Build optional integrations** under Actions on a trusted revision. A blank
 
 The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. Workshop refreshes package and lock versions, the Lavish version guard and notice versions in a temporary copy. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch`. Inspect the patch and lock changes. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
 
-For local testing use Python 3.12 or later, Go 1.25, Node 22.20 or later, npm, Git, jq, curl, Java 25 and TLC 1.7.4. Set `JAVA` and `TLA2TOOLS` to the absolute paths of the Java executable and jar, or install both through mise. Use a fresh output directory. Set `CHROME` to an existing Chromium executable to reuse it, or let Playwright install a temporary headless shell. From the fork root run
+For local testing use Python 3.12 or later, Go 1.25, Node 22.20 or later, npm, Git, jq, curl, Java 25 and TLC 1.7.4. On Apple silicon, follow the [Node version guidance for testing skill changes](#prepare-the-macos-release-offline). Set `JAVA` and `TLA2TOOLS` to the absolute paths of the Java executable and jar, or install both through mise. Use a fresh output directory. Set `CHROME` to an existing Chromium executable to reuse it, or let Playwright install a temporary headless shell. From the fork root run
 
 ```sh
 set -eu
