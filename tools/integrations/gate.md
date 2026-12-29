@@ -40,7 +40,7 @@ Look for `pstack-gatekeeper`, `LICENSE`, and `build-id` under `engine`.
 The `build-id` file contains the existing managed engine's legacy IPC
 identifier.
 This is the [source build key](../../docs/integration-build.md#prepare-and-activate).
-The [offline delivery test](../test_offline_gate.py) activates this build through the
+The [legacy rebuild test](../test_offline_gate.py) activates this build through the
 [source build launcher](../source_build.py), which selects the local source build.
 
 ## Rehearse a Gatekeeper upgrade offline

@@ -315,7 +315,7 @@ class OfflineGate(unittest.TestCase):
         cache.mkdir(parents=True)
         shutil.copy2(engine, cache / "no-mistakes")
         shutil.copyfile(engine.with_name("LICENSE"), cache / "LICENSE")
-        activate = [sys.executable, "-IB", WRAPPER, "activate"]
+        activate = [sys.executable, "-IB", SOURCE_BUILD, WRAPPER, "activate"]
         preview = json.loads(run(*activate))
         first = json.loads(run(*activate, "--accept", preview["digest"]))
         self.assertEqual(first["status"], "managed")
