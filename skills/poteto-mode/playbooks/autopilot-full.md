@@ -62,7 +62,11 @@ The queue is the operator's list of items, one PR each. When the operator gives 
 
    On the operator's go, arm a %loop every hour to audit until no delegated work is left, because long runs drift and agents stall silently. Each tick re-reads this playbook and fixes drift, such as an unreported head or an unrecorded agent, by having its owner record it.
 
-   Probe every agent, down to the leaf lanes, and judge each by its side effects, because status text and summaries can hide a stuck child. An agent is stuck when it errors, cannot start turns, or shows nothing new past its stuck-after runtime, and so is an owner that has neither pushed nor written a trail row by the first tick. One waiting on you or the operator is not stuck, so answer it. Replace a stuck agent at once, without waiting for its stop to land.
+   Probe every agent, down to the leaf lanes, and judge each by its side effects, because status text and summaries can hide a stuck child. An agent is stuck when it errors, cannot start turns, or shows nothing new past its stuck-after runtime, and so is an owner that has neither pushed nor written a trail row by the first tick. One waiting on you or the operator is not stuck, so answer it. Replace a stuck read-only agent at once.
+
+   Ask a stuck writer to stop. The replacement may inspect the last pushed state immediately. Keep the replacement read-only until the transfer below is complete. This bars PR comments, edits, pushes and merges. Begin the transfer only after the harness confirms the old writer stopped or you verify it can no longer write. A stop request or timeout alone proves neither.
+
+   Refresh the PR, remote tip, outstanding findings, fail rounds, gates and authorized endpoint. If a push is unexplained or ownership is uncertain, hold the transfer, tell the operator and continue independent work. Complete the transfer by recording the successor in `children.tsv` and briefing it on the confirmed tip, remaining work and original limits.
 
    Each tick also reads `report.failRounds` for each PR and acts on its state per step 4. A tick that changed something for the operator ends by catching them up with $ketchup, and one that changed nothing stays quiet.
 
