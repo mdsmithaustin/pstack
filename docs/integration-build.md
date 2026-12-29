@@ -18,13 +18,8 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
-<<<<<<< HEAD
 | Workshop | Launcher, Mac and Linux release pins, source pin, optional Pi watcher, design example and Grilling reference with its license | Only on explicit `workshop.mjs prepare`, directly or through setup |
-| Poteto Mode | Private no-mistakes wrapper, Mac release pin, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
-=======
-| Workshop | Mac and Linux release pins, exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
 | Poteto Mode | Private no-mistakes wrapper, [platform release pins](#prepare-and-activate), upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
->>>>>>> 642485bf (no-mistakes(document): Clarify Gatekeeper release documentation)
 
 Poteto Mode also ships a [generated build input record](../tools/integrations/README.md#format) for the inventory pilot.
 
@@ -419,11 +414,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
-<<<<<<< HEAD
-Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Keep earlier entries for trials and for verification against the PR base.
-=======
-Before a PR changes the Lavish version or the no-mistakes revision, retain the original npm package or codeload source archive as a PStack Builds release asset. Verify the published bytes against the lockfile's integrity or the wrapper's SHA-256, respectively. Add the release asset URL to the corresponding build-tool map above. For no-mistakes, also add the full revision and asset URL to the wrapper's [`RETAINED` map](../skills/poteto-mode/scripts/no-mistakes.py) used for consumer source builds. Keep the earlier entries so the required build can still use the PR base's no-mistakes revision and older pins remain available for trials.
->>>>>>> 642485bf (no-mistakes(document): Clarify Gatekeeper release documentation)
+Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Also add the full revision and asset URL to the wrapper's [`RETAINED` map](../skills/poteto-mode/scripts/no-mistakes.py) used for consumer source builds. Keep earlier entries for trials and for verification against the PR base.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 

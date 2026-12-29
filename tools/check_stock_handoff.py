@@ -254,7 +254,7 @@ def probe(root):
     wrapper = FIXTURE / WRAPPER.name
     build = runpy.run_path(str(wrapper))
     os.environ["XDG_CACHE_HOME"] = env["XDG_CACHE_HOME"]
-    cache = build["runtime"]()
+    cache = build["release"]()[0]
     cache.mkdir(parents=True)
     shutil.copyfile(FIXTURE / "managed", cache / "no-mistakes")
     (cache / "no-mistakes").chmod(0o700)

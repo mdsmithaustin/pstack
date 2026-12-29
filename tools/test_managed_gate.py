@@ -51,7 +51,7 @@ class ManagedGate(unittest.TestCase):
 
     def install(self):
         with patch.dict(os.environ, self.env):
-            binary = runpy.run_path(str(self.wrapper))["runtime"]() / "no-mistakes"
+            binary = runpy.run_path(str(self.wrapper))["release"]()[0] / "no-mistakes"
         binary.parent.mkdir(parents=True)
         binary.with_name("LICENSE").write_text("fixture")
         binary.write_text("#!" + sys.executable + "\n" + """import hashlib, os, pathlib, sqlite3, subprocess, sys
