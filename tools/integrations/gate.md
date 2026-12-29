@@ -218,9 +218,13 @@ update checks, the `skill` command, and the `update` command.
 
 Use the legacy and upgrade rehearsal outputs for local staging only. Both
 commands use temporary caches. When the rehearsal exits, its temporary
-wrapper and disposable registration are removed. For live repositories,
-the installed wrapper selects the legacy gate. Follow the
-[existing setup procedure](../../docs/integration-build.md).
+wrapper and disposable registration are removed.
+
+For live repositories, follow the
+[Gatekeeper setup procedure](../../docs/integration-build.md#prepare-and-activate).
+On Apple silicon and Linux x86-64, the installed wrapper selects a prebuilt
+Gatekeeper release from `mdsmithaustin/pstack-builds` when the source digest
+and patch match a release pin.
 
 ### Rehearse the switch to the isolated package
 
@@ -422,8 +426,8 @@ python3 -m unittest discover -s tools -p test_offline_gate.py -v
 python3 -m unittest discover -s tools -p test_gatekeeper_candidate.py -v
 ```
 
-The legacy test activates a copy of the rebuilt binary and verifies a complete
-inventory for `main` in a disposable repository with no runs, then deactivates
+The legacy rebuild test activates a copy of the rebuilt binary and verifies a
+complete inventory for `main` in a disposable repository with no runs, then deactivates
 the copy. The candidate test checks that identical input inventories produce
 the same build ID and a distinct inventory produces a different ID. It runs
 the upgrade rehearsal for each build and checks attribution, the packaged
