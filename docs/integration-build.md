@@ -18,10 +18,10 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
-| Workshop | Mac and Linux release pins, exact npm versions, lockfile, patches to Lavish AXI, OpenUI renderer and license notices | Only on explicit `workshop.mjs prepare`, directly or through setup |
+| Workshop | Launcher, Mac and Linux release pins, source pin, optional Pi watcher, design example and Grilling reference with its license | Only on explicit `workshop.mjs prepare`, directly or through setup |
 | Poteto Mode | Private no-mistakes wrapper, Mac release pin, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
-Both skills also ship [generated build input records](../tools/integrations/README.md#format) for the inventory pilot.
+Poteto Mode also ships a [generated build input record](../tools/integrations/README.md#format) for the inventory pilot.
 
 ## Prepare Workshop before going offline
 
@@ -36,8 +36,8 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads the platform's release from `mdsmithaustin/pstack-builds` on GitHub. Apple silicon uses `pstack-workshop-darwin-arm64.tar.gz` from `workshop-macos-arm64-f031207a2`. Linux x64 uses `pstack-workshop-linux-x64.tar.gz` from `workshop-linux-x64-7166bb68b`. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or use a local archive for [macOS](#prepare-the-macos-release-offline) or [Linux](#prepare-the-linux-release-offline). The archive includes the editor and renderer. This path needs no upstream Lavish access, npm or compiler.
-- For a source build, the `mise` and `npm` fields report executables on PATH. Source preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
+- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads the platform's release from PStack Builds on GitHub. Find the exact release URL and SHA-256 in `releases` in the [Workshop launcher](../skills/workshop/scripts/workshop.mjs) at your installed suite revision. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or use a local archive for [macOS](#prepare-the-macos-release-offline) or [Linux](#prepare-the-linux-release-offline). The archive includes the editor and renderer. This path needs no upstream Lavish access, npm or compiler.
+- For a source build, the `mise` and `npm` fields report executables on PATH. Preparation downloads the retained PStack Builds release asset pinned in `source` in the launcher, checks its SHA-256 and extracts `workshop/app` with tar. On Windows, tar must be on PATH. Preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
 - `incomplete` lists missing files. Leave that cache intact. To prepare elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
 To prepare a missing cache while online, run
@@ -46,24 +46,24 @@ To prepare a missing cache while online, run
 node .agents/skills/workshop/scripts/workshop.mjs prepare
 ```
 
-A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The source cache key depends on the Workshop files, platform, architecture and Node module ABI. Matching installations share one cache.
+A nonzero exit means preparation failed. Repeat the readiness check and confirm `ready` at the printed path. Recheck after a suite or Node update. Use an absolute cache path. The cache, pstack, Workshop and build directories must be real directories owned by the current user without group or world write access on POSIX. The source cache key depends on the source archive digest, platform, architecture and Node module ABI. Matching installations share one cache.
 
-### Release cache and developer routes
+### Release cache
 
-Plain `prepare` reuses a complete release cache under the same digest offline. When installing a missing cache, both preparation methods check the skill and verify the archive SHA-256 before extraction. The local command checks the supplied archive even when the cache is ready. Stop on a nonzero exit and confirm `ready` at the printed `prebuilt-` path before opening a session. Session commands never download or build the runtime. Preserve older caches for rollback.
+Plain `prepare` reuses a complete release cache under the same digest offline. When installing a missing cache, both preparation methods verify the archive SHA-256 before extraction. The local command checks the supplied archive even when the cache is ready. Stop on a nonzero exit and confirm `ready` at the printed `prebuilt-` path before opening a session. Session commands never download or build the runtime. Preserve older caches for rollback.
 
-On either release target, readiness, preparation and sessions refuse an edited skill except for developer source builds. A local `file:` editor dependency selects the source build on both platforms. Linux x64 also permits two developer routes: an exact Lavish version other than the shipped 0.1.100 that matches the lockfile, as in an [upstream trial](#trial-an-upstream-update), or a lockfile that points the Lavish package to its retained PStack Builds copy, as the required GitHub Actions job does. These routes use plain `prepare`. To test other skill changes, run under another supported Node version. A matching new release and pin are required to use those changes on the release path.
+On both release targets, `prepare` uses only the pinned release. A visual session passes the installed `references/grilling.md` to the runtime. Editing the reference does not change the cache key. To switch versions, update the skill, check readiness and prepare the new cache before going offline.
 
 ### Prepare the macOS release offline
 
-Use native Node 26.13.1 on Apple silicon. Substitute the path to the pinned archive. You can reuse the previous pilot archive with the same digest.
+Use native Node 26.13.1 on Apple silicon. Substitute the path to the pinned archive.
 
 ```sh
 node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/pstack-workshop-darwin-arm64.tar.gz
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-The archive SHA-256 is `998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6`. Extraction uses macOS tar. Follow the [release cache and developer guidance](#release-cache-and-developer-routes).
+Use the archive URL and SHA-256 from the launcher's `darwin-arm64` release entry. Extraction uses macOS tar. Follow the [release cache guidance](#release-cache).
 
 Preserve the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
 
@@ -76,7 +76,7 @@ node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/ps
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-The archive SHA-256 is `6a6b8899a7934cdbe0993592f4de3269583d7b036a6808f9670a70dd59fafdd5`. Extraction uses `/usr/bin/tar`. Follow the [release cache and developer guidance](#release-cache-and-developer-routes).
+Use the archive URL and SHA-256 from the launcher's `linux-x64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
 
 ### Reopen existing drafts
 
@@ -389,11 +389,11 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 ## Required build before distribution
 
-The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. Before the installation probe, CI checks the generated build input records for drift. Follow the [inventory regeneration instructions](../tools/integrations/README.md) when updating reviewed build inputs.
+The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. Before the installation probe, CI checks the generated Gatekeeper build input record for drift. Follow the [inventory regeneration instructions](../tools/integrations/README.md) when updating reviewed build inputs.
 
-The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [Gatekeeper installation and routing tests](../CONTRIBUTING.md#contributor-checks). The build uses the installed copy to apply the pinned no-mistakes patch, run Go checks, compile the trial, build the private PStack Workshop editor, bundle OpenUI and run the [Workshop models and replays](../tests/workshop/journeys/README.md) followed by the Workshop test suite in Chromium. The integration workflow shares the statechart TLC checksum and Java version. An invariant failure, a missed injected fault or a failed replay stops the build before it emits verification artifacts.
+The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [Gatekeeper installation and routing tests](../CONTRIBUTING.md#contributor-checks). The build applies the pinned no-mistakes patch, runs Go checks and compiles the trial. It also runs the [Workshop tests](../tests/workshop/) against the installed skill and the pinned Linux release in Chromium.
 
-For pinned integration builds, the build tool fetches the original no-mistakes source archive from a PStack Builds release. The [`SOURCES` map](../tools/rebase_integrations.py) selects the archive by revision, and the wrapper checks its SHA-256. In GitHub Actions, the build tool also redirects the Lavish URL in its temporary lockfile to the unmodified package archive in the [`LAVISH` map](../tools/rebase_integrations.py). npm checks the archive against the existing locked integrity. The browser suite uses that stock package for the coexistence check. The URL replacement operates on file bytes and preserves line endings. The build restores the original URL even if tests fail. Any other lockfile change remains visible to the pinned build's input drift check. Local pinned builds keep the Lavish registry URL. See [release cache and developer routes](#release-cache-and-developer-routes) for how the lockfile affects Workshop preparation. Other npm packages come from the registry. A missing retained archive entry, an unavailable or mismatched archive, changed license text, conflicts and failed checks block the required build.
+For pinned Gatekeeper builds, the build tool fetches the original no-mistakes source archive from a PStack Builds release. The [`SOURCES` map](../tools/rebase_integrations.py) selects the archive by revision, and the wrapper checks its SHA-256. A missing retained archive, digest mismatch, changed license, patch conflict or failed check blocks the required build.
 
 When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions from retained source, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The comparison uses the files from the base commit, and a base without the wrapper fails the build. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
 
@@ -405,9 +405,9 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 ## Review dependency updates
 
-Dependabot checks GitHub Actions, the Bun projects, the scanner and the two Workshop npm manifests weekly. For a Lavish or OpenUI update, check the upstream license, update the matching version in `NOTICE.txt` and run the Workshop tests, including browser verification. For Lavish, review the editor changes, check each editor patch against the candidate build and update the version assertion in `bridge.mjs`. Follow the [inventory validation requirements for the source rebuild probe](../tools/integrations/README.md#validation) when updating Lavish. Follow the [inventory regeneration instructions](../tools/integrations/README.md) before submitting either update.
+Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
-Before a PR changes the Lavish version or the no-mistakes revision, retain the original npm package or codeload source archive as a PStack Builds release asset. Verify the published bytes against the lockfile's integrity or the wrapper's SHA-256, respectively. Add the release asset URL to the corresponding map above. Keep the earlier entries so the required build can still use the PR base's no-mistakes revision and older pins remain available for trials.
+Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Keep earlier entries for trials and for verification against the PR base.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 
@@ -419,11 +419,11 @@ The scanner runs only in CI. To change its version, edit `tools/skill-scan/requi
 
 ## Trial an upstream update
 
-Use **Build optional integrations** under Actions on a trusted revision. A blank field keeps its current pin. Supply a full no-mistakes commit and the independently checked SHA-256 of its archive at `https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/<commit>`. Supply exact three-part npm release versions for Lavish or OpenUI. A different no-mistakes revision uses its upstream archive, with the retained current revision as the patch base. A different Lavish version uses the npm registry. Leaving either pin unchanged uses the retained archive in GitHub Actions. OpenUI always uses the registry. Run candidate code only in isolation without signing or publishing credentials.
+Use **Build optional integrations** under Actions on a trusted revision. A blank field keeps its current pin. Supply a full no-mistakes commit and the independently checked SHA-256 of its archive at `https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/<commit>`. A different no-mistakes revision uses its upstream archive, with the retained current revision as the patch base. Run candidate code only in isolation without signing or publishing credentials.
 
-The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. Workshop refreshes package and lock versions, the Lavish version guard and notice versions in a temporary copy. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch`. Inspect the patch and lock changes. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
+The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch`. Inspect the patch. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
 
-For local testing use Python 3.12 or later, Go 1.25, Node 22.20 or later, npm, Git, jq, curl, Java 25 and TLC 1.7.4. The command uses a fresh `XDG_CACHE_HOME`, so on Apple silicon and Linux x64 run it under another supported Node version, as the [macOS](#prepare-the-macos-release-offline) and [Linux](#prepare-the-linux-release-offline) guidance describes. Set `JAVA` and `TLA2TOOLS` to the absolute paths of the Java executable and jar, or install both through mise. Use a fresh output directory. Set `CHROME` to an existing Chromium executable to reuse it, or let Playwright install a temporary headless shell. From the fork root run
+For local testing use Python 3.12 or later, Go 1.25, Node 26.13.1, npm, Git, jq and curl. Use a fresh output directory. Set `CHROME` to an existing Chromium executable or let Playwright install a temporary headless shell. Run these commands at the fork root. Stop on a nonzero exit or a missing `verified.json`.
 
 ```sh
 set -eu
@@ -437,4 +437,4 @@ For the selective Gatekeeper installation check, follow [Contributor checks](../
 
 For a local round trip, add `--base "$(git rev-parse origin/main)"` to the build command. Use the actual PR base if it differs. A manual `--revision` trial generates a draft patch. Check the upstream changes to run status, pending pushes and branch custody before adding a reviewed schema entry. Retain the earlier entry for rollback. Test the resulting pin in a PR.
 
-The CLI also accepts `--revision`, `--sha256`, `--lavish` and `--openui`. Omitting `--installed-skills` tests the source checkout directly.
+Pass `--revision` and `--sha256` together. Omitting `--installed-skills` tests the source checkout directly.

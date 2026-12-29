@@ -15,12 +15,6 @@ import rebase_integrations as build
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = runpy.run_path(str(ROOT / build.WRAPPER))["REV"]
-LOCK = ROOT / build.WORKSHOP / "package-lock.json"
-REGISTRY = "https://registry.npmjs.org/lavish-axi/-/lavish-axi-9.9.9.tgz"
-RETAINED = "https://retained.invalid/lavish-axi-9.9.9.tgz"
-FIXTURE_LOCK = json.dumps({"packages": {
-    "node_modules/lavish-axi": {"version": "9.9.9", "resolved": REGISTRY, "integrity": "sha512-lavish"},
-    "node_modules/@openuidev/react-lang": {"version": "8.8.8", "integrity": "sha512-openui"}}}, indent=2) + "\n"
 CURL = """import json, os, shutil, sys
 url = sys.argv[-1]
 with open(os.environ["SHIM_LOG"], "a") as log:
@@ -29,21 +23,6 @@ fixtures = json.loads(os.environ["SHIM_FIXTURES"])
 if url not in fixtures:
     sys.exit(22)
 shutil.copyfile(fixtures[url], sys.argv[sys.argv.index("-o") + 1])
-"""
-NPM = """import json, os, sys
-with open(os.environ["SHIM_LOCK"]) as file:
-    resolved = json.load(file)["packages"]["node_modules/lavish-axi"]["resolved"]
-with open(os.environ["SHIM_LOG"], "a") as log:
-    log.write(" ".join(["npm", *sys.argv[1:], resolved]) + "\\n")
-if sys.argv[1] == "install":
-    with open("package-lock.json") as file:
-        lock = json.load(file)
-    for spec in sys.argv[2:]:
-        if not spec.startswith("-"):
-            name, _, version = spec.rpartition("@")
-            lock["packages"]["node_modules/" + name]["version"] = version
-    with open("package-lock.json", "w") as file:
-        json.dump(lock, file)
 """
 WRAPPER = """from pathlib import Path
 REV = "{rev}"
@@ -81,11 +60,9 @@ class RetainedInputs(unittest.TestCase):
         self.root = self.tmp / "build"
         shims = self.tmp / "shims"
         shims.mkdir()
-        for name, script in (("curl", CURL), ("npm", NPM)):
-            (shims / name).write_text(f"#!{sys.executable}\n{script}")
-            (shims / name).chmod(0o755)
-        (shims / "mise").write_text('#!/bin/sh\nshift 2\nexec "$@"\n')
-        (shims / "mise").chmod(0o755)
+        curl = shims / "curl"
+        curl.write_text(f"#!{sys.executable}\n{CURL}")
+        curl.chmod(0o755)
         self.log = self.tmp / "calls.log"
         self.log.touch()
         self.fixtures = {}
@@ -112,28 +89,8 @@ class RetainedInputs(unittest.TestCase):
         patch_file.write_text("--- a/pipeline\n+++ b/pipeline\n@@ -1,0 +2 @@\n+private\n")
         return wrapper.with_suffix("")
 
-    def write_workshop(self, gate_exit=0, edit=""):
-        folder = self.root / build.WORKSHOP
-        folder.mkdir(parents=True)
-        (folder / "package.json").write_text(json.dumps(
-            {"dependencies": {"lavish-axi": "9.9.9", "@openuidev/react-lang": "8.8.8"}}))
-        (folder / "NOTICE.txt").write_text("lavish-axi@9.9.9\n@openuidev/react-lang@8.8.8\n")
-        (folder / "bridge.mjs").write_text("if (version !== '9.9.9') throw Error()\n")
-        lock = folder / "package-lock.json"
-        lock.write_bytes(FIXTURE_LOCK.encode())
-        os.environ["SHIM_LOCK"] = str(lock)
-        gate = self.root / "tests/workshop/journeys/gate.sh"
-        gate.parent.mkdir(parents=True)
-        gate.write_text('''printf 'gate %s\\n' "$(grep -o 'https://[^"]*/lavish-axi-[0-9.]*[.]tgz' "$SHIM_LOCK")" >> "$SHIM_LOG"\n'''
-                        f"{edit}\nexit {gate_exit}\n")
-        retained = patch.object(build, "LAVISH", {"9.9.9": RETAINED})
-        retained.start()
-        self.addCleanup(retained.stop)
-        return lock
-
-    def test_current_pins_have_retained_copies(self):
+    def test_current_pin_has_a_retained_copy(self):
         self.assertIn(PIN, build.SOURCES)
-        self.assertIn(json.loads(LOCK.read_text())["packages"]["node_modules/lavish-axi"]["version"], build.LAVISH)
 
     def test_pinned_gate_builds_from_the_retained_source(self):
         folder = self.write_gate(PIN)
@@ -188,57 +145,6 @@ class RetainedInputs(unittest.TestCase):
             upgrade.base_wrapper(repo, git("rev-parse", "HEAD"), previous)
         self.assertFalse(previous.exists())
 
-    def test_ci_build_takes_pinned_lavish_from_the_retained_copy_and_restores_the_lock(self):
-        lock = self.write_workshop()
-        os.environ["GITHUB_ACTIONS"] = "true"
-        self.assertEqual(build.workshop(self.root, "", "")["lavish-axi"]["version"], "9.9.9")
-        self.assertEqual(self.calls(), ["gate " + RETAINED, "npm test " + RETAINED])
-        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
-
-    def test_failed_ci_tests_restore_the_lock(self):
-        lock = self.write_workshop(gate_exit=3)
-        os.environ["GITHUB_ACTIONS"] = "true"
-        with self.assertRaises(subprocess.CalledProcessError):
-            build.workshop(self.root, "", "")
-        self.assertEqual(self.calls(), ["gate " + RETAINED])
-        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
-
-    def test_lock_drift_during_tests_stays_visible(self):
-        crlf = ('python3 -c "import os, pathlib; p = pathlib.Path(os.environ[\'SHIM_LOCK\']); '
-                'p.write_bytes(p.read_bytes().replace(bytes([10]), bytes([13, 10])))"')
-        drifts = (('''printf ' ' >> "$SHIM_LOCK"''', FIXTURE_LOCK.encode() + b" "),
-                  (crlf, FIXTURE_LOCK.encode().replace(b"\n", b"\r\n")))
-        for ci in ("true", ""):
-            for edit, expected in drifts:
-                with self.subTest(ci=ci, edit=edit):
-                    shutil.rmtree(self.root, ignore_errors=True)
-                    lock = self.write_workshop(edit=edit)
-                    os.environ["GITHUB_ACTIONS"] = ci
-                    build.workshop(self.root, "", "")
-                    self.assertEqual(lock.read_bytes(), expected)
-
-    def test_unretained_lavish_pin_fails_before_tests(self):
-        lock = self.write_workshop()
-        lock.write_text(FIXTURE_LOCK.replace('"version": "9.9.9"', '"version": "9.9.8"'))
-        original = lock.read_bytes()
-        os.environ["GITHUB_ACTIONS"] = "true"
-        with self.assertRaisesRegex(ValueError, "No retained lavish-axi 9.9.8"):
-            build.workshop(self.root, "", "")
-        self.assertEqual(self.calls(), [])
-        self.assertEqual(lock.read_bytes(), original)
-
-    def test_local_build_keeps_the_stock_lock_for_the_mac_release_match(self):
-        lock = self.write_workshop()
-        build.workshop(self.root, "", "")
-        self.assertEqual(self.calls(), ["gate " + REGISTRY, "npm test " + REGISTRY])
-        self.assertEqual(lock.read_bytes(), FIXTURE_LOCK.encode())
-
-    def test_explicit_lavish_trial_keeps_the_registry_route(self):
-        self.write_workshop()
-        os.environ["GITHUB_ACTIONS"] = "true"
-        self.assertEqual(build.workshop(self.root, "9.9.10", "")["lavish-axi"]["version"], "9.9.10")
-        self.assertFalse([call for call in self.calls() if RETAINED in call])
-        self.assertEqual(self.calls()[-1].split()[:2], ["npm", "test"])
 
 if __name__ == "__main__":
     unittest.main()

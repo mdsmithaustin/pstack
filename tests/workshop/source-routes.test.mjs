@@ -5,50 +5,40 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 
-const retained = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/ci-inputs-lavish-axi-0.1.100/lavish-axi-0.1.100.tgz'
-const cases = {
-  'an edited skill': { linux: false, edit: (skill) => fs.appendFileSync(path.join(skill, 'references/grilling.md'), 'changed') },
-  'a lock redirected to the retained Lavish package': { linux: true, edit: (_, locked) => { locked.resolved = retained } },
-  'an exact Lavish trial version matching the lock': { linux: true, edit: (_, locked, manifest) => {
-    manifest.dependencies['lavish-axi'] = locked.version = '0.1.101'
-  } },
-  'a Lavish version the lock does not match': { linux: false, edit: (_, locked, manifest) => {
-    manifest.dependencies['lavish-axi'] = '0.1.101'
-  } },
-}
+const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
 
-for (const [name, { linux, edit }] of Object.entries(cases)) {
-  test(name + (linux ? ' selects the source build only on Linux' : ' refuses on every release target'), (t) => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'source routes-'))
-    t.after(() => fs.rmSync(home, { recursive: true, force: true }))
-    const skill = path.join(home, 'skill')
-    fs.cpSync(path.join(import.meta.dirname, '../../skills/workshop'), skill, {
-      recursive: true, filter: (file) => path.basename(file) !== 'node_modules',
-    })
-    const installs = path.join(home, 'installs')
-    fs.writeFileSync(path.join(home, 'npm'), `#!/bin/sh\necho "npm $*" >> "${installs}"\nexit 41\n`, { mode: 0o700 })
-    const offline = path.join(home, 'offline.mjs')
-    fs.writeFileSync(offline, 'globalThis.fetch = async () => { throw TypeError("unexpected request") }')
-    const launch = (...args) => execFileSync(process.execPath, ['--import', offline, path.join(skill, 'scripts/workshop.mjs'), ...args], {
-      env: { HOME: home, PATH: home }, encoding: 'utf8', stdio: 'pipe',
-    })
-    if (!path.basename(JSON.parse(launch('readiness')).cache).startsWith('prebuilt-'))
-      return t.skip('needs a Workshop release target')
-    const folder = path.join(skill, 'scripts/workshop')
-    const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'package.json')))
-    const lock = JSON.parse(fs.readFileSync(path.join(folder, 'package-lock.json')))
-    edit(skill, lock.packages['node_modules/lavish-axi'], manifest)
-    fs.writeFileSync(path.join(folder, 'package.json'), JSON.stringify(manifest))
-    fs.writeFileSync(path.join(folder, 'package-lock.json'), JSON.stringify(lock))
-    assert.throws(() => launch('prepare', '--prebuilt', path.join(folder, 'package.json')), /matching skill/)
-    if (linux && process.platform === 'linux') {
-      assert.match(path.basename(JSON.parse(launch('readiness')).cache), /^[0-9a-f]{24}$/)
-      assert.throws(() => launch('prepare'), /Command failed/)
-      assert.equal(fs.readFileSync(installs, 'utf8'), 'npm ci --ignore-scripts --prefer-offline --no-fund --no-audit\n')
-    } else {
-      assert.throws(() => launch('readiness'), /matching skill/)
-      assert.throws(() => launch('prepare'), /matching skill/)
-      assert.equal(fs.existsSync(installs), false)
+test('only explicit preparation downloads the pinned target and a bad archive never falls back', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'source routes-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const intercept = path.join(home, 'fetch.mjs')
+  const log = path.join(home, 'requests')
+  fs.writeFileSync(intercept, `
+    import fs from 'node:fs'
+    globalThis.fetch = async url => {
+      fs.appendFileSync(${JSON.stringify(log)}, url + '\\n')
+      return new Response('wrong bytes')
     }
-  })
-}
+  `)
+  for (const version of ['v26.13.1', 'v24.21.0']) {
+    const run = (...args) => execFileSync(process.execPath, [
+      '--import', 'data:text/javascript,Object.defineProperty(process,"version",{value:"' + version + '"})',
+      '--import', intercept, launcher, ...args,
+    ], { env: { HOME: home, PATH: home }, encoding: 'utf8', stdio: 'pipe' })
+    const prebuilt = version === 'v26.13.1' && ['darwin-arm64', 'linux-x64'].includes(process.platform + '-' + process.arch)
+    const ready = JSON.parse(run('readiness'))
+    assert.equal(ready.status, 'not-prepared')
+    assert.equal(path.basename(ready.cache).startsWith('prebuilt-'), prebuilt)
+    assert.equal(fs.existsSync(log), false)
+    if (!prebuilt) assert.throws(() => run('prepare', '--prebuilt', intercept), /native Node/)
+    assert.throws(() => run('prepare'), /SHA-256/)
+    const requests = fs.readFileSync(log, 'utf8').trim().split('\n')
+    const expected = prebuilt
+      ? process.platform === 'darwin'
+        ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-a4b1754f7/pstack-workshop-darwin-arm64.tar.gz'
+        : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-a4b1754f7/pstack-workshop-linux-x64.tar.gz'
+      : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-a4b1754f7/pstack-builds-a4b1754f7.tar.gz'
+    assert.deepEqual(requests, [expected])
+    assert.equal(fs.existsSync(ready.cache), false)
+    fs.unlinkSync(log)
+  }
+})

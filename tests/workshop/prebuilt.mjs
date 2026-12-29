@@ -8,13 +8,18 @@ import { chromium } from 'playwright'
 
 // WP-1 "Get the existing /workshop skill using our prebuilt runtime on macOS without local compilation or upstream downloads."
 // LW-3 "Stay laser-focused on getting /workshop running without local compilation or upstream Lavish access."
+if (process.version !== 'v26.13.1' || !['linux-x64', 'darwin-arm64'].includes(process.platform + '-' + process.arch)) {
+  if (process.argv[2]) throw Error('Use the matching Workshop release platform and Node 26.13.1.')
+  console.log('Source build target. Run the installed prebuilt check on Apple silicon or Linux x64 with Node 26.13.1.')
+  process.exit(0)
+}
 const linux = process.platform === 'linux'
 const archiveDigest = linux
-  ? '6a6b8899a7934cdbe0993592f4de3269583d7b036a6808f9670a70dd59fafdd5'
-  : '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6'
+  ? '57c31e6db4518968f6afdafa410b786e8ce4b6379524dd96c4efa2074e99ba6d'
+  : 'f28e7888ff19fc013c4c4ca46858117205457058ec334f734a907b77b3ffbd5b'
 const url = linux
-  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-7166bb68b/pstack-workshop-linux-x64.tar.gz'
-  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
+  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-a4b1754f7/pstack-workshop-linux-x64.tar.gz'
+  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-a4b1754f7/pstack-workshop-darwin-arm64.tar.gz'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Workshop home '))
 const skill = path.join(home, '.agents/skills/workshop')
 const dir = path.join(home, 'session')
@@ -49,7 +54,13 @@ try {
   env.RESPONSE = intercept
   assert.throws(() => launch('prepare'), /SHA-256/)
   assert.equal(ready().status, 'not-prepared')
-  env.RESPONSE = process.argv[2]
+  const archive = process.argv[2] || path.join(home, 'runtime.tar.gz')
+  if (!process.argv[2]) {
+    const response = await fetch(url)
+    assert.ok(response.ok, 'Workshop release download failed: ' + response.status)
+    fs.writeFileSync(archive, Buffer.from(await response.arrayBuffer()))
+  }
+  env.RESPONSE = archive
   const cache = launch('prepare')
   delete env.RESPONSE
   assert.equal(cache, cold.cache)
@@ -57,6 +68,12 @@ try {
   assert.equal(ready().status, 'ready')
   assert.equal(ready().cache, cache)
   assert.equal(launch('prepare'), cache)
+  const refs = path.join(skill, 'references')
+  const { check } = await import(path.join(cache, 'patches.mjs'))
+  const { design } = JSON.parse(fs.readFileSync(path.join(refs, 'example.json')))
+  const format = fs.readFileSync(path.join(refs, 'workshop-design.md'), 'utf8')
+  const experiment = JSON.parse(format.split('```json')[1].split('```')[0])
+  check({ ...check(design), experiments: [experiment], focus: experiment.id })
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
   const edit = 'Confirm the print deadline ' + randomUUID()
   try {
@@ -87,6 +104,30 @@ try {
       assert.equal(state().ended, true)
       console.log(cmd, 'served', digest, 'and closed with', edit)
     }
+    const method = path.join(refs, 'grilling.md')
+    const original = fs.readFileSync(path.join(cache, 'grilling.md'), 'utf8')
+    fs.appendFileSync(method, '\nTest method ' + randomUUID())
+    assert.equal(launch('prepare'), cache)
+    const prompt = path.join(home, 'prompt')
+    fs.writeFileSync(path.join(env.PATH, 'codex'), `#!/usr/bin/env node
+      const fs = require('node:fs')
+      fs.writeFileSync(${JSON.stringify(prompt)}, fs.readFileSync(0))
+      console.log(JSON.stringify({kind:'review', summary:'Review the deadline.'}))
+    `, { mode: 0o700 })
+    const interview = path.join(home, 'interview')
+    const info = JSON.parse(launch('open', interview, path.join(import.meta.dirname, 'waitlist.json'), '--harness', 'codex'))
+    try {
+      const page = await browser.newPage()
+      await page.goto(info.url)
+      const frame = page.frameLocator('#artifact')
+      for (const name of ['Keep waitlist priority', 'Next question →', 'Honor the original deadline', 'Review answers →', 'Send answers'])
+        await frame.getByRole('button', { name, exact: true }).first().click()
+      await page.locator('#chatLog').getByText('Review the deadline.', { exact: false }).first().waitFor({ timeout: 12000 })
+      assert.ok(fs.readFileSync(prompt, 'utf8').includes(fs.readFileSync(method, 'utf8')))
+      assert.equal(fs.readFileSync(path.join(cache, 'grilling.md'), 'utf8'), original)
+    } finally {
+      launch('close', interview)
+    }
   } finally {
     await browser.close()
     if (fs.existsSync(path.join(dir, 'state.json')) && !state().ended) launch('close', dir)
@@ -96,7 +137,7 @@ try {
   assert.equal(ready().cache, cache)
   assert.equal(ready().status, 'not-prepared')
   assert.throws(() => launch('reopen', dir), /workshop.mjs prepare/)
-  assert.equal(launch('prepare', '--prebuilt', process.argv[2]), cache)
+  assert.equal(launch('prepare', '--prebuilt', archive), cache)
   assert.equal(ready().status, 'ready')
   const style = path.join(cache, 'walkthrough.css')
   fs.renameSync(style, style + '.saved')
@@ -115,9 +156,6 @@ try {
   assert.deepEqual(ready().missing, ['session.mjs'])
   assert.throws(() => launch('reopen', dir))
   assert.throws(() => launch('prepare'))
-  fs.appendFileSync(path.join(skill, 'references/grilling.md'), 'changed')
-  assert.throws(() => launch('prepare'), /matching skill/)
-  assert.throws(() => launch('prepare', '--prebuilt', process.argv[2]), /matching skill/)
   assert.deepEqual(fs.readFileSync(requests, 'utf8').trim().split('\n'), [url, url, url])
   console.log('Verified one release request per cold prepare and offline reuse.')
 } finally {

@@ -18,37 +18,17 @@ sys.path.pop(0)
 
 ROOT = Path(__file__).resolve().parents[2]
 GATE = "pstack-gatekeeper"
-WORKSHOP = "pstack-workshop"
 GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
 GATE_RECIPE = "tools/integrations/gate.py"
 GATE_CHECKER = "skills/gatekeeper/scripts/check-references.py"
-REBUILD = "tools/rebuild_workshop.py"
-WORKSHOP_PATCH = "tools/workshop.patch"
-REFERENCE = "tools/rebuild_workshop_inputs.json"
 PARSER_DIR = "tools/integrations/pyyaml"
 REQUIRED_PARSER_FILES = (
     "__init__.py", "composer.py", "error.py", "events.py", "nodes.py", "parser.py",
     "reader.py", "resolver.py", "scanner.py", "tokens.py", "LICENSE",
 )
 SHA256_PATTERN = r"[0-9a-f]{64}"
-WORKSHOP_DIR = WORKSHOP_SKILL + "/scripts/workshop"
-WORKSHOP_LOCK = WORKSHOP_DIR + "/package-lock.json"
-REQUIRED_WORKSHOP_FILES = {
-    "app.jsx", "Architecture.jsx", "Brief.jsx", "Canvas.jsx", "Comparison.jsx", "Delivery.jsx",
-    "Exchange.jsx", "Experiment.jsx", "Flow.jsx", "FocusedGrill.jsx", "FrameChange.jsx", "FrameReview.jsx",
-    "Ideas.jsx", "Interview.jsx", "Labs.jsx", "LiveMap.jsx", "NativeExchange.jsx", "Poll.jsx",
-    "ReturnReview.jsx", "StartingPoint.jsx", "Writer.jsx", "bridge.mjs", "brief.mjs", "build.mjs",
-    "compare.mjs", "delivery.mjs", "experiment.mjs", "fields.mjs", "figma-canvas.mjs", "figma-client.mjs",
-    "figma-content.mjs", "figma.mjs", "focused.mjs", "grilling.mjs", "host.mjs", "ideas.mjs",
-    "illustrations.mjs", "investigation.mjs", "model.mjs", "modules.mjs", "native-figma.mjs",
-    "palette.mjs", "patches.mjs", "player.mjs", "policy.mjs", "polls.mjs", "rebase.mjs", "reconcile.mjs",
-    "recovery.mjs", "responder.mjs", "scenario.mjs", "sections.mjs", "sequence.mjs", "session.mjs",
-    "simulation.mjs", "snapshots.mjs", "subjects.mjs", "walkthrough.mjs", "brief.css", "canvas.css",
-    "comparison.css", "ideas.css", "style.css", "walkthrough.css", "example.json", "package.json",
-    "package-lock.json", "NOTICE.txt",
-}
 TEST_LOCK = "tests/workshop/package-lock.json"
 NPM_TARGETS = {
     "@esbuild/linux-x64": {"os": "linux", "cpu": "x64", "libc": "glibc"},
@@ -56,22 +36,14 @@ NPM_TARGETS = {
 }
 NUMBER = r"(?:0|[1-9][0-9]*)"
 VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}"
-WORKSHOP_DEPENDENCIES = {
-    "@openuidev/react-lang", "@toon-format/toon", "esbuild", "jsep", "lavish-axi", "mermaid",
-    "prosemirror-commands", "prosemirror-history", "prosemirror-inputrules", "prosemirror-keymap",
-    "prosemirror-markdown", "prosemirror-schema-list", "prosemirror-state", "prosemirror-view",
-    "react", "react-dom", "zod",
-}
 CI = ".github/workflows/integration-build.yml"
 TOOLCHAIN = "tools/integrations/toolchain-lock.json"
 SCHEMA_VERSION = 1
 PRODUCTS = {
     GATE: {"name": "PStack Gatekeeper", "upstream": "kunchenguid/no-mistakes"},
-    WORKSHOP: {"name": "PStack Workshop", "upstream": "kunchenguid/lavish-axi"},
 }
 METADATA = {
     GATE: GATE_SKILL + "/scripts/no-mistakes/build-inputs.json",
-    WORKSHOP: WORKSHOP_SKILL + "/scripts/build-inputs.json",
 }
 GENERATED = {"build-inputs.json", "releases.json"}
 
@@ -107,13 +79,6 @@ def file_hashes(root, tracked, required=(), directories=()):
             raise ValueError(f"Expected a regular tracked input: {path}")
         hashes[path] = sha256(file.read_bytes())
     return hashes
-
-
-def match_pin(root, file, pattern):
-    matches = re.findall(pattern, (root / file).read_text(), re.MULTILINE)
-    if len(matches) != 1:
-        raise ValueError(f"Expected one pin in {file}: {pattern}")
-    return matches[0]
 
 
 class PlainNumber(str):
@@ -300,19 +265,20 @@ def supports_platform(package, target):
     return True
 
 
-def npm_lock(root, path, group_name, required):
+def workshop_test_tarballs(root):
+    path = TEST_LOCK
     shrinkwrap = Path(path).with_name("npm-shrinkwrap.json")
     if (root / shrinkwrap).exists():
         raise ValueError(f"Remove {shrinkwrap}: npm selects it before {path}")
     lock = json.loads((root / path).read_text(), object_pairs_hook=unique_object)
     manifest = json.loads((root / Path(path).with_name("package.json")).read_text(), object_pairs_hook=unique_object)
-    missing = required.difference(manifest.get(group_name, {}))
+    missing = {"playwright"}.difference(manifest.get("devDependencies", {}))
     if missing:
         raise ValueError(f"Missing direct pins in {path}: {sorted(missing)}")
     if lock.get("lockfileVersion") != 3 or not isinstance(lock.get("packages"), dict):
         raise ValueError(f"Expected npm lockfile v3: {path}")
     packages = lock["packages"]
-    if path == WORKSHOP_LOCK or "engines" in manifest or "engines" in packages[""]:
+    if "engines" in manifest or "engines" in packages[""]:
         engines = manifest.get("engines")
         if engines != packages[""].get("engines"):
             raise ValueError(f"Manifest and lock disagree: {path} engines")
@@ -321,8 +287,6 @@ def npm_lock(root, path, group_name, required):
     project_overrides = manifest.get("overrides", {})
     if not isinstance(project_overrides, dict):
         raise ValueError(f"Invalid overrides in {path}")
-    if path == WORKSHOP_LOCK and "cross-spawn" not in project_overrides.get("lavish-axi", {}):
-        raise ValueError("Missing cross-spawn override for lavish-axi")
     for owner, pins in project_overrides.items():
         owner_package = packages.get("node_modules/" + owner)
         if not isinstance(owner_package, dict):
@@ -420,7 +384,7 @@ def npm_lock(root, path, group_name, required):
             raise ValueError(f"Expected exact registry tarball: {path} {name}")
         check_integrity(integrity, f"{path} {name}")
         tarballs[name] = {"version": version, "url": resolved, "integrity": integrity}
-    return manifest, tarballs
+    return tarballs
 
 
 def documents_test_prerequisites(root, tracked):
@@ -450,11 +414,6 @@ def inventory(root):
     if selective != probe["INSTALLER"]:
         raise ValueError("Selective Gatekeeper installer must match the pinned skills installer")
     installer = selective.removeprefix("skills@")
-    tlc_digest, tlc_version = match_pin(root, "skills/statechart/scripts/run.ts",
-                                       r'checksum=sha256:([0-9a-f]{64})\]@([^"]+)"')
-    if not re.fullmatch(r"\d+\.\d+\.\d+", tlc_version):
-        raise ValueError("Expected exact TLC version")
-    java = match_pin(root, "skills/statechart/scripts/run.ts", r'^const JAVA_TOOL = "java@temurin-(\d+)";$')
     recipe_files = ("tools/rebase_integrations.py",)
     gate_files = file_hashes(root, tracked, recipe_files + (GATE_RECIPE, WRAPPER,
                                             "tools/integrations/candidate-wrapper.patch",
@@ -473,12 +432,6 @@ def inventory(root):
                                             WRAPPER.removesuffix(".py") + "/LICENSE"),
                              (WRAPPER.removesuffix(".py"),))
     retained_go = literal_pins(root, GATE_RECIPE, {"GO": "go" + VERSION})["GO"]
-    copied_files = tuple(path for path in tracked if Path(path).parent.as_posix() == WORKSHOP_DIR
-                         and Path(path).suffix in (".jsx", ".css", ".mjs", ".json", ".txt")
-                         and Path(path).name not in GENERATED)
-    required_files = tuple(f"{WORKSHOP_DIR}/{name}" for name in REQUIRED_WORKSHOP_FILES)
-    workshop_files = file_hashes(root, tracked, recipe_files + copied_files + required_files + (
-        WORKSHOP_SKILL + "/scripts/workshop.mjs", WORKSHOP_SKILL + "/references/grilling.md"))
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/test_rebase_integrations.py", "tools/test_integration_ci.py", "tools/test_integration_inventory.py",
               "tools/check_external_pins.py", "tools/skill-scan/scan.py",
@@ -490,57 +443,25 @@ def inventory(root):
     common += tuple(f"{PARSER_DIR}/{name}" for name in REQUIRED_PARSER_FILES)
     common_dirs = (PARSER_DIR, "skills/anyharness",
                     WORKSHOP_SKILL, WRAPPER.removesuffix(".py"), GATE_SKILL + "/scripts/figma")
-    workshop_evidence = file_hashes(root, tracked, common + (
-        REBUILD, REFERENCE, WORKSHOP_PATCH, "tools/test_rebuild_workshop.py",
-        "tools/workshop-pins.js", "tools/workshop-chrome.js", "tools/trial_workshop.py",
-        "tools/ci-tlc.sh", "skills/statechart/scripts/run.ts", TEST_LOCK, "tests/workshop/package.json"),
-        common_dirs + ("tests/workshop",))
-    manifest, workshop_tarballs = npm_lock(root, WORKSHOP_LOCK, "dependencies", WORKSHOP_DEPENDENCIES)
-    test_manifest, test_tarballs = npm_lock(root, TEST_LOCK, "devDependencies", {"playwright"})
+    tarballs = workshop_test_tarballs(root)
     archive_urls = {}
     archive_digests = {}
-    for tarballs in (workshop_tarballs, test_tarballs):
-        for name, entry in tarballs.items():
-            url, integrity = entry["url"], entry["integrity"]
-            if (archive_urls.setdefault(integrity, url) != url
-                    or archive_digests.setdefault(url, integrity) != integrity):
-                raise ValueError(f"Conflicting lock entries for {name}")
-    reference = json.loads((root / REFERENCE).read_text(), object_pairs_hook=unique_object)
-    required = {"tests/package.json", "tests/package-lock.json"}
-    required.update(f"workshop/{name}" for name in REQUIRED_WORKSHOP_FILES)
-    if not isinstance(reference, dict) or not required.issubset(reference):
-        raise ValueError(f"Missing required reference inputs in {REFERENCE}")
-    for path, digest in reference.items():
-        if not isinstance(digest, str) or not re.fullmatch(SHA256_PATTERN, digest):
-            raise ValueError(f"Invalid reference SHA-256 for {path}")
-    rebuild = literal_pins(root, REBUILD, {
-        "REVISION": r"[0-9a-f]{40}", "SOURCE_SHA256": SHA256_PATTERN, "PATCH_SHA256": SHA256_PATTERN,
-        "NODE_VERSION": "v" + VERSION, "RELEASE_SHA256": SHA256_PATTERN, "REBUILT_SHA256": SHA256_PATTERN,
-        "LAVISH_VERSION": VERSION, "PNPM_VERSION": VERSION, "PNPM_INTEGRITY": r"sha512-.+",
-    })
-    check_integrity(rebuild["PNPM_INTEGRITY"], REBUILD)
-    if rebuild["PATCH_SHA256"] != workshop_evidence[WORKSHOP_PATCH]:
-        raise ValueError(f"Workshop rebuild PATCH_SHA256 disagrees with {WORKSHOP_PATCH}")
-    if rebuild["LAVISH_VERSION"] != manifest["dependencies"]["lavish-axi"]:
-        raise ValueError("Workshop rebuild and npm Lavish versions disagree")
+    for name, entry in tarballs.items():
+        url, integrity = entry["url"], entry["integrity"]
+        if (archive_urls.setdefault(integrity, url) != url
+                or archive_digests.setdefault(url, integrity) != integrity):
+            raise ValueError(f"Conflicting lock entries for {name}")
     evidence = {
-        GATE: {"files": file_hashes(root, tracked, common + ("tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
+        GATE: {"files": file_hashes(root, tracked, common + (TEST_LOCK, "tests/workshop/package.json",
+                   "tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
                    "tools/test_gatekeeper_candidate.py", "tools/integrations/gate.md",
                    "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
                    "skills/gatekeeper/agents/openai.yaml",
                    "tools/test_gate_readiness.py", "tools/test_gate_review.py",
                    "tools/test_managed_gate.py", "tools/test_no_mistakes_wrapper.py", ".no-mistakes.yaml",
-                   ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack")),
-               "tools": {"skills": installer, "node": node}},
-        WORKSHOP: {"files": workshop_evidence,
-                   "tools": {"skills": installer, "playwright": test_manifest["devDependencies"]["playwright"],
-                             "lavish_source": {"revision": rebuild["REVISION"], "sha256": rebuild["SOURCE_SHA256"],
-                                               "version": rebuild["LAVISH_VERSION"]},
-                             "pnpm": {"version": rebuild["PNPM_VERSION"], "integrity": rebuild["PNPM_INTEGRITY"]},
-                             "rebuild": {"node": rebuild["NODE_VERSION"], "release_sha256": rebuild["RELEASE_SHA256"],
-                                         "rebuilt_sha256": rebuild["REBUILT_SHA256"], "patch_sha256": rebuild["PATCH_SHA256"]},
-                             "java": java, "tlc": {"version": tlc_version, "sha256": tlc_digest}},
-                   "npm_tarballs": {WORKSHOP_LOCK: workshop_tarballs, TEST_LOCK: test_tarballs}},
+                   ".github/pull_request_template.md"), common_dirs + (GATE_SKILL, "skills/setup-pstack", "tests/workshop")),
+               "tools": {"skills": installer, "node": node},
+               "npm_tarballs": {TEST_LOCK: tarballs}},
     }
     documented = documents_test_prerequisites(root, tracked)
     for component in evidence.values():
@@ -552,8 +473,6 @@ def inventory(root):
     descriptions = {
         GATE: (gate_source(root), gate_files, {"go": go, "retained_go": retained_go, "python": python},
                {"python": ">=3.12"}),
-        WORKSHOP: (workshop_tarballs["node_modules/lavish-axi"], workshop_files,
-                   {"node": node}, manifest["engines"]),
     }
     if not isinstance(lock["targets"], dict) or lock["targets"].keys() != baselines.keys():
         raise ValueError("Missing or unsupported planned target")
@@ -571,11 +490,6 @@ def inventory(root):
         targets = {}
         for target, platform in lock["targets"].items():
             target_inputs = dict(platform)
-            if component == WORKSHOP:
-                abi = lock["node_abi"].get(node, "")
-                if not re.fullmatch(r"[1-9]\d*", abi):
-                    raise ValueError(f"Missing ABI pin for Node {node}")
-                target_inputs["node_abi"] = abi
             missing = sorted(lock["unresolved"]["common"] + lock["unresolved"][component])
             if platform["baseline"] is None:
                 missing.append("OS baseline")

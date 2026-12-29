@@ -4,7 +4,7 @@ Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. 
 
 If the operator supplies a local release archive, use native Node 26.13.1 on Apple silicon or Linux x64. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
 
-For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned release for this platform from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. Other targets build locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
+For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned release for this platform from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. On other targets the launcher downloads the pinned PStack Builds source archive, verifies its SHA-256 and extracts Workshop with tar. It builds locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
 
 Only with the operator's authorization run `node "$W" prepare` for a missing cache, then confirm readiness. If preparation is declined or fails, stay in conversation. Leave incomplete caches intact.
 
@@ -14,7 +14,7 @@ Start with `{"brief":"…","design":{"title":"…"}}`. Keep the original request
 
 For visual grilling, finish the Grilling round first. Copy it into `design` with `"focus":"Interview"` and `"questions":[{"id":"Q1","prompt":"…","options":["…","…"],"recommendation":"…","why":"…"}]`. Keep the original order and exact wording. Omit `options` for a single confirmation. Add `situation` for an example, `reference` for a source, or `compare` for an authored interaction. A scoped `Q1: yes` selects the recommendation.
 
-Only for replay, see `<installed skills root>/workshop/scripts/workshop/example.json`. Model consequences with edges and cases. A condition like `Q1=0` means the first option of Q1. An `answer` is a simulation default. Leave `picked` and saved checks to Workshop. Preserve cases with a `probe` when revising the design.
+Only for replay, see `<installed skills root>/workshop/references/example.json`. Model consequences with edges and cases. A condition like `Q1=0` means the first option of Q1. An `answer` is a simulation default. Leave `picked` and saved checks to Workshop. Preserve cases with a `probe` when revising the design.
 
 Alongside `brief` and `design`, supply `context` when there is prior work. Give it a `goal` and lists of `facts`, `constraints`, `decisions` with reasons, and `openQuestions`. Include `delegated` choices, `endpoint` and `caller` when returning to another playbook. Name an `acceptedRevision` only when the operator already accepted it. Distinguish a test case from a fixed requirement. Include only information appropriate to share with the selected listener.
 

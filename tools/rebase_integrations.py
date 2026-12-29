@@ -12,14 +12,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
-WORKSHOP = Path("skills/workshop/scripts/workshop")
+WORKSHOP = Path("skills/workshop")
 SOURCES = {
     "91d52d7b96068808cfc2f49c872b81957028a3fc": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
                                                 "gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz",
-}
-LAVISH = {
-    "0.1.100": "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
-               "ci-inputs-lavish-axi-0.1.100/lavish-axi-0.1.100.tgz",
 }
 
 
@@ -92,56 +88,12 @@ def gate(root, revision, digest):
             "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
 
 
-def retain_lavish(lock):
-    locked = json.loads(lock.read_text())["packages"]["node_modules/lavish-axi"]
-    url = LAVISH.get(locked["version"])
-    if not url:
-        raise ValueError(f"No retained lavish-axi {locked['version']}. Retain it before pinning.")
-    redirect = f'"resolved": "{locked["resolved"]}"', f'"resolved": "{url}"'
-    replace(lock, *redirect)
-    return redirect
-
-
-def workshop(root, lavish, openui):
-    folder = root / WORKSHOP
-    manifest = folder / "package.json"
-    deps = json.loads(manifest.read_text())["dependencies"]
-    updates = []
-    for package, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):
-        old = deps[package]
-        if not version or old == version:
-            continue
-        if package == "lavish-axi":
-            replace(folder / "bridge.mjs", f"version !== '{old}'", f"version !== '{version}'")
-        replace(folder / "NOTICE.txt", package + "@" + old, package + "@" + version)
-        updates.append(package + "@" + version)
-    if updates:
-        installer = ["mise", "exec", "--", "npm"] if shutil.which("mise") else ["npm"]
-        run(folder, *installer, "install", "--package-lock-only", "--save-exact", "--ignore-scripts",
-            "--no-audit", "--no-fund", *updates)
-    notices = (folder / "NOTICE.txt").read_text().splitlines()
-    for package, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):
-        if f"{package}@{version or deps[package]}" not in notices:
-            raise ValueError(f"Update NOTICE.txt for {package} and review its license")
+def workshop(root):
     tests = root / "tests/workshop"
-    lock = folder / "package-lock.json"
-    redirect = None
-    if os.environ.get("GITHUB_ACTIONS") == "true" and lavish in ("", deps["lavish-axi"]):
-        redirect = retain_lavish(lock)
-    try:
-        run(tests, "bash", "journeys/gate.sh")
-        run(tests, "npm", "test")
-    finally:
-        if redirect:
-            replace(lock, *reversed(redirect))
-    packages = json.loads((folder / "package-lock.json").read_text())["packages"]
-    selected = {}
-    for name, version in (("lavish-axi", lavish), ("@openuidev/react-lang", openui)):
-        entry = packages["node_modules/" + name]
-        if entry["version"] != (version or deps[name]):
-            raise ValueError("Unexpected package version for " + name)
-        selected[name] = {key: entry[key] for key in ("version", "integrity")}
-    return selected
+    run(tests, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+    if not os.environ.get("CHROME"):
+        run(tests, "node_modules/.bin/playwright", "install", "--only-shell", "chromium")
+    run(tests, "npm", "test")
 
 
 def main():
@@ -149,8 +101,6 @@ def main():
     parser.add_argument("--base", help="Pull request base commit for the required installed-gate round trip.")
     parser.add_argument("--revision", default="")
     parser.add_argument("--sha256", default="")
-    parser.add_argument("--lavish", default="")
-    parser.add_argument("--openui", default="")
     parser.add_argument("--installed-skills", type=Path, default=ROOT / "skills",
                         help="Use the npx installation verified by the install probe.")
     parser.add_argument("--output", type=Path, required=True)
@@ -158,8 +108,6 @@ def main():
     if (args.revision or args.sha256) and not (
             re.fullmatch("[0-9a-f]{40}", args.revision) and re.fullmatch("[0-9a-f]{64}", args.sha256)):
         parser.error("Supply a full no-mistakes commit and archive SHA-256 together")
-    if any(v and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v) for v in (args.lavish, args.openui)):
-        parser.error("Supply exact npm release versions")
     if os.environ.get("GITHUB_EVENT_NAME") in ("pull_request", "merge_group", "push") and not args.base:
         parser.error("Change builds require a base SHA")
     if args.base and args.revision:
@@ -173,7 +121,7 @@ def main():
         os.environ.update(PLAYWRIGHT_BROWSERS_PATH=str(root.parent / "browsers"),
                           XDG_CACHE_HOME=str(root.parent / "cache"), GIT_CONFIG_GLOBAL=os.devnull,
                           GIT_CONFIG_NOSYSTEM="1")
-        for folder in (WORKSHOP.parents[1], Path("tests/workshop"), WRAPPER.parent / "figma", WRAPPER.with_suffix("")):
+        for folder in (WORKSHOP, Path("tests/workshop"), WRAPPER.parent / "figma", WRAPPER.with_suffix("")):
             source = ROOT / folder if folder.parts[0] == "tests" else args.installed_skills / folder.relative_to("skills")
             shutil.copytree(source, root / folder,
                             ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
@@ -185,11 +133,11 @@ def main():
         if args.base:
             from check_gate_upgrade import check
             report["upgrade"] = check(ROOT, args.base, root / WRAPPER)
-        report.update(workshop(root, args.lavish, args.openui))
+        workshop(root)
         diff = git(root, "diff", "--binary")
-        if diff and not (args.revision or args.lavish or args.openui):
+        if diff and not args.revision:
             raise ValueError("Pinned build modified its inputs")
-        report["lock_sha256"] = hashlib.sha256((root / WORKSHOP / "package-lock.json").read_bytes()).hexdigest()
+        report["workshop_launcher_sha256"] = hashlib.sha256((root / WORKSHOP / "scripts/workshop.mjs").read_bytes()).hexdigest()
         report["commit"] = git(ROOT, "rev-parse", "HEAD").decode().strip()
         report["diff_sha256"] = hashlib.sha256(diff).hexdigest()
         args.output.mkdir(parents=True)

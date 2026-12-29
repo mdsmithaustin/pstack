@@ -31,9 +31,7 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: npm
-    directories:
-      - /skills/workshop/scripts/workshop
-      - /tests/workshop
+    directory: /tests/workshop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
