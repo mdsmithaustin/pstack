@@ -64,7 +64,7 @@ The queue is the operator's list of items, one PR each. When the operator gives 
 
    Probe every agent, down to the leaf lanes, and judge each by its side effects, because status text and summaries can hide a stuck child. An agent is stuck when it errors, cannot start turns, or shows nothing new past its stuck-after runtime, and so is an owner that has neither pushed nor written a trail row by the first tick. One waiting on you or the operator is not stuck, so answer it. Replace a stuck read-only agent at once.
 
-   Ask a stuck writer to stop. The replacement may inspect the last pushed state immediately. Keep the replacement read-only until the transfer below is complete. This bars PR comments, edits, pushes and merges. Begin the transfer only after the harness confirms the old writer stopped or you verify it can no longer write. A stop request or timeout alone proves neither.
+   Ask a stuck writer to stop. The replacement may inspect the last pushed state immediately. Keep the replacement read-only until the transfer below is complete. This bars PR comments, edits, pushes and merges. Begin the transfer only after the harness confirms the old writer stopped or you verify it can no longer write. A stop request or timeout alone proves neither. If neither can be confirmed, tell the operator, keep the replacement read-only and continue independent work.
 
    Refresh the PR, remote tip, outstanding findings, fail rounds, gates and authorized endpoint. If a push is unexplained or ownership is uncertain, hold the transfer, tell the operator and continue independent work. Complete the transfer by recording the successor in `children.tsv` and briefing it on the confirmed tip, remaining work and original limits.
 
