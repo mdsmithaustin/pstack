@@ -4,7 +4,7 @@ import sys
 
 references = Path(__file__).absolute().parents[2] / "poteto-mode" / "references"
 expected = {
-    "gated-publish.md": "c0b14916be377ed160bed36c2066bf30264495096386a590f3fe2d1b925b27d3",
+    "gated-publish.md": "ec35c83d848cf849901878c0d41fa1e0532e64d5f47ad4cc986e0236b2fa02c2",
     "usage-limit-recovery.md": "51fa5815ced74741f865af2107d1e84d1c73b87bf271b188fb07d6f78847721b",
 }
 
