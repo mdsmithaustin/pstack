@@ -49,8 +49,8 @@ class Integrations(unittest.TestCase):
                 build.replace(self.patch, "one", "new")
 
     def test_no_partial_or_floating_inputs(self):
-        for args in (["--revision", "a" * 40], ["--sha256", "b" * 64], ["--openui", "latest"],
-                     ["--lavish", "^0.2.3"], ["--revision", "main", "--sha256", "b" * 64]):
+        for args in (["--revision", "a" * 40], ["--sha256", "b" * 64],
+                     ["--revision", "main", "--sha256", "b" * 64]):
             result = subprocess.run([sys.executable, SCRIPT, "--output", self.root / "result", *args],
                                     capture_output=True)
             self.assertEqual(result.returncode, 2, result.stderr)

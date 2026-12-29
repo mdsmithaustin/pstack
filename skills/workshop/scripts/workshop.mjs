@@ -20,6 +20,7 @@ const releases = {
   },
 }
 const source = {
+  url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-a4b1754f7/pstack-builds-a4b1754f7.tar.gz',
   revision: 'a4b1754f771b45cefd5e80beb333fd43bb5f3cf7',
   digest: '8e994b7c8ad3b430772b8dac4acfb235be6bede37300f13ddc38cd9e3b879f82',
 }
@@ -161,9 +162,8 @@ function buildSource(tmp) {
 }
 
 async function download(release) {
-  const url = release ? release.url : `https://codeload.github.com/mdsmithaustin/pstack-builds/tar.gz/${source.revision}`
   try {
-    const response = await fetch(url)
+    const response = await fetch((release || source).url)
     if (!response.ok) throw Error(`HTTP ${response.status}`)
     return Buffer.from(await response.arrayBuffer())
   } catch (error) {

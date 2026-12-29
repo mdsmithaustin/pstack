@@ -32,10 +32,12 @@ test('only explicit preparation downloads the pinned target and a bad archive ne
     if (!prebuilt) assert.throws(() => run('prepare', '--prebuilt', intercept), /native Node/)
     assert.throws(() => run('prepare'), /SHA-256/)
     const requests = fs.readFileSync(log, 'utf8').trim().split('\n')
-    assert.equal(requests.length, 1)
-    assert.match(requests[0], prebuilt
-      ? /^https:\/\/github\.com\/mdsmithaustin\/pstack-builds\/releases\/download\/workshop-/
-      : /^https:\/\/codeload\.github\.com\/mdsmithaustin\/pstack-builds\/tar\.gz\/[0-9a-f]{40}$/)
+    const expected = prebuilt
+      ? process.platform === 'darwin'
+        ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-a4b1754f7/pstack-workshop-darwin-arm64.tar.gz'
+        : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-a4b1754f7/pstack-workshop-linux-x64.tar.gz'
+      : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-a4b1754f7/pstack-builds-a4b1754f7.tar.gz'
+    assert.deepEqual(requests, [expected])
     assert.equal(fs.existsSync(ready.cache), false)
     fs.unlinkSync(log)
   }

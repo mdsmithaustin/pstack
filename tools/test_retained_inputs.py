@@ -144,3 +144,7 @@ class RetainedInputs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no Gatekeeper wrapper"):
             upgrade.base_wrapper(repo, git("rev-parse", "HEAD"), previous)
         self.assertFalse(previous.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
