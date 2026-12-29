@@ -39,7 +39,7 @@ requires a passing `TestPstack` test in each of eight packages before compilatio
 Look for `pstack-gatekeeper`, `LICENSE`, and `build-id` under `engine`.
 The `build-id` file contains the existing managed engine's legacy IPC
 identifier.
-This is the source build key, separate from the published Linux release key.
+This is the [source build key](../../docs/integration-build.md#prepare-and-activate).
 The [offline delivery test](../test_offline_gate.py) activates this build through the
 [source build launcher](../source_build.py), which selects the local source build.
 
@@ -61,8 +61,9 @@ python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --outpu
 "$work/candidate/pstack-gatekeeper" --version
 ```
 
-The rehearsal activates the legacy gate through the [source build launcher](../source_build.py),
-so it runs under its source build key.
+The rehearsal activates the legacy gate under its source build key.
+When the wrapper selects a different release key, the rehearsal uses the
+[source build launcher](../source_build.py).
 A nonzero exit from either command means the rehearsal failed. Check for
 `passed legacy upgrade and rollback`. The output directory contains
 `pstack-gatekeeper`, the original upstream `LICENSE`, and `build.json`.
@@ -154,8 +155,8 @@ In both modes, new runs require one nonempty intent
 via `--intent`, `--intent-file` or `--intent -`.
 To reattach to a matching active run, use `NM_HOME="$home" "$binary" axi run`
 without new intent or plan arguments. Use
-`"$binary" axi run --help` to inspect the options. The installed wrapper
-selects the legacy build for trial plans.
+`"$binary" axi run --help` to inspect the options. For trial plans through the
+installed wrapper, see [Plan one review](../../docs/integration-build.md#plan-one-review).
 
 Help marks trial commands such as `init`, `sync` and `daemon start` as
 `trial-only`. Managed gates support `axi sync` and `daemon status`.
