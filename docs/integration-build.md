@@ -138,9 +138,9 @@ For an existing upstream gate, setup can offer handoff planning only. Keep the g
 
 To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. Plain `prepare` reuses an executable cached for `private_build.key` offline. It does not hash the cached executable. Inspect an invalid cache before retrying.
 
-The wrapper reads the installed [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json) offline. Its `version` selects the [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/releases) tag `gatekeeper-v<version>`. Under `targets`, use `darwin-arm64` on Apple silicon and `linux-amd64` on Linux x86-64. Each target lists the executable's name and SHA-256 under `binary`, the matching `notices`, the release `key` and the `source_key`.
+The wrapper reads the installed [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json) offline. Its `version` selects one [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/releases) tag `gatekeeper-v<version>` for both platforms and the source build inputs. The contract pins the upstream `revision`, `go` version, and the names and SHA-256 digests of the retained `source` and `patch` assets. Under `targets`, use `darwin-arm64` on Apple silicon and `linux-amd64` on Linux x86-64. Each target lists the executable's name and SHA-256 under `binary`, the matching `notices`, the release `key` and the `source_key`.
 
-For a listed target, `private_build.release` is true. On a cache miss, `prepare` downloads only the executable with curl. Installation needs neither Git nor Go. The wrapper verifies the executable and the skill's copy of the notices against the contract. A failed download or digest mismatch stops preparation. Retry or [use a local copy](#prepare-a-gatekeeper-release-offline). Preparation adds `THIRD-PARTY-NOTICES.txt` beside the cached executable and `LICENSE`, including in older caches. New activations and upgrades include the notices even if you use an older cache directly.
+For a listed target, `private_build.release` is true. On a cache miss, `prepare` downloads only the executable with curl. Installation needs neither Git nor Go. The wrapper verifies the downloaded executable and the skill's copy of the notices against the contract. If the executable download or verification fails, retry or [use a local copy](#prepare-a-gatekeeper-release-offline). If the notice file is missing or invalid, restore the matching skill data before retrying. Preparation adds `THIRD-PARTY-NOTICES.txt` beside the cached executable and `LICENSE`, including in older caches. New activations and upgrades for these targets include the notices even if you use an older cache directly.
 
 Skill and Python wrapper edits keep the same build key. The initial contract preserves both platform releases and their source keys. On Linux x86-64, a cached source build alone leaves `private_build.cached` false because the release has a separate key. A managed gate keeps its registered executable until you approve a lifecycle change.
 
@@ -403,7 +403,7 @@ When a pull request changes the build a managed gate would run, the same build c
 
 Keep branch protection requiring successful `skills` and `skill-checks` checks on an up-to-date pull request. The CI job has read access to repository contents. It never merges, makes tags or publishes packages.
 
-Before merging a new Gatekeeper release pin, a maintainer publishes the matching PStack Builds asset and verifies the live download on that platform in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
+Before merging a new Gatekeeper release pin, a maintainer verifies the published PStack Builds release and the live executable download on each supported platform in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
 
 For a named distribution, select a green default-branch commit, verify that its skill trees match the tested revision, and record the integration versions from the successful pinned build. If separately authorized, create one protected, annotated `vMAJOR.MINOR.PATCH` tag on that commit. Never move a released tag. Consumers tracking the default branch receive changes when they install or update, independently of tags.
 
@@ -411,18 +411,24 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
-For a Gatekeeper update, verify the complete versioned release in PStack Builds. Set `release` to the verified directory of flat release assets. Copy the generated contract and compress the notice files in [the wrapper data directory](../skills/poteto-mode/scripts/no-mistakes/). The wrapper verifies the uncompressed bytes and installs readable text.
+PStack Builds owns the Gatekeeper engine patch and versioned release. For a Gatekeeper update, verify the complete release. Set `release` to the verified directory of release assets. Copy the generated contract into [the wrapper data directory](../skills/poteto-mode/scripts/no-mistakes/). If the notice names and digests match the previous contract, keep the existing compressed notices. Otherwise regenerate the notice files from the release.
 
 ```sh
 set -eu
 data=skills/poteto-mode/scripts/no-mistakes
 cp "$release/gatekeeper.json" "$data/"
-jq -r '.targets[].notices.name' "$data/gatekeeper.json" | while read -r name; do
+```
+
+When the notices change, run the following commands in the same shell.
+
+```sh
+names=$(jq -er '.targets[].notices.name' "$data/gatekeeper.json")
+printf '%s\n' "$names" | while read -r name; do
     gzip -n -9 -c "$release/$name" > "$data/$name.gz"
 done
 ```
 
-Stop on any nonzero exit. The inventory verifies the SHA-256 of each decompressed file. Keep the existing `LICENSE` unless the source license changes. Review any license change. Stage the data and [regenerate the inventory](../tools/integrations/README.md). A compatible release needs no wrapper edits. Keep the engine patch in Builds. If the upstream revision changes, review the database custody rules before approving that revision for registration.
+Stop on any nonzero exit. Keep the existing `LICENSE` unless the source license changes. Review any license change. Stage the data and [regenerate the inventory](../tools/integrations/README.md). For a compatible release with unchanged notices and license, updating the contract selects the new engine. If the upstream revision changes, review the database custody rules before approving that revision for registration.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 

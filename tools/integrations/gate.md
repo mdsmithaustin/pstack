@@ -14,8 +14,9 @@ python3 -IB tools/integrations/gate.py collect --output "$work/inputs"
 ```
 
 Collection uses curl for the pinned source archive and patch from PStack
-Builds and the public Go proxy for modules. It checks both SHA-256 digests and uses Go to verify modules against the archived
-`go.sum`. A checksum error or a change to either module file stops collection.
+Builds and the public Go proxy for modules. It checks both SHA-256 digests and
+uses Go to verify modules against the archived `go.sum`. A checksum error or
+a change to either module file stops collection.
 
 Keep the complete input directory, the matching PStack checkout and the
 toolchain together. Protect `inventory.json` with the rest of your trusted
@@ -222,8 +223,6 @@ wrapper and disposable registration are removed.
 
 For live repositories, follow the
 [Gatekeeper setup procedure](../../docs/integration-build.md#prepare-and-activate).
-On Apple silicon and Linux x86-64, the installed wrapper selects a prebuilt
-Gatekeeper release from the installed [contract](../../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json).
 
 ### Rehearse the switch to the isolated package
 
@@ -452,9 +451,10 @@ retained trial state, and package removal checks. The trial tests check that
 `daemon stop` removes private daemon sockets before deleting their fixtures.
 If shutdown fails, the tests retain the affected fixture.
 
-The offline upgrade check rebuilds the earlier pilot using retained client
-inputs and its matching build recipe. It upgrades through the isolated package
-launcher, checks the original client's conflict response in both worktrees,
+The offline upgrade check rebuilds the earlier pilot using its retained client
+fixtures, the verified patch from the collection, and its matching build recipe.
+It upgrades through the isolated package launcher, checks the original client's
+conflict response in both worktrees,
 and rolls back after deleting the disposable build cache. It compares the
 retained pilot files and exact Git configuration before and after restoration,
 then checks that deactivation leaves the team requirement in force.
