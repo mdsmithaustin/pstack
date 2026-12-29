@@ -79,7 +79,9 @@ def verify_skills(root, *, seeded):
             raise ValueError("Agent skills changed")
 
 
-def round_trip(previous, candidate, old, new, *, package=None):
+def round_trip(previous, candidate, old, new, *, package=None, releases=()):
+    for install in releases:
+        install()
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp).resolve()
@@ -227,13 +229,15 @@ def check(repo, base, wrapper):
         prior = runpy.run_path(str(previous))
         if prior["REV"] == candidate["REV"] and prior["SHA256"] != candidate["SHA256"]:
             raise ValueError("Source digest changed without a new revision")
-        old = prior["REV"], prior["runtime"]().name
-        new = candidate["REV"], candidate["runtime"]().name
+        gates = [(gate, (gate["release"]()[0] if "release" in gate else gate["runtime"]()).name)
+                 for gate in (prior, candidate)]
+        old, new = ((gate["REV"], build) for gate, build in gates)
         if old == new:
             return {"status": "unchanged", "base": base}
         print(f"Testing no-mistakes {old} -> {new} -> {old}", flush=True)
         prior["prepare"](retained_source(prior, Path(tmp)))
-        round_trip(previous, wrapper, old, new)
+        round_trip(previous, wrapper, old, new,
+                   releases=[gate["install"] for gate, build in gates if build != gate["runtime"]().name])
         return {"status": "passed", "base": base, "from": old[0], "to": new[0],
                 "previous_build": old[1], "candidate_build": new[1]}
 

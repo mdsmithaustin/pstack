@@ -138,9 +138,16 @@ For an existing upstream gate, setup can offer handoff planning only. Keep the g
 
 To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. Plain `prepare` reuses an executable cached for the current key offline, including one built from source. It does not hash the cached executable. Inspect an invalid cache before retrying.
 
-On Apple silicon, `private_build.release` is true when the platform, pinned source digest and patch match the release build key. For a missing cache, preparation downloads `pstack-gatekeeper-darwin-arm64` from the `gatekeeper-macos-arm64-f640bc52f` release of `mdsmithaustin/pstack-builds` on GitHub. The download requires curl. Release installation needs neither Git nor Go. The wrapper checks SHA-256 `0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c` before installing the executable with the skill's license. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local copy](#prepare-the-macos-gatekeeper-release-offline).
+On Apple silicon and Linux x86-64, `private_build.release` is true when the platform, pinned source digest and patch match a release pin. For a missing cache, preparation downloads the platform's executable from `mdsmithaustin/pstack-builds` on GitHub. The download requires curl. Release installation needs neither Git nor Go. The wrapper checks the pinned SHA-256 before installing the executable with the skill's license. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local copy](#prepare-a-gatekeeper-release-offline).
 
-When `private_build.release` is false, a missing cache needs the source build. This includes other targets and a changed source digest or patch on Apple silicon. The build needs curl, Git and a compatible local Go toolchain. It downloads pinned source, checks its digest, applies the patch, tests and compiles it.
+| Platform | Release | Asset | Build key | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Apple silicon | `gatekeeper-macos-arm64-f640bc52f` | `pstack-gatekeeper-darwin-arm64` | `f7a0022e15820ca6aa090d15` | `0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c` |
+| Linux x86-64 | `gatekeeper-v0.1.0-linux-amd64` | `pstack-gatekeeper-linux-amd64` | `4f75e91a893e1cd2e907b240` | `e9041610f8d23a351fc2618f2a7af078c9490bc40c5274caaffb17494dd5b5c9` |
+
+The Linux release has its own build key, so it never reuses or replaces an executable built from source for that platform under `cf16f43d27d3e0ca97d10fe2`. A managed gate activated with a source build stays on it until you choose `upgrade`. New Gatekeeper releases use their own versions. The published Mac tag stays unchanged.
+
+When `private_build.release` is false, a missing cache needs the source build. This includes other targets and a changed source digest or patch on a release platform. The build needs curl, Git and a compatible local Go toolchain. It downloads the pinned source archive retained in PStack Builds, checks its digest, applies the patch, tests and compiles it.
 
 For a project-local Codex installation, run these commands at the checkout root. Stop on any nonzero exit.
 
@@ -153,12 +160,12 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-#### Prepare the macOS Gatekeeper release offline
+#### Prepare a Gatekeeper release offline
 
-Set `wrapper` as above. Check that `private_build.release` is true. Substitute the path to a copy of the pinned release asset.
+Set `wrapper` as above. Check that `private_build.release` is true. Substitute the path to a copy of the platform's pinned release asset from the table above.
 
 ```sh
-python3 -IB "$wrapper" prepare --prebuilt /path/to/pstack-gatekeeper-darwin-arm64 &&
+python3 -IB "$wrapper" prepare --prebuilt /path/to/release-asset &&
 python3 -IB "$wrapper" readiness
 ```
 
@@ -395,11 +402,11 @@ The installation probe exercises copies and symlinks for Codex, Claude Code and 
 
 For pinned Gatekeeper builds, the build tool fetches the original no-mistakes source archive from a PStack Builds release. The [`SOURCES` map](../tools/rebase_integrations.py) selects the archive by revision, and the wrapper checks its SHA-256. A missing retained archive, digest mismatch, changed license, patch conflict or failed check blocks the required build.
 
-When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions from retained source, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The comparison uses the files from the base commit, and a base without the wrapper fails the build. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
+When a pull request changes the build a managed gate would run, the same build compares the installed copy with the PR base commit. A new no-mistakes revision, a changed private Go patch and a new release pin for the runner's platform each count. It builds both versions from retained source. When the release key differs from the local build key, the check also prepares the pinned release from PStack Builds and runs it in the round trip. It activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The comparison uses the files from the base commit, and a base without the wrapper fails the build. Read `upgrade` in `verified.json` for the result. Its `previous_build` and `candidate_build` name the builds the gates ran. An unchanged build skips the round trip.
 
 Keep branch protection requiring successful `skills` and `skill-checks` checks on an up-to-date pull request. The CI job has read access to repository contents. It never merges, makes tags or publishes packages.
 
-Before merging a new Gatekeeper release pin, a maintainer publishes the matching PStack Builds asset and verifies the live download on Apple silicon in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
+Before merging a new Gatekeeper release pin, a maintainer publishes the matching PStack Builds asset and verifies the live download on that platform in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
 
 For a named distribution, select a green default-branch commit, verify that its skill trees match the tested revision, and record the integration versions from the successful pinned build. If separately authorized, create one protected, annotated `vMAJOR.MINOR.PATCH` tag on that commit. Never move a released tag. Consumers tracking the default branch receive changes when they install or update, independently of tags.
 
