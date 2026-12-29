@@ -56,17 +56,11 @@ class Integrations(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertFalse((self.root / "result").exists())
 
-    def test_failed_workshop_model_blocks_the_installed_build(self):
-        # Exercise the real gate script without downloading packages or starting a browser.
+    def test_failed_workshop_launcher_blocks_the_installed_build(self):
         output = self.root / "result"
-        for name, script in (
-            ("mise", 'test "$*" = "exec -- npm ci --ignore-scripts --no-audit --no-fund" || exit 2'),
-            ("npm", "exit 1"),
-            ("node", 'test "$1" = journeys/check.mjs || exit 1\nexit 42'),
-        ):
-            tool = self.root / name
-            tool.write_text("#!/bin/sh\n" + script + "\n")
-            tool.chmod(0o755)
+        npm = self.root / "npm"
+        npm.write_text('#!/bin/sh\nif [ "$1" = ci ]; then exit 0; fi\ntest "$1" = test || exit 1\nexit 42\n')
+        npm.chmod(0o755)
         env = dict(GITHUB_EVENT_NAME="workflow_dispatch", CHROME="unused",
                    PATH=str(self.root) + build.os.pathsep + build.os.environ["PATH"])
         with patch.dict(build.os.environ, env), patch.object(sys, "argv", [str(SCRIPT), "--output", str(output)]), \

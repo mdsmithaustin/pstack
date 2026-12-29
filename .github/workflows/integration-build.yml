@@ -8,12 +8,6 @@ on:
       sha256:
         description: SHA-256 of that commit's codeload tar.gz archive
         type: string
-      lavish:
-        description: Exact lavish-axi version (leave empty for the pin)
-        type: string
-      openui:
-        description: Exact @openuidev/react-lang version (leave empty for the pin)
-        type: string
   workflow_call: {}
 permissions:
   contents: read
@@ -39,8 +33,6 @@ jobs:
           package-manager-cache: false
       - name: Check integration build input metadata
         run: python3 tools/integrations/inventory.py --check
-      - name: Verify the pinned TLC jar and select Java for Workshop
-        run: bash tools/ci-tlc.sh
       - name: Verify npx copies, symlinks, personas and repository opt-in
         run: |
           set -o pipefail
@@ -54,12 +46,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           REVISION: ${{ inputs.revision }}
           SHA256: ${{ inputs.sha256 }}
-          LAVISH: ${{ inputs.lavish }}
-          OPENUI: ${{ inputs.openui }}
         run: |
           installed=$(jq -er '.cases[] | select(.mode == "copy") | .installed' "$RUNNER_TEMP/installs.json")
           python3 tools/rebase_integrations.py --installed-skills "$installed" --output "$RUNNER_TEMP/verified" \
-            --base "$BASE_SHA" --revision "$REVISION" --sha256 "$SHA256" --lavish "$LAVISH" --openui "$OPENUI"
+            --base "$BASE_SHA" --revision "$REVISION" --sha256 "$SHA256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: verified-integrations-${{ github.run_attempt }}

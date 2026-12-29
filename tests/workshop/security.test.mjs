@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,7 +8,7 @@ import test from 'node:test'
 
 const launcher = path.resolve(import.meta.dirname, '../../skills/workshop/scripts/workshop.mjs')
 
-function fixture(t, { localEditor = false } = {}) {
+function fixture(t, { sourceBuild = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'private workshop-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   const env = { PATH: dir, XDG_CACHE_HOME: dir, UNRELATED_SECRET: 'private' }
@@ -16,17 +17,28 @@ function fixture(t, { localEditor = false } = {}) {
 echo "$0 $*:$UNRELATED_SECRET" >> "${log}"
 exit 41
 `, { mode: 0o700 })
-  let tool = launcher
-  if (localEditor) {
-    const skill = path.join(dir, 'skill')
-    fs.cpSync(path.resolve(path.dirname(launcher), '..'), skill, { recursive: true })
-    tool = path.join(skill, 'scripts/workshop.mjs')
-    const manifest = path.join(skill, 'scripts/workshop/package.json')
-    const pkg = JSON.parse(fs.readFileSync(manifest))
-    pkg.dependencies['lavish-axi'] = 'file:///editor.tgz'
-    fs.writeFileSync(manifest, JSON.stringify(pkg))
-  }
-  const run = (...args) => execFileSync(process.execPath, [tool, ...args], {
+  const options = []
+  if (sourceBuild) {
+    const revision = 'a'.repeat(40)
+    const folder = 'pstack-builds-' + revision + '/workshop/app'
+    fs.mkdirSync(path.join(dir, folder), { recursive: true })
+    fs.writeFileSync(path.join(dir, folder, 'package.json'), '{}')
+    const archive = execFileSync('/usr/bin/tar', ['-czf', '-', folder], { cwd: dir })
+    const digest = createHash('sha256').update(archive).digest('hex')
+    const fixture = path.join(dir, 'source.mjs')
+    fs.writeFileSync(fixture, `
+      Object.defineProperty(process, 'version', { value: 'v24.21.0' })
+      globalThis.fetch = async () => new Response(Buffer.from('${archive.toString('base64')}', 'base64'))
+    `)
+    const tool = path.join(dir, 'scripts/workshop.mjs')
+    fs.mkdirSync(path.dirname(tool))
+    fs.mkdirSync(path.join(dir, 'references'))
+    fs.writeFileSync(path.join(dir, 'references/grilling.md'), 'test')
+    const source = fs.readFileSync(launcher, 'utf8')
+    fs.writeFileSync(tool, source.replace(/const source = \{[^}]+\}/, 'const source = ' + JSON.stringify({ revision, digest })))
+    options.push('--import', fixture, tool)
+  } else options.push(launcher)
+  const run = (...args) => execFileSync(process.execPath, [...options, ...args], {
     env, encoding: 'utf8', stdio: 'pipe',
   })
   return { dir, log, stub, run }
@@ -47,13 +59,13 @@ test('only explicit preparation can install packages or build the editor', (t) =
 
 for (const tools of [['npm'], ['mise'], ['mise', 'npm']]) {
   test('locked install with ' + tools.join(' and ') + ' on PATH', (t) => {
-    const { dir, log, stub, run } = fixture(t, { localEditor: true })
+    const { dir, log, stub, run } = fixture(t, { sourceBuild: true })
     tools.forEach(stub)
     const ready = JSON.parse(run('readiness'))
     assert.equal(ready.mise, tools.includes('mise'))
     assert.equal(ready.npm, tools.includes('npm'))
     assert.equal(fs.existsSync(log), false)
-    assert.throws(() => run('prepare'))
+    assert.throws(() => run('prepare'), /Command failed/)
     const expected = ready.mise ? 'mise exec -- npm' : 'npm'
     assert.equal(fs.readFileSync(log, 'utf8'),
       dir + '/' + expected + ' ci --ignore-scripts --prefer-offline --no-fund --no-audit:\n')

@@ -1,6 +1,6 @@
 # Workshop design format
 
-Use the schema in `<installed skills root>/workshop/scripts/workshop/patches.mjs` for exact bounds. Include Interview for questions and Replay for simulations. A recommendation can stand alone. To review a comp or component without a question, add `"sources":[{"id":"S1","prompt":"Checkout button, disabled","passage":"Exact text","reference":{"label":"Library","revision":"R18"}}]` to design. Use `--figma S1=URL` or local captures as below. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
+When `node "<installed skills root>/workshop/scripts/workshop.mjs" readiness` reports `ready`, use the returned `cache` directory for `patches.mjs`, `sections.mjs` and `delivery.mjs`. See `patches.mjs` for exact bounds. Include Interview for questions and Replay for simulations. A recommendation can stand alone. To review a comp or component without a question, add `"sources":[{"id":"S1","prompt":"Checkout button, disabled","passage":"Exact text","reference":{"label":"Library","revision":"R18"}}]` to design. Use `--figma S1=URL` or local captures as below. Conditions can combine earlier answers with `&`. An unmatched action leaves the state unchanged and emits no event. Set the default answers to try the recommendation. Show what still needs agreement.
 
 A question scoped only to one heading can use its unique `section` ID from `sections.mjs`. Changes elsewhere preserve that answer unless a prerequisite changes. Leave cross-cutting choices unscoped.
 
@@ -54,7 +54,7 @@ Each sample maps every option in order to an existing outcome by zero-based inde
 
 For two alternatives use `architecture`, an array of two objects with title, reason and calls. Each call has from, to, name, optional reply label, after (an earlier one-based step or 0 for independent), ms, async, required, scope, grant (scoped, broad or none) and via (contract or storage). Use `guarantee` to compare open, pending and confirmed first replies. Independent branches overlap. Pressure-test a timeout or a missing grant.
 
-Use `delivery` only for the four-party delivery pattern. Start from `seedDelivery` in `<installed skills root>/workshop/scripts/workshop/delivery.mjs`. It simulates parcel and recipient loops, retries, optional notification, parallel checks and early acknowledgement. For other nested work, model the repeated steps explicitly, label the example's bounds and use a separate experiment where needed.
+Use `delivery` only for the four-party delivery pattern. Start from `seedDelivery` in `delivery.mjs`. It simulates parcel and recipient loops, retries, optional notification, parallel checks and early acknowledgement. For other nested work, model the repeated steps explicitly, label the example's bounds and use a separate experiment where needed.
 
 ## Figma capture example
 

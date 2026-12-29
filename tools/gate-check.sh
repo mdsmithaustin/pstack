@@ -2,8 +2,8 @@
 set -euo pipefail
 
 tier=${1:-}
-if [[ $tier != lint && $tier != test ]]; then
-  echo "usage: tools/gate-check.sh lint|test" >&2
+if [[ $tier != lint && $tier != test && $tier != workshop ]]; then
+  echo "usage: tools/gate-check.sh lint|test|workshop" >&2
   exit 2
 fi
 
@@ -46,7 +46,9 @@ run lint "skill line length" . "${py[@]}" tools/check-line-words.py
 run lint "skill reference spelling" . "${py[@]}" -m unittest discover -s tools -p test_skill_references.py
 run lint "skill reference advisories" . "${py[@]}" tools/skill-references.py --advisory-only
 
-run test "Workshop TLA+ models and replays" tests/workshop bash journeys/gate.sh
+if [[ $tier == test || $tier == workshop ]]; then
+  run "$tier" "Workshop launcher and runtime" . "${py[@]}" -c 'from tools.rebase_integrations import ROOT, workshop; workshop(ROOT)'
+fi
 run test "tools unit tests" . "${py[@]}" -m unittest discover -s tools -p 'test_*.py'
 run test "promise unit tests" . "${py[@]}" -m unittest discover -s evals/promises -p 'test_*.py'
 run test "poteto-mode bun install" skills/poteto-mode/scripts bun install --frozen-lockfile
