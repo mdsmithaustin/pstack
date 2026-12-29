@@ -16,7 +16,10 @@ python3 -IB tools/check_stock_handoff.py --archive /path/to/pinned-source.tar.gz
 ```
 
 The container runs with networking disabled and with a read-only mount containing
-the probe, wrapper and build outputs. It creates private homes and local Git
+the probe, wrapper and build outputs. The probe runs wrapper commands through the
+[source build launcher](../tools/source_build.py), so lifecycle commands install the managed
+engine it compiled under its own source build key, not the published Linux release.
+It creates private homes and local Git
 remotes. It does not use the installed stock executable, its daemon, or live
 model credentials. A local agent executable fails if invoked during the admission checks.
 For each completed admission-only push, the probe matches the newest run to the submitted repository,

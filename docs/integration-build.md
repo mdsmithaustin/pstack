@@ -19,7 +19,7 @@ The version in `npx skills@1.11.0` selects the installer. The ref after `#` sele
 | Skill | Install contents | When the dependency is prepared |
 | --- | --- | --- |
 | Workshop | Launcher, Mac and Linux release pins, source pin, optional Pi watcher, design example and Grilling reference with its license | Only on explicit `workshop.mjs prepare`, directly or through setup |
-| Poteto Mode | Private no-mistakes wrapper, Mac release pin, upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
+| Poteto Mode | Private no-mistakes wrapper, [platform release pins](#prepare-and-activate), upstream commit and archive digest, patch and license | On request, even outside Git. [Activation](#prepare-and-activate) is separate. |
 
 Poteto Mode also ships a [generated build input record](../tools/integrations/README.md#format) for the inventory pilot.
 
@@ -136,11 +136,18 @@ For an existing upstream gate, setup can offer handoff planning only. Keep the g
 
 ### Prepare and activate
 
-To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. Plain `prepare` reuses an executable cached for the current key offline, including one built from source. It does not hash the cached executable. Inspect an invalid cache before retrying.
+To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. Plain `prepare` reuses an executable cached for `private_build.key` offline. It does not hash the cached executable. Inspect an invalid cache before retrying.
 
-On Apple silicon, `private_build.release` is true when the platform, pinned source digest and patch match the release build key. For a missing cache, preparation downloads `pstack-gatekeeper-darwin-arm64` from the `gatekeeper-macos-arm64-f640bc52f` release of `mdsmithaustin/pstack-builds` on GitHub. The download requires curl. Release installation needs neither Git nor Go. The wrapper checks SHA-256 `0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c` before installing the executable with the skill's license. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local copy](#prepare-the-macos-gatekeeper-release-offline).
+On Apple silicon and Linux x86-64, `private_build.release` is true when the platform, pinned source digest and patch match a release pin. For a missing cache, preparation downloads the platform's executable from `mdsmithaustin/pstack-builds` on GitHub. The download requires curl. Release installation needs neither Git nor Go. The wrapper checks the pinned SHA-256 before installing the executable with the skill's license. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or [use a local copy](#prepare-a-gatekeeper-release-offline).
 
-When `private_build.release` is false, a missing cache needs the source build. This includes other targets and a changed source digest or patch on Apple silicon. The build needs curl, Git and a compatible local Go toolchain. It downloads pinned source, checks its digest, applies the patch, tests and compiles it.
+| Platform | Release | Asset | Build key | SHA-256 |
+| --- | --- | --- | --- | --- |
+| Apple silicon | `gatekeeper-macos-arm64-f640bc52f` | `pstack-gatekeeper-darwin-arm64` | `f7a0022e15820ca6aa090d15` | `0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c` |
+| Linux x86-64 | `gatekeeper-v0.1.0-linux-amd64` | `pstack-gatekeeper-linux-amd64` | `4f75e91a893e1cd2e907b240` | `e9041610f8d23a351fc2618f2a7af078c9490bc40c5274caaffb17494dd5b5c9` |
+
+Build keys depend on the platform, architecture, source digest, Go patch and matching release pin. Skill and Python wrapper edits alone keep the same key, so the cached binary remains usable after a skill update. The Linux release has its own build key, separate from the source build key `cf16f43d27d3e0ca97d10fe2`. With the Linux release selected, a cached source build alone leaves `private_build.cached` false. A managed gate keeps running its registered executable until you approve a lifecycle change. New Gatekeeper releases use their own versions. The published Mac tag stays unchanged.
+
+When `private_build.release` is false, a missing cache needs the source build. This includes other targets and a changed source digest or patch on a release platform. The build needs curl, Git and a compatible local Go toolchain. For the current revision, the wrapper downloads the retained archive from PStack Builds without contacting the upstream no-mistakes repository. Revisions absent from the wrapper's [`RETAINED` map](../skills/poteto-mode/scripts/no-mistakes.py) use upstream codeload. The wrapper checks the pinned digest, applies the patch, tests and compiles the source.
 
 For a project-local Codex installation, run these commands at the checkout root. Stop on any nonzero exit.
 
@@ -153,12 +160,12 @@ python3 -IB "$wrapper" readiness
 
 Outside Git, use `build-status` for both checks. Confirm `private_build.cached` is true for the original key. For preparation alone, stop here. Preparation leaves any existing gate in place.
 
-#### Prepare the macOS Gatekeeper release offline
+#### Prepare a Gatekeeper release offline
 
-Set `wrapper` as above. Check that `private_build.release` is true. Substitute the path to a copy of the pinned release asset.
+Set `wrapper` as above. Check that `private_build.release` is true. Substitute the path to a copy of the platform's pinned release asset from the table above.
 
 ```sh
-python3 -IB "$wrapper" prepare --prebuilt /path/to/pstack-gatekeeper-darwin-arm64 &&
+python3 -IB "$wrapper" prepare --prebuilt /path/to/release-asset &&
 python3 -IB "$wrapper" readiness
 ```
 
@@ -187,7 +194,7 @@ Confirm `managed` and the selected generation. Activation copies the prepared bi
 
 ### Upgrade or roll back
 
-For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. A patch can change the key at the same upstream revision. A difference alone does not tell you which build is newer. An upgrade with the same build identifier refuses different executable or license contents or a different upstream revision.
+For a managed gate, setup can offer an upgrade when the active `build` differs from `private_build.key`. [Build selection](#prepare-and-activate) can change the key at the same upstream revision. A difference alone does not tell you which build is newer. An upgrade with the same build identifier refuses different executable or license contents or a different upstream revision.
 
 1. Finish the current work, return branch custody and stop the private daemon before switching. Set shell variables `binary` and `home` from the managed readiness fields `binary` and `environment.NM_HOME`. Check with `NM_HOME="$home" "$binary" daemon status`. Once idle, use `NM_HOME="$home" "$binary" daemon stop`. Never stop the stock daemon. If the gate reports pending work or a conflicting owner, hold the change.
 2. For an upgrade, install the desired suite revision and prepare its pinned build. Keep the same state location. The default is `~/.local/state/pstack/nm`. An absolute `XDG_STATE_HOME` changes the base. Keep it private and short enough for a Unix socket. See [lifecycle routing checks](#lifecycle-routing-checks) for state placement.
@@ -384,7 +391,7 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 - For ordinary work, `plan --endpoint local` keeps pstack review. For a contemplated push or PR, use `plan --endpoint push` or `plan --endpoint pr`. In a registered upstream checkout, a supplied reviewer or resolved model preview can trigger CLI help and branch inventory probes. These probes are separate from the setup audit.
 - For upstream planning, follow the [gated publication procedure](../skills/poteto-mode/references/gated-publish.md) to set `gate` to the verified executable path and check the candidate. With either `no-mistakes.py` or `gate-review.py`, supply `--upstream-binary "$gate"` and either `--reviewer provider/model@effort` or the Anyharness inputs above. Only the reviewer is forwarded. Upstream candidates do not use `--accept` digests. A `pstack` review decision never waives a required publication gate. A `hold` needs investigation.
 - For a managed gate use `plan --endpoint pr --harness codex --builder feature` for a Codex Feature PR. Substitute the actual endpoint, harness and role. Confirm the model selections and both [publication destinations](#check-no-mistakes-for-one-checkout) in the plan before repeating the command with `--accept '<digest>'`. Check any policy difference before approving a run. If a tracked project model file differs from the cached default, resolve the difference first. The linked and main checkouts must also agree on model file presence and the selected harness definitions. A plan does not authorize publication. Follow [gated publish](../skills/poteto-mode/references/gated-publish.md) for launch, including the final custody check, and recovery.
-- In a disposable private trial using the legacy build, set `NM_HOME` to the absolute trial home with the exact final directory name `pstack-nm-trial`. Use `plan --endpoint trial` with the Anyharness inputs. Legacy trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
+- In a disposable private trial using the legacy build, set `NM_HOME` to the absolute trial home with the exact final directory name `pstack-nm-trial`. Use `plan --endpoint trial` with the Anyharness inputs. The plan uses the binary prepared for `private_build.key`. Legacy trial commands that omit the endpoint still select the trial. Only a confirmed trial digest returns trial arguments. Keep Push, PR and CI excluded in local trials.
 - With an [explicit launcher selection](#build-and-use-the-local-gatekeeper-package), `plan --launcher "$launcher"` holds publication and exits 2 even when the launcher finds an `off` or `managed` checkout. For local engine validation, follow the recipe for the [isolated trial](../tools/integrations/gate.md#build-the-isolated-engine-for-disposable-trials) or the [legacy trial](../tools/integrations/gate.md#select-the-command-for-a-disposable-checkout) that owns the registration.
 
 ## Required build before distribution
@@ -395,11 +402,11 @@ The installation probe exercises copies and symlinks for Codex, Claude Code and 
 
 For pinned Gatekeeper builds, the build tool fetches the original no-mistakes source archive from a PStack Builds release. The [`SOURCES` map](../tools/rebase_integrations.py) selects the archive by revision, and the wrapper checks its SHA-256. A missing retained archive, digest mismatch, changed license, patch conflict or failed check blocks the required build.
 
-When a pull request changes the no-mistakes revision or private Go patch, the same build compares the installed copy with the PR base commit. It builds both versions from retained source, activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The comparison uses the files from the base commit, and a base without the wrapper fails the build. Read `upgrade` in `verified.json` for the result. An unchanged build skips the round trip.
+When a pull request changes the build a managed gate would run, the same build compares the installed copy with the PR base commit. A change to the no-mistakes revision or the selected build key triggers the round trip, including a new release key for the runner's platform. It builds both versions from retained source. For either version whose release key differs from its source build key, the check also prepares the pinned release from PStack Builds and runs it in the round trip. It activates the old gate in a disposable repository, upgrades, checks branch inventory and rolls back with an empty cache. It verifies the original database and Git settings and checks that the candidate refuses to replace an upstream gate. The comparison uses the files from the base commit, and a base without the wrapper fails the build. Read `upgrade` in `verified.json` for the result. Its `previous_build` and `candidate_build` name the builds the gates ran. An unchanged build skips the round trip.
 
 Keep branch protection requiring successful `skills` and `skill-checks` checks on an up-to-date pull request. The CI job has read access to repository contents. It never merges, makes tags or publishes packages.
 
-Before merging a new Gatekeeper release pin, a maintainer publishes the matching PStack Builds asset and verifies the live download on Apple silicon in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
+Before merging a new Gatekeeper release pin, a maintainer publishes the matching PStack Builds asset and verifies the live download on that platform in a disposable checkout. Set `XDG_CACHE_HOME` to a new absolute directory inside that checkout for the preparation and readiness commands. Confirm `private_build.release` is true and `private_build.cached` is false before running plain `prepare`. Confirm the same key and a cached build afterward. Keep this check separate from gate activation.
 
 For a named distribution, select a green default-branch commit, verify that its skill trees match the tested revision, and record the integration versions from the successful pinned build. If separately authorized, create one protected, annotated `vMAJOR.MINOR.PATCH` tag on that commit. Never move a released tag. Consumers tracking the default branch receive changes when they install or update, independently of tags.
 
@@ -407,7 +414,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
-Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Keep earlier entries for trials and for verification against the PR base.
+Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Also add the full revision and asset URL to the wrapper's [`RETAINED` map](../skills/poteto-mode/scripts/no-mistakes.py) used for consumer source builds. Keep earlier entries for trials and for verification against the PR base.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 

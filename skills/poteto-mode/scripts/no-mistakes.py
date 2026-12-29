@@ -48,8 +48,8 @@ def unpack(archive, work):
 
 def download(work):
     archive = work / (REV + ".tar.gz")
-    url = f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{REV}"
-    subprocess.run(["curl", "--disable", "-fsS", "--max-time", "120", "-o", archive, url], check=True)
+    url = RETAINED.get(REV, f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{REV}")
+    subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", archive, url], check=True)
     return archive
 
 
@@ -108,14 +108,29 @@ RELEASE_KEY = "f7a0022e15820ca6aa090d15"
 RELEASE_URL = ("https://github.com/mdsmithaustin/pstack-builds/releases/download/"
                "gatekeeper-macos-arm64-f640bc52f/pstack-gatekeeper-darwin-arm64")
 RELEASE_SHA256 = "0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c"
+LINUX_RELEASE = ("cf16f43d27d3e0ca97d10fe2", "4f75e91a893e1cd2e907b240",
+                 "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+                 "gatekeeper-v0.1.0-linux-amd64/pstack-gatekeeper-linux-amd64",
+                 "e9041610f8d23a351fc2618f2a7af078c9490bc40c5274caaffb17494dd5b5c9")
+RETAINED = {"91d52d7b" "96068808cfc2f49c872b81957028a3fc": "https://github.com/mdsmithaustin/pstack-builds/releases/"
+            "download/gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz"}
+
+
+def release():
+    local = runtime()
+    for key, build, url, digest in ((RELEASE_KEY, RELEASE_KEY, RELEASE_URL, RELEASE_SHA256), LINUX_RELEASE):
+        if local.name == key:
+            return local.with_name(build), url, digest
+    return local, None, None
 
 
 def install(prebuilt=None):
-    target = runtime()
+    target, url, digest = release()
     binary = target / "no-mistakes"
-    if target.name != RELEASE_KEY:
+    if not url:
         if prebuilt:
-            raise ValueError("The pinned PStack Gatekeeper release needs the matching skill on Apple silicon.")
+            raise ValueError("The pinned PStack Gatekeeper release needs the matching skill "
+                             "on Apple silicon or Linux x86-64.")
         return prepare()
     if cached_binary(binary) and not prebuilt:
         return binary
@@ -130,14 +145,14 @@ def install(prebuilt=None):
             shutil.copyfile(prebuilt, executable)
         else:
             try:
-                subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "300", "-o", executable, RELEASE_URL],
+                subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "300", "-o", executable, url],
                                check=True)
             except subprocess.CalledProcessError as error:
                 raise ValueError("PStack Gatekeeper release download failed. "
                                  "Retry or use prepare --prebuilt PATH.") from error
-        if hashlib.sha256(executable.read_bytes()).hexdigest() != RELEASE_SHA256:
+        if hashlib.sha256(executable.read_bytes()).hexdigest() != digest:
             raise ValueError("PStack Gatekeeper release SHA-256 mismatch. "
-                             "Use prepare --prebuilt PATH with the pinned macOS release.")
+                             "Use prepare --prebuilt PATH with the pinned release for this platform.")
         if cached_binary(binary):
             return binary
         executable.chmod(0o700)
@@ -337,10 +352,11 @@ def model_preview(info, args):
 
 
 def build_status():
-    binary = runtime() / "no-mistakes"
+    target, url, _ = release()
+    binary = target / "no-mistakes"
     return dict(
-        revision=REV, key=binary.parent.name,
-        cached=cached_binary(binary), release=binary.parent.name == RELEASE_KEY,
+        revision=REV, key=target.name,
+        cached=cached_binary(binary), release=bool(url),
         python_3_12=sys.version_info >= (3, 12),
         tools={name: bool(shutil.which(name)) for name in ("git", "go", "curl")},
     )
@@ -530,7 +546,7 @@ def private_plan(args, info, models):
     raw = json.dumps(selection, sort_keys=True, separators=(",", ":"))
     active = info["status"] == "managed"
     home = gate.parent.parent
-    binary = (home if active else runtime()) / "no-mistakes"
+    binary = (home if active else release()[0]) / "no-mistakes"
     head = info["head"]
     branch = info["branch"]
     if binary.is_symlink() or binary.parent.is_symlink():
@@ -889,9 +905,10 @@ def main():
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("build-status", help="Check the private build cache outside a checkout.")
     setup = subs.add_parser("prepare", allow_abbrev=False,
-                            help="Install the pinned macOS release, or elsewhere build and cache the private binary.")
+                            help="Install the pinned macOS or Linux x86-64 release, "
+                                 "or elsewhere build and cache the private binary.")
     setup.add_argument("--prebuilt", type=Path, metavar="PATH",
-                       help="Install a local copy of the pinned macOS release without downloading.")
+                       help="Install a local copy of the pinned release without downloading.")
     lifecycle = ("activate", "upgrade", "rollback", "deactivate")
     for action in lifecycle:
         operation = subs.add_parser(action, allow_abbrev=False, help="Preview or confirm this checkout's " + action)
@@ -936,7 +953,7 @@ def main():
                 raise ValueError("Do not prepare a trial inside a validation step")
             result = dict(binary=str(install(args.prebuilt)), revision=REV)
         elif args.command in lifecycle:
-            result = managed().switch(args.command, args.accept, pilot_repository, git, runtime() / "no-mistakes", REV)
+            result = managed().switch(args.command, args.accept, pilot_repository, git, release()[0] / "no-mistakes", REV)
         elif args.command in ("readiness", "plan") and args.launcher:
             if args.command == "plan" and args.upstream_binary is not None:
                 raise ValueError("Choose only one gate. A trial launcher cannot plan upstream publication.")
