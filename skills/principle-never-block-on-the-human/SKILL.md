@@ -11,7 +11,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 The human supervises asynchronously. Agents must stay unblocked. Make reasonable decisions, proceed, and let the human course-correct after the fact. Since code changes are reversible and reviewable, a wrong decision usually costs less than blocking.
 
 - Proceed, then present. Do the work, show the result. Don't ask "should I do X?" Do X, explain why.
-- Make the system self-healing. When you notice a problem, log it and fix it in the next round.
+- Make the system self-healing within the agreed outcome. When you discover a problem that prevents achieving that outcome, resolve it within your existing authority without asking the user again. Recommend work outside the agreed scope as a follow-up.
 - For irreversible actions, follow [authorization](../poteto-mode/references/authorization.md).
 - Reversible actions (write code, edit notes, split tasks) should proceed without blocking.
 - Product direction comes from the human. Execution should not block.
