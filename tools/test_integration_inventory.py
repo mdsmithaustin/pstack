@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = "tools/integrations/inventory.py"
 GATE = "pstack-gatekeeper"
-PATCH = "skills/poteto-mode/scripts/no-mistakes/anyharness.patch"
+CONTRACT = "skills/poteto-mode/scripts/no-mistakes/gatekeeper.json"
 WRAPPER = "skills/poteto-mode/scripts/no-mistakes.py"
 PREPARATION_FILES = {
     GATE: (WRAPPER, "skills/poteto-mode/scripts/no-mistakes/managed.py", "skills/poteto-mode/scripts/no-mistakes/LICENSE"),
@@ -97,7 +97,7 @@ class InventoryTest(unittest.TestCase):
         wrapper = runpy.run_path(str(self.root / WRAPPER))
         sources = {
             GATE: {"revision": wrapper["REV"], "sha256": wrapper["SHA256"],
-                   "url": f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{wrapper['REV']}"},
+                   "url": wrapper["RELEASE"] + "/" + wrapper["CONTRACT"]["source"]["name"]},
         }
         components = self.read()
         path = GATE_META
@@ -168,7 +168,7 @@ class InventoryTest(unittest.TestCase):
                     self.assertEqual(identity, {"input_sha256": expected, "build_id": expected[:24]})
                 self.assertNotEqual(record["identities"]["local"], record["identities"]["prebuilt"])
                 self.assertTrue(record["unresolved"])
-        self.assertIn(PATCH, components[GATE]["inputs"]["files"])
+        self.assertIn(CONTRACT, components[GATE]["inputs"]["files"])
         self.assertFalse(self.figma.difference(components[GATE]["evidence"]["files"]))
         path = TEST_LOCK
         packages = json.loads((self.root / path).read_text())["packages"]
@@ -1080,8 +1080,10 @@ class InventoryTest(unittest.TestCase):
                         source.write_bytes(contents)
 
     def test_patch_changes_gate_recipe(self):
-        with (self.root / PATCH).open("a") as output:
-            output.write("\n")
+        path = self.root / CONTRACT
+        pin = json.loads(path.read_bytes())
+        pin["patch"]["sha256"] = "0" * 64
+        path.write_text(json.dumps(pin))
         self.assert_recipe_changes(GATE)
 
     def test_toolchain_changes_gate_recipe(self):
@@ -1175,9 +1177,9 @@ class InventoryTest(unittest.TestCase):
 
     def test_invalid_pins_and_lock_fail_closed(self):
         revision = self.baseline["components"][GATE]["inputs"]["source"]["revision"]
-        self.mutate(WRAPPER, f'REV = "{revision}"', 'REV = "main"')
+        self.mutate(CONTRACT, revision, "main")
         self.assertNotEqual(cli(self.root).returncode, 0)
-        shutil.copyfile(self.template / WRAPPER, self.root / WRAPPER)
+        shutil.copyfile(self.template / CONTRACT, self.root / CONTRACT)
         lock = self.root / TEST_LOCK
         data = json.loads(lock.read_text())
         data["packages"]["node_modules/playwright"]["integrity"] = "sha512-wrong"

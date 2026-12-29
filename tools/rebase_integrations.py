@@ -35,6 +35,8 @@ def replace(path, old, new):
 
 
 def retained_source(wrapper, directory):
+    if "CONTRACT" in wrapper:
+        return wrapper["download"](directory)
     url = SOURCES.get(wrapper["REV"])
     if not url:
         raise ValueError(f"No retained no-mistakes source for {wrapper['REV']}. Retain it before pinning.")
@@ -66,26 +68,33 @@ def gate(root, revision, digest):
     wrapper = root / WRAPPER
     original = runpy.run_path(str(wrapper))
     pin, checksum = original["REV"], original["SHA256"]
+    if digest and pin == revision and checksum != digest:
+        raise ValueError("Cannot change the digest of the pinned revision")
+    archive = retained_source(original, root.parent)
+    patch = original["download"](root.parent, "patch")
+    contract = original["CONTRACT"]
+    original["verified"](patch.read_bytes(), contract["patch"])
     candidate = original
-    archive = None
-    patch = original["PATCH"]
     if revision and revision != pin:
-        old = original["unpack"](retained_source(original, root.parent), root.parent)
-        replace(wrapper, pin, revision)
-        replace(wrapper, checksum, digest)
+        old = original["unpack"](archive, root.parent)
+        manifest = wrapper.with_suffix("") / "gatekeeper.json"
+        replace(manifest, pin, revision)
+        replace(manifest, checksum, digest)
         candidate = runpy.run_path(str(wrapper))
-        archive = candidate["download"](root.parent)
+        archive = root.parent / (revision + ".tar.gz")
+        url = f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{revision}"
+        subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", archive, url], check=True)
         new = candidate["unpack"](archive, root.parent)
         patch.write_bytes(replay(old, new, patch))
-    elif digest and checksum != digest:
-        raise ValueError("Cannot change the digest of the pinned revision")
-    else:
-        archive = retained_source(original, root.parent)
-    binary = candidate["prepare"](archive)
-    if binary.with_name("LICENSE").read_bytes() != patch.with_name("LICENSE").read_bytes():
+        trial = candidate["CONTRACT"]
+        trial["targets"] = {}
+        trial["patch"]["sha256"] = hashlib.sha256(patch.read_bytes()).hexdigest()
+        (root.parent / "candidate.patch").write_bytes(patch.read_bytes())
+    binary = candidate["prepare"](archive, patch)
+    if binary.with_name("LICENSE").read_bytes() != (wrapper.with_suffix("") / "LICENSE").read_bytes():
         raise ValueError("Review the changed no-mistakes license")
     return {"revision": candidate["REV"], "sha256": candidate["SHA256"],
-            "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
+            "patch_sha256": candidate["CONTRACT"]["patch"]["sha256"]}
 
 
 def workshop(root):
@@ -135,7 +144,9 @@ def main():
             report["upgrade"] = check(ROOT, args.base, root / WRAPPER)
         workshop(root)
         diff = git(root, "diff", "--binary")
-        if diff and not args.revision:
+        if diff and args.revision:
+            diff = (root.parent / "candidate.patch").read_bytes()
+        elif diff:
             raise ValueError("Pinned build modified its inputs")
         report["workshop_launcher_sha256"] = hashlib.sha256((root / WORKSHOP / "scripts/workshop.mjs").read_bytes()).hexdigest()
         report["commit"] = git(ROOT, "rev-parse", "HEAD").decode().strip()

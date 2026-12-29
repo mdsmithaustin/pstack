@@ -672,7 +672,7 @@ def lock_worktrees(git, folders):
         raise ValueError("Check the worktree locks and active registration before continuing.")
 
 
-def switch(action, accepted, repo, git, binary, revision):
+def switch(action, accepted, repo, git, binary, revision, *, notices=None):
     info = repo()
     plan = proposal(action, info, git, binary, revision)
     if accepted is None or plan["status"] == "unchanged":
@@ -680,10 +680,10 @@ def switch(action, accepted, repo, git, binary, revision):
     if plan["digest"] != accepted:
         raise ValueError("Approval is stale. Review the current lifecycle preview.")
     with ExitStack() as staging:
-        return apply_switch(action, repo, git, binary, revision, info, plan, staging)
+        return apply_switch(action, repo, git, binary, revision, info, plan, staging, notices)
 
 
-def apply_switch(action, repo, git, binary, revision, info, plan, staging):
+def apply_switch(action, repo, git, binary, revision, info, plan, staging, notices):
     state = location(info)
     target = None
     if action in ("activate", "upgrade"):
@@ -700,6 +700,8 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging):
         target.parent.mkdir(mode=0o700)
         staging.callback(shutil.rmtree, target.parent)
         target_manifest = stage(target, info, binary, plan)
+        if notices is not None:
+            (target / "THIRD-PARTY-NOTICES.txt").write_bytes(notices)
         verify(info, target, git)
         sync_generation(target.parent)
         for folder in (state, state.parent, state.parent.parent, state.parent.parent.parent):

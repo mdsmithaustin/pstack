@@ -36,7 +36,7 @@ def skill_ci():
 
 def checks():
     setup = "skills/setup-pstack/SKILL.md"
-    yield "no-mistakes", pin("skills/poteto-mode/scripts/no-mistakes.py", r'^REV = "([0-9a-f]{40})"$'), \
+    yield "no-mistakes", json.loads((ROOT / "skills/poteto-mode/scripts/no-mistakes/gatekeeper.json").read_bytes())["revision"], \
         lambda: refs("kunchenguid/no-mistakes", "HEAD")[0].split()[0]
     yield "skill-ci", tomllib.loads((ROOT / ".skill-ci.toml").read_text())["version"], skill_ci
     for package, path in (("skills", "tools/probe-subagent-install.py"), ("@ast-grep/cli", setup)):

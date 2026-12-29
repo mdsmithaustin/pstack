@@ -94,8 +94,12 @@ db.commit()
         return Path(self.git("remote", "get-url", "no-mistakes")).parents[1]
 
     def next_build(self):
-        with (self.wrapper.with_suffix("") / "anyharness.patch").open("a") as f:
-            f.write("\n")
+        path = self.wrapper.with_suffix("") / "gatekeeper.json"
+        release = json.loads(path.read_bytes())
+        release["patch"]["sha256"] = os.urandom(32).hex()
+        for pin in release["targets"].values():
+            pin["key"] = os.urandom(12).hex()
+        path.write_text(json.dumps(release))
         self.install()
 
     def test_upgrade_rollback_and_deactivate_across_linked_worktrees(self):
@@ -105,6 +109,9 @@ db.commit()
         self.assertEqual(before, self.config.read_bytes())
         first = self.change("activate")
         owned = self.owner()
+        client = runpy.run_path(str(self.wrapper))
+        if client["target"]():
+            self.assertEqual((owned / "THIRD-PARTY-NOTICES.txt").read_bytes(), client["notices"]())
         self.assertEqual(self.call("activate")["status"], "unchanged")
         self.assertEqual(self.call("upgrade")["status"], "unchanged")
         self.binary.unlink()

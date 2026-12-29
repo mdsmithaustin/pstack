@@ -61,11 +61,10 @@ def build_inputs(archive, work, bundle):
     require("go1.25.0 " in version, "Expected Go 1.25.0")
     command(source, env, go, "build", "-mod=readonly", "-trimpath",
             "-o", bundle / "stock", "./cmd/no-mistakes", timeout=600)
-    patch = wrapper["PATCH"]
+    patch = wrapper["download"](work, "patch")
+    wrapper["verified"](patch.read_bytes(), wrapper["CONTRACT"]["patch"])
     command(source, env, "git", "apply", "--no-index", "--unidiff-zero", patch)
-    digest = hashlib.sha256(f"Linux x86_64 {wrapper['SHA256']}".encode())
-    digest.update(patch.read_bytes())
-    build = digest.hexdigest()[:24]
+    build = wrapper["CONTRACT"]["targets"]["linux-amd64"]["source_key"]
     command(source, env, go, "build", "-mod=readonly", "-trimpath", "-ldflags",
             f"-X github.com/kunchenguid/no-mistakes/internal/ipc.PstackBuild={build}",
             "-o", bundle / "managed", "./cmd/no-mistakes", timeout=600)
@@ -73,7 +72,7 @@ def build_inputs(archive, work, bundle):
     shutil.copyfile(WRAPPER, bundle / WRAPPER.name)
     scripts = bundle / WRAPPER.stem
     scripts.mkdir()
-    for name in ("managed.py", "anyharness.patch"):
+    for name in ("managed.py", "gatekeeper.json"):
         shutil.copyfile(WRAPPER.with_suffix("") / name, scripts / name)
     shutil.copyfile(__file__, bundle / "probe.py")
     shutil.copyfile(SOURCE_BUILD, bundle / SOURCE_BUILD.name)

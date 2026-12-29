@@ -13,8 +13,8 @@ work=$(mktemp -d)
 python3 -IB tools/integrations/gate.py collect --output "$work/inputs"
 ```
 
-Collection uses curl for the pinned source and the public Go proxy for modules.
-It checks the archive digest and uses Go to verify modules against the archived
+Collection uses curl for the pinned source archive and patch from PStack
+Builds and the public Go proxy for modules. It checks both SHA-256 digests and uses Go to verify modules against the archived
 `go.sum`. A checksum error or a change to either module file stops collection.
 
 Keep the complete input directory, the matching PStack checkout and the
@@ -223,8 +223,7 @@ wrapper and disposable registration are removed.
 For live repositories, follow the
 [Gatekeeper setup procedure](../../docs/integration-build.md#prepare-and-activate).
 On Apple silicon and Linux x86-64, the installed wrapper selects a prebuilt
-Gatekeeper release from `mdsmithaustin/pstack-builds` when the source digest
-and patch match a release pin.
+Gatekeeper release from the installed [contract](../../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json).
 
 ### Rehearse the switch to the isolated package
 
@@ -415,11 +414,16 @@ Repair of an unmanaged PR leaves its body intact.
 ## Test with retained archives
 
 Export `PSTACK_GATE_MEDIA` with the path to a directory containing
-`no-mistakes.tar.gz` and `modules.tar.gz`. To create these from a collection,
-copy `inputs/no-mistakes.tar.gz` and archive the contents of `inputs/proxy`
-at the root of `modules.tar.gz`.
+`no-mistakes.tar.gz`, `anyharness.patch` and `modules.tar.gz`. Copy the archive
+and patch from `inputs` and archive the contents of `inputs/proxy` at the root
+of `modules.tar.gz`. For older collections, obtain the exact patch from the
+matching Builds release before going offline and collect into a new directory.
+
 The tests unpack a copy and use `collect --archive FILE --proxy DIRECTORY`
-to replace both online sources. Supply both options together or omit both.
+to replace the online sources. Supply both options together or omit both.
+With a local archive, collection reads `anyharness.patch` beside the archive.
+Use `--patch PATH` to supply a different location. Collection verifies the
+patch against the contract and retains it for offline builds.
 
 ```sh
 python3 -m unittest discover -s tools -p test_offline_gate.py -v

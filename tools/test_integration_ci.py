@@ -1,6 +1,7 @@
 """Offline tests for the decisions around real integration builds."""
 from contextlib import redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import runpy
@@ -41,6 +42,9 @@ class IntegrationCI(unittest.TestCase):
             self.assertEqual(upgrade.check(ROOT, "a" * 40, wrapper)["status"], "unchanged")
             with tempfile.TemporaryDirectory() as tmp:
                 changed = Path(tmp) / wrapper.name
+                changed.with_suffix("").mkdir()
+                manifest = wrapper.with_suffix("") / "gatekeeper.json"
+                (changed.with_suffix("") / manifest.name).write_bytes(manifest.read_bytes())
                 changed.write_text(wrapper.read_text() + '\nSHA256 = "different"\n')
                 with self.assertRaisesRegex(ValueError, "digest"):
                     upgrade.check(ROOT, "a" * 40, changed)
@@ -127,7 +131,10 @@ class IntegrationCI(unittest.TestCase):
             prior = Path(tmp) / "old.py"
             prior.write_text(wrapper.read_text() + "\ndef prepare(archive): pass\n")
             prior.with_suffix("").mkdir()
-            (prior.with_suffix("") / "anyharness.patch").write_text("distinct build")
+            contract = json.loads((wrapper.with_suffix("") / "gatekeeper.json").read_bytes())
+            contract["patch"]["sha256"] = "0" * 64
+            contract["targets"] = {}
+            (prior.with_suffix("") / "gatekeeper.json").write_text(json.dumps(contract))
             with patch.object(upgrade, "base_wrapper", return_value=prior), \
                     patch.object(build, "retained_source", return_value=Path(tmp) / "base.tar.gz"), \
                     patch.object(upgrade, "round_trip") as trip:
