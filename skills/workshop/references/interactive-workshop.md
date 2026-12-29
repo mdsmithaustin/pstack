@@ -2,9 +2,9 @@
 
 Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session.
 
-If the operator supplies a local macOS archive, use native Node 26.13.1 on Apple silicon. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
+If the operator supplies a local release archive, use native Node 26.13.1 on Apple silicon or Linux x64. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
 
-For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned Mac release from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. Other targets build locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
+For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned release for this platform from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. Other targets build locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
 
 Only with the operator's authorization run `node "$W" prepare` for a missing cache, then confirm readiness. If preparation is declined or fails, stay in conversation. Leave incomplete caches intact.
 

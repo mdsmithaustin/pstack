@@ -1,10 +1,10 @@
 # PStack Workshop
 
-Run `node tests/workshop/verify.mjs` with Node 22 or later. Use a private test cache. On the source build path, the test prepares the editor and renderer with npm. On the Mac release path, `verify.mjs` and `coexist.test.mjs` require a ready cache before they run preparation.
+Run `node tests/workshop/verify.mjs` with Node 22 or later. Use a private test cache. On the source build path, the test prepares the editor and renderer with npm. On a release path, `verify.mjs` and `coexist.test.mjs` require a ready cache before they run preparation.
 
 ## Prepare a test cache
 
-For the Mac release, set `archive` to the absolute path of the pinned local archive described in the [Workshop preparation guide](../../docs/integration-build.md#prepare-the-macos-release-offline). From the repository root, run
+For a release, set `archive` to the absolute path of the pinned local archive described in the Workshop preparation guide for [macOS](../../docs/integration-build.md#prepare-the-macos-release-offline) or [Linux](../../docs/integration-build.md#prepare-the-linux-release-offline). From the repository root, run
 
 ```sh
 XDG_CACHE_HOME=$(mktemp -d) && export XDG_CACHE_HOME &&
@@ -13,6 +13,8 @@ node skills/workshop/scripts/workshop.mjs readiness
 ```
 
 Stop if any command exits nonzero or readiness reports a status other than `ready`. Keep the same `XDG_CACHE_HOME` for the tests. The browser suite still needs npm for its test dependencies and the stock Lavish coexistence check.
+
+With native Node 26.13.1 on Apple silicon or Linux x64, run `node prebuilt.mjs "$archive"` in this directory after installing the browser test dependencies. It serves the pinned archive for your platform in place of the release download. It checks failed downloads, offline editing and reuse, incomplete cache refusal and refusal of a changed skill. `node --test source-routes.test.mjs` checks with installer stubs which edited skills refuse and which select the source build on each release target.
 
 ## Manual sessions
 

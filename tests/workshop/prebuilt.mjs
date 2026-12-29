@@ -7,6 +7,14 @@ import path from 'node:path'
 import { chromium } from 'playwright'
 
 // WP-1 "Get the existing /workshop skill using our prebuilt runtime on macOS without local compilation or upstream downloads."
+// LW-3 "Stay laser-focused on getting /workshop running without local compilation or upstream Lavish access."
+const linux = process.platform === 'linux'
+const archiveDigest = linux
+  ? '6a6b8899a7934cdbe0993592f4de3269583d7b036a6808f9670a70dd59fafdd5'
+  : '998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6'
+const url = linux
+  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-7166bb68b/pstack-workshop-linux-x64.tar.gz'
+  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Workshop home '))
 const skill = path.join(home, '.agents/skills/workshop')
 const dir = path.join(home, 'session')
@@ -34,7 +42,7 @@ try {
   const cold = ready()
   assert.equal(cold.status, 'not-prepared')
   assert.equal(cold.npm || cold.mise, false)
-  assert.equal(path.basename(cold.cache), 'prebuilt-998d3ecdf765a96a827eea347281b393c8c961abcbbb672cb77b53c6d454bfc6')
+  assert.equal(path.basename(cold.cache), 'prebuilt-' + archiveDigest)
   assert.throws(() => launch('reopen', dir), /workshop.mjs prepare/)
   assert.equal(fs.existsSync(requests), false)
   assert.throws(() => launch('prepare'), /404.*--prebuilt/)
@@ -110,7 +118,6 @@ try {
   fs.appendFileSync(path.join(skill, 'references/grilling.md'), 'changed')
   assert.throws(() => launch('prepare'), /matching skill/)
   assert.throws(() => launch('prepare', '--prebuilt', process.argv[2]), /matching skill/)
-  const url = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-f031207a2/pstack-workshop-darwin-arm64.tar.gz'
   assert.deepEqual(fs.readFileSync(requests, 'utf8').trim().split('\n'), [url, url, url])
   console.log('Verified one release request per cold prepare and offline reuse.')
 } finally {
