@@ -62,6 +62,19 @@ try {
   })
   assert.equal(denied.status(), 403)
   await dlg.getByText('Files and clipboard').click()
+  const shared = await dlg.getByLabel('Outgoing text').inputValue()
+  await dlg.getByLabel('Original shared Markdown')
+    .setInputFiles({ name: 'shared.md', mimeType: 'text/markdown', buffer: Buffer.from(shared) })
+  const returnedBox = dlg.getByLabel('Returned Markdown')
+  const wording = 'Student reconnect rules. '.repeat(2200) + 'Except when scores are final.'
+  await returnedBox.focus()
+  await p.keyboard.insertText(wording)
+  assert.equal(await returnedBox.inputValue(), wording)
+  const stage = dlg.getByText('Stage returned wording')
+  assert.ok(await stage.isEnabled())
+  await returnedBox.fill('x'.repeat(250001))
+  assert.ok(await stage.isDisabled())
+  await dlg.getByRole('alert').filter({ hasText: 'Remove 1 more character' }).waitFor()
   await dlg
     .getByLabel('Original shared Markdown')
     .setInputFiles({ name: 'shared.md', mimeType: 'text/markdown', buffer: Buffer.from('older draft') })
@@ -97,7 +110,7 @@ try {
     after: 'Support logs corrections against the exact file.',
     reason: 'A replacement resets approval.',
   }
-  const response = { key: request.key, briefEdit: edit, reply: 'Review the new wording.', changes: [] }
+  const response = { key: request.key, briefEdit: edit, reply: 'Review the new wording. '.repeat(45), changes: [] }
   fs.writeFileSync(file, JSON.stringify(response))
   run('reply', file)
   assert.equal(state().brief, input.brief)

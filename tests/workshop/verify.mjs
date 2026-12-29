@@ -245,6 +245,13 @@ assert.equal(replay(blocked, compare(blocked)).at(-1).allowed, false)
 assert.equal(compare({ ...model, edges: model.edges.slice(0, 3) }), null)
 assert.throws(() => pinExample(model, { question: 'Q1' }))
 model.questions[0].picked = true
+const detailed = structuredClone(model)
+const label = 'Publish the results after the participant confirms the final wording and all outstanding edits have been resolved.'
+detailed.questions[0].options[detailed.questions[0].answer] = label
+pinExample(detailed, { question: 'Q1' })
+const { probe } = check(detailed).cases.at(-1)
+assert.equal(probe.option, label)
+assert.deepEqual(probe.options, detailed.questions[0].options)
 pinExample(model, { question: 'Q1' })
 const savedCheck = model.cases.at(-1)
 assert.equal(currentResult(model, savedCheck), savedCheck.probe.expected)

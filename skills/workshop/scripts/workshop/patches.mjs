@@ -98,12 +98,13 @@ const delivery = obj({
 })
 export const customAnswer = z.string().trim().min(1).max(800)
 const customParent = obj({ id: name, other: customAnswer })
+const option = s.trim().min(1)
 const decision = obj({
   id: name,
   prompt: s.min(1),
   section: z.string().min(1).max(3000).optional(),
   recommendation: s.trim().min(1).optional(),
-  options: list(s.trim().min(1)).optional(),
+  options: list(option).optional(),
   answer: z.int().optional(),
   picked: z.boolean().optional(),
   other: customAnswer.optional(),
@@ -147,9 +148,9 @@ const schema = obj({
       steps: list(pose.extend({ when: z.string().optional() })),
       probe: obj({
         question: name,
-        option: name,
+        option,
         expected: z.string().max(2200),
-        options: list(name).max(4),
+        options: list(option).max(4),
         outputs: list(z.string().max(2200)).max(4),
         experiment: name.optional(),
         inputs: z.record(z.string(), num).optional(),

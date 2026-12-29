@@ -1,3 +1,4 @@
+import { BRIEF_LIMIT } from './fields.mjs'
 import { changedParagraphs } from './NativeExchange.jsx'
 import React, { useRef, useState } from 'react'
 
@@ -57,6 +58,7 @@ function Changes({ at, latest, active, advance }) {
 export function FocusedGrill({ grill, update, question, notes, data, locked, active, latest, record, back }) {
   const { value, recording, message, at } = grill
   const moved = at.key !== latest.key
+  const tooLong = value.topic.length > BRIEF_LIMIT
   const [included, include] = useState([])
   const heading = useRef()
   const scope = 'Scope · ' + JSON.stringify(value.topic)
@@ -76,7 +78,7 @@ export function FocusedGrill({ grill, update, question, notes, data, locked, act
       {label}
       <textarea
         rows={rows}
-        maxLength={800}
+        maxLength={key === 'topic' ? undefined : 800}
         value={value[key]}
         onChange={(e) => patch({ [key]: e.target.value })}
       />
@@ -140,6 +142,7 @@ export function FocusedGrill({ grill, update, question, notes, data, locked, act
           </div>
         ))}
       </details>
+      {tooLong && <p role="alert">Shorten the focus by {value.topic.length - BRIEF_LIMIT} characters.</p>}
       {!recording ? (
         <>
           <div aria-live="polite">{last && <Challenge key={last.id} reply={last} />}</div>
@@ -181,7 +184,7 @@ export function FocusedGrill({ grill, update, question, notes, data, locked, act
           <div className="options grill-actions">
             <button
               className={last && !message.trim() ? '' : 'primary'}
-              disabled={locked || moved || !active || !value.topic.trim()}
+              disabled={locked || moved || !active || tooLong || !value.topic.trim()}
               onClick={send}
             >
               {message.trim() ? 'Send to agent' : last ? 'Another example' : 'Ask for an example'}
@@ -224,6 +227,7 @@ export function FocusedGrill({ grill, update, question, notes, data, locked, act
                 locked ||
                 moved ||
                 !active ||
+                tooLong ||
                 !value.topic.trim() ||
                 !value.decision.trim() ||
                 (!value.open && (!value.reason.trim() || !value.example.trim()))

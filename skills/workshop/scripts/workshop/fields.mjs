@@ -1,5 +1,7 @@
 import { z } from 'zod/v4'
 
+export const BRIEF_LIMIT = 250000
+const passage = z.string().trim().min(1).max(BRIEF_LIMIT)
 export const target = z.string().regex(/^(?:Brief|[QS][1-9]\d*)$/)
 const text = z.string().trim().min(1).max(800)
 export const sticky = z.strictObject({
@@ -7,7 +9,7 @@ export const sticky = z.strictObject({
   question: target,
   text,
   group: z.string().trim().min(1).max(50),
-  quote: text.optional(),
+  quote: passage.optional(),
   revision: z.int().positive().optional(),
   shareWithFigJam: z.boolean().optional(),
   artifact: z.string().max(100).optional(),
@@ -28,7 +30,7 @@ export const notebook = z
 const sentence = z.string().trim().max(800)
 export const outcome = z.strictObject({
   question: target,
-  topic: sentence.min(1),
+  topic: passage,
   origin: z
     .string()
     .regex(

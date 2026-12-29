@@ -1,3 +1,4 @@
+import { BRIEF_LIMIT } from './fields.mjs'
 import React, { useState } from 'react'
 
 export function downloadText(name, text) {
@@ -37,8 +38,19 @@ export function Exchange({ notes, question, brief, version, add, change }) {
   const [base, remember] = useState(''),
     [merged, resolve] = useState('')
   const conflict = base && base !== brief && incoming !== base && incoming !== brief
-  const rows = incomingNotes(incoming, notes, question)
+  const rows = board ? incomingNotes(incoming, notes, question) : []
   const value = board ? boardText(notes) : brief
+  function stage(text, label) {
+    const excess = text.length - BRIEF_LIMIT
+    return (
+      <>
+        {excess > 0 && <p role="alert">Remove {excess} more {excess === 1 ? 'character' : 'characters'} before staging.</p>}
+        <button disabled={excess > 0 || !text.trim() || text === brief} onClick={() => change(text)}>
+          {label}
+        </button>
+      </>
+    )
+  }
   return (
     <div className="exchange">
       <p>Use the approved Figma connection or copy the selected text. Nothing is published here.</p>
@@ -105,7 +117,7 @@ export function Exchange({ notes, question, brief, version, add, change }) {
         <textarea
           rows="5"
           value={incoming}
-          maxLength={48000}
+          maxLength={board ? 48000 : undefined}
           onChange={(e) => {
             paste(e.target.value)
             resolve('')
@@ -138,20 +150,15 @@ export function Exchange({ notes, question, brief, version, add, change }) {
                   <textarea
                     rows="8"
                     aria-label="Reconciled wording"
-                    maxLength={250000}
                     value={merged}
                     onChange={(e) => resolve(e.target.value)}
                   />
-                  <button disabled={!merged.trim() || merged === brief} onClick={() => change(merged)}>
-                    Stage reconciled wording
-                  </button>
+                  {stage(merged, 'Stage reconciled wording')}
                 </>
               ) : (
                 <>
                   <p>Only the returned text changed. Review and save separately.</p>
-                  <button disabled={incoming.length > 250000} onClick={() => change(incoming)}>
-                    Stage returned wording
-                  </button>
+                  {stage(incoming, 'Stage returned wording')}
                 </>
               )}
             </>

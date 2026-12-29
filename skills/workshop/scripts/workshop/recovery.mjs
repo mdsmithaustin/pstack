@@ -1,5 +1,5 @@
 import { z } from 'zod/v4'
-import { outcome, sticky } from './fields.mjs'
+import { BRIEF_LIMIT, outcome, sticky } from './fields.mjs'
 
 const field = z.string().max(800)
 const revision = z.object({ key: z.uuid(), n: z.int().positive(), brief: z.string() })
@@ -20,7 +20,7 @@ const draft = z.object({
 })
 const grill = z.object({
   at: revision.extend({ prompt: z.string(), answer: z.string() }),
-  value: outcome.extend({ topic: field, decision: field, example: field, reason: field }),
+  value: outcome.extend({ topic: z.string().max(BRIEF_LIMIT), decision: field, example: field, reason: field }),
   recording: z.boolean(),
   message: field,
   edited: z.literal(true),

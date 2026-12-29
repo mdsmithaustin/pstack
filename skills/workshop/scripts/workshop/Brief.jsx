@@ -1,3 +1,4 @@
+import { BRIEF_LIMIT } from './fields.mjs'
 import { StartingPoint } from './StartingPoint.jsx'
 import { ReturnReview } from './ReturnReview.jsx'
 import { FocusedGrill } from './FocusedGrill.jsx'
@@ -360,7 +361,7 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
   const { brief, notes } = draft
   const edit = data.briefEdit
   const blocked = busy || data.streaming
-  const tooLong = brief.length > 250000
+  const tooLong = brief.length > BRIEF_LIMIT
   const changed = data.brief !== brief
   const replaceBrief =
     changed &&
@@ -449,7 +450,7 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
       edited: false,
       value: {
         question,
-        topic: (topic || q.prompt).slice(0, 800),
+        topic: topic || q.prompt,
         decision: existing?.decision || '',
         reason: existing?.reason || '',
         example: existing?.example || '',
@@ -656,7 +657,7 @@ export function Brief({ selection, mark, artifact, resume, data, context: ctx, r
         {conflict && panel !== 'review' && panel !== 'handoff' && (
           <div role="alert">The workshop changed. Compare your edits in Review changes.</div>
         )}
-        {tooLong && <div role="alert">Shorten by {brief.length - 250000} characters before saving.</div>}
+        {tooLong && <div role="alert">Shorten by {brief.length - BRIEF_LIMIT} characters before saving.</div>}
         {panel !== 'handoff' &&
           changed &&
           !conflict &&

@@ -1,3 +1,4 @@
+import { BRIEF_LIMIT } from './fields.mjs'
 import React from 'react'
 import { choice, ready } from './model.mjs'
 import { downloadText } from './Exchange.jsx'
@@ -15,7 +16,7 @@ function outsideBrief(rounds, questions) {
     } catch {
       continue
     }
-    if (typeof topic !== 'string' || !topic.trim() || topic.length > 800) continue
+    if (typeof topic !== 'string' || !topic.trim() || topic.length > BRIEF_LIMIT) continue
     const key = JSON.stringify([question, topic])
     topics.set(key, { key, question, topic })
   }

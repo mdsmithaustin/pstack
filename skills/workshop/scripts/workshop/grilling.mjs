@@ -26,7 +26,7 @@ export const grounding = z.strictObject({
     )
     .optional(),
   delegated: notes,
-  endpoint: name.optional(),
+  endpoint: text.optional(),
   facts: notes,
   constraints: notes,
   decisions: notes,
@@ -49,11 +49,11 @@ const repair = z.strictObject({
     .min(1),
 })
 const repairs = z.array(repair).default([])
-const review = z.strictObject({ kind: z.literal('review'), summary: text.max(700), repairs })
+const review = z.strictObject({ kind: z.literal('review'), summary: text, repairs })
 const verification = z.strictObject({
   kind: z.literal('check'),
   subject: name,
-  request: text.max(700),
+  request: text,
   fact: z
     .strictObject({ claim: text.max(350), sources: z.array(name).min(1).max(12) })
     .optional()

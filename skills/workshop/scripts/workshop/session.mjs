@@ -65,7 +65,7 @@ const answer = z.strictObject({
   chart: z.array(z.strictObject({ from: chartLabel, action: chartLabel, to: chartLabel })).min(1).max(9).optional(),
   key: z.string(),
   changes: z.array(z.tuple([z.string(), z.unknown()])).default([]),
-  reply: z.string().trim().min(1).max(1000),
+  reply: z.string().trim().min(1),
   briefEdit: briefEdit.optional(),
   answers: z.array(z.strictObject({
     id: z.string(),

@@ -13,7 +13,7 @@ const { requests, illustrations, illustrationInput, illustrationTarget, exampleR
 const { listenerActive } = await import(build + '/responder.mjs')
 const { run } = await import(build + '/session.mjs')
 const { check, apply, localChange } = await import(build + '/patches.mjs')
-const { continueInterview, interviewInput } = await import(build + '/grilling.mjs')
+const { continueInterview, grounding, interviewInput } = await import(build + '/grilling.mjs')
 const { ready, clearInactivePicks, prerequisites } = await import(build + '/model.mjs')
 const { pollCommand, stale } = await import(build + '/polls.mjs')
 const { invalidate, nextBrief, finalBrief } = await import(build + '/brief.mjs')
@@ -536,16 +536,19 @@ for (const target of ['Brief', 'S1']) {
   test('a focused reply on ' + target + ' can be revisited before recording an outcome', async (t) => {
     const source = { id: 'S1', prompt: 'Edit button', passage: 'Edit', reference: { label: 'Library', revision: 'R2' } }
     const design = { title, sources: target === 'Brief' ? [] : [source] }
-    const { page, frame, click, call, state } = await open(t, { brief: 'Edit', design })
+    const passage = 'Edit the saved results. '.repeat(40) + 'Except when the student is reconnecting.'
+    const { page, frame, click, call, state } = await open(t, { brief: target === 'Brief' ? passage : 'Edit', design })
     const dialog = frame.locator('dialog[open]')
     await page.setViewportSize({ width: 1440, height: 960 })
     if (target === 'S1') await click('Library')
+    else await frame.locator('.ProseMirror p').first().selectText()
     await click('Grill selection')
     const received = page.waitForResponse((r) => r.url().endsWith('/prompts') && r.request().method() === 'POST')
     await click('Ask for an example')
     assert.ok((await received).ok())
     const { key, pending } = await call('next', 8)
     assert.equal(pending[0].prompt.split('\n')[0], 'Focused grill · ' + target)
+    if (target === 'Brief') assert.equal(pending[0].prompt.split('\n')[1], 'Scope · ' + JSON.stringify(passage))
     const reply = 'What if the editor loses access before saving?'
     await call('reply', { key, reply, changes: [] })
     assert.equal(state().rounds.at(-1).question, target)
@@ -649,6 +652,17 @@ test('discuss, answer across the agenda, revise and advance only on request', as
   assert.equal(state().followUp.kind, 'manual')
   assert.equal(state().draft.questions[3].other, 'instead just ask on Fridays')
   assert.ok(state().base.questions.every(q => !q.picked))
+})
+
+test('the full endpoint, review and verification request survive the interview', () => {
+  const endpoint = 'Review the class results with the teacher and preserve individual feedback. Do not publish student scores.'
+  const summary = 'Record each agreed outcome. '.repeat(60) + endpoint
+  const m = check({ title, questions: [{ ...first, picked: true }] })
+  assert.equal(grounding.parse({ endpoint }).endpoint, endpoint)
+  const { followUp } = continueInterview(m, { kind: 'review', summary })
+  assert.equal(followUp.kind, 'review')
+  assert.equal(followUp.summary, summary)
+  assert.equal(continueInterview(m, { kind: 'check', subject: title, request: summary }).request, summary)
 })
 
 test('a partial conversation carries unanswered questions forward without inventing their answers', () => {

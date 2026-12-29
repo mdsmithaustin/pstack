@@ -1,4 +1,4 @@
-import { notebook, target } from './fields.mjs'
+import { BRIEF_LIMIT, notebook, target } from './fields.mjs'
 export { notebook, sticky } from './fields.mjs'
 import { locate } from './sections.mjs'
 import { scopedDecisions } from './focused.mjs'
@@ -9,7 +9,7 @@ import { changedCheck, result } from './compare.mjs'
 const question = z.string().regex(/^Q[1-9]\d*$/)
 export const prose = z
   .string()
-  .max(250000)
+  .max(BRIEF_LIMIT)
   .refine((s) => !!s.trim(), 'Write a brief first.')
 const text = z.string().trim().min(1).max(800)
 export const briefEdit = z.strictObject({

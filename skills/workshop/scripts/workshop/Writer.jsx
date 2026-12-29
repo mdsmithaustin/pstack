@@ -99,7 +99,7 @@ export function Writer({ value, change, mark, locked, api }) {
           latest.current.change(text)
         }
         const { from, to } = view.state.selection
-        mark(view.state.doc.textBetween(from, to, ' ').slice(0, 800))
+        mark(view.state.doc.textBetween(from, to, ' '))
       },
     })
     editor.current = view
@@ -211,7 +211,7 @@ export function Writer({ value, change, mark, locked, api }) {
           value={value}
           onChange={(e) => change(e.target.value)}
           onSelect={(e) => {
-            mark(value.slice(e.target.selectionStart, e.target.selectionEnd).slice(0, 800))
+            mark(value.slice(e.target.selectionStart, e.target.selectionEnd))
           }}
         />
       ) : (
