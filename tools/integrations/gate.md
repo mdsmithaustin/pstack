@@ -39,6 +39,9 @@ requires a passing `TestPstack` test in each of eight packages before compilatio
 Look for `pstack-gatekeeper`, `LICENSE`, and `build-id` under `engine`.
 The `build-id` file contains the existing managed engine's legacy IPC
 identifier.
+This is the source build key, separate from the published Linux release key.
+The [offline delivery test](../test_offline_gate.py) activates this build through the
+[source build launcher](../source_build.py), which selects the local source build.
 
 ## Rehearse a Gatekeeper upgrade offline
 
@@ -58,6 +61,8 @@ python3 -IB tools/integrations/gate.py candidate --inputs "$work/inputs" --outpu
 "$work/candidate/pstack-gatekeeper" --version
 ```
 
+The rehearsal activates the legacy gate through the [source build launcher](../source_build.py),
+so it runs under its source build key.
 A nonzero exit from either command means the rehearsal failed. Check for
 `passed legacy upgrade and rollback`. The output directory contains
 `pstack-gatekeeper`, the original upstream `LICENSE`, and `build.json`.

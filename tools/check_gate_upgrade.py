@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 WRAPPER = Path("skills/poteto-mode/scripts/no-mistakes.py")
+SOURCE_BUILD = Path(__file__).resolve().with_name("source_build.py")
 
 
 def base_wrapper(repo, base, directory):
@@ -82,6 +83,11 @@ def verify_skills(root, *, seeded):
 def round_trip(previous, candidate, old, new, *, package=None, releases=()):
     for install in releases:
         install()
+    launch = {}
+    for wrapper, (_, build) in ((previous, old), (candidate, new)):
+        gate = runpy.run_path(str(wrapper))
+        selected = gate["release"]()[0] if "release" in gate else gate["runtime"]()
+        launch[wrapper] = (wrapper,) if selected.name == build else (SOURCE_BUILD, wrapper)
     # Keep the Unix socket path short, even on a runner with a long workspace path.
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         root = Path(tmp).resolve()
@@ -107,7 +113,7 @@ def round_trip(previous, candidate, old, new, *, package=None, releases=()):
 
         def call(wrapper, *args, extra=None):
             try:
-                return json.loads(run(sys.executable, "-IB", wrapper, *args, extra=extra))
+                return json.loads(run(sys.executable, "-IB", *launch[wrapper], *args, extra=extra))
             finally:
                 if package:
                     verify_skills(root, seeded=True)

@@ -17,6 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = ROOT / "skills/poteto-mode/scripts/no-mistakes.py"
+SOURCE_BUILD = ROOT / "tools/source_build.py"
 IMAGE = "python:3.12-bookworm"
 FIXTURE = Path("/fixture")
 SKIP = "intent,rebase,review,test,document,lint,push,pr,ci"
@@ -75,6 +76,7 @@ def build_inputs(archive, work, bundle):
     for name in ("managed.py", "anyharness.patch"):
         shutil.copyfile(WRAPPER.with_suffix("") / name, scripts / name)
     shutil.copyfile(__file__, bundle / "probe.py")
+    shutil.copyfile(SOURCE_BUILD, bundle / SOURCE_BUILD.name)
     for name in ("stock", "managed"):
         with (bundle / name).open("rb") as stream:
             print(f"{name} SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}", flush=True)
@@ -254,7 +256,7 @@ def probe(root):
     wrapper = FIXTURE / WRAPPER.name
     build = runpy.run_path(str(wrapper))
     os.environ["XDG_CACHE_HOME"] = env["XDG_CACHE_HOME"]
-    cache = build["release"]()[0]
+    cache = build["runtime"]()
     cache.mkdir(parents=True)
     shutil.copyfile(FIXTURE / "managed", cache / "no-mistakes")
     (cache / "no-mistakes").chmod(0o700)
@@ -267,7 +269,7 @@ def probe(root):
         return run(cwd, "git", *args, expected=expected)
 
     def call(cwd, *args, expected=0):
-        return json.loads(run(cwd, sys.executable, "-IB", wrapper, *args, expected=expected))
+        return json.loads(run(cwd, sys.executable, "-IB", FIXTURE / SOURCE_BUILD.name, wrapper, *args, expected=expected))
 
     def switch(cwd, action):
         preview = call(cwd, action)

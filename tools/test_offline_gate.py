@@ -18,6 +18,7 @@ import zipfile
 RECIPE = Path(__file__).resolve().parent / "integrations/gate.py"
 PACKAGER = RECIPE.parent / "gatekeeper/package-gatekeeper.py"
 WRAPPER = RECIPE.parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
+SOURCE_BUILD = RECIPE.parents[1] / "source_build.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
 COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
 
@@ -126,7 +127,7 @@ class OfflineGate(unittest.TestCase):
         archive = (inputs / "no-mistakes.tar.gz").read_bytes()
         self.assertEqual(archive, (Path(MEDIA) / "no-mistakes.tar.gz").read_bytes())
         env = dict(PATH=os.environ["PATH"], HOME=str(self.root), XDG_CACHE_HOME=str(self.root))
-        status = subprocess.check_output([sys.executable, "-IB", WRAPPER, "build-status"],
+        status = subprocess.check_output([sys.executable, "-IB", SOURCE_BUILD, WRAPPER, "build-status"],
                                          cwd=self.root, env=env)
         key = json.loads(status)["private_build"]["key"]
         result = self.recipe("build", "--inputs", inputs, cwd=self.root, PATH=path)
@@ -171,7 +172,7 @@ class OfflineGate(unittest.TestCase):
             return subprocess.check_output(args, cwd=checkout, text=True, env=env | extra)
 
         def wrapper(*args):
-            return json.loads(run(sys.executable, "-IB", WRAPPER, *args))
+            return json.loads(run(sys.executable, "-IB", SOURCE_BUILD, WRAPPER, *args))
 
         def change(action):
             preview = wrapper(action)
