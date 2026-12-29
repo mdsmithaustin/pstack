@@ -23,6 +23,7 @@ exit 41
     const folder = 'pstack-builds-' + revision + '/workshop/app'
     fs.mkdirSync(path.join(dir, folder), { recursive: true })
     fs.writeFileSync(path.join(dir, folder, 'package.json'), '{}')
+    fs.chmodSync(path.join(dir, folder, 'package.json'), 0o664)
     const archive = execFileSync('/usr/bin/tar', ['-czf', '-', folder], { cwd: dir })
     const digest = createHash('sha256').update(archive).digest('hex')
     const fixture = path.join(dir, 'source.mjs')
@@ -34,6 +35,7 @@ exit 41
     fs.mkdirSync(path.dirname(tool))
     fs.mkdirSync(path.join(dir, 'references'))
     fs.writeFileSync(path.join(dir, 'references/grilling.md'), 'test')
+    fs.chmodSync(path.join(dir, 'references/grilling.md'), 0o664)
     const source = fs.readFileSync(launcher, 'utf8')
     fs.writeFileSync(tool, source.replace(/const source = \{[^}]+\}/, 'const source = ' + JSON.stringify({ revision, digest })))
     options.push('--import', fixture, tool)
@@ -72,6 +74,20 @@ for (const tools of [['npm'], ['mise'], ['mise', 'npm']]) {
     assert.deepEqual(fs.readdirSync(path.dirname(ready.cache)), [])
   })
 }
+
+test('source preparation keeps shared inputs private in the build directory', (t) => {
+  const { dir, log, run } = fixture(t, { sourceBuild: true })
+  fs.writeFileSync(path.join(dir, 'npm'), `#!/bin/sh
+exec "${process.execPath}" - <<'JS'
+const fs = require('node:fs')
+const modes = ['package.json', 'grilling.md'].map(file => fs.statSync(file).mode & 0o022)
+fs.writeFileSync(${JSON.stringify(log)}, JSON.stringify(modes))
+process.exit(41)
+JS
+`, { mode: 0o700 })
+  assert.throws(() => run('prepare'), /Command failed/)
+  assert.deepEqual(JSON.parse(fs.readFileSync(log)), [0, 0])
+})
 
 test('preparation refuses a redirected cache before launching any installer', (t) => {
   const { dir, log, stub, run } = fixture(t)

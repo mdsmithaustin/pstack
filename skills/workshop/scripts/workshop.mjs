@@ -144,7 +144,7 @@ function preparedCache() {
 }
 
 function buildSource(tmp) {
-  fs.copyFileSync(methodPath, path.join(tmp, 'grilling.md'))
+  fs.writeFileSync(path.join(tmp, 'grilling.md'), fs.readFileSync(methodPath))
   const opts = { cwd: tmp, stdio: ['ignore', 2, 2], env: hostEnv() }
   const mise = executable('mise')
   const installer = mise || executable('npm')
@@ -186,7 +186,7 @@ async function prepare(archive) {
   try {
     const tar = process.platform === 'win32' ? executable('tar') : '/usr/bin/tar'
     const folder = release ? 'pstack-workshop/runtime' : `pstack-builds-${source.revision}/workshop/app`
-    execFileSync(tar, ['-xf', '-', '--strip-components', release ? '2' : '3', folder], {
+    execFileSync(tar, ['-xf', '-', '--no-same-owner', '--no-same-permissions', '--strip-components', release ? '2' : '3', folder], {
       cwd: tmp, input: gunzipSync(bytes), env: hostEnv(),
     })
     if (!release) buildSource(tmp)

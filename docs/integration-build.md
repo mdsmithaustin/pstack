@@ -36,8 +36,8 @@ node .agents/skills/workshop/scripts/workshop.mjs readiness
 A nonzero exit means the check failed. Otherwise read the JSON `status` and `cache` path.
 
 - `ready` means the expected local files are present. You can reuse this build without npm. The check does not test browser startup, hosted models or remote services.
-- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads the platform's release from `mdsmithaustin/pstack-builds` on GitHub. Apple silicon uses `pstack-workshop-darwin-arm64.tar.gz` from `workshop-macos-arm64-a4b1754f7`. Linux x64 uses `pstack-workshop-linux-x64.tar.gz` from `workshop-linux-x64-a4b1754f7`. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or use a local archive for [macOS](#prepare-the-macos-release-offline) or [Linux](#prepare-the-linux-release-offline). The archive includes the editor and renderer. This path needs no upstream Lavish access, npm or compiler.
-- For a source build, the `mise` and `npm` fields report executables on PATH. Preparation downloads the retained PStack Builds release asset [`pstack-builds-a4b1754f7.tar.gz`](https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-a4b1754f7/pstack-builds-a4b1754f7.tar.gz), checks its SHA-256 and extracts `workshop/app` with tar. It uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
+- `not-prepared` means the current runtime is absent. If the cache directory name starts with `prebuilt-`, preparation downloads the platform's release from PStack Builds on GitHub. Find the exact release URL and SHA-256 in `releases` in the [Workshop launcher](../skills/workshop/scripts/workshop.mjs) at your installed suite revision. A failed download or SHA-256 mismatch stops preparation without a source build. Retry or use a local archive for [macOS](#prepare-the-macos-release-offline) or [Linux](#prepare-the-linux-release-offline). The archive includes the editor and renderer. This path needs no upstream Lavish access, npm or compiler.
+- For a source build, the `mise` and `npm` fields report executables on PATH. Preparation downloads the retained PStack Builds release asset pinned in `source` in the launcher, checks its SHA-256 and extracts `workshop/app` with tar. On Windows, tar must be on PATH. Preparation uses `mise exec -- npm ci` when mise is present and direct `npm ci` otherwise. Both use the lockfile with install scripts disabled. A failed mise invocation stops preparation. Check the npm installation selected by mise before retrying.
 - `incomplete` lists missing files. Leave that cache intact. To prepare elsewhere, set `XDG_CACHE_HOME` to a fresh absolute directory for both preparation and subsequent Workshop sessions.
 
 To prepare a missing cache while online, run
@@ -63,7 +63,7 @@ node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/ps
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-The archive SHA-256 is `f28e7888ff19fc013c4c4ca46858117205457058ec334f734a907b77b3ffbd5b`. Extraction uses macOS tar. Follow the [release cache guidance](#release-cache).
+Use the archive URL and SHA-256 from the launcher's `darwin-arm64` release entry. Extraction uses macOS tar. Follow the [release cache guidance](#release-cache).
 
 Preserve the pilot's `.selected` file for rollback. To return to the pilot, restore the previous skill and its cache location and run the local archive command again.
 
@@ -76,7 +76,7 @@ node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/ps
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-The archive SHA-256 is `57c31e6db4518968f6afdafa410b786e8ce4b6379524dd96c4efa2074e99ba6d`. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
+Use the archive URL and SHA-256 from the launcher's `linux-x64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
 
 ### Reopen existing drafts
 
@@ -405,7 +405,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 ## Review dependency updates
 
-Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update their pins in [the launcher](../skills/workshop/scripts/workshop.mjs), the installed tests and this guide. Run the installed checks and verify preparation on a source target.
+Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
 Before a PR changes the no-mistakes revision, retain the original codeload source archive as a PStack Builds release asset. Verify the published bytes against the wrapper's SHA-256. Add the URL to `SOURCES`. Keep earlier entries for trials and for verification against the PR base.
 
