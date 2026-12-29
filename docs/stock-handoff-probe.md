@@ -4,9 +4,9 @@ Run this developer probe before implementing repository migration for a new upst
 It compiles the pinned stock source without patches and compiles the current managed engine
 from the same source with the PStack patch. It uses fresh build caches.
 
-Use Python 3.12 or later, Go 1.25.0, Git, Docker with Linux amd64 support, and a local
-copy of the upstream source archive. The probe checks the archive against the
-[wrapper's pin and digest](../skills/poteto-mode/scripts/no-mistakes.py).
+Use Python 3.12 or later, Go 1.25.0, Git, curl, Docker with Linux amd64 support, and a local
+copy of the upstream source archive. The probe downloads the patch from PStack Builds
+and checks both inputs against the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json).
 The build may download Go modules from the public Go module proxy. Prepare the
 container image beforehand.
 

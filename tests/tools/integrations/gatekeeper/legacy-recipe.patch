@@ -1,0 +1,43 @@
+diff --git b/tools/integrations/gate.py a/tools/integrations/gate.py
+index 291ee162d..d9d023b2f 100644
+--- b/tools/integrations/gate.py
++++ a/tools/integrations/gate.py
+@@ -30,4 +30,2 @@ def inventory(root, gate):
+-    patch = gate.CONTRACT["patch"]
+-    if files.get(patch["name"]) != patch["sha256"]:
+-        raise ValueError("Unexpected Gatekeeper patch digest")
+-    return dict(revision=gate.REV, go=GO, patch=patch["sha256"], files=files)
++    return dict(revision=gate.REV, go=GO, patch=hashlib.sha256(gate.PATCH.read_bytes()).hexdigest(),
++                files=files)
+@@ -44,3 +41,0 @@ def collect(args, gate, work, stage):
+-    patch = gate.CONTRACT["patch"]
+-    changes = args.patch or (args.archive.with_name(patch["name"]) if args.archive else gate.download(work, "patch"))
+-    (stage / patch["name"]).write_bytes(gate.verified(changes.read_bytes(), patch))
+@@ -128 +123 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-        legacy = gate.prepare(inputs / ARCHIVE, inputs / gate.CONTRACT["patch"]["name"])
++        legacy = gate.prepare(inputs / ARCHIVE)
+@@ -136 +131 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-    patch = work / gate.CONTRACT["patch"]["name"]
++    patch = wrapper.with_suffix("") / gate.PATCH.name
+@@ -138 +133 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-    patch.write_bytes((inputs / patch.name).read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
++    patch.write_bytes(gate.PATCH.read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
+@@ -144 +139 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-                  wrapper=digest(wrapper), managed=digest(wrapper.with_suffix("") / "managed.py"), patch=digest(patch))
++                  wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
+@@ -160,2 +155 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-    data = wrapper.with_suffix("")
+-    (data / "input.sha256").write_text(key, encoding="ascii")
++    patch.with_name("input.sha256").write_text(key, encoding="ascii")
+@@ -163,2 +157 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
+-    api["CONTRACT"]["patch"]["sha256"] = record["patch"]
+-    binary = api["prepare"](inputs / ARCHIVE, patch)
++    binary = api["prepare"](inputs / ARCHIVE)
+@@ -193 +185,0 @@ def main():
+-    online.add_argument("--patch", type=Path, help="Local copy of the pinned Gatekeeper patch")
+@@ -213,2 +204,0 @@ def main():
+-    if GO != "go" + gate.CONTRACT["go"]:
+-        parser.error("Gatekeeper contract and offline toolchain disagree")
+@@ -246 +236 @@ def main():
+-                    binary = gate.prepare(inputs / ARCHIVE, inputs / gate.CONTRACT["patch"]["name"])
++                    binary = gate.prepare(inputs / ARCHIVE)

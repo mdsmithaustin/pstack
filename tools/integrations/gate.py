@@ -27,8 +27,10 @@ def inventory(root, gate):
             files[path.relative_to(root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     if files.get(ARCHIVE) != gate.SHA256:
         raise ValueError("Unexpected no-mistakes source digest")
-    return dict(revision=gate.REV, go=GO, patch=hashlib.sha256(gate.PATCH.read_bytes()).hexdigest(),
-                files=files)
+    patch = gate.CONTRACT["patch"]
+    if files.get(patch["name"]) != patch["sha256"]:
+        raise ValueError("Unexpected Gatekeeper patch digest")
+    return dict(revision=gate.REV, go=GO, patch=patch["sha256"], files=files)
 
 
 def collect(args, gate, work, stage):
@@ -39,6 +41,9 @@ def collect(args, gate, work, stage):
     else:
         shutil.copyfile(args.archive, archive)
         os.environ["GOPROXY"] = args.proxy.resolve().as_uri()
+    patch = gate.CONTRACT["patch"]
+    changes = args.patch or (args.archive.with_name(patch["name"]) if args.archive else gate.download(work, "patch"))
+    (stage / patch["name"]).write_bytes(gate.verified(changes.read_bytes(), patch))
     source = gate.unpack(archive, work)
     locks = [source / "go.mod", source / "go.sum"]
     pinned = [path.read_bytes() for path in locks]
@@ -120,7 +125,7 @@ def verify_trial_help(binary):
 
 def candidate(inputs, gate, work, stage, target, isolated=False):
     if not isolated:
-        legacy = gate.prepare(inputs / ARCHIVE)
+        legacy = gate.prepare(inputs / ARCHIVE, inputs / gate.CONTRACT["patch"]["name"])
         print("Legacy TestPstack passed in all eight packages", legacy.parent.name, flush=True)
     wrapper = work / WRAPPER.name
     shutil.copyfile(WRAPPER, wrapper)
@@ -128,15 +133,15 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
     recipe = Path(__file__).resolve()
     adapter = recipe.with_name("candidate-wrapper.patch")
     subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", adapter], cwd=work, check=True)
-    patch = wrapper.with_suffix("") / gate.PATCH.name
+    patch = work / gate.CONTRACT["patch"]["name"]
     port = recipe.with_name("gatekeeper.patch").read_bytes()
-    patch.write_bytes(gate.PATCH.read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
+    patch.write_bytes((inputs / patch.name).read_bytes() + port.replace(b"@VERSION@", VERSION.encode())
                       .replace(b"@REVISION@", gate.REV.encode()))
     digest = gate.managed().file_hash
     record = dict(schema=1, component="pstack-gatekeeper", version=VERSION, mode="local", target=target,
                   upstream="kunchenguid/no-mistakes", revision=gate.REV, source=gate.SHA256, go=GO,
                   inventory=digest(inputs / "inventory.json"), recipe=digest(recipe),
-                  wrapper=digest(wrapper), managed=digest(patch.with_name("managed.py")), patch=digest(patch))
+                  wrapper=digest(wrapper), managed=digest(wrapper.with_suffix("") / "managed.py"), patch=digest(patch))
     if isolated:
         scripts = recipe.with_name("gatekeeper")
         fixtures = recipe.parents[2] / "tests/tools/integrations/gatekeeper/fixtures.patch"
@@ -152,9 +157,11 @@ def candidate(inputs, gate, work, stage, target, isolated=False):
         record["wrapper"] = digest(wrapper)
         record["schema"] = 2
     key = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
-    patch.with_name("input.sha256").write_text(key, encoding="ascii")
+    data = wrapper.with_suffix("")
+    (data / "input.sha256").write_text(key, encoding="ascii")
     api = runpy.run_path(str(wrapper))
-    binary = api["prepare"](inputs / ARCHIVE)
+    api["CONTRACT"]["patch"]["sha256"] = record["patch"]
+    binary = api["prepare"](inputs / ARCHIVE, patch)
     print("Candidate TestPstack passed in all eight packages", binary.parent.name, flush=True)
     package(binary, stage)
     verify_cli(stage / "pstack-gatekeeper", f"PStack Gatekeeper {VERSION} build {key[:24]} upstream {gate.REV}",
@@ -183,6 +190,7 @@ def main():
     online = commands.add_parser("collect")
     online.add_argument("--archive", type=Path)
     online.add_argument("--proxy", type=Path)
+    online.add_argument("--patch", type=Path, help="Local copy of the pinned Gatekeeper patch")
     offline = commands.add_parser("build", help="Rebuild the legacy managed gate")
     pilot = commands.add_parser("candidate", help="Package Gatekeeper and rehearse a legacy upgrade")
     isolated = commands.add_parser("isolated", help="Build the isolated engine for disposable trials")
@@ -202,6 +210,8 @@ def main():
         parser.error("Choose a new output directory")
 
     gate = SimpleNamespace(**runpy.run_path(str(WRAPPER)))
+    if GO != "go" + gate.CONTRACT["go"]:
+        parser.error("Gatekeeper contract and offline toolchain disagree")
     inputs = args.inputs.resolve() if args.command != "collect" else None
     if inputs is not None:
         if output.resolve().is_relative_to(inputs):
@@ -233,7 +243,7 @@ def main():
                 if args.command in ("candidate", "isolated"):
                     candidate(inputs, gate, work, stage, f"{system}-{arch}", args.command == "isolated")
                 else:
-                    binary = gate.prepare(inputs / ARCHIVE)
+                    binary = gate.prepare(inputs / ARCHIVE, inputs / gate.CONTRACT["patch"]["name"])
                     package(binary, stage)
                     (stage / "build-id").write_text(binary.parent.name + "\n", encoding="ascii")
             stage.rename(output)

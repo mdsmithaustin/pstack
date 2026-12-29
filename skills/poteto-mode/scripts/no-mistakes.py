@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Manage a private gate, audit a checkout or plan one review. Never launch a run."""
 import argparse
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -14,28 +15,42 @@ import sys
 import tarfile
 import tempfile
 
-REV = "91d52d7b96068808cfc2f49c872b81957028a3fc"
-SHA256 = "b7c7215c84ec4c57c25b4d660bc11a8808eacebd85b8268a505116203894611d"
-PATCH = Path(__file__).resolve().with_suffix("") / "anyharness.patch"
+DATA = Path(__file__).resolve().with_suffix("")
+CONTRACT = json.loads((DATA / "gatekeeper.json").read_bytes())
+if CONTRACT["schema"] != 1:
+    raise ValueError("Unsupported Gatekeeper release contract")
+REV = CONTRACT["revision"]
+SHA256 = CONTRACT["source"]["sha256"]
+RELEASE = "https://github.com/mdsmithaustin/pstack-builds/releases/download/gatekeeper-v" + CONTRACT["version"]
 MODELS = ".agents/anyharness-models.md"
 PROVIDERS = {"claude-code": "claude", "codex": "codex", "grok": "grok"}
 HARNESS = (*PROVIDERS, "fx", "hermes", "pi")
 
 
 def managed():
-    spec = importlib.util.spec_from_file_location("pstack_managed", PATCH.with_name("managed.py"))
+    spec = importlib.util.spec_from_file_location("pstack_managed", DATA / "managed.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def target():
+    machine = platform.machine()
+    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(machine, machine)
+    return CONTRACT["targets"].get(f"{platform.system().lower()}-{arch}")
 
 
 def runtime():
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     if not cache.is_absolute():
         raise ValueError("Use an absolute cache path")
-    digest = hashlib.sha256(f"{platform.system()} {platform.machine()} {SHA256}".encode())
-    digest.update(PATCH.read_bytes())
-    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
+    pin = target()
+    if pin:
+        key = pin["source_key"]
+    else:
+        inputs = f"{platform.system()} {platform.machine()} {SHA256} {CONTRACT['patch']['sha256']}"
+        key = hashlib.sha256(inputs.encode()).hexdigest()[:24]
+    return cache / "pstack" / "no-mistakes" / key
 
 
 def unpack(archive, work):
@@ -46,11 +61,17 @@ def unpack(archive, work):
     return work / ("no-mistakes-" + REV)
 
 
-def download(work):
-    archive = work / (REV + ".tar.gz")
-    url = RETAINED.get(REV, f"https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/{REV}")
-    subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", archive, url], check=True)
-    return archive
+def download(work, kind="source"):
+    name = CONTRACT[kind]["name"]
+    path = work / name
+    subprocess.run(["curl", "--disable", "-fsSL", "--max-time", "120", "-o", path, f"{RELEASE}/{name}"], check=True)
+    return path
+
+
+def verified(data, asset):
+    if hashlib.sha256(data).hexdigest() != asset["sha256"]:
+        raise ValueError(f"Gatekeeper {asset['name']} SHA-256 mismatch")
+    return data
 
 
 def cached_binary(binary):
@@ -59,7 +80,7 @@ def cached_binary(binary):
     return binary.is_file() and os.access(binary, os.X_OK)
 
 
-def prepare(archive=None):
+def prepare(archive=None, patch=None):
     target = runtime()
     binary = target / "no-mistakes"
     if cached_binary(binary):
@@ -72,7 +93,8 @@ def prepare(archive=None):
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         work = Path(directory)
         source = unpack(archive or download(work), work)
-        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", PATCH], cwd=source, check=True)
+        changes = verified((patch or download(work, "patch")).read_bytes(), CONTRACT["patch"])
+        subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", "-"], input=changes, cwd=source, check=True)
         dist = work / "dist"
         dist.mkdir()
         env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOFLAGS="")
@@ -104,24 +126,31 @@ def prepare(archive=None):
     return binary
 
 
-RELEASE_KEY = "f7a0022e15820ca6aa090d15"
-RELEASE_URL = ("https://github.com/mdsmithaustin/pstack-builds/releases/download/"
-               "gatekeeper-macos-arm64-f640bc52f/pstack-gatekeeper-darwin-arm64")
-RELEASE_SHA256 = "0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c"
-LINUX_RELEASE = ("cf16f43d27d3e0ca97d10fe2", "4f75e91a893e1cd2e907b240",
-                 "https://github.com/mdsmithaustin/pstack-builds/releases/download/"
-                 "gatekeeper-v0.1.0-linux-amd64/pstack-gatekeeper-linux-amd64",
-                 "e9041610f8d23a351fc2618f2a7af078c9490bc40c5274caaffb17494dd5b5c9")
-RETAINED = {"91d52d7b" "96068808cfc2f49c872b81957028a3fc": "https://github.com/mdsmithaustin/pstack-builds/releases/"
-            "download/gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz"}
-
-
 def release():
     local = runtime()
-    for key, build, url, digest in ((RELEASE_KEY, RELEASE_KEY, RELEASE_URL, RELEASE_SHA256), LINUX_RELEASE):
-        if local.name == key:
-            return local.with_name(build), url, digest
+    pin = target()
+    if pin and local.name == pin["source_key"]:
+        binary = pin["binary"]
+        return local.with_name(pin["key"]), f"{RELEASE}/{binary['name']}", binary["sha256"]
     return local, None, None
+
+
+def notices():
+    asset = target()["notices"]
+    data = (DATA / (asset["name"] + ".gz")).read_bytes()
+    return verified(gzip.decompress(data), asset)
+
+
+def install_notices(directory):
+    path = directory / "THIRD-PARTY-NOTICES.txt"
+    data = notices()
+    if path.is_symlink():
+        raise ValueError("Linked release notices in the private build cache")
+    if not path.exists() or path.read_bytes() != data:
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            pending = Path(tmp) / path.name
+            pending.write_bytes(data)
+            pending.replace(path)
 
 
 def install(prebuilt=None):
@@ -133,6 +162,7 @@ def install(prebuilt=None):
                              "on Apple silicon or Linux x86-64.")
         return prepare()
     if cached_binary(binary) and not prebuilt:
+        install_notices(target)
         return binary
     if not cached_binary(binary) and (binary.exists() or binary.is_symlink() or target.is_symlink()):
         raise ValueError("Invalid private build cache. Inspect it before preparing again.")
@@ -154,9 +184,11 @@ def install(prebuilt=None):
             raise ValueError("PStack Gatekeeper release SHA-256 mismatch. "
                              "Use prepare --prebuilt PATH with the pinned release for this platform.")
         if cached_binary(binary):
+            install_notices(target)
             return binary
         executable.chmod(0o700)
-        shutil.copyfile(PATCH.with_name("LICENSE"), dist / "LICENSE")
+        shutil.copyfile(DATA / "LICENSE", dist / "LICENSE")
+        install_notices(dist)
         try:
             dist.rename(target)
         except OSError:
@@ -953,7 +985,10 @@ def main():
                 raise ValueError("Do not prepare a trial inside a validation step")
             result = dict(binary=str(install(args.prebuilt)), revision=REV)
         elif args.command in lifecycle:
-            result = managed().switch(args.command, args.accept, pilot_repository, git, release()[0] / "no-mistakes", REV)
+            directory, url, _ = release()
+            attribution = notices() if url and args.command in ("activate", "upgrade") else None
+            result = managed().switch(args.command, args.accept, pilot_repository, git, directory / "no-mistakes", REV,
+                                      notices=attribution)
         elif args.command in ("readiness", "plan") and args.launcher:
             if args.command == "plan" and args.upstream_binary is not None:
                 raise ValueError("Choose only one gate. A trial launcher cannot plan upstream publication.")
@@ -967,7 +1002,7 @@ def main():
         else:
             data = json.loads(sys.stdin.read() if args.export == "-" else Path(args.export).read_text(encoding="utf-8"))
             result = metrics(data) if args.command == "measure" else inspect(args, data)
-    except (OSError, tarfile.TarError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
+    except (OSError, EOFError, tarfile.TarError, subprocess.SubprocessError, ValueError, KeyError, TypeError,
             AttributeError, IndexError) as error:
         print(json.dumps({"route": "hold", "reason": str(error)}))
         return 2

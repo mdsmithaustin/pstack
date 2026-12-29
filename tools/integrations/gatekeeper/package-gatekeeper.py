@@ -76,7 +76,7 @@ def stage_adapter(source, destination, build):
         nodes = ast.parse(text).body
         selected = [node for node in nodes if isinstance(node, (ast.Import, ast.ImportFrom))
                     or isinstance(node, ast.FunctionDef) and node.name in handlers
-                    or isinstance(node, ast.Assign) and node.targets[0].id == "PATCH"]
+                    or isinstance(node, ast.Assign) and node.targets[0].id == "DATA"]
         if {node.name for node in selected if isinstance(node, ast.FunctionDef)} != handlers:
             raise ValueError("Lifecycle adapter changed. Review the isolated package.")
         text = "\n\n".join(ast.get_source_segment(text, node) for node in selected) + "\n"
@@ -94,7 +94,7 @@ def stage_adapter(source, destination, build):
             raise ValueError("Gate ownership rules changed. Review the isolated package.")
         text = text.replace(trial, f'''        if not managed().registered_trial(trial_home(gate), info, gate, worktrees, git):
             return dict(info, status="conflict", reason="Trial registration and checkout disagree.")
-        binary = PATCH.parents[1] / {build!r} / "pstack-gatekeeper"
+        binary = DATA.parent / {build!r} / "pstack-gatekeeper"
         scripts = subprocess.check_output([binary, "pstack-hook-scripts"], timeout=10).split(b"\\0")
         for name, expected in zip(("pre-receive", "post-receive"), scripts, strict=True):
             hook = gate / "hooks" / name
@@ -191,6 +191,8 @@ def package(stage, engine, revision, inventory_sha256, target):
             shutil.copyfile(SCRIPTS / name, destination)
     if isolated:
         shutil.copyfile(SCRIPTS / "no-mistakes/managed.py", engine.parent / "no-mistakes/pilot.py")
+    else:
+        shutil.copyfile(SCRIPTS / "no-mistakes/gatekeeper.json", engine.parent / "no-mistakes/gatekeeper.json")
     launcher = stage / LAUNCHER
     launcher.parent.mkdir()
     source = (BUILD / LAUNCHER).read_bytes()

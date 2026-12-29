@@ -1,7 +1,12 @@
 import argparse
+import gzip
 import importlib.util
 import json
 import os
+import platform
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -170,28 +175,32 @@ class ReleaseTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.target = self.root / trial.RELEASE_KEY
+        pin = trial.CONTRACT["targets"]["darwin-arm64"]
+        self.target = self.root / pin["key"]
         self.binary = self.target / "no-mistakes"
         self.release = b"pinned release"
         self.local = self.root / "pstack-gatekeeper-darwin-arm64"
         self.local.write_bytes(self.release)
         digest = trial.hashlib.sha256(self.release).hexdigest()
         for change in (patch.object(trial, "runtime", return_value=self.target),
-                       patch.object(trial, "RELEASE_SHA256", digest)):
+                       patch.object(trial, "target", return_value=pin),
+                       patch.dict(pin["binary"], sha256=digest)):
             change.start()
             self.addCleanup(change.stop)
 
     def serve(self, body):
         def curl(argv, **_):
             self.assertEqual(argv[0], "curl")
-            self.assertEqual(argv[-1], trial.RELEASE_URL)
+            self.assertEqual(argv[-1], trial.RELEASE + "/pstack-gatekeeper-darwin-arm64")
             Path(argv[argv.index("-o") + 1]).write_bytes(body)
         return patch.object(trial.subprocess, "run", side_effect=curl)
 
     def assert_installed(self):
         self.assertEqual(self.binary.read_bytes(), self.release)
         self.assertEqual(self.binary.stat().st_mode & 0o777, 0o700)
-        self.assertEqual((self.target / "LICENSE").read_bytes(), trial.PATCH.with_name("LICENSE").read_bytes())
+        self.assertEqual((self.target / "LICENSE").read_bytes(), (trial.DATA / "LICENSE").read_bytes())
+        notices = self.target / "THIRD-PARTY-NOTICES.txt"
+        self.assertEqual(trial.hashlib.sha256(notices.read_bytes()).hexdigest(), trial.target()["notices"]["sha256"])
         self.assertEqual(sorted(path.name for path in self.root.iterdir()), sorted([self.target.name, self.local.name]))
 
     def test_matching_mac_downloads_and_reuses_the_release_without_go(self):
@@ -221,6 +230,7 @@ class ReleaseTest(unittest.TestCase):
         with patch.object(trial.subprocess, "run") as run:
             self.assertEqual(trial.install(self.local), self.binary)
             self.assert_installed()
+            (self.target / "THIRD-PARTY-NOTICES.txt").unlink()
             self.binary.write_bytes(b"existing build")
             self.assertEqual(trial.install(self.local), self.binary)
             self.local.write_bytes(b"other")
@@ -228,6 +238,31 @@ class ReleaseTest(unittest.TestCase):
                 trial.install(self.local)
             run.assert_not_called()
         self.assertEqual(self.binary.read_bytes(), b"existing build")
+        self.assertTrue((self.target / "THIRD-PARTY-NOTICES.txt").is_file())
+
+    def test_missing_or_changed_notices_block_prebuilt_installation(self):
+        wrapper = self.root / SCRIPT.name
+        shutil.copyfile(SCRIPT, wrapper)
+        data = wrapper.with_suffix("")
+        shutil.copytree(trial.DATA, data)
+        contract = json.loads((data / "gatekeeper.json").read_bytes())
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+        contract["targets"] = {f"{platform.system().lower()}-{arch}": trial.target()}
+        (data / "gatekeeper.json").write_text(json.dumps(contract))
+        notices = data / (trial.target()["notices"]["name"] + ".gz")
+        notices.unlink()
+        cache = self.root / "cache"
+        for state in ("missing", "changed"):
+            with self.subTest(state=state):
+                if state == "changed":
+                    notices.write_bytes(gzip.compress(b"other"))
+                result = subprocess.run([sys.executable, "-IB", wrapper, "prepare", "--prebuilt", self.local],
+                                        env={"HOME": str(self.root), "XDG_CACHE_HOME": str(cache)},
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["route"], "hold")
+                self.assertIn(notices.stem, json.loads(result.stdout)["reason"])
+                self.assertFalse((cache / "pstack/no-mistakes" / self.target.name).exists())
 
     def test_invalid_cache_blocks_preparation(self):
         self.target.mkdir()

@@ -7,7 +7,7 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 @@ -113 +113,3 @@
 -        dist = work / "dist"
 +        import runpy
-+        runpy.run_path(str(PATCH.parents[1] / "gatekeeper/isolate.py"))["isolate"](source)
++        runpy.run_path(str(DATA.parent / "gatekeeper/isolate.py"))["isolate"](source)
 +        dist = work / "dist"
 @@ -143 +145,24 @@
 -        build_id = target.name

@@ -3,6 +3,7 @@ import argparse
 import ast
 import base64
 import binascii
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -21,6 +22,7 @@ GATE = "pstack-gatekeeper"
 GATE_SKILL = "skills/poteto-mode"
 WORKSHOP_SKILL = "skills/workshop"
 WRAPPER = GATE_SKILL + "/scripts/no-mistakes.py"
+CONTRACT = WRAPPER.removesuffix(".py") + "/gatekeeper.json"
 GATE_RECIPE = "tools/integrations/gate.py"
 GATE_CHECKER = "skills/gatekeeper/scripts/check-references.py"
 PARSER_DIR = "tools/integrations/pyyaml"
@@ -190,10 +192,25 @@ def literal_pins(root, path, patterns):
     return pins
 
 
-def gate_source(root):
-    pins = literal_pins(root, WRAPPER, {"REV": r"[0-9a-f]{40}", "SHA256": SHA256_PATTERN})
-    return {"revision": pins["REV"], "sha256": pins["SHA256"],
-            "url": f"https://codeload.github.com/{PRODUCTS[GATE]['upstream']}/tar.gz/{pins['REV']}"}
+def gate_source(root, files):
+    pin = json.loads((root / CONTRACT).read_bytes(), object_pairs_hook=unique_object)
+    if (type(pin["schema"]) is not int or pin["schema"] != 1 or not re.fullmatch(VERSION, pin["version"])
+            or not re.fullmatch(r"[0-9a-f]{40}", pin["revision"]) or not re.fullmatch(VERSION, pin["go"])):
+        raise ValueError("Invalid Gatekeeper release pin")
+    assets = [pin["source"], pin["patch"]]
+    for target in pin["targets"].values():
+        if not all(re.fullmatch(r"[0-9a-f]{24}", target[field]) for field in ("key", "source_key")):
+            raise ValueError("Invalid Gatekeeper build key")
+        notices = target["notices"]
+        path = WRAPPER.removesuffix(".py") + "/" + notices["name"] + ".gz"
+        if path not in files or sha256(gzip.decompress((root / path).read_bytes())) != notices["sha256"]:
+            raise ValueError("Missing or changed Gatekeeper notices")
+        assets.extend((target["binary"], notices))
+    for asset in assets:
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]*", asset["name"]) or not re.fullmatch(SHA256_PATTERN, asset["sha256"]):
+            raise ValueError("Invalid Gatekeeper release asset")
+    release = "https://github.com/mdsmithaustin/pstack-builds/releases/download/gatekeeper-v" + pin["version"]
+    return dict(revision=pin["revision"], sha256=pin["source"]["sha256"], url=release + "/" + pin["source"]["name"])
 
 
 def unique_object(pairs):
@@ -427,7 +444,7 @@ def inventory(root):
                                             "tools/integrations/gatekeeper/wrapper.patch",
                                             "tests/tools/integrations/gatekeeper/fixtures.patch",
                                             "tests/tools/integrations/gatekeeper/policy-test.patch",
-                                            WRAPPER.removesuffix(".py") + "/anyharness.patch",
+                                            CONTRACT,
                                             WRAPPER.removesuffix(".py") + "/managed.py",
                                             WRAPPER.removesuffix(".py") + "/LICENSE"),
                              (WRAPPER.removesuffix(".py"),))
@@ -454,6 +471,8 @@ def inventory(root):
     evidence = {
         GATE: {"files": file_hashes(root, tracked, common + (TEST_LOCK, "tests/workshop/package.json",
                    "tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
+                   "tools/test_gatekeeper_linux_release.py", "tools/test_retained_inputs.py",
+                   "tests/tools/integrations/gatekeeper/legacy-recipe.patch",
                    "tools/test_gatekeeper_candidate.py", "tools/integrations/gate.md",
                    "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
                    "skills/gatekeeper/agents/openai.yaml",
@@ -471,7 +490,7 @@ def inventory(root):
     if literal_assignments(root, GATE_CHECKER, {"expected"}).get("expected") != references:
         raise ValueError(f"Expected matching Gatekeeper reference SHA-256 pins in {GATE_CHECKER}")
     descriptions = {
-        GATE: (gate_source(root), gate_files, {"go": go, "retained_go": retained_go, "python": python},
+        GATE: (gate_source(root, gate_files), gate_files, {"go": go, "retained_go": retained_go, "python": python},
                {"python": ">=3.12"}),
     }
     if not isinstance(lock["targets"], dict) or lock["targets"].keys() != baselines.keys():
@@ -533,7 +552,7 @@ def main():
             print("Build input metadata " + ("generated" if args.write else "matches"))
         else:
             sys.stdout.buffer.write(canonical(record) + b"\n")
-    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
+    except (ValueError, OSError, EOFError, KeyError, TypeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Inventory failed: {error}\n")
 
 

@@ -9,13 +9,18 @@ diff --git a/no-mistakes.py b/no-mistakes.py
 index b7305eb..f2e05e9 100644
 --- a/no-mistakes.py
 +++ b/no-mistakes.py
-@@ -36,3 +36,2 @@ def runtime():
--    digest = hashlib.sha256(f"{platform.system()} {platform.machine()} {SHA256}".encode())
--    digest.update(PATCH.read_bytes())
--    return cache / "pstack" / "no-mistakes" / digest.hexdigest()[:24]
-+    build = PATCH.with_name("input.sha256").read_text(encoding="ascii")[:24]
+@@ -46,7 +46,2 @@ def runtime():
+-    pin = target()
+-    if pin:
+-        key = pin["source_key"]
+-    else:
+-        inputs = f"{platform.system()} {platform.machine()} {SHA256} {CONTRACT['patch']['sha256']}"
+-        key = hashlib.sha256(inputs.encode()).hexdigest()[:24]
+-    return cache / "pstack" / "no-mistakes" / key
++    build = (DATA / "input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
-@@ -75,0 +75,38 @@ def prepare(archive=None):
+@@ -98 +93,39 @@ def prepare(archive=None, patch=None):
+-        dist = work / "dist"
 +        command = re.compile(r"(?<![\w./-])no-mistakes (axi|daemon|doctor|rerun|sync)\b")
 +        prefix = "pstack-gatekeeper "
 +        guidance = {
@@ -54,7 +59,9 @@ index b7305eb..f2e05e9 100644
 +            text = text.replace("submit with pstack-gatekeeper axi run", "see pstack-gatekeeper axi run --help")
 +            text = text.replace("using `pstack-gatekeeper axi run` to submit", "following `pstack-gatekeeper axi run --help` to submit")
 +            path.write_text(text, encoding="utf-8")
-@@ -91,0 +129,14 @@ def prepare(archive=None):
++        dist = work / "dist"
+@@ -114 +147,15 @@ def prepare(archive=None, patch=None):
+-        build_id = target.name
 +        required = {"TestGateControlPolicyCoversEveryMutationEntrypoint",
 +                    "TestGateContextRefusalIsStructuredActionableAndPrivacySafe",
 +                    "TestStatusEmptyHelpIncludesRequiredIntent", "TestLogsNoRunHelpIncludesRequiredIntent",
@@ -69,6 +76,7 @@ index b7305eb..f2e05e9 100644
 +        passed_tests = {event.get("Test") for event in map(json.loads, result.splitlines()) if event["Action"] == "pass"}
 +        if missing := required - passed_tests:
 +            raise ValueError(f"Required candidate tests did not pass: {sorted(missing)}")
++        build_id = target.name
 @@ -232 +276,4 @@ def repository(brief=False):
 -        return adapter.identify(info, gate, git)
 +        result = adapter.identify(info, gate, git)

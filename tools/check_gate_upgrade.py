@@ -28,9 +28,10 @@ def base_wrapper(repo, base, directory):
         raise ValueError(f"Base {base} has no Gatekeeper wrapper to compare against")
     previous = directory / WRAPPER.name
     previous.with_suffix("").mkdir(parents=True)
-    for name in ("no-mistakes.py", "no-mistakes/managed.py", "no-mistakes/anyharness.patch",
-                 "no-mistakes/LICENSE"):
-        (directory / name).write_bytes(git("show", f"{base}:{WRAPPER.parent / name}"))
+    previous.write_bytes(git("show", f"{base}:{WRAPPER}"))
+    data = WRAPPER.with_suffix("")
+    for name in git("ls-tree", "--name-only", f"{base}:{data}").decode().splitlines():
+        (previous.with_suffix("") / name).write_bytes(git("show", f"{base}:{data / name}"))
     return previous
 
 

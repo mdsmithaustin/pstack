@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -23,7 +24,9 @@ def load(path=SCRIPT):
 
 
 gate = load()
-LINUX_KEY, RELEASE_KEY, URL, DIGEST = gate.LINUX_RELEASE
+LINUX = gate.CONTRACT["targets"]["linux-amd64"]
+LINUX_KEY, RELEASE_KEY = LINUX["source_key"], LINUX["key"]
+URL = gate.RELEASE + "/pstack-gatekeeper-linux-amd64"
 
 
 class LinuxRelease(unittest.TestCase):
@@ -36,8 +39,7 @@ class LinuxRelease(unittest.TestCase):
         self.local = self.root / "pstack-gatekeeper-linux-amd64"
         self.local.write_bytes(self.release)
         self.on("Linux", "x86_64", gate)
-        pin = (LINUX_KEY, RELEASE_KEY, URL, hashlib.sha256(self.release).hexdigest())
-        self.enterContext(patch.object(gate, "LINUX_RELEASE", pin))
+        self.enterContext(patch.dict(LINUX["binary"], sha256=hashlib.sha256(self.release).hexdigest()))
         self.binary = self.cache / RELEASE_KEY / "no-mistakes"
 
     def on(self, system, machine, module):
@@ -56,7 +58,7 @@ class LinuxRelease(unittest.TestCase):
         Gatekeeper releases their own versions, independent of PStack skill commits." """
         self.assertEqual(gate.runtime().name, LINUX_KEY)
         self.assertNotEqual(RELEASE_KEY, LINUX_KEY)
-        self.assertRegex(URL, r"/releases/download/gatekeeper-v\d+\.\d+\.\d+-linux-amd64/pstack-gatekeeper-linux-amd64$")
+        self.assertRegex(URL, r"/releases/download/gatekeeper-v\d+\.\d+\.\d+/pstack-gatekeeper-linux-amd64$")
         status = gate.build_status()
         self.assertEqual((status["key"], status["release"], status["cached"]), (RELEASE_KEY, True, False))
 
@@ -73,7 +75,9 @@ class LinuxRelease(unittest.TestCase):
             source.assert_not_called()
         self.assertEqual(self.binary.read_bytes(), self.release)
         self.assertEqual(self.binary.stat().st_mode & 0o777, 0o700)
-        self.assertEqual(self.binary.with_name("LICENSE").read_bytes(), gate.PATCH.with_name("LICENSE").read_bytes())
+        self.assertEqual(self.binary.with_name("LICENSE").read_bytes(), (gate.DATA / "LICENSE").read_bytes())
+        notices = self.binary.with_name("THIRD-PARTY-NOTICES.txt")
+        self.assertEqual(hashlib.sha256(notices.read_bytes()).hexdigest(), LINUX["notices"]["sha256"])
         self.assertEqual(local.read_bytes(), b"local build")
         self.assertTrue(gate.build_status()["cached"])
 
@@ -117,7 +121,7 @@ class LinuxRelease(unittest.TestCase):
             self.assertEqual(gate.wrapper_offer(build, dict(status="managed", build=LINUX_KEY)), "upgrade")
             self.assertIsNone(gate.wrapper_offer(build, dict(status="managed", build=RELEASE_KEY)))
 
-    def test_skill_and_python_changes_keep_the_key_but_a_patch_change_builds_from_source(self):
+    def test_skill_edits_keep_the_key_and_new_release_data_selects_the_next_build(self):
         """GK-1 "Prove that changing skills and their Python integration leaves the existing Mac executable
         usable." and GK-10 "You should be able to update a PStack skill without rebuilding, reinstalling or
         reactivating Gatekeeper." """
@@ -126,13 +130,22 @@ class LinuxRelease(unittest.TestCase):
         copy.write_text(SCRIPT.read_text() + "\nCHANGED = True\n")
         (copy.with_suffix("") / "managed.py").write_text((SCRIPT.with_suffix("") / "managed.py").read_text() + "\n# changed\n")
         changed = load(copy)
-        for system, machine, key in (("Darwin", "arm64", gate.RELEASE_KEY), ("Linux", "x86_64", RELEASE_KEY)):
+        for system, machine, key in (("Darwin", "arm64", gate.CONTRACT["targets"]["darwin-arm64"]["key"]), ("Linux", "x86_64", RELEASE_KEY)):
             with self.subTest(system=system):
                 self.on(system, machine, changed)
                 self.assertEqual(changed.build_status()["key"], key)
                 self.assertTrue(changed.build_status()["release"])
-        patch_file = copy.with_suffix("") / "anyharness.patch"
-        patch_file.write_bytes(patch_file.read_bytes() + b"\n")
+        manifest = copy.with_suffix("") / "gatekeeper.json"
+        release = json.loads(manifest.read_bytes())
+        release["version"] = "2.0.0"
+        release["targets"]["linux-amd64"]["key"] = "b" * 24
+        manifest.write_text(json.dumps(release))
+        changed = load(copy)
+        self.assertEqual(changed.build_status()["key"], "b" * 24)
+        self.assertIn("/gatekeeper-v2.0.0/", changed.release()[1])
+        del release["targets"]["linux-amd64"]
+        manifest.write_text(json.dumps(release))
+        changed = load(copy)
         with patch.object(changed, "prepare", return_value=Path("built")) as source:
             self.assertFalse(changed.build_status()["release"])
             self.assertEqual(changed.install(), Path("built"))
@@ -151,24 +164,19 @@ class LinuxRelease(unittest.TestCase):
             gate.download(self.root)
             self.assertIn("-fsSL", run.call_args.args[0])
             self.assertRegex(run.call_args.args[0][-1], r"/pstack-builds/releases/download/.*/no-mistakes-" + gate.REV[:8])
-            with patch.object(gate, "REV", "e" * 40):
-                gate.download(self.root)
-            self.assertEqual(run.call_args.args[0][-1], "https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/" + "e" * 40)
+            gate.download(self.root, "patch")
+            self.assertEqual(run.call_args.args[0][-1], gate.RELEASE + "/anyharness.patch")
 
-    def test_retained_source_serves_only_its_full_revision(self):
-        """GK-7 "Other platforms — Preserve current support using our retained source." """
-        upstream = "https://codeload.github.com/kunchenguid/no-mistakes/tar.gz/"
-        sibling = gate.REV[:8] + "0" * 32
-        with patch.object(gate.subprocess, "run") as run, patch.object(gate, "REV", sibling):
-            gate.download(self.root)
-        self.assertEqual(run.call_args.args[0][-1], upstream + sibling)
-        copy = self.root / SCRIPT.name
-        shutil.copyfile(SCRIPT, copy)
-        build.replace(copy, gate.REV, "e" * 40)
-        rebased = load(copy)
-        with patch.object(rebased.subprocess, "run") as run:
-            rebased.download(self.root)
-        self.assertEqual(run.call_args.args[0][-1], upstream + "e" * 40)
+    def test_source_build_rejects_a_substituted_patch_before_apply(self):
+        self.on("Linux", "aarch64", gate)
+        changes = self.root / "anyharness.patch"
+        changes.write_bytes(b"substituted")
+        with (patch.object(gate, "unpack", return_value=self.root),
+              patch.object(gate.subprocess, "run") as run,
+              self.assertRaisesRegex(ValueError, "patch SHA-256 mismatch")):
+            gate.prepare(self.local, changes)
+        run.assert_not_called()
+        self.assertFalse(gate.runtime().exists())
 
     def test_disposable_trial_plans_the_prepared_release(self):
         """GK-6 "Linux release — Follow the existing managed Mac pilot." """
