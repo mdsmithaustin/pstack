@@ -36,8 +36,8 @@ Load the external Benny configuration supplied by the automation. If the config,
 Before making a work list or delegating:
 
 1. Require the trigger channel to equal the configured source channel.
-2. Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
-3. Require a nonempty `SOURCE_THREAD_TS`.
+2. If `trigger.message_ts` and `trigger.ts` are both nonempty and differ, stop before any write.
+3. Set `SOURCE_THREAD_TS` to the first nonempty value among `trigger.thread_ts`, `trigger.message_ts`, and legacy `trigger.ts`, in that order. If all are empty or missing, stop without writing.
 4. Store `SOURCE_CHANNEL_ID` and `SOURCE_THREAD_TS` as immutable values.
 5. Read the source thread and verify its root has those exact coordinates.
 6. Fetch the source permalink.
@@ -288,7 +288,12 @@ Only after before-and-after proof:
 - Review the final diff for unrelated changes and secrets.
 - Run the repository's required checks.
 - Create small ordered commits when the repository workflow allows it.
-- Open a draft pull request. Never merge or deploy from this workflow.
+- Immediately before pushing the branch and again immediately before opening the draft, repeat step 3's ownership and fix-artifact checks. Each time, reread the source thread and any linked tracker issue, check current repository history, and search pull requests.
+  - If a required read fails or the result is uncertain, stop publication.
+  - If an open pull request or merged commit plausibly fixes the report, switch to step 10 without publishing a competing fix. Do not repeat the source announcement.
+  - If a person took ownership without a fix artifact, stop.
+  - If publication stops after the push, record the branch in the private run output.
+- Push only if the first check passes. Open a draft pull request only if the second passes. Never merge or deploy from this workflow.
 - Link the configured tracker issue using the tracker's supported pull request syntax.
 - Use the configured public URL form, normally `https://github.com/{owner}/{repo}/pull/{number}`.
 - Include the repro steps, root cause, test result, before and after evidence, and blast-radius checks.

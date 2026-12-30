@@ -249,12 +249,15 @@ Before testing, confirm that the target repository's installed `.agents/skills/`
 
 Verify:
 
-1. Triage stores the root `thread_ts` and posts exactly one verdict as a reply.
+1. Send a top-level report with `message_ts` set and `thread_ts` empty. Triage and repro use `message_ts` as the root. Triage posts one verdict as a reply.
 2. The verdict contains one configured marker.
 3. Repro accepts the marker only from the configured triage identity.
 4. Repro keeps the same immutable source coordinates.
 5. No source-channel root message appears.
 6. A delegated worker cannot use any Slack write action.
 7. Missing coordinates, a deleted parent, or a failed preflight produces no post and no tracker issue.
+8. Replay both triggers with a populated `thread_ts`, then with only the legacy `ts` timestamp. Both workers use the thread root in the first case and `ts` in the second. Conflicting `message_ts` and `ts` values stop both workers before any write.
 
-Enable normal traffic only after all seven checks pass.
+Before enabling publication, simulate these cases with writes disabled. Have someone claim the fix on the linked issue just before the push. Benny must stop before pushing. In a separate run, introduce a matching pull request after the simulated push. Benny must verify it without opening a competing draft. A failed lookup at either point must stop publication.
+
+Enable normal traffic only after these checks pass.
