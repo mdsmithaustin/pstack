@@ -16,4 +16,4 @@ npx skills add mdsmithaustin/pstack
 
 4. keep user-owned configuration outside the copied pack, for example in `.agents/benny/`. adapt [`configuration.example.yaml`](./templates/configuration.example.yaml) and [`feature-map.example.md`](./skills/reproduce-and-fix-issues/references/feature-map.example.md).
 5. commit the installed `.agents/skills/`, `.agents/automations/benny/`, and any secret-free configuration before enabling either automation.
-6. review each new automation draft or update existing automations in your automation platform's config. then send a harmless test report and verify every source-channel post stays in the original thread.
+6. review each new automation draft or update existing automations in your automation platform's config. then complete the [setup safety checks](./skills/setup-benny/SKILL.md#8-test-thread-safety) before enabling normal traffic.
