@@ -66,7 +66,7 @@ The baseline reproduces twice and the patched build resolves it twice.
 
 - Mark operations status as verified.
 - Link the artifact.
-- Post one concise source-thread reply after the source preflight.
+- If Benny already sent the unprompted source reply for this report, keep the verification result in the operations thread or private run output. Otherwise, repeat the ownership and fix-artifact checks from step 3 of [SKILL.md](../SKILL.md) and run the source preflight before posting one concise reply.
 - Include the before and after result.
 - Open no pull request.
 
