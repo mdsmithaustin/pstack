@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Check that stock no-mistakes and PStack Gatekeeper coexist under one macOS account."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
-import re
 import runpy
 import shutil
 import subprocess
@@ -15,15 +15,17 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = Path("poteto-mode/scripts/no-mistakes.py")
+field = runpy.run_path(str(ROOT / "skills" / WRAPPER))["field"]
 HANDOFF = runpy.run_path(str(ROOT / "tools/check_stock_handoff.py"))
 command, require, inventory, SKIP = (HANDOFF[name] for name in ("command", "require", "inventory", "SKIP"))
 verify_skills = runpy.run_path(str(ROOT / "tools/check_gate_upgrade.py"))["verify_skills"]
 HOLD = "Leave the existing installation unchanged: Keep the existing upstream gate."
 
 
-def gate_services():
+def gate_services(pid=None):
     listing = subprocess.run(["/bin/launchctl", "list"], capture_output=True, text=True, check=True).stdout
-    return {row.split("\t")[-1] for row in listing.splitlines()[1:] if "no-mistakes" in row or "gatekeeper" in row}
+    return {row.split("\t")[-1] for row in listing.splitlines()[1:]
+            if (pid is None or row.startswith(f"{pid}\t")) and ("no-mistakes" in row or "gatekeeper" in row)}
 
 
 def cleanup(error, *steps):
@@ -159,6 +161,8 @@ def probe(root, stock_input, release_input, next_input):
         print(f"STOCK {label}: run {run_id} on daemon PID {stock_daemon['pid']}", flush=True)
 
     services = gate_services()
+    stock_label = "com.kunchenguid.no-mistakes.daemon." + hashlib.sha256(str(stock_home).encode()).hexdigest()[:8]
+    require(stock_label not in services, "Stock fixture label already in use")
     print("HOST no-mistakes services before: " + json.dumps(sorted(services)), flush=True)
     managed_home = None
     failure = None
@@ -211,15 +215,16 @@ def probe(root, stock_input, release_input, next_input):
         # GC-5 "`/gatekeeper` correctly identifies and operates within each environment."
         # Owner and status match each checkout.
         for checkout in (first, first_linked, second, second_linked):
+            ready = readiness(checkout)
             require(run(checkout, sys.executable, "-IB", skills / "gatekeeper/scripts/check-references.py")
                     == "Both Poteto Mode references match.", "Gatekeeper references differ")
-            ready = readiness(checkout)
             binary, extra = ((ready["upstream_binary"], {}) if ready["status"] == "upstream"
                              else (ready["binary"], ready["environment"]))
             text = run(checkout, binary, "axi", "status", "--branch", ready["branch"], extra=extra)
-            require(re.search(r"^  repository_id: " + re.escape(Path(ready["gate"]).stem) + "$", text, re.M),
+            scope = text.split("\ninventory_complete:", 1)[0]
+            require(field(scope, "  repository_id") == Path(ready["gate"]).stem,
                     f"{checkout.name} inventory names another repository")
-            require(re.search(r"^  branch: " + re.escape(ready["branch"]) + "$", text, re.M),
+            require(field(scope, "  branch") == ready["branch"],
                     f"{checkout.name} inventory names another branch")
             print(f"SHORTCUT {checkout.name}: {ready['status']} {binary}", flush=True)
 
@@ -254,16 +259,29 @@ def probe(root, stock_input, release_input, next_input):
     except Exception as caught:
         failure = caught
     finally:
+        def stop_fixture(folder, binary, action):
+            pid_file = folder / "daemon.pid"
+            for path in (home, folder, binary, pid_file, folder / "socket"):
+                require(path.resolve() == path and root in path.parents, f"Unsafe fixture path: {path}")
+            pid = json.loads(pid_file.read_text())["pid"]
+            require(type(pid) is int and pid > 0, "Invalid fixture daemon PID")
+            process = run(root, "/bin/ps", "-ww", "-p", pid, "-o", "command=")
+            require(process == f"{binary} daemon run --root {folder}", f"Unexpected daemon for {folder}")
+            if action == "uninstall":
+                require(stock_label in gate_services(pid),
+                        "Stock launchd agent does not match the fixture daemon")
+            run(root, binary, "daemon", action, "--force", extra={"NM_HOME": str(folder)})
+
         def stop_managed():
             if managed_home and (managed_home / "daemon.pid").exists():
-                run(second, managed_home / "no-mistakes", "daemon", "stop", extra={"NM_HOME": str(managed_home)})
+                stop_fixture(managed_home, managed_home / "no-mistakes", "stop")
 
         def unchanged_services():
             left = gate_services()
             print("HOST no-mistakes services after: " + json.dumps(sorted(left)), flush=True)
             require(left == services, "Host gate services changed")
 
-        cleanup(failure, stop_managed, lambda: run(root, stock, "daemon", "uninstall"), unchanged_services)
+        cleanup(failure, stop_managed, lambda: stop_fixture(stock_home, stock, "uninstall"), unchanged_services)
 
 
 def main():
