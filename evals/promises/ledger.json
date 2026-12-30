@@ -2239,7 +2239,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "Reuse existing evidence and sketches before writing the plan. Run the smallest [prototype](prototype.md) needed to settle any remaining empirical question."
+     "quote": "Reuse existing evidence and sketches before writing the plan. If an open question still needs a run, use [Prototype](prototype.md) to run the smallest experiment that can settle it."
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
@@ -3042,7 +3042,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "A decision still needs a run after checking existing evidence and sketches → use the smallest [prototype](playbooks/prototype.md) that can settle it."
+     "quote": "If a decision still needs a run after checking existing evidence and sketches, use [Prototype](playbooks/prototype.md) to run the smallest experiment that can settle it."
     },
     {
      "file": "skills/poteto-mode/playbooks/prototype.md",

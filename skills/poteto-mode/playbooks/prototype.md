@@ -2,7 +2,7 @@
 
 **You own the design decision, not the code.** The prototype is a throwaway instrument.
 
-When another playbook's step runs this, return the evidence, recommendation and throwaway artifact to that playbook. If existing evidence or sketches settle the decision, return that evidence unless the user requested a prototype. Leave the next task to the caller.
+When this runs inside another task, check whether existing evidence or sketches settle the decision. If they do and the user did not request a prototype, return that evidence to the caller without recreating it. Otherwise, return the evidence, recommendation and throwaway artifact. Leave the next task to the caller.
 
 Speed over polish, code quality does not matter, no planning. Build the smallest experiment that answers the question. Build multiple variants only when the decision requires a comparison or the user requests them. If an attempt fails, try another approach only if the question remains open.
 
