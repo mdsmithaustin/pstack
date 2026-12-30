@@ -80,7 +80,7 @@ class InventoryTest(unittest.TestCase):
         old = self.baseline["components"]
         new = self.read()
         self.assertNotEqual(old[component]["recipe_sha256"], new[component]["recipe_sha256"])
-        for target in ("linux-amd64", "darwin-arm64"):
+        for target in ("linux-amd64", "linux-arm64", "darwin-arm64"):
             for mode in ("local", "prebuilt"):
                 before = old[component]["targets"][target]["identities"][mode]
                 after = new[component]["targets"][target]["identities"][mode]
@@ -130,6 +130,7 @@ class InventoryTest(unittest.TestCase):
         gaps = json.loads((self.root / TOOLCHAIN).read_text())["unresolved"]
         expected = sorted(gaps["common"] + gaps[key])
         self.assertEqual(record["targets"]["linux-amd64"]["unresolved"], expected)
+        self.assertEqual(record["targets"]["linux-arm64"]["unresolved"], expected + ["OS baseline"])
         self.assertEqual(record["targets"]["darwin-arm64"]["unresolved"], expected + ["OS baseline"])
 
     def test_canonical_repeat_and_content(self):
@@ -155,6 +156,7 @@ class InventoryTest(unittest.TestCase):
                 self.assertEqual(expected, hashlib.sha256((self.root / path).read_bytes()).hexdigest())
             platforms = {
                 "linux-amd64": {"os": "linux", "arch": "amd64", "baseline": "ubuntu-24.04"},
+                "linux-arm64": {"os": "linux", "arch": "arm64", "baseline": None},
                 "darwin-arm64": {"os": "darwin", "arch": "arm64", "baseline": None},
             }
             self.assertEqual(set(component["targets"]), set(platforms))
@@ -908,7 +910,7 @@ class InventoryTest(unittest.TestCase):
     def test_duplicate_toolchain_keys(self):
         path = self.root / TOOLCHAIN
         data = json.loads(path.read_text())
-        for key in ("linux-amd64", "darwin-arm64", "pstack-gatekeeper"):
+        for key in ("linux-amd64", "linux-arm64", "darwin-arm64", "pstack-gatekeeper"):
             with self.subTest(key=key):
                 original = json.dumps(data)
                 token = json.dumps(key) + ":"
@@ -916,7 +918,7 @@ class InventoryTest(unittest.TestCase):
                 self.assert_rejected(b"Duplicate key")
 
     def test_platform_cannot_declare_node_abi(self):
-        for name in ("linux-amd64", "darwin-arm64"):
+        for name in ("linux-amd64", "linux-arm64", "darwin-arm64"):
             for abi in ("146", "147"):
                 with self.subTest(target=name, abi=abi):
                     data = json.loads((self.template / TOOLCHAIN).read_text())
@@ -926,7 +928,7 @@ class InventoryTest(unittest.TestCase):
 
     def test_floating_baselines(self):
         for name, baseline in (("linux-amd64", None), ("linux-amd64", "ubuntu-latest"),
-                               ("darwin-arm64", "macos-latest")):
+                               ("linux-arm64", "ubuntu-latest"), ("darwin-arm64", "macos-latest")):
             with self.subTest(name=name, baseline=baseline):
                 data = json.loads((self.template / TOOLCHAIN).read_text())
                 data["targets"][name]["baseline"] = baseline
@@ -1111,7 +1113,7 @@ class InventoryTest(unittest.TestCase):
         gap = "Ruby and Psych YAML parser versions and download digests"
         key, path = GATE, GATE_META
         for record in (components[key], json.loads((self.root / path).read_bytes())):
-            for target in ("linux-amd64", "darwin-arm64"):
+            for target in ("linux-amd64", "linux-arm64", "darwin-arm64"):
                 self.assertNotIn(gap, record["targets"][target]["unresolved"])
         self.assertTrue(sources.keys().isdisjoint(components[key]["inputs"]["files"]))
         files = components[key]["evidence"]["files"]

@@ -159,7 +159,7 @@ def install(prebuilt=None):
     if not url:
         if prebuilt:
             raise ValueError("The pinned PStack Gatekeeper release needs the matching skill "
-                             "on Apple silicon or Linux x86-64.")
+                             "on Apple silicon, Linux ARM64 or Linux x86-64.")
         return prepare()
     if cached_binary(binary) and not prebuilt:
         install_notices(target)
@@ -937,7 +937,7 @@ def main():
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("build-status", help="Check the private build cache outside a checkout.")
     setup = subs.add_parser("prepare", allow_abbrev=False,
-                            help="Install the pinned macOS or Linux x86-64 release, "
+                            help="Install the pinned Apple silicon, Linux ARM64 or Linux x86-64 release, "
                                  "or elsewhere build and cache the private binary.")
     setup.add_argument("--prebuilt", type=Path, metavar="PATH",
                        help="Install a local copy of the pinned release without downloading.")

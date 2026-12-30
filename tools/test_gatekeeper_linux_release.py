@@ -153,7 +153,7 @@ class LinuxRelease(unittest.TestCase):
 
     def test_other_platforms_build_from_the_retained_source(self):
         """GK-7 "Other platforms — Preserve current support using our retained source." """
-        self.on("Linux", "aarch64", gate)
+        self.on("Linux", "s390x", gate)
         self.assertFalse(gate.build_status()["release"])
         with patch.object(gate, "prepare", return_value=Path("built")) as source:
             self.assertEqual(gate.install(), Path("built"))
@@ -216,6 +216,116 @@ class LinuxRelease(unittest.TestCase):
         with patch.object(gate.subprocess, "run"):
             args.accept = gate.private_plan(args, info, models)["digest"]
             self.assertEqual(gate.private_plan(args, info, models)["binary"], str(home / "no-mistakes"))
+
+
+ARM = gate.CONTRACT["targets"]["linux-arm64"]
+ARM_URL = gate.RELEASE + "/pstack-gatekeeper-linux-arm64"
+
+
+class LinuxArm64Release(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.cache = self.root / "cache/pstack/no-mistakes"
+        self.release = b"pinned linux arm64 release"
+        self.enterContext(patch.dict(ARM["binary"], sha256=hashlib.sha256(self.release).hexdigest()))
+        self.binary = self.cache / ARM["key"] / "no-mistakes"
+
+    def on(self, system, machine, module=gate):
+        self.enterContext(patch.dict(os.environ, XDG_CACHE_HOME=str(self.root / "cache")))
+        self.enterContext(patch.object(module.platform, "system", return_value=system))
+        self.enterContext(patch.object(module.platform, "machine", return_value=machine))
+
+    def serve(self, body):
+        def curl(argv, **_):
+            self.assertEqual(argv[-1], ARM_URL)
+            Path(argv[argv.index("-o") + 1]).write_bytes(body)
+        return patch.object(gate.subprocess, "run", side_effect=curl)
+
+    def test_both_linux_arm64_names_download_once_then_reuse_offline(self):
+        """GL-1 "Automatic platform selection by the existing skill." """
+        for machine in ("aarch64", "arm64"):
+            with self.subTest(machine=machine):
+                shutil.rmtree(self.root / "cache", ignore_errors=True)
+                self.on("Linux", machine)
+                status = gate.build_status()
+                self.assertEqual((status["key"], status["release"], status["cached"]), (ARM["key"], True, False))
+                with self.serve(self.release) as run, patch.object(gate, "prepare") as source:
+                    self.assertEqual(gate.install(), self.binary)
+                    self.assertEqual(run.call_count, 1)
+                    source.assert_not_called()
+                with patch.object(gate.subprocess, "run") as run, patch.object(gate, "prepare") as source:
+                    self.assertEqual(gate.install(), self.binary)
+                    run.assert_not_called()
+                    source.assert_not_called()
+                self.assertEqual(self.binary.read_bytes(), self.release)
+                notices = self.binary.with_name("THIRD-PARTY-NOTICES.txt")
+                self.assertEqual(hashlib.sha256(notices.read_bytes()).hexdigest(), ARM["notices"]["sha256"])
+                self.assertEqual(os.listdir(self.cache), [ARM["key"]])
+                self.assertTrue(gate.build_status()["cached"])
+
+    def test_linux_arm64_mismatch_installs_nothing_and_never_builds_source(self):
+        """GL-1 "Automatic platform selection by the existing skill." """
+        self.on("Linux", "aarch64")
+        local = self.root / "pstack-gatekeeper-linux-arm64"
+        local.write_bytes(b"other")
+        with patch.object(gate, "prepare") as source:
+            with self.serve(b"other"), self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                gate.install()
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                gate.install(local)
+            source.assert_not_called()
+        self.assertFalse(self.binary.parent.exists())
+
+    def test_three_release_targets_and_source_elsewhere(self):
+        """GL-2 "I would support macOS ARM64, Linux ARM64 and Linux x86-64 for now." """
+        self.assertEqual(set(gate.CONTRACT["targets"]), {"darwin-arm64", "linux-amd64", "linux-arm64"})
+        for system, machine, name in (("Darwin", "arm64", "darwin-arm64"), ("Linux", "x86_64", "linux-amd64"),
+                                      ("Linux", "aarch64", "linux-arm64"), ("Linux", "arm64", "linux-arm64")):
+            with self.subTest(system=system, machine=machine):
+                self.on(system, machine)
+                url = gate.release()[1]
+                self.assertTrue(url.endswith("/pstack-gatekeeper-" + name))
+                self.assertEqual(gate.build_status()["key"], gate.CONTRACT["targets"][name]["key"])
+        for system, machine in (("Linux", "s390x"), ("Darwin", "x86_64"), ("Windows", "AMD64")):
+            with self.subTest(system=system, machine=machine):
+                self.on(system, machine)
+                self.assertFalse(gate.build_status()["release"])
+
+    def test_skill_text_edit_keeps_the_linux_arm64_cache(self):
+        """GL-3 "There should be no separate ARM implementation and no new skill coupling." """
+        copy = self.root / "skill" / SCRIPT.name
+        shutil.copytree(SCRIPT.with_suffix(""), copy.with_suffix(""))
+        copy.write_text(SCRIPT.read_text() + "\nCHANGED = True\n")
+        (copy.parent / "SKILL.md").write_text("changed skill text\n")
+        self.on("Linux", "aarch64")
+        with self.serve(self.release):
+            gate.install()
+        changed = load(copy)
+        self.on("Linux", "aarch64", changed)
+        self.assertEqual(changed.build_status()["key"], ARM["key"])
+        with patch.object(changed.subprocess, "run") as run, patch.object(changed, "prepare") as source:
+            self.assertEqual(changed.install(), self.binary)
+            run.assert_not_called()
+            source.assert_not_called()
+        self.assertEqual(os.listdir(self.cache), [ARM["key"]])
+
+    def test_preparing_in_a_disposable_home_leaves_other_state_unchanged(self):
+        """GL-4 "Keep my live registration unchanged and leave Workshop to the other conversation." """
+        home = self.root / "home"
+        registration = home / ".local/state/pstack/no-mistakes/registration.json"
+        registration.parent.mkdir(parents=True)
+        registration.write_text("{}")
+        other = self.cache / LINUX_KEY / "no-mistakes"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"other build")
+        before = {path: path.read_bytes() for path in (registration, other)}
+        self.on("Linux", "aarch64")
+        with patch.dict(os.environ, HOME=str(home)), self.serve(self.release):
+            gate.install()
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        self.assertEqual(sorted(os.listdir(self.cache)), sorted([ARM["key"], LINUX_KEY]))
 
 
 FAKE = """from pathlib import Path
