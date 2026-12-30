@@ -26,6 +26,17 @@ def gate_services():
     return {row.split("\t")[-1] for row in listing.splitlines()[1:] if "no-mistakes" in row or "gatekeeper" in row}
 
 
+def cleanup(error, *steps):
+    for step in steps:
+        try:
+            step()
+        except Exception as caught:
+            print(f"Cleanup failed: {caught}", file=sys.stderr, flush=True)
+            error = error or caught
+    if error:
+        raise error
+
+
 def probe(root, stock_input, release_input, next_input):
     home, bin_dir, skills = root / "home", root / "bin", root / "skills"
     home.mkdir()
@@ -76,6 +87,12 @@ def probe(root, stock_input, release_input, next_input):
 
     def call(cwd, *args, client=wrapper, expected=0):
         return json.loads(run(cwd, sys.executable, "-IB", client, *args, expected=expected))
+
+    def readiness(cwd):
+        info = call(cwd, "readiness")
+        require(info["branch"] == git(cwd, "symbolic-ref", "--short", "HEAD"),
+                f"{cwd.name} readiness names another branch")
+        return info
 
     def switch(cwd, action, client=wrapper):
         preview = call(cwd, action, client=client)
@@ -128,7 +145,7 @@ def probe(root, stock_input, release_input, next_input):
         Stock still works with its original state, daemon and routing."""
         require((first / ".git/config").read_bytes() == config[first], "Stock routing changed")
         for checkout in (first, first_linked):
-            info = call(checkout, "readiness")
+            info = readiness(checkout)
             require(info["status"] == "upstream" and info["gate"] == stock_gate and
                     info["upstream_binary"] == str(stock), "Stock checkout lost its upstream owner")
         branch = "stock-" + label
@@ -144,6 +161,7 @@ def probe(root, stock_input, release_input, next_input):
     services = gate_services()
     print("HOST no-mistakes services before: " + json.dumps(sorted(services)), flush=True)
     managed_home = None
+    failure = None
     try:
         run(first, stock, "init", "--skip-user-skill")
         stock_gate = git(first, "remote", "get-url", "no-mistakes")
@@ -161,7 +179,7 @@ def probe(root, stock_input, release_input, next_input):
             Each pair agrees on one distinct owner."""
             pairs = {}
             for checkout, linked in ((first, first_linked), (second, second_linked)):
-                main_info, linked_info = (call(path, "readiness") for path in (checkout, linked))
+                main_info, linked_info = (readiness(path) for path in (checkout, linked))
                 require(main_info["status"] == linked_info["status"] and main_info["gate"] == linked_info["gate"],
                         f"{checkout.name} worktrees disagree about the gate")
                 pairs[checkout.name] = main_info
@@ -195,13 +213,14 @@ def probe(root, stock_input, release_input, next_input):
         for checkout in (first, first_linked, second, second_linked):
             require(run(checkout, sys.executable, "-IB", skills / "gatekeeper/scripts/check-references.py")
                     == "Both Poteto Mode references match.", "Gatekeeper references differ")
-            ready = call(checkout, "readiness")
+            ready = readiness(checkout)
             binary, extra = ((ready["upstream_binary"], {}) if ready["status"] == "upstream"
                              else (ready["binary"], ready["environment"]))
-            branch = git(checkout, "symbolic-ref", "--short", "HEAD")
-            text = run(checkout, binary, "axi", "status", "--branch", branch, extra=extra)
+            text = run(checkout, binary, "axi", "status", "--branch", ready["branch"], extra=extra)
             require(re.search(r"^  repository_id: " + re.escape(Path(ready["gate"]).stem) + "$", text, re.M),
                     f"{checkout.name} inventory names another repository")
+            require(re.search(r"^  branch: " + re.escape(ready["branch"]) + "$", text, re.M),
+                    f"{checkout.name} inventory names another branch")
             print(f"SHORTCUT {checkout.name}: {ready['status']} {binary}", flush=True)
 
         # GC-4 "Both products refuse conflicting ownership."
@@ -232,13 +251,19 @@ def probe(root, stock_input, release_input, next_input):
         stock_unchanged("removed")
         verify_skills(home, seeded=True)
         print(f"RESULT passed: stock runs {len(stock_runs)}", flush=True)
+    except Exception as caught:
+        failure = caught
     finally:
-        if managed_home and (managed_home / "daemon.pid").exists():
-            run(second, managed_home / "no-mistakes", "daemon", "stop", extra={"NM_HOME": str(managed_home)})
-        run(root, stock, "daemon", "uninstall")
-        left = gate_services()
-        print("HOST no-mistakes services after: " + json.dumps(sorted(left)), flush=True)
-        require(left == services, "Host gate services changed")
+        def stop_managed():
+            if managed_home and (managed_home / "daemon.pid").exists():
+                run(second, managed_home / "no-mistakes", "daemon", "stop", extra={"NM_HOME": str(managed_home)})
+
+        def unchanged_services():
+            left = gate_services()
+            print("HOST no-mistakes services after: " + json.dumps(sorted(left)), flush=True)
+            require(left == services, "Host gate services changed")
+
+        cleanup(failure, stop_managed, lambda: run(root, stock, "daemon", "uninstall"), unchanged_services)
 
 
 def main():
