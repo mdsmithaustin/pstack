@@ -10909,7 +10909,7 @@
    "text": "On GitHub each merge goes through `merge-gate`."
   },
   "a2ddd6980419": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
    "ported_as": [
     "007b426debbc"
