@@ -102,12 +102,12 @@ One long-running chat can coordinate a whole body of work, such as a feature, a 
 A few habits help:
 
 - Give each PR a verification swarm before it merges, and let Autopilot-stack or Autopilot-full carry the queue.
-- Ask the coordinator for a plan backed by data, and have it answer open questions with prototypes before it asks you.
+- Ask the coordinator for a plan backed by data, following the [design guidance](./04-design.md#how-much-design-work-does-a-task-deserve) to settle open questions first.
 
 One prompt can carry a whole program, from research through execution:
 
 ```text
-/poteto-mode refactor this repo so its architecture is more agent friendly. use /correct and /architect on past commits and review comments to find the mistakes agents make most here. use /recall for context from past chats. answer open questions with prototypes instead of asking me. come back with a plan backed by real data. once i approve it, run it with autopilot-stack or autopilot-full, and ask me which.
+/poteto-mode refactor this repo so its architecture is more agent friendly. use /correct and /architect on past commits and review comments to find the mistakes agents make most here. use /recall for context from past chats. settle open questions from evidence and sketches, and run the smallest experiment where needed. ask me about product or preference choices. come back with a plan backed by real data. once i approve it, run it with autopilot-stack or autopilot-full, and ask me which.
 ```
 
 ## Let loops start themselves
