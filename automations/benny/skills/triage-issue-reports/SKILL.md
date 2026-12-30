@@ -33,8 +33,8 @@ Before making a work list or delegating:
 
 1. Read `source_channel_id` from the trigger.
 2. Require it to equal the configured source channel.
-3. Set `SOURCE_THREAD_TS` to `trigger.thread_ts` when present. Otherwise use `trigger.ts`.
-4. Require a nonempty `SOURCE_THREAD_TS`.
+3. If `trigger.message_ts` and `trigger.ts` are both nonempty and differ, stop before any write.
+4. Set `SOURCE_THREAD_TS` to the first nonempty value among `trigger.thread_ts`, `trigger.message_ts`, and legacy `trigger.ts`, in that order. If all are empty or missing, stop without writing.
 5. Store `SOURCE_CHANNEL_ID` and `SOURCE_THREAD_TS` as immutable values.
 6. Read the thread and verify that its root has exactly those coordinates.
 7. Fetch a stable source permalink.
