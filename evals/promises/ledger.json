@@ -6953,6 +6953,14 @@
    ],
    "text": "It starts one read-only subagent that explores the code and writes the explanation."
   },
+  "3be43069d1bc": {
+   "class": "context",
+   "file": "07-overnight.md",
+   "sources": [
+    "port"
+   ],
+   "text": "```text\n/poteto-mode refactor this repo so its architecture is more agent friendly. use /correct and /architect on past commits and review comments to find the mistakes agents make most here. use /recall for context from past chats. settle open questions from evidence and sketches, and run the smallest experiment where needed. ask me about product or preference choices. come back with a plan backed by real data. once i approve it, run it with autopilot-stack or autopilot-full, and ask me which.\n```"
+  },
   "3c254e22a554": {
    "class": "promise",
    "file": "03-understand.md",
@@ -9012,6 +9020,14 @@
    ],
    "text": "Send the rewrite, or run `/sharpen` on it."
   },
+  "6ef97daf6982": {
+   "class": "context",
+   "file": "07-overnight.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Ask the coordinator for a plan backed by data, following the [design guidance](./04-design.md#how-much-design-work-does-a-task-deserve) to settle open questions first."
+  },
   "6f44b0dbe50b": {
    "class": "promise",
    "file": "07-overnight.md",
@@ -9087,11 +9103,13 @@
    "text": "A real finding gets a fix."
   },
   "71a1fb2d8473": {
-   "class": "context",
+   "class": "substituted",
    "file": "07-overnight.md",
+   "ported_as": [
+    "6ef97daf6982"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Ask the coordinator for a plan backed by data, and have it answer open questions with prototypes before it asks you."
   },
@@ -9508,11 +9526,13 @@
    "text": "If the user file is missing, Anyharness creates `~/.agents/anyharness-models.md` with `default: inherit-parent` for each installed harness."
   },
   "7c0009c0112d": {
-   "class": "context",
+   "class": "substituted",
    "file": "07-overnight.md",
+   "ported_as": [
+    "3be43069d1bc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "```text\n/poteto-mode refactor this repo so its architecture is more agent friendly. use /correct and /architect on past commits and review comments to find the mistakes agents make most here. use /recall for context from past chats. answer open questions with prototypes instead of asking me. come back with a plan backed by real data. once i approve it, run it with autopilot-stack or autopilot-full, and ask me which.\n```"
   },
