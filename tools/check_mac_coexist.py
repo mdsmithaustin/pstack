@@ -263,6 +263,19 @@ def probe(root, stock_input, release_input, next_input):
             pid_file = folder / "daemon.pid"
             for path in (home, folder, binary, pid_file, folder / "socket"):
                 require(path.resolve() == path and root in path.parents, f"Unsafe fixture path: {path}")
+            if action == "uninstall":
+                if stock_label not in gate_services():
+                    return
+                if stock_label in gate_services("-"):
+                    target = f"gui/{os.getuid()}/{stock_label}"
+                    record = subprocess.run(["/bin/launchctl", "print", target], capture_output=True,
+                                            text=True, check=True, timeout=90).stdout
+                    argv = "\n\t\t".join((str(binary), "daemon", "run", "--root", str(folder)))
+                    require(f"\n\tprogram = {binary}\n" in record
+                            and f"\n\targuments = {{\n\t\t{argv}\n\t}}\n" in record
+                            and "\n\tpid = " not in record, "Unexpected stopped stock launchd agent")
+                    run(root, binary, "daemon", action, extra={"NM_HOME": str(folder)})
+                    return
             pid = json.loads(pid_file.read_text())["pid"]
             require(type(pid) is int and pid > 0, "Invalid fixture daemon PID")
             process = run(root, "/bin/ps", "-ww", "-p", pid, "-o", "command=")
