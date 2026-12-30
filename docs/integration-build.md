@@ -206,24 +206,24 @@ Retained versions consume disk and include private run data. Removing a registra
 
 ### Check coexistence with stock no-mistakes on macOS
 
-This opt-in developer check runs on Apple silicon with Python 3.12 or later. It runs the real stock CLI and PStack Gatekeeper at the same time under one account. It uses disposable repositories, linked worktrees, a fresh `HOME`, separate private state and local origins. Supply three inputs. `--stock` is a copy of the installed stock executable. `--release` is the pinned `darwin-arm64` asset from the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json). `--next` is a directory holding the next release's `gatekeeper.json` and the `darwin-arm64` asset it names. The next contract must keep the upstream revision and the notice digest.
+This opt-in developer check runs on Apple silicon with Python 3.12 or later. It runs the real stock CLI and PStack Gatekeeper at the same time under one account. It uses disposable repositories, linked worktrees, a fresh `HOME`, separate private state and local origins. From the PStack checkout, supply three inputs. `--stock` is a copy of the installed stock executable. `--release` is the pinned `darwin-arm64` asset from the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json). `--next` is a directory holding the next release's `gatekeeper.json` and the `darwin-arm64` asset it names. The next contract must select a different build key and keep the upstream revision and the notice digest.
 
 ```sh
 python3 -IB tools/check_mac_coexist.py --stock /path/to/no-mistakes \
   --release /path/to/pstack-gatekeeper-darwin-arm64 --next /path/to/next
 ```
 
-The check copies the inputs and this checkout's Gatekeeper, Poteto Mode and Anyharness skills into the fixture. It copies the client and its manifest a second time with the next contract, then installs the next release through the supported `prepare --prebuilt` command. Disabled `claude` and `codex` executables stand in for agents and exit with an error if called, so no model runs. All pipeline steps are skipped, so nothing reaches origin.
+The check copies the inputs and this checkout's Gatekeeper, Poteto Mode and Anyharness skills into the fixture. It copies the client and its manifest a second time with the next contract, then installs the next release through the supported `prepare --prebuilt` command. Disabled `claude` and `codex` executables stand in for agents and exit with an error if called, so no model runs. All pipeline steps are skipped. Git operations use only the fixture's local repositories and remotes.
 
 The check passes only when it prints `RESULT passed` and exits 0. A nonzero exit means a check failed or could not run. Read the log lines in order.
 
 - `STOCK` lines show a new completed stock run on the same daemon PID before Gatekeeper activation and after activation, upgrade, rollback and deactivation. The stock remote and Git settings must stay unchanged.
-- `ROUTING` shows each repository's owner. The main checkout and linked worktree of each repository must agree, and the two gates must differ.
+- `ROUTING` shows each repository's owner. The main checkout and linked worktree of each repository must agree on its gate and report their own checked-out branches. The two gates must differ.
 - `CONCURRENT` shows both daemons running at once with a completed managed run.
-- `SHORTCUT` shows the `/gatekeeper` reference check and wrapper readiness for each checkout, read with the returned binary and environment.
-- `REFUSED` shows stock `init` refusing the managed checkout and managed activation refusing the stock checkout. Both leave the routes unchanged.
+- `SHORTCUT` shows the `/gatekeeper` reference check and wrapper readiness for each checkout. The check runs `axi status` with the selected binary and environment and verifies the repository and branch in its output.
+- `REFUSED` shows stock `init` refusing the managed linked worktree and managed activation refusing the stock linked worktree. Both leave the routes unchanged.
 
-On macOS, stock starts its daemon as a launchd agent in your login session. The fixture's agent has its own label, and its plist stays in the fixture `HOME`. The check records the host's no-mistakes launchd labels at the start and stops only the daemons it started. It runs the managed `daemon stop` and stock `daemon uninstall`. It fails if the labels differ at the end. The check leaves your own stock registration, daemon and user skills unchanged.
+On macOS, stock starts its daemon as a launchd agent in your login session. The fixture's agent has its own label, and its plist stays in the fixture `HOME`. The check records the host's no-mistakes launchd labels at the start and stops only the daemons it started. During cleanup it attempts the managed `daemon stop` if its PID file exists, stock `daemon uninstall`, and a final label comparison, even if an earlier operation failed. A cleanup failure or changed labels cause a nonzero exit, even after `RESULT passed`. The check leaves your own stock registration, daemon and user skills unchanged.
 
 ## Build and use the local Gatekeeper package
 
