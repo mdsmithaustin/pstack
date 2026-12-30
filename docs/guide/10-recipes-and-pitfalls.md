@@ -168,7 +168,7 @@ To watch the catch-up instead, run [`/ketchup-video`](../../skills/ketchup-video
 - **A vague finish condition.** "make it better" gives `/loop` nothing to check. Give a command or artifact that can pass or fail.
 - **Leading with your theory of the cause.** The agent searches wherever you pointed. Ask it to restate the problem first, then share your hunch.
 - **Picking an unfamiliar design too early.** Apply [Exhaust the Design Space](../../skills/principle-exhaust-the-design-space/SKILL.md).
-- **Polishing an abstract plan.** `/interrogate` keeps only findings a run proves, so a plan with no code behind it gives the adversaries little to break. Settle the open questions with prototypes, then review what got built.
+- **Polishing an abstract plan.** `/interrogate` keeps only findings a run proves, so a plan with no code behind it gives the adversaries little to break. Test what the sketches leave uncertain, then review what got built.
 - **Parallel agents in one worktree.** They overwrite each other, and nobody can tell which agent changed what. Say "own worktree per attempt" and the isolation is free.
 - **Looping before you trust the loop.** A loop that can't verify its own work only makes unchecked work faster. Get the verification skill working first.
 - **Trusting an unvetted number.** A warm cache or a skipped code path can fake a speedup. Run `/benchmark-checklist` before the number goes anywhere.

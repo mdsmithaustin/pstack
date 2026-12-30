@@ -22,7 +22,7 @@ Each line is a condition, then what to do when it holds.
 - First message → restate the user's goal and the smallest change that meets it, then match the task to a playbook or figure-it-out. Open each PR `## Why` and final report with the goal.
 - Before deciding what to change → check the README and relevant project docs for promises about the affected behavior. Preserve those commitments unless the user explicitly changes them.
 - About to spawn, brief, recover, or review a delegate → [delegation](references/delegation.md).
-- A fork a run can settle → [prototype](playbooks/prototype.md). If materially different outcomes remain and the operator hasn’t settled or delegated the choice → use $workshop in conversation to ask which should happen.
+- A decision still needs a run after checking existing evidence and sketches → use the smallest [prototype](playbooks/prototype.md) that can settle it. If materially different outcomes remain and the operator hasn’t settled or delegated the choice → use $workshop in conversation to ask which should happen.
 - Code → name the data shape first. Code that crosses two or more source files and admits several plausible shapes → $architect. Fan-out → $swarm. Bakeoff → $arena. Contested design → $interrogate.
 - Prose, your reply included → $unslop. Docs, PR descriptions, commit messages → $technical-writing.
 - A task's diff is built and about to get its independent review → $deslop once on the whole diff, unless a builder's report already carries it. A repair made after review → $deslop on that repair alone. Before review, when the diff adds or changes comments → $no-comments.
@@ -120,7 +120,7 @@ The list:
 - When the task is a perf issue, a measured slowness to trace and improve against a baseline, [perf-issue](playbooks/perf-issue.md).
 - When the task is a feature, new or changed behavior built from a named data shape, [feature](playbooks/feature.md).
 - When the task is a refactoring, a behavior-preserving change to structure or shape (rename, extract, inline, dedupe, move), [refactoring](playbooks/refactoring.md).
-- When the task is a prototype, a throwaway sketch to make a design or behavioral decision cheaply, or to settle an empirical fork by observing it instead of asking the human ("prototype", "mock it up", "try this layout", "sketch it to decide"), [prototype](playbooks/prototype.md).
+- When the user requests a prototype ("prototype", "mock it up", "try this layout", "sketch it to decide"), [prototype](playbooks/prototype.md).
 - When the task is to babysit, driving a PR or stack to merge-ready through conflicts, review threads, and CI, [babysit](playbooks/babysit.md).
 - When the task is shipping, the half after Babysit, independently verifying a green stack and then landing the contiguous verified run bottom-up through `gh` by default or Origin when its CLI is available, [shipping](playbooks/shipping.md).
 - When the task is research, external, domain, or dependency evidence for a decision (check current support, compare documented approaches, or investigate an unfamiliar domain), [research](playbooks/research.md).

@@ -2235,11 +2235,11 @@
   },
   "multi-phase-plan-prototypes-then-plans-per-pr": {
    "check": "static",
-   "claim": "The Multi-phase plan playbook settles open questions by prototype, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the operator's go.",
+   "claim": "The Multi-phase plan playbook reuses evidence and sketches and prototypes only questions that still need a run, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the operator's go.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "When a question is open, settle it by prototype before you write, per [Prototype](prototype.md)."
+     "quote": "Reuse existing evidence and sketches before writing the plan. Run the smallest [prototype](prototype.md) needed to settle any remaining empirical question."
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
@@ -3038,11 +3038,19 @@
   },
   "prototype-builds-variants-behind-switcher": {
    "check": "static",
-   "claim": "The Prototype playbook builds throwaway variants in a scratch directory behind one switcher, drives each, and captures screenshots for a visual decision or the observed output or timing for a behavioral one.",
+   "claim": "Poteto Mode reuses evidence before prototyping. Prototype runs the smallest experiment in scratch space, builds multiple variants only for a needed or requested comparison, and captures screenshots, output or timing.",
    "evidence": [
     {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "A decision still needs a run after checking existing evidence and sketches → use the smallest [prototype](playbooks/prototype.md) that can settle it."
+    },
+    {
      "file": "skills/poteto-mode/playbooks/prototype.md",
-     "quote": "The variants exist in an isolated scratch directory, separate from production source."
+     "quote": "Build the smallest experiment that answers the question. Build multiple variants only when the decision requires a comparison or the user requests them."
+    },
+    {
+     "file": "skills/poteto-mode/playbooks/prototype.md",
+     "quote": "Build in an isolated scratch directory, separate from production source."
     },
     {
      "file": "skills/poteto-mode/playbooks/prototype.md",
@@ -3055,6 +3063,7 @@
    ],
    "harness_sensitive": false,
    "owners": [
+    "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/playbooks/prototype.md"
    ]
   },
@@ -3612,11 +3621,11 @@
   },
   "sharpen-prototypes-settleable-choices": {
    "check": "static",
-   "claim": "/sharpen's rewritten prompt asks the agent to prototype any choice an experiment can settle and recommend an option from what it observed, and leaves product and preference choices to the user.",
+   "claim": "/sharpen asks for a design recommendation from evidence or sketches, the smallest experiment if needed, and leaves product and preference choices to the user.",
    "evidence": [
     {
      "file": "skills/sharpen/SKILL.md",
-     "quote": "Have the rewritten prompt ask the agent to prototype any choice an experiment can settle and recommend an option based on what it observed."
+     "quote": "For a design choice, ask the agent in the rewritten prompt to recommend an option from existing evidence or sketches. Only if the choice still needs a run, ask for the smallest experiment that can settle it and use the result in the recommendation."
     },
     {
      "file": "skills/sharpen/SKILL.md",
@@ -4370,6 +4379,15 @@
     "port"
    ],
    "text": "You get an answer, a prompt to send, and a link to the source."
+  },
+  "0105b1074d81": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "sharpen-prototypes-settleable-choices",
+   "sources": [
+    "port"
+   ],
+   "text": "For design choices, the rewrite asks for a recommendation from existing evidence or sketches and the smallest experiment only if needed, leaving product and preference choices to you."
   },
   "011a7b147b7c": {
    "class": "promise",
@@ -5717,6 +5735,15 @@
     "port"
    ],
    "text": "Ask for the proof as an artifact you can inspect yourself: the failing test and then the passing one, a before-and-after video, the trace, the screenshot."
+  },
+  "21d77cde0325": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "prototype-builds-variants-behind-switcher",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Prototype playbook](../../skills/poteto-mode/playbooks/prototype.md) runs the smallest experiment in a scratch directory and builds multiple variants behind one switcher only when the decision requires a comparison or you request one."
   },
   "22061bd1d586": {
    "class": "promise",
@@ -7163,6 +7190,15 @@
    ],
    "text": "A read-only judge scores every candidate against a rubric."
   },
+  "430572e872af": {
+   "class": "promise",
+   "file": "04-design.md",
+   "promise": "multi-phase-plan-prototypes-then-plans-per-pr",
+   "sources": [
+    "port"
+   ],
+   "text": "The [Multi-phase plan playbook](../../skills/poteto-mode/playbooks/multi-phase-plan.md) reuses evidence and sketches, prototypes only what still needs a run, then writes one section per PR, each ending in proof that the change works."
+  },
   "43232b3a4cfd": {
    "class": "promise",
    "file": "06-verify-and-ship.md",
@@ -7549,6 +7585,14 @@
    ],
    "text": "For Hermes 1.0.7, [choose one project skill directory](../../README.md#install) with `hermes-agent` alone or the Codex target for mixed projects."
   },
+  "4da0bf162dd9": {
+   "class": "context",
+   "file": "10-recipes-and-pitfalls.md",
+   "sources": [
+    "port"
+   ],
+   "text": "**Polishing an abstract plan.** `/interrogate` keeps only findings a run proves, so a plan with no code behind it gives the adversaries little to break. Test what the sketches leave uncertain, then review what got built."
+  },
   "4df436366520": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -7769,6 +7813,14 @@
    ],
    "text": "If you're new to pstack, say yes."
   },
+  "55cff800e7f6": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "Test what the sketches leave uncertain, then review what got built."
+  },
   "56018e8d1fa1": {
    "class": "context",
    "file": "06-verify-and-ship.md",
@@ -7779,11 +7831,12 @@
    "text": "Rich `--help` text."
   },
   "5617b8feefea": {
-   "class": "promise",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
-   "promise": "sharpen-prototypes-settleable-choices",
+   "ported_as": [
+    "0105b1074d81"
+   ],
    "sources": [
-    "port",
     "upstream"
    ],
    "text": "The rewrite asks the agent to prototype any choice an experiment can settle and to recommend an option from what it observed, and it leaves product and preference choices to you."
@@ -9235,12 +9288,13 @@
    "text": "You give it a goal, it matches one of twenty-two playbooks, copies that playbook's steps into the todo list, and calls the other skills as the steps need them."
   },
   "75bc08340d22": {
-   "class": "promise",
+   "class": "substituted",
    "file": "04-design.md",
-   "promise": "multi-phase-plan-prototypes-then-plans-per-pr",
+   "ported_as": [
+    "430572e872af"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Multi-phase plan playbook](../../skills/poteto-mode/playbooks/multi-phase-plan.md) settles any remaining open questions by prototype, then writes one section per PR, each ending in proof that the change works."
   },
@@ -9593,11 +9647,13 @@
    "text": "\"don't change anything yet\" keeps it read-only, and the nitpick rule pre-filters the noise so the verified findings are worth your time."
   },
   "7fec3c772765": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "cbfe4f26f3ac"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "An open question you could answer by running something, like a layout, a timing, or an approach, gets a prototype, not a debate."
   },
@@ -10052,12 +10108,13 @@
    "text": "```text\n/create-formal-verification-skill\n```"
   },
   "8a8b5f7a268a": {
-   "class": "promise",
+   "class": "substituted",
    "file": "04-design.md",
-   "promise": "prototype-builds-variants-behind-switcher",
+   "ported_as": [
+    "21d77cde0325"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "The [Prototype playbook](../../skills/poteto-mode/playbooks/prototype.md) builds throwaway sketches in a scratch directory, puts the variants behind one switcher, drives each one, and captures screenshots or timings."
   },
@@ -12583,6 +12640,14 @@
    ],
    "text": "For a narrow question it just reads and explains."
   },
+  "cbfe4f26f3ac": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "If evidence and sketches leave a question about timing, feasibility or interaction open, run the smallest experiment that answers it."
+  },
   "cc484a91b469": {
    "class": "context",
    "file": "10-recipes-and-pitfalls.md",
@@ -13863,7 +13928,7 @@
    "class": "substituted",
    "file": "10-recipes-and-pitfalls.md",
    "ported_as": [
-    "fae075f9ac87"
+    "4da0bf162dd9"
    ],
    "sources": [
     "upstream"
@@ -13985,11 +14050,13 @@
    "text": "Babysit reports documentation readiness alongside forge status."
   },
   "ec7e3a134a35": {
-   "class": "context",
+   "class": "substituted",
    "file": "04-design.md",
+   "ported_as": [
+    "55cff800e7f6"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "Let prototypes settle the questions, then review what got built."
   },
@@ -14533,14 +14600,6 @@
     "port"
    ],
    "text": "Say \"no PR\" or \"don't commit\" in the prompt to stop it earlier."
-  },
-  "fae075f9ac87": {
-   "class": "context",
-   "file": "10-recipes-and-pitfalls.md",
-   "sources": [
-    "port"
-   ],
-   "text": "**Polishing an abstract plan.** `/interrogate` keeps only findings a run proves, so a plan with no code behind it gives the adversaries little to break. Settle the open questions with prototypes, then review what got built."
   },
   "fae73ab94746": {
    "class": "context",
