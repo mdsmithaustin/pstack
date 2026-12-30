@@ -74,7 +74,7 @@ When a sketch can't settle how an unfamiliar interaction feels, ask to see the a
 /poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.
 ```
 
-The [Prototype playbook](../../skills/poteto-mode/playbooks/prototype.md) runs the smallest experiment in a scratch directory and builds multiple variants behind one switcher only when the decision requires a comparison or you request one. It also works for behavior and algorithms, not just UI. Prototypes are planning with code. They let the agent answer its own open questions by running something instead of asking you, and they leave room for an option you wouldn't have thought of.
+The [Prototype playbook](../../skills/poteto-mode/playbooks/prototype.md) runs the smallest experiment in a scratch directory and builds multiple variants behind one switcher only when the decision requires a comparison or you request one. It also works for behavior and algorithms, not just UI. Prototypes are planning with code. They let the agent answer its own open questions by running something instead of asking you.
 
 The same idea scales up to a real design. Pair `/architect` with prototypes and keep a review gate:
 

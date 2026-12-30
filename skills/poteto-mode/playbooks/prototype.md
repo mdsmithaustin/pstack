@@ -4,7 +4,7 @@
 
 When another playbook's step runs this, return the evidence, recommendation and throwaway artifact to that playbook. If existing evidence or sketches settle the decision, return that evidence unless the user requested a prototype. Leave the next task to the caller.
 
-Build the smallest experiment that answers the question. Build multiple variants only when the decision requires a comparison or the user requests them.
+Speed over polish, code quality does not matter, no planning. Build the smallest experiment that answers the question. Build multiple variants only when the decision requires a comparison or the user requests them. If an attempt fails, try another approach only if the question remains open.
 
 1. **Decision named.** The question the prototype exists to answer is written down, with the assumption it tests and the observation that would disprove it. Scope which layout, which interaction, which density, or for an empirical fork which behavior, timing, or approach. If there is no decision to make and no prototype was requested, skip the prototype. Route standalone implementation work to [Feature](feature.md).
 2. **Directions chosen.** When the visual direction is open, the user has picked directions from references before anything is built. Search for prior art, summarize a moodboard of themes, palettes, and layouts, let the user pick. Skip when the direction is set.

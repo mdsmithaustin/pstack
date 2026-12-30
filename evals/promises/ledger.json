@@ -4352,6 +4352,14 @@
    ],
    "text": "Don't memorize the list."
   },
+  "007b426debbc": {
+   "class": "context",
+   "file": "04-design.md",
+   "sources": [
+    "port"
+   ],
+   "text": "They let the agent answer its own open questions by running something instead of asking you."
+  },
   "00b0aedd9675": {
    "class": "context",
    "file": "09-make-it-yours.md",
@@ -10903,9 +10911,11 @@
   "a2ddd6980419": {
    "class": "context",
    "file": "04-design.md",
+   "ported_as": [
+    "007b426debbc"
+   ],
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "They let the agent answer its own open questions by running something instead of asking you, and they leave room for an option you wouldn't have thought of."
   },
