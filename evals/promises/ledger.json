@@ -72,7 +72,7 @@
   },
   "anyharness-skill-dependencies": {
    "check": "static",
-   "claim": "Anyharness includes its own adapter. Every other skill loads it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
+   "claim": "Anyharness includes its own adapter. Most other skills load it, and the rest work without it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
    "evidence": [
     {
      "file": "skills/anyharness/SKILL.md",
@@ -80,7 +80,7 @@
     },
     {
      "file": "skills/anyharness/SKILL.md",
-     "quote": "Other skills do not load this file. They load `references/harness-adapter.md` in this folder"
+     "quote": "Other skills do not load this file. Skills that rely on the adapter load `references/harness-adapter.md` in this folder"
     },
     {
      "file": "skills/unslop/SKILL.md",
@@ -112,50 +112,27 @@
     "skills/automate-me/SKILL.md",
     "skills/benchmark-checklist/SKILL.md",
     "skills/blast-radius/SKILL.md",
-    "skills/bro/SKILL.md",
-    "skills/correct/SKILL.md",
-    "skills/create-formal-verification-skill/SKILL.md",
     "skills/create-verification-skill/SKILL.md",
     "skills/deslop/SKILL.md",
     "skills/documentation-impact/SKILL.md",
     "skills/figure-it-out/SKILL.md",
+    "skills/gatekeeper/SKILL.md",
     "skills/how/SKILL.md",
-    "skills/in-your-own-words/SKILL.md",
     "skills/interrogate/SKILL.md",
     "skills/ketchup-video/SKILL.md",
     "skills/ketchup/SKILL.md",
-    "skills/maintain-formal-verification-skill/SKILL.md",
     "skills/maintain-verification-skill/SKILL.md",
     "skills/no-comments/SKILL.md",
     "skills/no-prose/SKILL.md",
     "skills/poteto-help/SKILL.md",
     "skills/poteto-mode/SKILL.md",
-    "skills/poteto-tdd/SKILL.md",
     "skills/poteto-teach/SKILL.md",
     "skills/pr-recap/SKILL.md",
-    "skills/principle-attack-the-premise/SKILL.md",
-    "skills/principle-boundary-discipline/SKILL.md",
     "skills/principle-build-the-lever/SKILL.md",
-    "skills/principle-encode-lessons-in-structure/SKILL.md",
-    "skills/principle-exhaust-the-design-space/SKILL.md",
-    "skills/principle-experience-first/SKILL.md",
     "skills/principle-explain-the-number/SKILL.md",
-    "skills/principle-fix-root-causes/SKILL.md",
-    "skills/principle-foundational-thinking/SKILL.md",
     "skills/principle-guard-the-context-window/SKILL.md",
-    "skills/principle-laziness-protocol/SKILL.md",
-    "skills/principle-make-operations-idempotent/SKILL.md",
-    "skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md",
-    "skills/principle-minimize-reader-load/SKILL.md",
-    "skills/principle-model-the-domain/SKILL.md",
     "skills/principle-never-block-on-the-human/SKILL.md",
-    "skills/principle-outcome-oriented-execution/SKILL.md",
     "skills/principle-prove-it-works/SKILL.md",
-    "skills/principle-redesign-from-first-principles/SKILL.md",
-    "skills/principle-separate-before-serializing-shared-state/SKILL.md",
-    "skills/principle-sequence-verifiable-units/SKILL.md",
-    "skills/principle-subtract-before-you-add/SKILL.md",
-    "skills/principle-test-behavior-not-implementation/SKILL.md",
     "skills/principle-type-system-discipline/SKILL.md",
     "skills/recall/SKILL.md",
     "skills/reflect/SKILL.md",
@@ -170,7 +147,6 @@
     "skills/technical-writing/SKILL.md",
     "skills/typescript-best-practices/SKILL.md",
     "skills/unslop/SKILL.md",
-    "skills/verify-commands/SKILL.md",
     "skills/why/SKILL.md",
     "skills/workshop/SKILL.md"
    ]
@@ -8468,15 +8444,6 @@
    ],
    "text": "Did the work actually happen inside the timed region?"
   },
-  "638bd3f59b44": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-skill-dependencies",
-   "sources": [
-    "port"
-   ],
-   "text": "Every other PStack skill reads that adapter."
-  },
   "63a874252a50": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -9357,6 +9324,15 @@
     "port"
    ],
    "text": "`/deslop` cleans slop out of the code, `/unslop` cleans it out of prose, and `/no-comments` hands the comments to a reviewer who didn't write them."
+  },
+  "7742493a8109": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "The rest, such as [Bro](../../skills/bro/SKILL.md), work without it."
   },
   "777ad2d0c068": {
    "class": "promise",
@@ -13557,6 +13533,15 @@
     "upstream"
    ],
    "text": "The coordinator doesn't write code."
+  },
+  "e1abee2081d4": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "Most other PStack skills read that adapter."
   },
   "e20faa4850ec": {
    "class": "promise",

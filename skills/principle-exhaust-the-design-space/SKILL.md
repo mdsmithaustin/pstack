@@ -4,8 +4,6 @@ description: "Apply to novel interactions or architectural choices with multiple
 disable-model-invocation: true
 ---
 
-Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
-
 # Exhaust the Design Space
 
 Sketch two or three genuinely different approaches and compare them before committing to an unfamiliar design. Reuse existing sketches or an architecture comparison when they answer the same question.

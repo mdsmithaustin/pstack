@@ -8,7 +8,7 @@ description: Set up or check the anyharness models file, which says what model e
 
 Before continuing, read [harness-adapter.md](references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Other skills do not load this file. They load `references/harness-adapter.md` in this folder, which defines the `$<name>`, include and `@<agent-name>@<role>` syntax. This file is only for setting up and checking the models file that the adapter reads.
+Other skills do not load this file. Skills that rely on the adapter load `references/harness-adapter.md` in this folder, which defines the `$<name>`, `%<tool>`, include and `@<agent-name>@<role>` syntax. This file is only for setting up and checking the models file that the adapter reads.
 
 `~` is the user's home folder (`%USERPROFILE%` on Windows).
 

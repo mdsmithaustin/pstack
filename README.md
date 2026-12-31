@@ -53,7 +53,7 @@ For a Hermes 1.0.7 project, trust only the chosen project locally. Use one disco
 
 ### Install Anyharness alone or with Unslop
 
-[Anyharness](./skills/anyharness/SKILL.md) is the only PStack skill that works on its own. See [skill dependencies](./docs/guide/01-setup.md#skill-dependencies) for why other skills require Anyharness.
+[Anyharness](./skills/anyharness/SKILL.md) works on its own. See [skill dependencies](./docs/guide/01-setup.md#skill-dependencies) for why most other skills require it.
 
 For model and tool checks, install Anyharness alone.
 
