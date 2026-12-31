@@ -196,7 +196,7 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
 # Everyday words and product names, which count only in backticks, before "skill", or bare between a verb and DIRECT_OBJECT_END.
 AMBIGUOUS_NAMES = frozenset({"anyharness", "gatekeeper", "how", "recall", "reflect", "why", "workshop"})
 DIRECT_OBJECT_END = r"(?=[.,;:!?)](?!\w)|\s*$|\s+(?:after|and|before|first|for|if|in|on|once|then|to|when|with)\b)"
-NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|unless|forget to)\b)[^.;:,])*$", re.I)
+NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|unless|forget to)\b)[^.;:,→])*$", re.I)
 SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
 
 
@@ -212,14 +212,14 @@ def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
     principles = [name for name in names if name.startswith("principle-")]
     article = r"(?:(?:the|an?|another|pstack's)\s+)?"
     end = r"(?![\w/-]|\.\w)"
-    direct = r"us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)"
-    verb = rf"(?:{direct}|follow(?:s|ing)?|requires?|via)"
+    direct = r"(?:us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)|load(?:s|ing)?)\s+|(?<=→\s)"
+    lead = rf"(?:{direct}|(?:follow(?:s|ing)?|requires?|via)\s+)"
     return re.compile(
-        rf"(?<![\w-])(?:{verb}\s+{article}(?:full\s+)?[*`]{{0,2}}"
+        rf"(?<![\w-])(?:{lead}{article}(?:full\s+)?[*`]{{0,2}}"
         rf"(?:(?P<name>{spelled(distinct)})(?:(?<=swarm)-verify)?{end}"
         rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:\s+and\s+\S+)?\s+skills?\b)"
-        rf"|(?:{direct})\s+(?P<bare>{spelled(ambiguous)}){DIRECT_OBJECT_END}"
-        rf"|(?:{verb}|through)\s+{article}`(?P<marked>{spelled(names)})`"
+        rf"|(?:{direct})(?P<bare>{spelled(ambiguous)}){DIRECT_OBJECT_END}"
+        rf"|(?:{lead}|through\s+){article}`(?P<marked>{spelled(names)})`"
         rf"|through\s+{article}[*`]{{0,2}}(?P<through>{spelled(distinct + ambiguous)})[*`]{{0,2}}\s+skills?\b"
         rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?P<principle>{spelled(principles)}){end})", re.I)
 
@@ -227,7 +227,7 @@ def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
 def plain_loads(root: Path = ROOT) -> list[str]:
     """Name each skill a sentence tells the agent to use without a $name token.
 
-    It matches a load verb directly before the name, past an article and "full", or
+    It matches a load verb or an arrow directly before the name, past an article and "full", or
     "through" before a name in backticks or followed by "skill". An everyday word such as
     "why" also needs backticks, "skill", or a DIRECT_OBJECT_END after it. The
     second name in "run unslop, then deslop" still needs a reviewer.
