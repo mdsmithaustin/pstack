@@ -53,7 +53,7 @@ PRINCIPLE_RULES = {
     "principle-sequence-verifiable-units": ("do not advance until the current one is green",),
     "principle-test-behavior-not-implementation": ("Keep a test that catches the first edit and survives the second",),
     "principle-guard-the-context-window": ("Route verbose outputs, screenshots, and large documents to subagents",),
-    "principle-never-block-on-the-human": ("Make reasonable decisions, proceed, and let the human course-correct after the fact",),
+    "principle-never-block-on-the-human": ("Make reasonable decisions, proceed, and let the user course-correct after the fact",),
     "principle-encode-lessons-in-structure": (
         "When an instruction or correction repeats, look for a common cause.",
         "Add enforcement only when the cost or risk of another miss justifies maintaining it.",

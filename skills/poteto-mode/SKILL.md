@@ -74,7 +74,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 **Delegation**
 
 - Before large reads, long outputs or delegation, and as context fills, $principle-guard-the-context-window. Route bulk to subagents, keep summaries in the main thread.
-- When you are tempted to ask "should I do X?" on reversible work, $principle-never-block-on-the-human. Proceed, present the result, let the human course-correct.
+- When you are tempted to ask "should I do X?" on reversible work, $principle-never-block-on-the-human. Proceed, present the result, let the user course-correct.
 
 **Meta**
 
@@ -92,7 +92,7 @@ Principles are standing rules too. Load each principle's skill when its conditio
 
 ## Writing the reply
 
-Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
+Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the user a check you could run.
 
 For each principle that changed a decision, write one line in your reply in the form `**<principle name>.** <choice it changed>`.
 

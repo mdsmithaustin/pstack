@@ -1,6 +1,6 @@
 ### Babysit
 
-**You own the merge frontier. Declare a mode, clear one PR at a time, stop where the human's call begins.** This playbook owns these requests over any built-in babysit skill your CLI ships, even when its description matches the same words.
+**You own the merge frontier. Declare a mode, clear one PR at a time, stop where the user's call begins.** This playbook owns these requests over any built-in babysit skill your CLI ships, even when its description matches the same words.
 
 When another playbook's step runs this for a review blocker, use `threads-only` to triage it and leave the queue to that playbook.
 
@@ -30,4 +30,4 @@ Merge-ready means forge readiness plus a current author result from the document
    - In `drive`, run $documentation-impact for a missing or stale author result. Spawn @trail-reviewer@trail-reviewer to run $documentation-impact in `review` mode only when that result requires one. Repair findings under documentation-impact's round limit, then refresh both results.
    - A forge-ready stop ends the watcher, not that work. After a repair push, refresh the author result, any required review, and forge status, re-check the PR body's claims against the full diff at the current head, and publish a corrected body through the resolved forge or the built-in PR tool per [Opening a PR](opening-a-pr.md) before reporting merge-ready. In a gated repository, run gated publish's exception check first. Report an unavailable result or review, open findings, or a required human decision as pending instead of polling an unchanged forge result.
 
-**Reply:** the mode, the frontier and its active-forge state, the author result, any required independent review verdict and its examined artifact or pending gap, the watcher's four-column table on GitHub, what you fixed versus dismissed with reasons, what is still pending, and what needs the human.
+**Reply:** the mode, the frontier and its active-forge state, the author result, any required independent review verdict and its examined artifact or pending gap, the watcher's four-column table on GitHub, what you fixed versus dismissed with reasons, what is still pending, and what needs the user.

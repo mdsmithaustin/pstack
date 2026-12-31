@@ -2,7 +2,7 @@
 
 PStack is a set of skills for coding agents. You should be able to hand an agent a task and trust it to solve the right problem, meet your standards for quality and stop where you agreed.
 
-Can the human and the agent predict the same outcome, identify the action where work must stop, and point to evidence that would look different if the result were wrong? Minimum rigor is the least work that answers those questions credibly, preserves required safeguards and resolves material uncertainty. Extra autonomy never lowers the proof required.
+Can the user and the agent predict the same outcome, identify the action where work must stop, and point to evidence that would look different if the result were wrong? Minimum rigor is the least work that answers those questions credibly, preserves required safeguards and resolves material uncertainty. Extra autonomy never lowers the proof required.
 
 This independent community port of [Poteto’s Cursor plugin](https://github.com/cursor/plugins/tree/main/pstack) supports Claude Code, Codex, Grok Build, fx, Hermes and pi. [Install PStack](#install) or [try a first task](#get-started).
 
@@ -348,7 +348,7 @@ PStack includes twenty-four principles, each with its own skill. [Poteto Mode](.
 | [test-behavior-not-implementation](./skills/principle-test-behavior-not-implementation/SKILL.md) | verification | Apply when you write, change, or keep a test. Assert what the code's users can observe, so the test fails when that behavior breaks and keeps passing when only the internals change. |
 | [explain-the-number](./skills/principle-explain-the-number/SKILL.md) | verification | Apply before you measure, and before you trust, report, or act on a number you measured: a speedup, a regression, a throughput, a latency, or an eval result. Find what limits it, and rule out that it measured something other than the work you think. |
 | [guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md) | delegation | Route bulk to subagents; keep summaries in the main thread, not raw payloads. |
-| [never-block-on-the-human](./skills/principle-never-block-on-the-human/SKILL.md) | delegation | Proceed, present the result, let the human course-correct after the fact. For irreversible actions, follow [authorization](./skills/poteto-mode/references/authorization.md). |
+| [never-block-on-the-human](./skills/principle-never-block-on-the-human/SKILL.md) | delegation | Proceed, present the result, let the user course-correct after the fact. For irreversible actions, follow [authorization](./skills/poteto-mode/references/authorization.md). |
 | [encode-lessons-in-structure](./skills/principle-encode-lessons-in-structure/SKILL.md) | meta | Find the cause of repeated corrections. Add enforcement when the risk or cost of another miss warrants it. |
 
 </details>

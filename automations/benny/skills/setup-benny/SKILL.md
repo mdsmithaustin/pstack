@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Benny ships as a dormant automation pack inside pstack. The skills installer picks up only pstack's normal skill root; this file and the two operational files are not slash skills.
 
-The human enters setup by pointing their CLI at the pack's `FOR_AGENTS.md`. The bootstrap flow copies the whole pack into the target repository, then reads this file directly at `.agents/automations/benny/skills/setup-benny/SKILL.md`.
+The user enters setup by pointing their CLI at the pack's `FOR_AGENTS.md`. The bootstrap flow copies the whole pack into the target repository, then reads this file directly at `.agents/automations/benny/skills/setup-benny/SKILL.md`.
 
 Benny needs external configuration and two live automations on a scheduled cloud agent runner (e.g. Claude Code scheduled agents, or any cron-driven CI job that invokes your CLI).
 
