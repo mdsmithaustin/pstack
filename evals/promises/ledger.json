@@ -420,7 +420,7 @@
   },
   "autopilot-full-merge-queue-stops-at-merge-ready": {
    "check": "static",
-   "claim": "On a base branch with a merge queue, Autopilot-full owners stop at merge-ready and the final reply lists those PRs as open operator gates.",
+   "claim": "On a base branch with a merge queue, Autopilot-full owners stop at merge-ready and the final reply lists those PRs as open user gates.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
@@ -508,7 +508,7 @@
   },
   "autopilot-stack-delivers-verified-prs": {
    "check": "static",
-   "claim": "Autopilot-stack delivers verified PRs, each with its verifier verdict, for the operator to review and land.",
+   "claim": "Autopilot-stack delivers verified PRs, each with its verifier verdict, for the user to review and land.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
@@ -1721,7 +1721,7 @@
   },
   "gated-run-test-exception-checked-before-ready": {
    "check": "static",
-   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no operator reason is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the operator's own approval of that gap.",
+   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no operator reason is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the user's own approval of that gap.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2236,7 +2236,7 @@
   },
   "multi-phase-plan-prototypes-then-plans-per-pr": {
    "check": "static",
-   "claim": "The Multi-phase plan playbook reuses evidence and sketches and prototypes only questions that still need a run, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the operator's go.",
+   "claim": "The Multi-phase plan playbook reuses evidence and sketches and prototypes only questions that still need a run, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the user's go.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
@@ -2488,7 +2488,7 @@
   },
   "opening-a-pr-gated-publish-init-uses-canonical-path": {
    "check": "static",
-   "claim": "When the operator chooses upstream setup for a required checkout, initialize no-mistakes from the main checkout path Git prints.",
+   "claim": "When the user chooses upstream setup for a required checkout, initialize no-mistakes from the main checkout path Git prints.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2550,7 +2550,7 @@
   },
   "opening-a-pr-gated-unattended-passes-yes": {
    "check": "static",
-   "claim": "In an unattended upstream run the agent omits `--yes` whenever Test or another operator-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
+   "claim": "In an unattended upstream run the agent omits `--yes` whenever Test or another user-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -4849,6 +4849,15 @@
     "port"
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
+  },
+  "0d44d0476c49": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-unattended-passes-yes",
+   "sources": [
+    "port"
+   ],
+   "text": "For decisions reserved by you or the playbook, the agent follows [gated publish's user-reservation rule](../../skills/poteto-mode/references/gated-publish.md)."
   },
   "0d8db8656f30": {
    "class": "context",
@@ -7306,15 +7315,6 @@
     "port"
    ],
    "text": "A fix written from one bad session tends to overfit that session, and over many edits the skill drifts."
-  },
-  "44a7e275956d": {
-   "class": "promise",
-   "file": "07-overnight.md",
-   "promise": "autopilot-full-merge-queue-stops-at-merge-ready",
-   "sources": [
-    "port"
-   ],
-   "text": "On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open operator gates."
   },
   "4502d69a9048": {
    "class": "cursor-only",
@@ -11658,6 +11658,15 @@
    ],
    "text": "Name a skill only when you want to override a specific choice."
   },
+  "b14f2987d2ce": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-unattended-passes-yes",
+   "sources": [
+    "port"
+   ],
+   "text": "In an unattended upstream run, the agent omits `--yes` whenever Test or another user-reserved decision is reachable."
+  },
   "b1e90eb13b4e": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -11716,15 +11725,6 @@
     "port"
    ],
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
-  },
-  "b2e22d8500e8": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-unattended-passes-yes",
-   "sources": [
-    "port"
-   ],
-   "text": "In an unattended upstream run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
   },
   "b389ccb388de": {
    "class": "promise",
@@ -11978,6 +11978,15 @@
     "upstream"
    ],
    "text": "It directs subagents, which run in the cloud by default, so the work continues when your laptop is closed."
+  },
+  "ba1df5d32171": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "autopilot-full-merge-queue-stops-at-merge-ready",
+   "sources": [
+    "port"
+   ],
+   "text": "On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open user gates."
   },
   "ba896fe8b880": {
    "class": "context",
@@ -13649,15 +13658,6 @@
     "port"
    ],
    "text": "Until then, run it while you watch."
-  },
-  "e22d50f784c7": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-unattended-passes-yes",
-   "sources": [
-    "port"
-   ],
-   "text": "For decisions reserved by you or the playbook, the agent follows [gated publish's operator-reservation rule](../../skills/poteto-mode/references/gated-publish.md)."
   },
   "e2495d3d552a": {
    "class": "promise",
