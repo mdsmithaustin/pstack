@@ -4,6 +4,8 @@ description: Triage Slack issue reports with one thread-only verdict, evidence r
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../../../../skills/anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation. This pack sits outside the skills root, so load each `$<name>` token from `.agents/skills/<name>/SKILL.md` in the target repository. If the adapter or a required skill is missing, stop without posting or writing.
+
 # Triage issue reports
 
 Classify one Slack report and post one useful verdict in its source thread. Create a tracker issue only for a clear, new bug. Do not reproduce or fix it here.
@@ -22,10 +24,12 @@ Load the external Benny configuration supplied by the automation. If the config 
 - Delegated workers return findings only. They must be read-only and receive no Slack credentials or write actions.
 - Every child prompt must forbid `SendSlackMessage`, `PostToSlack`, `chat.postMessage`, and every other Slack write.
 - If worker isolation cannot enforce those limits, do the work in the coordinator.
+- These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
+- Search for evidence only in the sources Benny's configuration names: the source Slack channel, the operations channel when configured, the repository with its history and pull requests, and the issue tracker. This limits the coordinator's own reads and every delegated worker. Never search another Slack channel or another connected evidence store, even when a loaded skill selects it. Put this limit in every worker prompt, and report a source it excludes as not searched.
 - Never create an issue that cannot link back to the source thread.
 - Prefer no ticket over a guessed or duplicate ticket.
-- Apply pstack's `principle-separate-before-serializing-shared-state` to source coordinates.
-- Apply pstack's `principle-minimize-reader-load` and `unslop` skills to the final verdict.
+- When freezing source coordinates, apply $principle-separate-before-serializing-shared-state.
+- When writing the final verdict, apply $principle-minimize-reader-load and $unslop.
 
 ## 1. Freeze source coordinates
 
@@ -39,7 +43,7 @@ Before making a work list or delegating:
 6. Read the thread and verify that its root has exactly those coordinates.
 7. Fetch a stable source permalink.
 
-Every later source read and post must use those stored values. Never replace them with a reply timestamp or an operations-thread timestamp.
+Every later read of this report and every post must use those stored values. Never replace them with a reply timestamp or an operations-thread timestamp. They do not bar the evidence search allowed above, which may read other threads in the source channel and the configured operations channel. That search is read-only. Never post to the operations channel.
 
 ## 2. Read the whole report
 
@@ -68,7 +72,7 @@ Use evidence already in the thread before asking the reporter for more.
 
 ## 3. Trace cause before routing
 
-Do a bounded source and history pass before choosing an owner or destination. Use pstack's `how` skill to trace the path from the reported action to the observed result. Use `why` when the report looks like a regression or touches defensive code.
+Do a bounded source and history pass before choosing an owner or destination. Use $how to trace the path from the reported action to the observed result. When the report looks like a regression or touches defensive code, use $why.
 
 1. Identify the likely code path from the reported action to the observed result.
 2. Check whether the visible symptom belongs to that code path or a dependency below it.

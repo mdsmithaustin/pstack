@@ -27,7 +27,7 @@ class BriefClauses(unittest.TestCase):
         self.assertIn("credential files such as `.env`", text)
         self.assertNotIn("PSTACK_SKILLS_ROOT", text)
         self.assertIn("Before every commit, run the project's own test command and return its output for each commit.", text)
-        self.assertIn(f"Run deslop, in `{SCRIPT.parents[2] / 'deslop/SKILL.md'}`, once on your whole diff, when your unit is built and before you report, and return its report.", text)
+        self.assertIn(f"Run $deslop, in `{SCRIPT.parents[2] / 'deslop/SKILL.md'}`, once on your whole diff, when your unit is built and before you report, and return its report.", text)
         self.assertIn("nested delegates, replacement owners, and fix rounds", text)
 
     def test_read_rule_comes_before_the_first_read_it_governs(self):
@@ -50,7 +50,8 @@ class BriefClauses(unittest.TestCase):
                 self.assertLess(text.index(pointer), text.index("Read the original task in full"))
 
     def test_cleanup_cadence_follows_the_run(self):
-        self.assertIn("before each push, over every commit not yet pushed", clauses("--source", "t.md", "--cleanup", "push")[1])
+        self.assertIn(f"Run $deslop, in `{SCRIPT.parents[2] / 'deslop/SKILL.md'}`, before each push, over every commit not yet pushed, and return its report.",
+                      clauses("--source", "t.md", "--cleanup", "push")[1])
 
     def test_unattended_state_reaches_the_brief(self):
         self.assertIn("This run is unattended. Do not wait for a human reply.", clauses("--source", "t.md", "--unattended")[1])

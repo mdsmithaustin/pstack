@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Fail on unexempted skill sigils, legacy sibling-skill loads, undefined skill names, or a misplaced harness-adapter line.
+"""Fail on unexempted skill sigils, sibling-skill loads without a token, undefined skill names, or a misplaced harness-adapter line.
 
 The scan covers tracked markdown under skills/ that is still present on disk, so deleted
-files, an installed node_modules, or another untracked file never fail it. Only the
-advisory scan includes root agent bodies that load the harness adapter.
+files, an installed node_modules, or another untracked file never fail it. The plain-load
+scan also covers agents/ and automations/, and token names are checked in automations/ too.
+The advisory scan covers only agents that load the harness adapter.
 """
 from __future__ import annotations
 
@@ -131,6 +132,18 @@ def stale_exemptions(root: Path = ROOT) -> list[str]:
                     if not (root / rel).is_file() or passage not in (root / rel).read_text(encoding="utf-8")]
 
 
+CODE_SPAN = re.compile(r"\\[\\`]|(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|`+")
+
+
+def code_spans(line: str) -> list[tuple[int, int]]:
+    """The extent of each code span in a line, including one inside a link label."""
+    return [match.span() for match in CODE_SPAN.finditer(line) if match["ticks"]]
+
+
+def starts_in_code(line: str, at: int) -> bool:
+    return any(start < at < end for start, end in code_spans(line))
+
+
 LEGACY_LOADS = (
     re.compile(r"(?:\b(?:[Uu]se|[Rr]un|[Ff]ollow|[Rr]ead|[Ss]ee|[Aa]pply|[Tt]hrough|[Rr]outes?\s+to)|→)\s+the\s+\*\*([a-z0-9][a-z0-9-]*)\*\*(?:\s+and\s+\*\*[a-z0-9-]+\*\*)?(?:\s+principle)?\s+skill"),
     re.compile(r"\b[Ww]ith\s+the\s+\*\*([a-z0-9][a-z0-9-]*)\*\*(?:\s+principle)?\s+skill"),
@@ -160,6 +173,7 @@ def not_a_load(text: str, rel: str, start: int, end: int) -> bool:
 
 
 def legacy_loads(root: Path = ROOT) -> list[str]:
+    """Name each skill load in an older spelling. A match that starts inside a code span is a literal example."""
     names = set(skill_names(root))
     rows = []
     for path in model_facing_files(root):
@@ -168,8 +182,10 @@ def legacy_loads(root: Path = ROOT) -> list[str]:
         for pattern in LEGACY_LOADS:
             for match in pattern.finditer(text):
                 start = text.rfind("\n", 0, match.start()) + 1
+                line = text[start:].partition("\n")[0]
                 rel = path.relative_to(root).as_posix()
                 if (match.group(1) in names and match.start(1) not in seen and not text.startswith("#", start)
+                        and not starts_in_code(line, match.start() - start)
                         and not not_a_load(text, rel, match.start(), match.end())):
                     seen.add(match.start(1))
                     number = text.count("\n", 0, match.start()) + 1
@@ -192,6 +208,62 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
     return rows
 
 
+# Everyday words and product names, which count only in backticks, before "skill", or bare between a verb and DIRECT_OBJECT_END.
+AMBIGUOUS_NAMES = frozenset({"anyharness", "gatekeeper", "how", "recall", "reflect", "why", "workshop"})
+DIRECT_OBJECT_END = r"(?=[.,;:!?)](?!\w)|\s*$|\s+(?:after|and|before|first|for|if|in|on|once|then|to|when|with)\b)"
+NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|unless|forget to)\b)[^.;:,→])*$", re.I)
+SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
+
+
+def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
+    def spelled(selected: list[str]) -> str:
+        return "|".join(("(?:principle-)?" if name.startswith("principle-") else "")
+                        + re.escape(name.removeprefix("principle-")).replace(r"\-", "[- ]")
+                        for name in sorted(selected, key=len, reverse=True)) or r"(?!)"
+
+    ambiguous = [name for name in names if name in AMBIGUOUS_NAMES]
+    # "Use the correct skill" is plain English, so correct counts only in backticks.
+    distinct = [name for name in names if name not in AMBIGUOUS_NAMES | {"correct"}]
+    principles = [name for name in names if name.startswith("principle-")]
+    article = r"(?:(?:the|an?|another|pstack's)\s+)?"
+    end = r"(?![\w/-]|\.\w)"
+    direct = r"(?:us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)|load(?:s|ing)?)\s+|(?<=→\s)"
+    lead = rf"(?:{direct}|(?:follow(?:s|ing)?|requires?|via)\s+)"
+    return re.compile(
+        rf"(?<![\w-])(?:{lead}{article}(?:full\s+)?[*`]{{0,2}}"
+        rf"(?:(?P<name>{spelled(distinct)}){end}"
+        rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:\s+and\s+\S+)?\s+skills?\b)"
+        rf"|(?:{direct})(?P<bare>{spelled(ambiguous)}){DIRECT_OBJECT_END}"
+        rf"|(?:{lead}|through\s+){article}`(?P<marked>{spelled(names)})`"
+        rf"|through\s+{article}[*`]{{0,2}}(?P<through>{spelled(distinct + ambiguous)})[*`]{{0,2}}\s+skills?\b"
+        rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?P<principle>{spelled(principles)}){end})", re.I)
+
+
+def plain_loads(root: Path = ROOT) -> list[str]:
+    """Name each skill a sentence tells the agent to use without a $name token.
+
+    It matches a load verb or an arrow directly before the name, past an article and "full", or
+    "through" before a name in backticks or followed by "skill". An everyday word such as
+    "why" also needs backticks, "skill", or a DIRECT_OBJECT_END after it. The
+    second name in "run unslop, then deslop" still needs a reviewer. A match that starts
+    inside a code span is a literal example.
+    """
+    pattern = plain_load_pattern(skill_names(root))
+    rows = []
+    for rel, lines in documents(root, "automations/*.md").items():
+        own = rel.split("/")[1].removeprefix("principle-")
+        for number, line in lines:
+            for match in pattern.finditer(line):
+                name = match[match.lastgroup].lower().replace(" ", "-").removeprefix("principle-")
+                if (name == own or NEGATED.search(line, 0, match.start())
+                        or starts_in_code(line, match.start())
+                        or "**" in match[0] and SECTION_POINTER.match(line, match.end())
+                        or not_a_load(line, rel, match.start(), match.end())):
+                    continue
+                rows.append(f"{rel}:{number}: {match[0]}")
+    return rows
+
+
 TOKEN = re.compile(r"(?<![\w$@])(?:\$(?P<skill>[a-zA-Z][\w-]*)|@(?:(?P<provider>[\w-]+):)?(?P<agent>[\w-]+)@[\w-]+)")
 
 
@@ -199,7 +271,7 @@ def unresolved_tokens(root: Path = ROOT) -> list[str]:
     names = set(skill_names(root))
     agents = {p.stem for p in (root / "agents").glob("*.md")} | {"default"}
     rows = []
-    for path in model_facing_files(root):
+    for path in tracked_markdown(root, "skills/*.md", "automations/*.md"):
         fence = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if fence:
@@ -312,9 +384,9 @@ def local_target(source: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(source), target.partition("#")[0]))
 
 
-def documents(root: Path):
+def documents(root: Path, *extra: str):
     docs = {}
-    for path in tracked_markdown(root, "skills/*.md", "agents/*.md"):
+    for path in tracked_markdown(root, "skills/*.md", "agents/*.md", *extra):
         rel = path.relative_to(root)
         if rel.parts[1] in USER_FACING_SKILLS or "examples" in rel.parts or rel.name == "CREDITS.md":
             continue
@@ -513,10 +585,12 @@ def main() -> int:
         return 0
     found = violations()
     stale = stale_exemptions()
-    legacy = legacy_loads()
+    legacy = legacy_loads() + plain_loads()
     unresolved = unresolved_names() + unresolved_tokens()
-    for row in found + legacy:
-        print(f"{row}: use a $name skill token")
+    for row in found:
+        print(f"{row}: use a $name skill token, or list a user-facing passage in USER_FACING")
+    for row in legacy:
+        print(f"{row}: use a $name skill token, or list a passage that loads nothing in NOT_LOADS")
     for row in stale:
         print(f"{row}: stale exemption, remove it")
     for row in unresolved:

@@ -14,7 +14,7 @@ After the adapter, run this command alone before any inspection or compatibility
 
 `python3 -IB "<installed skills root>/poteto-mode/scripts/no-mistakes.py" readiness`
 
-Append `--brief-gated` when the brief requires a gate. Leave registration and setup unchanged except for an explicit switch below. Only for an explicit disposable trial, append `--launcher "/absolute/package/bin/pstack-gatekeeper"`. Use the trusted path the operator supplied. On failure, stop without trying another gate.
+Append `--brief-gated` when the brief requires a gate. Leave registration and setup unchanged except for an explicit switch below. Only for an explicit disposable trial, append `--launcher "/absolute/package/bin/pstack-gatekeeper"`. Use the trusted path the user supplied. On failure, stop without trying another gate.
 
 Next, run only this check. It verifies both local references without searching installed skills or comparing versions.
 

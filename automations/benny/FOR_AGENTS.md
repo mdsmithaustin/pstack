@@ -9,7 +9,7 @@ i want two automations that work together in one slack issue channel, running on
 - trigger: when someone posts a new top-level report in my configured source slack channel, i want this automation to start on that report and keep its original thread coordinates.
 - behavior: i want it to read the thread and attachments, classify the report as a bug or performance issue, feature request, question or feedback, or reroute, and trace the likely owning layer before routing.
 - tracker: i want it to search my configured tracker for duplicates, update a confident duplicate, and create a ticket only for a clear net-new bug.
-- tools: i want slack thread read and reply access, my configured tracker integration, and my optional routing map.
+- tools: i want the slack read and reply access listed in step 4 of the setup file, my configured tracker integration, and my optional routing map.
 - outcome: i want exactly one reply in the source thread with a short verdict and `[benny:bug]`, `[benny:performance]`, or `[benny:other]`. a bug or performance marker may include the tracker url.
 - boundary: i never want this automation to post a root message in the source channel.
 
@@ -19,7 +19,7 @@ i want two automations that work together in one slack issue channel, running on
 - gates: i want it to stop when someone clearly owns the fix. if an existing pull request or merged commit may fix the report, i want verification instead of a competing change.
 - behavior: i want it to use my configured control adapter and feature map, reproduce the exact symptom twice through the real ui, and capture screenshots, video, and a read-only state cross-check.
 - fix: i want it to verify existing pull requests without authoring over them. after a confirmed repro, it may attempt one bounded root-cause fix, use tdd when the test is cheap, smoke the blast radius, and open a draft pull request only when before-and-after proof passes.
-- tools: i want slack thread read and reply access, repository and history access, draft pull request creation, my configured tracker, and my control adapter.
+- tools: i want the slack read and reply access listed in step 4 of the setup file, repository and history access, draft pull request creation, my configured tracker, and my control adapter.
 - outcome: i want evidence and a verified result in the source or optional operations threads, plus an optional draft pull request. updates should be concise.
 - boundary: i never want this automation to post a root message in the source channel.
 
@@ -29,7 +29,7 @@ i want two automations that work together in one slack issue channel, running on
 - i treat utility and debug bots as evidence, not delegation or fix ownership.
 - i allow subagents to help, but they cannot post to slack or receive slack credentials.
 - i want this entire pack committed at `.agents/automations/benny/` in the target repository. its `SKILL.md` files are direct automation instructions, not registered plugin skills.
-- i want pstack installed at project scope through the target repository's committed `.agents/skills/` (via `npx skills add mdsmithaustin/pstack`) only for shared dependencies such as `how`, `why`, `tdd`, `unslop`, and the required principle skills.
+- i want pstack installed at project scope through the target repository's committed `.agents/skills/` (via `npx skills add mdsmithaustin/pstack`) only for shared dependencies such as `anyharness`, `how`, `why`, `poteto-tdd`, `unslop`, `show-me-your-work`, `poteto-mode`, and the required principle skills.
 - i want each live automation prompt to read its committed operational file directly. i do not want plugin cache paths, copied excerpts, or slash-skill discovery.
 - i keep user-owned configuration, feature maps, routing maps, and secrets outside `.agents/automations/benny/` so pack refreshes cannot overwrite them.
 - i want both automations to fail closed when channel coordinates, tracker access, the control adapter, or the feature map are missing or uncertain.
@@ -54,7 +54,7 @@ start from [`configuration.example.yaml`](./templates/configuration.example.yaml
 
 ## for the agent
 
-the human enters setup by pointing your cli at this file. do not look for or invoke a discovered benny slash skill.
+the user enters setup by pointing your cli at this file. do not look for or invoke a discovered benny slash skill.
 
 1. ask which repository will run the automations.
 2. treat the directory containing this `FOR_AGENTS.md` as the source pack.
@@ -72,7 +72,7 @@ npx skills add mdsmithaustin/pstack
 
 preserve every unrelated skill and setting already installed in the repository.
 
-i want verification from a fresh agent rooted in the target repository. confirm that pstack's `how`, `why`, `tdd`, `unslop`, and the principle skills used by benny resolve in project scope. do not count skills loaded from the current session or a user-scoped install.
+i want verification from a fresh agent rooted in the target repository. confirm that pstack's `anyharness`, `how`, `why`, `poteto-tdd`, `unslop`, `show-me-your-work`, `poteto-mode`, and every principle skill listed in the copied setup file resolve in project scope. do not count skills loaded from the current session or a user-scoped install.
 
 if project-scoped skill installs are unavailable or any shared dependency does not resolve, stop and explain what failed. do not add `.agents/automations/benny/skills/` to a skills manifest or expect its files to appear in the slash-skill list.
 

@@ -4,7 +4,7 @@ Run Autopilot-full without the merge. The exceptions below override its owner-re
 
 1. **In place of step 5, stop at verified.** When running this queue, follow [Autopilot-full](autopilot-full.md) with these exceptions. No owner merges, arms auto-merge, closes, rebases onto another branch, or retargets a PR. Report a conflict or stale base to the root for rebase. Every %loop tick prompt names this file, so each tick sees the no-merge rule.
 
-   Stop when each PR is verified and green at its current head. Before handing the PRs to the operator, follow **Remove a writer's worktree** in [isolation](../references/isolation.md) for each owner. After the handoff, nobody pushes without the operator's go. Once landing starts, nobody writes to the chain except for the post-merge retarget that [Shipping](shipping.md) permits. Report a mid-landing problem to the operator and wait for their go before fixing it.
+   Stop when each PR is verified and green at its current head. Before handing the PRs to the user, follow **Remove a writer's worktree** in [isolation](../references/isolation.md) for each owner. After the handoff, nobody pushes without the user's go. Once landing starts, nobody writes to the chain except for the post-merge retarget that [Shipping](shipping.md) permits. Report a mid-landing problem to the user and wait for their go before fixing it.
 
 2. **Stack a PR only when it builds on another PR.** This is the one exception to step 3. When opening a dependent PR, base it on the other PR's branch in place of trunk per [Opening a PR](opening-a-pr.md).
 

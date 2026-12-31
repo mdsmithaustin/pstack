@@ -286,7 +286,7 @@ CLEANUP = {
 def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
     """The clauses every delegate brief must carry. The lead adds scope and judgment after them."""
     lines = list(READ_RULE_PREAMBLE)
-    lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before starting the task. It holds the operator's rules for every started agent.")
+    lines.append(f"Read `{skills_root / 'poteto-mode/worker.md'}` before starting the task. It holds the user's rules for every started agent.")
     if args.source:
         source = f"Read the original task in full before any work: {args.source}. It is the source."
     else:
@@ -327,7 +327,7 @@ def render_clauses(args: argparse.Namespace, skills_root: Path) -> str:
             lines.append("The project has no repository trunk yet, so commit on its first branch.")
         lines.append("Never commit credential files such as `.env`, or the user's own notes and data they did not ask to version.")
         lines.append("Before every commit, run the project's own test command and return its output for each commit.")
-        lines.append(f"Run deslop, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return its report.")
+        lines.append(f"Run $deslop, in `{skills_root / 'deslop/SKILL.md'}`, {CLEANUP[args.cleanup]}, and return its report.")
         if args.failing_test_first:
             lines.append("Land the failing reproducer in its own commit before the fix, as the playbook orders.")
         else:

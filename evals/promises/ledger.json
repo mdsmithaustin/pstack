@@ -420,15 +420,15 @@
   },
   "autopilot-full-merge-queue-stops-at-merge-ready": {
    "check": "static",
-   "claim": "On a base branch with a merge queue, Autopilot-full owners stop at merge-ready and the final reply lists those PRs as open operator gates.",
+   "claim": "On a base branch with a merge queue, Autopilot-full owners stop at merge-ready and the final reply lists those PRs as open user gates.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "When the base has a merge queue, stop at merge-ready and report an open operator gate."
+     "quote": "When the base has a merge queue, stop at merge-ready and report an open user gate."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "**Reply:** Catch the operator up with $ketchup, covering each PR's state and verdict, what merged, countersigns and why, open operator gates, and parked follow-ups, with links to each PR and the trails."
+     "quote": "**Reply:** Catch the user up with $ketchup, covering each PR's state and verdict, what merged, countersigns and why, open user gates, and parked follow-ups, with links to each PR and the trails."
     }
    ],
    "harness_sensitive": false,
@@ -499,7 +499,7 @@
    "check": "live",
    "claim": "`full autopilot on this queue` runs the Autopilot-full playbook.",
    "harness_sensitive": true,
-   "live_case": "test repo with three independent queue items; prompt `/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.`; pass when one owner per PR spawns and each merge follows a verifier verdict on the merged patch.",
+   "live_case": "test repo with three independent queued tasks; prompt `/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.`; pass when one owner per PR spawns and each merge follows a verifier verdict on the merged patch.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/playbooks/autopilot-full.md"
@@ -508,7 +508,7 @@
   },
   "autopilot-stack-delivers-verified-prs": {
    "check": "static",
-   "claim": "Autopilot-stack delivers verified PRs, each with its verifier verdict, for the operator to review and land.",
+   "claim": "Autopilot-stack delivers verified PRs, each with its verifier verdict, for the user to review and land.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
@@ -516,7 +516,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "After the handoff, nobody pushes without the operator's go."
+     "quote": "After the handoff, nobody pushes without the user's go."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
@@ -1721,7 +1721,7 @@
   },
   "gated-run-test-exception-checked-before-ready": {
    "check": "static",
-   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no operator reason is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the operator's own approval of that gap.",
+   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no reason from the user is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the user's own approval of that gap.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -1729,11 +1729,11 @@
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "Exit 1 means the status records a Test exception with no operator reason. Never report that run as passed or merge-ready."
+     "quote": "Exit 1 means the status records a Test exception with no reason from the user. Never report that run as passed or merge-ready."
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "Any caller can write a reason, so match it to the operator's own approval of that gap, and treat a reason with no such approval as exit 1."
+     "quote": "Any caller can write a reason, so match it to the user's own approval of that gap, and treat a reason with no such approval as exit 1."
     }
    ],
    "harness_sensitive": false,
@@ -2236,7 +2236,7 @@
   },
   "multi-phase-plan-prototypes-then-plans-per-pr": {
    "check": "static",
-   "claim": "The Multi-phase plan playbook reuses evidence and sketches and prototypes only questions that still need a run, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the operator's go.",
+   "claim": "The Multi-phase plan playbook reuses evidence and sketches and prototypes only questions that still need a run, writes one section per PR whose verification needs more than tests, does not implement, and starts execution only on the user's go.",
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
@@ -2256,7 +2256,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "Execution starts on the operator's explicit go."
+     "quote": "Execution starts on the user's explicit go."
     }
    ],
    "harness_sensitive": false,
@@ -2488,7 +2488,7 @@
   },
   "opening-a-pr-gated-publish-init-uses-canonical-path": {
    "check": "static",
-   "claim": "When the operator chooses upstream setup for a required checkout, initialize no-mistakes from the main checkout path Git prints.",
+   "claim": "When the user chooses upstream setup for a required checkout, initialize no-mistakes from the main checkout path Git prints.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2550,11 +2550,11 @@
   },
   "opening-a-pr-gated-unattended-passes-yes": {
    "check": "static",
-   "claim": "In an unattended upstream run the agent omits `--yes` whenever Test or another operator-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
+   "claim": "In an unattended upstream run the agent omits `--yes` whenever Test or another user-reserved decision is reachable, including reattachment and responses before Test. It leaves Test exceptions parked without approval of the specific gap, never skips Test to enable unattended driving, and lists fixed ask-user findings in its final report.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "In an unattended run, as defined in [unattended runs](../references/unattended.md), check before each `axi run` or `axi respond` whether the user or the matched playbook reserves a decision for the operator that the run could reach."
+     "quote": "In an unattended run, as defined in [unattended runs](../references/unattended.md), check before each `axi run` or `axi respond` whether the user or the matched playbook reserves a decision for the user that the run could reach."
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2566,7 +2566,7 @@
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "A Test exception needs the operator's approval of the specific gap, even after a fix round."
+     "quote": "A Test exception needs the user's approval of the specific gap, even after a fix round."
     }
    ],
    "harness_sensitive": false,
@@ -3872,15 +3872,15 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words."
+     "quote": "Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the user's words."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Label states with what the operator sees or cares about, such as \"Paying\" or \"Lease held, write pending\", without variable names."
+     "quote": "Label states with what the user sees or cares about, such as \"Paying\" or \"Lease held, write pending\", without variable names."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape"
+     "quote": "Put the user's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape"
     }
    ],
    "harness_sensitive": false,
@@ -3906,7 +3906,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write what the operator sees happen, such as \"you press play\" or \"the connect fails\", without code or TLA+ action names."
+     "quote": "Write what the user sees happen, such as \"you press play\" or \"the connect fails\", without code or TLA+ action names."
     }
    ],
    "harness_sensitive": false,
@@ -3922,7 +3922,7 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each rule the operator agrees to as an `INVARIANT`."
+     "quote": "Write each rule the user agrees to as an `INVARIANT`."
     },
     {
      "file": "skills/statechart/SKILL.md",
@@ -4328,7 +4328,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "`wip:N` is N tracked uncommitted edits. Have the operator review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
+     "quote": "`wip:N` is N tracked uncommitted edits. Have the user review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
     },
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
@@ -4849,6 +4849,15 @@
     "port"
    ],
    "text": "```text\n/poteto-mode prototype a few options for the new dropdown menu. take screenshots or videos for me to compare.\n```"
+  },
+  "0d44d0476c49": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-unattended-passes-yes",
+   "sources": [
+    "port"
+   ],
+   "text": "For decisions reserved by you or the playbook, the agent follows [gated publish's user-reservation rule](../../skills/poteto-mode/references/gated-publish.md)."
   },
   "0d8db8656f30": {
    "class": "context",
@@ -7306,15 +7315,6 @@
     "port"
    ],
    "text": "A fix written from one bad session tends to overfit that session, and over many edits the skill drifts."
-  },
-  "44a7e275956d": {
-   "class": "promise",
-   "file": "07-overnight.md",
-   "promise": "autopilot-full-merge-queue-stops-at-merge-ready",
-   "sources": [
-    "port"
-   ],
-   "text": "On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open operator gates."
   },
   "4502d69a9048": {
    "class": "cursor-only",
@@ -10534,6 +10534,16 @@
    ],
    "text": "Machine-readable output, such as JSON."
   },
+  "9632bc257052": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "autopilot-prompt-routes-to-autopilot-full",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "```text\n/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.\n```"
+  },
   "9645bb3267a8": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -11658,6 +11668,15 @@
    ],
    "text": "Name a skill only when you want to override a specific choice."
   },
+  "b14f2987d2ce": {
+   "class": "promise",
+   "file": "06-verify-and-ship.md",
+   "promise": "opening-a-pr-gated-unattended-passes-yes",
+   "sources": [
+    "port"
+   ],
+   "text": "In an unattended upstream run, the agent omits `--yes` whenever Test or another user-reserved decision is reachable."
+  },
   "b1e90eb13b4e": {
    "class": "promise",
    "file": "02-poteto-mode.md",
@@ -11716,15 +11735,6 @@
     "port"
    ],
    "text": "`/arena` gives every worker the same design or code brief, then picks a base and grafts the best parts."
-  },
-  "b2e22d8500e8": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-unattended-passes-yes",
-   "sources": [
-    "port"
-   ],
-   "text": "In an unattended upstream run, the agent omits `--yes` whenever Test or another operator-reserved decision is reachable."
   },
   "b389ccb388de": {
    "class": "promise",
@@ -11978,6 +11988,15 @@
     "upstream"
    ],
    "text": "It directs subagents, which run in the cloud by default, so the work continues when your laptop is closed."
+  },
+  "ba1df5d32171": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "autopilot-full-merge-queue-stops-at-merge-ready",
+   "sources": [
+    "port"
+   ],
+   "text": "On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open user gates."
   },
   "ba896fe8b880": {
    "class": "context",
@@ -13650,15 +13669,6 @@
    ],
    "text": "Until then, run it while you watch."
   },
-  "e22d50f784c7": {
-   "class": "promise",
-   "file": "06-verify-and-ship.md",
-   "promise": "opening-a-pr-gated-unattended-passes-yes",
-   "sources": [
-    "port"
-   ],
-   "text": "For decisions reserved by you or the playbook, the agent follows [gated publish's operator-reservation rule](../../skills/poteto-mode/references/gated-publish.md)."
-  },
   "e2495d3d552a": {
    "class": "promise",
    "file": "09-make-it-yours.md",
@@ -14441,16 +14451,6 @@
     "port"
    ],
    "text": "When the cause is unclear, ask for findings, not a fix:"
-  },
-  "f33f64450b40": {
-   "class": "promise",
-   "file": "07-overnight.md",
-   "promise": "autopilot-prompt-routes-to-autopilot-full",
-   "sources": [
-    "upstream",
-    "port"
-   ],
-   "text": "```text\n/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.\n```"
   },
   "f3aca1946d23": {
    "class": "substituted",

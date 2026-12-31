@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Benny ships as a dormant automation pack inside pstack. The skills installer picks up only pstack's normal skill root; this file and the two operational files are not slash skills.
 
-The human enters setup by pointing their CLI at the pack's `FOR_AGENTS.md`. The bootstrap flow copies the whole pack into the target repository, then reads this file directly at `.agents/automations/benny/skills/setup-benny/SKILL.md`.
+The user enters setup by pointing their CLI at the pack's `FOR_AGENTS.md`. The bootstrap flow copies the whole pack into the target repository, then reads this file directly at `.agents/automations/benny/skills/setup-benny/SKILL.md`.
 
 Benny needs external configuration and two live automations on a scheduled cloud agent runner (e.g. Claude Code scheduled agents, or any cron-driven CI job that invokes your CLI).
 
@@ -37,24 +37,30 @@ Install pstack at project scope in the target repository:
 npx skills add mdsmithaustin/pstack
 ```
 
-This lands the skills under `.agents/skills/` and links them into `.claude/skills/` and `.codex/skills/`. Preserve every unrelated skill and setting already installed. If pstack is already installed at project scope, leave it as is.
+This lands the skills under `.agents/skills/` and links them into `.claude/skills/` and `.codex/skills/`. Preserve every unrelated skill and setting already installed. If pstack is already installed at project scope, leave it as is unless a skill listed below is missing. Then ask the user to approve rerunning the install.
 
 Reload the target project or start a fresh agent rooted there. Verify that these shared pstack skills resolve from project scope:
 
+- `anyharness`
 - `how`
 - `why`
-- `tdd`
+- `poteto-tdd`
 - `unslop`
+- `show-me-your-work`
+- `poteto-mode`
 - `principle-separate-before-serializing-shared-state`
 - `principle-minimize-reader-load`
 - `principle-guard-the-context-window`
 - `principle-sequence-verifiable-units`
 - `principle-fix-root-causes`
 - `principle-prove-it-works`
+- `principle-encode-lessons-in-structure`
 
 Do not count a skill loaded from the current session or a user-scoped install. The check must show that a fresh agent in the target repository receives pstack through the project-scoped install.
 
 If project-scoped skill installation is unavailable or any shared dependency does not resolve, stop and explain the failure.
+
+Once every skill resolves, read [harness-adapter.md](../../../../skills/anyharness/references/harness-adapter.md) from the target repository's copy of this file, then apply it. Load each `$<name>` token below from `.agents/skills/<name>/SKILL.md` there, because this pack sits outside the skills root.
 
 The Benny files are read directly from `.agents/automations/benny/`. Do not add that directory to a skills manifest or expect its `SKILL.md` files to appear in the slash-skill list.
 
@@ -107,7 +113,7 @@ Use only model slugs shown as available in the user's CLI model picker or suppor
 
 The source channel, triage identity, repository, tracker adapter, control skill, and feature map must be explicit. Fail setup if any required value stays ambiguous.
 
-Use pstack's `unslop` skill on the final automation names, descriptions, and prompt shims before saving them.
+Run $unslop on the final automation names, descriptions, and prompt shims before saving them.
 
 ## 4. Check integration capabilities
 
@@ -115,14 +121,15 @@ The triage automation needs:
 
 - Read access to the configured source Slack channel and its threads
 - Thread-reply access in that channel
+- Optional read access to the configured operations channel, to search for evidence
 - Attachment metadata and file download access when reports include media
 - Search, read, create, and update access through the configured issue-tracker adapter
 
 The repro automation needs:
 
-- Read access to the source thread
+- Read access to the configured source Slack channel and its threads
 - Thread-reply access in the source channel
-- Optional post and edit access in the configured operations channel
+- Optional read, post, and edit access in the configured operations channel
 - Repository read and history access
 - A pull request action that can open a draft pull request
 - The configured control-adapter skill
@@ -218,7 +225,7 @@ For the existing triage automation, update:
 - Name and description
 - Direct instruction to read `.agents/automations/benny/skills/triage-issue-reports/SKILL.md`
 - New top-level Slack report trigger and source channel
-- Slack thread read and reply capabilities
+- Slack read and reply capabilities from step 4
 - Issue-tracker integration
 - Paraphrased triage instructions, thread-only rule, and Benny verdict markers
 
@@ -228,7 +235,7 @@ For the existing repro automation, update:
 - Direct instruction to read `.agents/automations/benny/skills/reproduce-and-fix-issues/SKILL.md`
 - Matching Slack trigger and source channel
 - Repository and default branch
-- Slack thread read and reply capabilities
+- Slack read and reply capabilities from step 4
 - Pull request action
 - Tracker, control-adapter, and feature-map requirements
 - Paraphrased marker wait, evidence, verification, and bounded-fix instructions

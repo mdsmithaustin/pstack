@@ -76,10 +76,10 @@ The contract above drives one task to one finish condition. Some nights hold mor
 [Autopilot-full](../../skills/poteto-mode/playbooks/autopilot-full.md) runs a queue of independent PRs to merged. Each PR gets one owner agent that carries it from build through merge. A swarm of fresh verifiers checks the owner's code-ready head. Step 4 defines when later changes need another check. The owner needs a clean verdict from the coordinator on the patch that will merge.
 
 ```text
-/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.
+/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.
 ```
 
-On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open operator gates.
+On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open user gates.
 
 On Claude Code, check your permission mode before you leave. Interactive sessions start in [auto mode](https://code.claude.com/docs/en/permission-modes), whose classifier blocks a force push, `git reset --hard`, and merging a pull request no human has approved, in subagents too. An approval you type clears a block only when it names the action and its specifics, such as the branch of a force push, and it covers that one action. After 3 blocks in a row or 20 in total, auto mode goes back to prompting, and nobody answers a prompt overnight. For a queue you want merged, add the pushes and merges you accept to `autoMode.allow` in your settings first, or pick Autopilot-stack and land the PRs yourself.
 

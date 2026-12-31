@@ -45,12 +45,14 @@ class SkillReferenceSpelling(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 "agents/reviewer.md": "Read only.",
+                "automations/pack/skills/job/SKILL.md": "$demo then $absent\n",
                 "skills/demo/SKILL.md": "$demo @default@routine @reviewer@role @codex:reviewer@role\n"
                                         "$missing @typo@role @codex:typo@role\n"
                                         "`$literal` `@literal@role`\n```sh\n$variable\n```\n"
                                         "Use /demo.\n",
             })
             self.assertEqual(skill_references.unresolved_tokens(root), [
+                "automations/pack/skills/job/SKILL.md:1: $absent",
                 "skills/demo/SKILL.md:2: $missing", "skills/demo/SKILL.md:2: @typo@role",
                 "skills/demo/SKILL.md:2: @codex:typo@role",
             ])
@@ -64,6 +66,65 @@ class SkillReferenceSpelling(unittest.TestCase):
     def test_model_facing_text_avoids_legacy_skill_loads(self):
         self.assertEqual(skill_references.legacy_loads(), [], "use a $name token")
 
+    def test_model_facing_text_does_not_load_skills_by_plain_name(self):
+        self.assertEqual(skill_references.plain_loads(), [], "use a $name token")
+
+    def test_plain_loads_are_found_and_incidental_words_are_not(self):
+        names = ("swarm", "deslop", "arena", "how", "why", "workshop", "anyharness", "correct", "poteto-tdd", "principle-laziness-protocol",
+                 "principle-model-the-domain")
+        caught = ["Run Deslop on the diff.", "Every brief requires deslop once.",
+                  "Pick it, per the Laziness Protocol.", "Follow principle-laziness-protocol.", "Use poteto-tdd here.",
+                  "Use the why skill on it.", "Invoke the `how` skill.",
+                  "Running deslop first helps.", "Run why on it.", "Use the how and why skills.",
+                  "Do not wait, run deslop.", "Step 4 runs a full swarm once.", "Run another full swarm.",
+                  "Apply pstack's `deslop` to it.", "Never merge before you run deslop.", "Do not merge unless you run deslop.",
+                  "Don't forget to run deslop.",
+                  "Use `why` when the report looks like a regression or touches defensive code.",
+                  "Run the pull request text and all Slack updates through pstack's `deslop` skill.",
+                  "Use how to trace the path from the reported action to the observed result.",
+                  "When the report touches defensive code, use why.", "Also run why, then report.", "Use how for the trace.",
+                  "If the user hasn’t settled or delegated the choice → use workshop in conversation to ask.",
+                  "Use workshop on that brief.", "For a visual prototype, use workshop to return a walkthrough.",
+                  "Then run anyharness on every full setup.", "Use `correct` on this repo.", "Use the `correct` skill.",
+                  "Run the notes through `correct`.",
+                  "Fan-out → swarm. Contested design, or no approval yet.", "The task has not been reviewed → deslop once on the whole diff.",
+                  "Motives → why.", "Load the **principle-model-the-domain** skill to choose its organizing structure.",
+                  "Load `how` first.", "Loading swarm helps.",
+                  "Replace `run deslop`, then run deslop.", "See [`run deslop`](guide.md), then run deslop.",
+                  "Run `deslop` on it.", "An escaped \\` mark, then run deslop, then \\`."]
+        ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
+                   "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
+                   "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
+                   "Load the correct skill.", "Use the correct skill name.", "Don't use swarm here.", "Do not re-run deslop.",
+                   "Never run or apply deslop.", "A worker cannot run swarm.", "Make one directory per arena candidate.",
+                   "Then use **Swarm-verify once** to specify the checks.", "Check it using Swarm-verify.",
+                   "Use one verifier per **Swarm-verify once** in [the playbook](demo.md).",
+                   "Use **Swarm-verify once** in [the playbook](demo.md).", "Use **Swarm lanes** in [the playbook](demo.md).",
+                   "Use principle-deslop.", "Use arena-verification.", "It has been through the deslop rules.",
+                   "Use swarm-verifier.", "Use swarm-verification.", "Use correct, complete sentences.", "Run the correct skill.",
+                   "Use the workshop for calculations.", "Use a workshop question with options.", "Run workshop.mjs first.",
+                   "Send it through the workshop listener.", "Follow why it broke.", "Do not use why here.",
+                   "Do not load swarm here.", "Load how it works into the brief.", "Findings → correct the code.", "Done → how it went.",
+                   "Use `run deslop` as an example command.", "Write `Fan-out → swarm` in the table.",
+                   "See [`run deslop`](guide.md).", "See [the `run deslop` example](guide.md)."]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
+                "skills/demo/SKILL.md": "---\ndescription: Use why for motives, run deslop.\n---\n"
+                                        + "\n".join(caught + ignored) + "\n```sh\nrun deslop\n```\n",
+                "agents/reviewer.md": "I run deslop on it.\n",
+                "automations/pack/skills/job/SKILL.md": "Use pstack's `how` skill to trace it.\n",
+            })
+            self.assertEqual([row.rsplit(":", 1)[0] for row in skill_references.plain_loads(root)],
+                             ["agents/reviewer.md:1", "automations/pack/skills/job/SKILL.md:1"] + [f"skills/demo/SKILL.md:{n}" for n in range(4, 4 + len(caught))])
+
+    def test_a_not_load_passage_exempts_a_plain_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {"skills/swarm/SKILL.md": "Fan out.\n",
+                                      "skills/demo/SKILL.md": "Say when to use swarm.\nThen use swarm.\n"})
+            with mock.patch.object(skill_references, "NOT_LOADS", {"skills/demo/SKILL.md": ["Say when to use swarm"]}):
+                self.assertEqual(skill_references.plain_loads(root), ["skills/demo/SKILL.md:2: use swarm"])
+
     def test_a_use_the_load_is_legacy_and_a_bare_mention_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
@@ -73,6 +134,19 @@ class SkillReferenceSpelling(unittest.TestCase):
             self.assertEqual(skill_references.legacy_loads(root),
                              ["skills/demo/SKILL.md:1: Use the **demo** skill",
                               "skills/demo/SKILL.md:2: use the **demo** skill"])
+
+    def test_a_legacy_load_quoted_in_a_code_span_is_an_example(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                "skills/demo/SKILL.md": "Write `Use the **demo** skill` as an example.\n"
+                                        "See [`Use the **demo** skill`](guide.md).\n"
+                                        "Quote ``Run `demo` `` in the table.\n"
+                                        "Run `demo` on it.\n"
+                                        "Replace `Use the **demo** skill`, then use the **demo** skill.\n",
+            })
+            self.assertEqual(skill_references.legacy_loads(root),
+                             ["skills/demo/SKILL.md:4: Run `demo`",
+                              "skills/demo/SKILL.md:5: use the **demo** skill"])
 
     def test_upstream_load_forms_are_legacy(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -18,4 +18,4 @@
    - Write `resume.md` in the task’s `.audit/<task-slug>/` in a checkout the next agent can still access after the pause. If none is available, use an authorized private directory.
    - Include the actual paths of any saved source and spec rows. If a show-me-your-work trail exists, point at it instead of duplicating it.
 
-**Reply:** Print the full absolute path to `resume.md` so the operator can copy it from any checkout. A relative link won't work after a checkout disappears. State where you are in the loop, what's on disk versus still in your head (paths, no diff dumps), the commits you made and whether the tree is clean, and the first action on resume. This is a pause, not a final report.
+**Reply:** Print the full absolute path to `resume.md` so the user can copy it from any checkout. A relative link won't work after a checkout disappears. State where you are in the loop, what's on disk versus still in your head (paths, no diff dumps), the commits you made and whether the tree is clean, and the first action on resume. This is a pause, not a final report.

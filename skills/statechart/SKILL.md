@@ -8,7 +8,7 @@ Before continuing, read [harness-adapter.md](../anyharness/references/harness-ad
 
 # Statechart
 
-Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words.
+Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the user's words.
 
 ## Run
 
@@ -44,23 +44,23 @@ Run against a `.lean` file pinned to Lean `v4.34.1`, or a standalone `.lean` fil
 
 ### Write the spec
 
-- Write each rule the operator agrees to as an `INVARIANT`. A rule can check a screen, a result, a stored value, or a message. Add any variable a rule needs, and never weaken a rule to make it hold.
+- Write each rule the user agrees to as an `INVARIANT`. A rule can check a screen, a result, a stored value, or a message. Add any variable a rule needs, and never weaken a rule to make it hold.
 - Write `Next` as a disjunction of actions, such as `YouPressPlay \/ YouPressStop`. Otherwise TLC names every step `Next`.
 - A state with no step out breaks `NoDeadlock`, even when it is a valid end state. If an `INVARIANT` or `PROPERTY` already uses `NoDeadlock`, the rule name is `CHECK_DEADLOCK`. Add a no-op end-state action to `Next`, such as `Done == phase \in {"paid", "failed"} /\ UNCHANGED vars`, and label it in `step()`.
 
 ### Pick the TLA+ chart
 
-Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape:
+Put the user's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape:
 
 - A string draws a flat chart: `export const state = (v) => (v.paid ? "Paid" : "Paying");`
 - An array draws parent states: `export const state = (v) => v.main.split(".");`
 - An object draws one parallel region per key: `export const state = (v) => ({ Playback: v.playback, Volume: v.volume });`
 
-Label states with what the operator sees or cares about, such as "Paying" or "Lease held, write pending", without variable names. In `vars`, a TLA+ sequence is an object keyed from 1, so `v.pc[1]` is `pc[1]`. A set is an array.
+Label states with what the user sees or cares about, such as "Paying" or "Lease held, write pending", without variable names. In `vars`, a TLA+ sequence is an object keyed from 1, so `v.pc[1]` is `pc[1]`. A set is an array.
 
-Export `step(action, from, to)` to label arrows from the TLC action name and the before and after `vars`. Write what the operator sees happen, such as "you press play" or "the connect fails", without code or TLA+ action names. Give two actions the same label when they produce the same chart transition so they share one arrow.
+Export `step(action, from, to)` to label arrows from the TLC action name and the before and after `vars`. Write what the user sees happen, such as "you press play" or "the connect fails", without code or TLA+ action names. Give two actions the same label when they produce the same chart transition so they share one arrow.
 
-When a step requires a condition, append it in brackets in the operator's words, such as `you press play [while the file loads]`. In a regions chart, omit brackets for other regions. The command adds other-region conditions automatically, such as `[when Offline]`, and custom brackets overwrite them. When an unlabeled value decides the target state, name the outcome in the label, such as "the roster read fails".
+When a step requires a condition, append it in brackets in the user's words, such as `you press play [while the file loads]`. In a regions chart, omit brackets for other regions. The command adds other-region conditions automatically, such as `[when Offline]`, and custom brackets overwrite them. When an unlabeled value decides the target state, name the outcome in the label, such as "the roster read fails".
 
 The view can also export three optional properties:
 
@@ -70,9 +70,9 @@ The view can also export three optional properties:
 
 Make `state()`, `group()`, and `step()` depend only on their arguments. The command calls `state()` and `group()` at most once per model state, calls `step()` at most once per step, and reuses those answers for both the chart and `report.md`.
 
-The chart omits steps that stay inside one state label. Split a label when the operator must see such a step.
+The chart omits steps that stay inside one state label. Split a label when the user must see such a step.
 
-Aim for 20 arrows or fewer. First coarsen `state()` labels. Merge values that behave alike, and drop details the operator does not need, such as an in-flight call whose return changes nothing. Keep every bug-path state and every mark. Never turn a `breaks` state into `mayBreak` or merge states that break different rules. If the chart is still too busy, return `null` from `step()` for unneeded steps, such as a universal reset or a duplicate arrow. When you hide steps, follow four rules:
+Aim for 20 arrows or fewer. First coarsen `state()` labels. Merge values that behave alike, and drop details the user does not need, such as an in-flight call whose return changes nothing. Keep every bug-path state and every mark. Never turn a `breaks` state into `mayBreak` or merge states that break different rules. If the chart is still too busy, return `null` from `step()` for unneeded steps, such as a universal reset or a duplicate arrow. When you hide steps, follow four rules:
 
 - Keep every chart state reachable by arrows from a start state.
 - Keep at least one outgoing arrow from every chart state that can step in the model.
@@ -128,13 +128,13 @@ Show `chart.mmd` for TLA+, or `lemmas.mmd` first with `proof.mmd` as an optional
 
 For TLA+, the chart budget is 500 states counted by TLC on the config as written. Above 500 states, the command draws only bug paths and writes no `chart.mmd` when no rule breaks. It still checks each rule, and `report.md` gives the state count and each bug path. Shrink the model to draw the whole graph.
 
-Render charts with Pele per [render.md](references/render.md) when the operator asks for an image or a chart is too large to read as text. Do not use another renderer unless the operator asks for it.
+Render charts with Pele per [render.md](references/render.md) when the user asks for an image or a chart is too large to read as text. Do not use another renderer unless the user asks for it.
 
 ## Hand off
 
-Give the operator each chart, its Mermaid text, and the command to regenerate the files into a new `--out` folder.
+Give the user each chart, its Mermaid text, and the command to regenerate the files into a new `--out` folder.
 
-- For TLA+, add one line per bug with the rule, the operator's sentence for that rule, and the numbered path from `report.md`. State what the model leaves out and any steps hidden by `--view`.
+- For TLA+, add one line per bug with the rule, the user's sentence for that rule, and the numbered path from `report.md`. State what the model leaves out and any steps hidden by `--view`.
 - For Lean 4, lead with the plain-English lemma chart `lemmas.mmd` and include `proof.mmd` as an optional drill-down. List each unproven path and the exit verdict from `report.md`, and note any supporting lemmas hidden by `--view`.
 
 When a TLA+ model describes code, replay each bug path against the real code as a test or live repro, one step per action. If a bug does not occur, treat the model as wrong until you prove otherwise.

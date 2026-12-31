@@ -218,7 +218,7 @@ class GateException(unittest.TestCase):
         done = check(run(REASONED, outcome="passed-with-override"))
         self.assertEqual(done.returncode, 3)
         self.assertIn("The operator approved the pending live scenario.", done.stdout)
-        self.assertIn("operator's own approval", done.stdout)
+        self.assertIn("user's own approval", done.stdout)
 
     def test_the_worst_record_decides_when_the_status_holds_several_runs(self):
         text = run(REASONED, outcome="passed-with-override") + run(UNAPPROVED, outcome="passed-with-override")

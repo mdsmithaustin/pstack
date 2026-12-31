@@ -40,7 +40,7 @@ Score each candidate against the rubric criterion by criterion, not on holistic 
 - Compare against the cross-judge when Phase C ran one. Agreement on the base confirms the pick.
 - Disagreement means one of you is biased or the rubric was ambiguous. Read both rationales before deciding. If you still pick a different base, record the criterion that decided it.
 
-Pick the base a future maintainer can extend most easily without breaking invariants. When two feel tied, prefer the cleaner boundary or smaller API, per the Laziness Protocol.
+Pick the base a future maintainer can extend most easily without breaking invariants. When two feel tied, prefer the cleaner boundary or smaller API, per $principle-laziness-protocol.
 
 Start no graft, and spawn no implementation of the result, before you pick the base.
 
