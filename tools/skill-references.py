@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail on unexempted skill sigils, legacy sibling-skill loads, or undefined skill names in model-facing text.
+"""Fail on unexempted skill sigils, legacy sibling-skill loads, undefined skill names, or a misplaced harness-adapter line.
 
 The scan covers tracked markdown under skills/ that is still present on disk, so deleted
 files, an installed node_modules, or another untracked file never fail it. Only the
@@ -26,6 +26,29 @@ USER_FACING = {
     "skills/deslop/SKILL.md": ["Use it on `/deslop`,"],
     "skills/maintain-formal-verification-skill/SKILL.md": ["point at `/create-formal-verification-skill`"],
     "skills/maintain-verification-skill/SKILL.md": ["point at `/create-verification-skill`"],
+}
+
+
+class AdapterReliance(NamedTuple):
+    passage: str  # The SKILL.md text that relies on the adapter. The entry goes stale when it leaves.
+    reason: str
+
+
+# Skills that keep the harness-adapter line on purpose, though they use none of its tokens, links or paths.
+# Add one only for prose that relies on a rule the adapter defines.
+RELIES_ON_ADAPTER = {
+    "principle-build-the-lever": AdapterReliance(
+        "When you fan out, give delegates one shared recipe", "The adapter defines how to brief a delegate."),
+    "principle-guard-the-context-window": AdapterReliance(
+        "Route verbose outputs, screenshots, and large documents to subagents.", "The adapter defines how to spawn a subagent."),
+    "reframe": AdapterReliance(
+        "Start from their own files, code and description", "The adapter's task input rule covers the material it reads."),
+    "sharpen": AdapterReliance(
+        "Treat the supplied task as text to rewrite.", "The adapter's task input rule covers the prompt it rewrites."),
+    "spec-probes": AdapterReliance(
+        "each item's state in the worklist item", "The adapter defines the worklist."),
+    "unslop": AdapterReliance(
+        "Edit text to remove AI patterns.", "The adapter's task input rule covers the text it edits."),
 }
 
 
@@ -208,8 +231,12 @@ REFERENCE = re.compile(
 )
 
 
-def body_lines(text: str) -> Iterator[tuple[int, str]]:
-    """Yield numbered Markdown lines outside frontmatter and code blocks."""
+def body_lines(text: str, *, indented: bool = False) -> Iterator[tuple[int, str]]:
+    """Yield numbered Markdown lines outside frontmatter and code blocks.
+
+    Lines indented four or more spaces count as code unless `indented` is set, which reads them as nested list items.
+    """
+    margin = r"\s*" if indented else " {0,3}"
     fence = None
     frontmatter = text.startswith("---\n")
     for number, line in enumerate(text.splitlines(), 1):
@@ -219,9 +246,9 @@ def body_lines(text: str) -> Iterator[tuple[int, str]]:
         elif fence:
             if re.fullmatch(r"\s*" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
                 fence = None
-        elif start := re.match(r" {0,3}(`{3,}|~{3,})", line):
+        elif start := re.match(margin + r"(`{3,}|~{3,})", line):
             fence = start[1]
-        elif not line.startswith(("    ", "\t")):
+        elif indented or not line.startswith(("    ", "\t")):
             yield number, line
 
 
@@ -291,11 +318,82 @@ def advisories(root: Path = ROOT, *, docs=None) -> list[str]:
     return rows
 
 
+ADAPTER_LINE = re.compile(
+    r"Before continuing, read \[harness-adapter\.md\]\((?P<href>[^)\s]+)\) if it is not already in this conversation, "
+    r"then apply it fresh for this invocation\.")
+SKILLS_ROOT = "<installed skills root>"
+MARKDOWN_PATH = re.compile(r"[\w./-]+\.md\b")
+
+
+def adapter_lines(rel: str, text: str) -> list[int]:
+    """The line numbers of each instruction to read the adapter whose link reaches the adapter."""
+    return [number for number, line in body_lines(text)
+            if (match := ADAPTER_LINE.fullmatch(line)) and local_target(rel, match["href"]) == ADAPTER]
+
+
+def adapter_use(root: Path, entry: str, loadable: set[str]) -> tuple[str, int, str] | None:
+    """The first adapter token, instruction link or skills-root path in a skill's entry or a file it loads.
+
+    Any Markdown path that reaches a tracked file counts as a load, except another skill's entry.
+    """
+    queue, seen = [entry], {entry}
+    while queue:
+        rel = queue.pop(0)
+        text = (root / rel).read_text(encoding="utf-8")
+        reads = adapter_lines(rel, text)
+        uses = [(number, SKILLS_ROOT) for number, line in enumerate(text.splitlines(), 1) if SKILLS_ROOT in line]
+        for number, line in body_lines(text, indented=True):
+            if number not in reads:
+                uses += [(number, match[0]) for match in REFERENCE.finditer(line)
+                         if match["tool"] or match["skill"] or match["agent"]
+                         or match["href"] and not match["image"] and not re.match(r"#|[a-z][a-z0-9+.-]*:", match["href"], re.I)]
+        if uses:
+            return rel, *min(uses)
+        for path in MARKDOWN_PATH.findall(text):
+            for target in (local_target(rel, path), local_target(entry, path), posixpath.normpath(path)):
+                if target in loadable and target not in seen and not target.endswith("/SKILL.md") and target != ADAPTER:
+                    seen.add(target)
+                    queue.append(target)
+    return None
+
+
+def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | None = None) -> list[str]:
+    """Skills whose harness-adapter line disagrees with what they use, and `RELIES_ON_ADAPTER` entries that no longer hold."""
+    relies = RELIES_ON_ADAPTER if relies is None else relies
+    loadable = {path.relative_to(root).as_posix() for path in model_facing_files(root)}
+    entries = {rel.split("/")[1]: rel for rel in sorted(loadable) if re.fullmatch(r"skills/[^/]+/SKILL\.md", rel)}
+    rows = [f"RELIES_ON_ADAPTER names {name}, which is not a skill. Remove the entry." for name in sorted(relies.keys() - entries.keys())]
+    for name, rel in entries.items():
+        text = (root / rel).read_text(encoding="utf-8")
+        lines = adapter_lines(rel, text)
+        use = adapter_use(root, rel, loadable)
+        kept = relies.get(name)
+        rows += [f"{rel}:{number}: repeats the harness-adapter line. Remove it." for number in lines[1:]]
+        if use:
+            source, number, spelling = use
+            at = f"{source}:{number}: {spelling}"
+            if not lines:
+                rows.append(f"{at} needs the harness adapter, but {rel} has no line that reads it. Copy the line from another skill.")
+            elif source == rel and number < lines[0]:
+                rows.append(f"{at} comes before the harness-adapter line. Move the line above it.")
+            if kept:
+                rows.append(f"{at} already needs the harness adapter. Remove {name} from RELIES_ON_ADAPTER.")
+        elif kept and not lines:
+            rows.append(f"{rel}: RELIES_ON_ADAPTER expects the harness-adapter line. Restore the line or remove the entry.")
+        elif kept and kept.passage not in text:
+            rows.append(f"{rel}: the passage in RELIES_ON_ADAPTER is gone. Update the entry, or remove it and the harness-adapter line.")
+        elif lines and not kept:
+            rows.append(f"{rel}:{lines[0]}: nothing here uses the harness adapter. Remove the line, "
+                        "or add the skill to RELIES_ON_ADAPTER in tools/skill-references.py if its prose relies on an adapter rule.")
+    return rows
+
+
 def main() -> int:
     import skill_advisories as review
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--advisory-only", action="store_true", help="Report reference warnings without running blocking checks")
+    parser.add_argument("--adapter-line", action="store_true", help="Check only that each skill reads the harness adapter exactly when it needs it")
     parser.add_argument("--review-prompt", nargs="+", metavar="FILE", help="Print a review request for the named instructions and exit")
     parser.add_argument("--review-results", type=Path, help="Check a review against the same --review-prompt files")
     parser.add_argument("--rules", action="store_true", help="Show review criteria and exit")
@@ -304,6 +402,11 @@ def main() -> int:
         for code, criterion in review.RULES.items():
             print(f"{code} {criterion}")
         return 0
+    if args.adapter_line:
+        rows = adapter_line_errors()
+        for row in rows:
+            print(row)
+        return 1 if rows else 0
     if args.review_prompt and not args.review_results:
         print(json.dumps(review.review_packet(ROOT, args.review_prompt), ensure_ascii=False))
         return 0
@@ -344,7 +447,10 @@ def main() -> int:
         print(f"{row}: stale exemption, remove it")
     for row in unresolved:
         print(f"{row}: unknown skill or agent name")
-    return 1 if found or legacy or stale or unresolved else 0
+    adapter = adapter_line_errors()
+    for row in adapter:
+        print(row)
+    return 1 if found or legacy or stale or unresolved or adapter else 0
 
 
 if __name__ == "__main__":

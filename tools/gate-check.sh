@@ -44,6 +44,7 @@ run lint "promise ledger canonical form" . "${py[@]}" evals/promises/ledger.py f
 run lint "promise evidence freshness" . "${py[@]}" evals/promises/freshness.py check --strict --quiet
 run lint "skill line length" . "${py[@]}" tools/check-line-words.py
 run lint "skill reference spelling" . "${py[@]}" -m unittest discover -s tools -p test_skill_references.py
+run lint "harness-adapter line" . "${py[@]}" tools/skill-references.py --adapter-line
 run lint "skill reference advisories" . "${py[@]}" tools/skill-references.py --advisory-only
 
 if [[ $tier == test || $tier == workshop ]]; then

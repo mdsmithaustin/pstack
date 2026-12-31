@@ -225,6 +225,94 @@ class SkillReferenceSpelling(unittest.TestCase):
                          ["/deslop", "$deslop"])
 
 
+class HarnessAdapterLine(unittest.TestCase):
+    LINE = ("Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not "
+            "already in this conversation, then apply it fresh for this invocation.\n\n")
+    DEMO = "skills/demo/SKILL.md"
+
+    def check(self, body, files=(), relies=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {self.DEMO: f"---\nname: demo\ndescription: Demo.\n---\n\n{body}", **dict(files)})
+            return skill_references.adapter_line_errors(root, relies or {})
+
+    def test_every_skill_reads_the_adapter_exactly_when_it_needs_it(self):
+        self.assertEqual(skill_references.adapter_line_errors(), [])
+
+    def test_each_kind_of_adapter_use_needs_the_line(self):
+        for use in ("Run $other.", "Then %ask the user.", "Spawn @default@routine.", "Spawn @codex:default@routine.",
+                    "Follow [the steps](references/steps.md).", "1. Do this.\n    - Run $other.",
+                    "```sh\npython3 \"<installed skills root>/demo/run.py\"\n```"):
+            with self.subTest(use=use):
+                row, = self.check(use + "\n")
+                self.assertIn(f"but {self.DEMO} has no line that reads it", row)
+                self.assertEqual(self.check(self.LINE + use + "\n"), [])
+
+    def test_a_line_that_nothing_needs_fails(self):
+        for text in ("Be brief.", "Type `$other`.", "```sh\necho $HOME %ask\n```", "See [docs](https://example.com/a.md).",
+                     "See [below](#below).", "[Mail](mailto:a@example.com) us.", "![Chart](chart.png)", "Ask a subagent."):
+            with self.subTest(text=text):
+                self.assertEqual(self.check(text + "\n"), [])
+                row, = self.check(self.LINE + text + "\n")
+                self.assertTrue(row.startswith(f"{self.DEMO}:6: nothing here uses the harness adapter."), row)
+
+    def test_a_loaded_file_counts_and_an_unloaded_one_does_not(self):
+        body = "Read `references/a.md`.\n"
+        files = {"skills/demo/references/a.md": "Then read `b.md`.\n", "skills/demo/references/b.md": "Run $other.\n"}
+        row, = self.check(body, files)
+        self.assertTrue(row.startswith("skills/demo/references/b.md:1: $other needs the harness adapter"), row)
+        self.assertEqual(self.check(self.LINE + body, files), [])
+        row, = self.check(self.LINE + "Be brief.\n", files)
+        self.assertIn("nothing here uses the harness adapter", row)
+
+    def test_each_way_to_name_a_loaded_file_counts(self):
+        files = {"skills/demo/references/a.md": "Read `references/b.md`, then `a.md`.\n", "skills/demo/references/b.md": "Run $other.\n"}
+        for body in ("Run `cat references/a.md`.", "```sh\ncat references/a.md\n```", "Read references/a.md.",
+                     "Read `skills/demo/references/a.md`."):
+            with self.subTest(body=body):
+                row, = self.check(body + "\n", files)
+                self.assertTrue(row.startswith("skills/demo/references/b.md:1: $other needs the harness adapter"), row)
+
+    def test_naming_another_skill_entry_is_not_a_load(self):
+        other = {"skills/other/SKILL.md": self.LINE + "Run $demo.\n"}
+        self.assertEqual(self.check("Edit `../other/SKILL.md`.\n", other), [])
+
+    def test_the_line_comes_once_and_before_the_first_use(self):
+        row, = self.check("Run $other.\n\n" + self.LINE)
+        self.assertIn(f"{self.DEMO}:6: $other comes before the harness-adapter line", row)
+        row, = self.check(self.LINE * 2 + "Run $other.\n")
+        self.assertIn(f"{self.DEMO}:8: repeats the harness-adapter line", row)
+        self.assertTrue(any("nothing here uses" in row for row in self.check(self.LINE * 2 + "Be brief.\n")))
+
+    def test_a_line_that_does_not_reach_the_adapter_does_not_count(self):
+        for line in (self.LINE.replace("../anyharness/", ""), self.LINE.replace(" then apply it fresh", " apply it")):
+            with self.subTest(line=line):
+                self.assertTrue(any("has no line that reads it" in row for row in self.check(line + "Run $other.\n")))
+
+    def test_an_exception_holds_only_while_its_passage_and_line_stand_and_nothing_else_needs_the_adapter(self):
+        relies = {"demo": skill_references.AdapterReliance("Ask a subagent.", "It spawns.")}
+        self.assertEqual(self.check(self.LINE + "Ask a subagent.\n", relies=relies), [])
+        for body, problem in (("Ask a subagent.\n", "Restore the line or remove the entry"),
+                              (self.LINE + "Be brief.\n", "the passage in RELIES_ON_ADAPTER is gone"),
+                              (self.LINE + "Ask a subagent. Run $other.\n", "Remove demo from RELIES_ON_ADAPTER")):
+            with self.subTest(body=body):
+                row, = self.check(body, relies=relies)
+                self.assertIn(problem, row)
+        row, = self.check("Be brief.\n", relies={"gone": relies["demo"]})
+        self.assertIn("gone, which is not a skill", row)
+
+    def test_the_command_fails_on_a_misplaced_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = "tools/skill-references.py"
+            advisories = "tools/skill_advisories.py"
+            root = tracked_repo(tmp, {script: (ROOT / script).read_text(), advisories: (ROOT / advisories).read_text(),
+                                      self.DEMO: self.LINE + "Be brief.\n"})
+            for args in ([], ["--adapter-line"]):
+                with self.subTest(args=args):
+                    done = subprocess.run([sys.executable, str(root / script), *args], capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 1, done.stderr)
+                    self.assertIn(f"{self.DEMO}:1: nothing here uses the harness adapter", done.stdout)
+
+
 class ReferenceAdvisories(unittest.TestCase):
     ADAPTER = "skills/anyharness/references/harness-adapter.md"
     DEMO = "skills/demo/SKILL.md"

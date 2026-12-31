@@ -21,7 +21,7 @@ tools/gate-check.sh lint
 tools/gate-check.sh test
 ```
 
-The [gate script](./tools/gate-check.sh) lists the checks in each tier. Lint checks local Markdown links, skill references, the [mode entry byte budget](./tools/check-mode-entry-size.py), personal paths, the agent bundle and promise evidence. The test tier runs the Workshop launcher checks, tools and promise suites, Bun tests and type checks. Run both tiers before submitting a change.
+The [gate script](./tools/gate-check.sh) lists the checks in each tier. Lint checks local Markdown links, skill references, the [harness-adapter line](#harness-adapter-line), the [mode entry byte budget](./tools/check-mode-entry-size.py), personal paths, the agent bundle and promise evidence. The test tier runs the Workshop launcher checks, tools and promise suites, Bun tests and type checks. Run both tiers before submitting a change.
 
 Run `mise run workshop-test` for the Workshop checks alone. A nonzero exit means a check failed. See the [Workshop test guide](tests/workshop/README.md) for release targets, prerequisites and application tests.
 
@@ -117,3 +117,17 @@ skill-ci run skills/unslop --out evals/unslop/runs/$(date +%Y%m%d-%H%M%S)
 `evals_dir` in `.skill-ci.toml` points every command at `evals/`. Delete it and `check`, `validate`, and `audit` search `skills/`, find no manifest, and still exit 0, so `tools/test_eval_artifacts.py` pins its value.
 
 `tools/skill-trigger-cases.json` checks deterministic trigger declaration coverage. It confirms that every shipped skill has a realistic request, literal description anchors, and the expected invocation policy. `implicit_allowed` is false exactly for the skills whose `agents/openai.yaml` sets `allow_implicit_invocation: false`. It does not measure model-routing accuracy.
+
+### Harness-adapter line
+
+A skill has the line that reads [harness-adapter.md](skills/anyharness/references/harness-adapter.md) only when it needs the adapter. `python3 tools/skill-references.py --adapter-line` prints each problem and exits 1 in these cases:
+
+- A skill has no such line, but it or a file it loads uses a `$<name>`, `%<tool>` or `@<agent-name>@<role>` token, a relative Markdown link, or `<installed skills root>`.
+- A skill has the line, but neither it nor a file it loads uses any of those.
+- The line comes after the first use, or appears twice.
+
+A loaded file is any tracked Markdown file under `skills/` that the text names by path, except another skill's `SKILL.md`. Tokens in code font don't count.
+
+Some skills keep the line because their prose relies on a rule the adapter defines, such as how to brief a delegate. List such a skill in `RELIES_ON_ADAPTER` in [skill-references.py](tools/skill-references.py), with the passage that relies on the adapter and the reason. The check fails when an entry's passage or line is gone, or when the skill gains a token, link or path that needs the adapter anyway.
+
+The lint tier runs this check, and the tools unit tests repeat it in CI. `skill-ci check` does not run it.
