@@ -425,7 +425,7 @@ def inventory(root):
     if type(schema) is not int or schema != SCHEMA_VERSION:
         raise ValueError("Unsupported toolchain lock schema")
     runner, versions, selective = workflow_pins(root)
-    baselines = {"linux-amd64": runner, "darwin-arm64": None}
+    baselines = {"linux-amd64": runner, "linux-arm64": None, "darwin-arm64": None}
     python, go, node = versions["python"], versions["go"], versions["node"]
     probe = literal_pins(root, "tools/probe-subagent-install.py", {"INSTALLER": "skills@" + VERSION})
     if selective != probe["INSTALLER"]:
