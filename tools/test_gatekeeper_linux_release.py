@@ -313,16 +313,19 @@ class LinuxArm64Release(unittest.TestCase):
 
     def test_preparing_in_a_disposable_home_leaves_other_state_unchanged(self):
         """GL-4 "Keep my live registration unchanged and leave Workshop to the other conversation." """
-        home = self.root / "home"
-        registration = home / ".local/state/pstack/no-mistakes/registration.json"
+        self.enterContext(patch.dict(os.environ, HOME=str(self.root / "home"), XDG_STATE_HOME=str(self.root / "state")))
+        managed = gate.managed()
+        state = managed.location(dict(main=str(self.root / "project")))
+        self.assertTrue(state.is_relative_to(self.root / "state"))
+        registration = managed.generation(state, "abcd1234").parent / "manifest.json"
         registration.parent.mkdir(parents=True)
-        registration.write_text("{}")
+        registration.write_text('{"revision": "live"}')
         other = self.cache / LINUX_KEY / "no-mistakes"
         other.parent.mkdir(parents=True)
         other.write_bytes(b"other build")
         before = {path: path.read_bytes() for path in (registration, other)}
         self.on("Linux", "aarch64")
-        with patch.dict(os.environ, HOME=str(home)), self.serve(self.release):
+        with self.serve(self.release):
             gate.install()
         self.assertEqual({path: path.read_bytes() for path in before}, before)
         self.assertEqual(sorted(os.listdir(self.cache)), sorted([ARM["key"], LINUX_KEY]))
