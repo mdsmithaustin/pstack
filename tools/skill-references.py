@@ -194,7 +194,7 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
 
 # Everyday words and product names, which count only before "skill", or before "on" for how and why.
 AMBIGUOUS_NAMES = frozenset({"anyharness", "gatekeeper", "how", "recall", "reflect", "why", "workshop"})
-NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|forget to)\b)[^.;:,])*$", re.I)
+NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|unless|forget to)\b)[^.;:,])*$", re.I)
 SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
 
 
@@ -210,7 +210,7 @@ def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
     end = r"(?![\w/-]|\.\w)"
     verb = r"(?:us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)|follow(?:s|ing)?|requires?|via)"
     return re.compile(
-        rf"(?<![\w-])(?:{verb}\s+(?:the\s+)?[*`]{{0,2}}"
+        rf"(?<![\w-])(?:{verb}\s+(?:(?:the|an?|another|pstack's)\s+)?(?:full\s+)?[*`]{{0,2}}"
         rf"(?:(?:principle-)?(?P<name>{spelled(distinct)})(?:-verif\w+)?{end}"
         rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:(?:\s+and\s+\S+)?\s+skills?\b|(?<=how|why)\s+on\b))"
         rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?:principle-)?(?P<principle>{spelled(principles)}){end})", re.I)
@@ -219,8 +219,8 @@ def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
 def plain_loads(root: Path = ROOT) -> list[str]:
     """Name each skill a sentence tells the agent to use without a $name token.
 
-    It matches a load verb directly before the name, so "run a full swarm" and the second
-    name in "run unslop, then deslop" still need a reviewer.
+    It matches a load verb directly before the name, past an article and "full", so the
+    second name in "run unslop, then deslop" still needs a reviewer.
     """
     pattern = plain_load_pattern(skill_names(root))
     rows = []
@@ -561,7 +561,7 @@ def main() -> int:
     legacy = legacy_loads() + plain_loads()
     unresolved = unresolved_names() + unresolved_tokens()
     for row in found + legacy:
-        print(f"{row}: use a $name skill token")
+        print(f"{row}: use a $name skill token, or list a passage that loads nothing in NOT_LOADS")
     for row in stale:
         print(f"{row}: stale exemption, remove it")
     for row in unresolved:

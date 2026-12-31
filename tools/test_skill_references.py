@@ -73,9 +73,10 @@ class SkillReferenceSpelling(unittest.TestCase):
                   "Pick it, per the Laziness Protocol.", "Follow principle-laziness-protocol.", "Use poteto-tdd here.",
                   "Use the why skill on it.", "Invoke the `how` skill.", "Check it using Swarm-verify.",
                   "Running deslop first helps.", "Run why on it.", "Use the how and why skills.",
-                  "Do not wait, run deslop.", "Never merge before you run deslop.",
+                  "Do not wait, run deslop.", "Step 4 runs a full swarm once.", "Run another full swarm.",
+                  "Apply pstack's `deslop` to it.", "Never merge before you run deslop.", "Do not merge unless you run deslop.",
                   "Don't forget to run deslop."]
-        ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "Step 4 runs a full swarm once.",
+        ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
                    "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
                    "Load the correct skill.", "Use the correct skill name.", "Don't use swarm here.", "Do not re-run deslop.",

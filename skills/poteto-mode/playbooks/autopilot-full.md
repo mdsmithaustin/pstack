@@ -4,7 +4,7 @@
 
 When another playbook's step runs this to plan verification, specify the step 4 checks with Phase A of $swarm. Start no workers, and leave the plan to that playbook.
 
-A verdict covers one patch and green CI covers one head. Step 4 runs a full swarm once, and again only for a major change. When the head changes, apply the patch-id rule under **Re-check that each verdict still describes the patch** in [Shipping](shipping.md). Every new head needs its own green CI.
+A verdict covers one patch and green CI covers one head. When step 4 reaches the code-ready head, its one full run of $swarm covers that head. Run another only for a major change. When the head changes, apply the patch-id rule under **Re-check that each verdict still describes the patch** in [Shipping](shipping.md). Every new head needs its own green CI.
 
 The queue is the user's list of tasks, one PR each. When the user gives a goal and no list, use $figure-it-out first to produce the queue.
 
