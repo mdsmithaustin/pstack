@@ -25,7 +25,7 @@ Poteto Mode also ships a [generated build input record](../tools/integrations/RE
 
 ## Prepare Workshop before going offline
 
-Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon and Linux x64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
+Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon, Linux x64 and Linux ARM64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
 
 To check directly, use Node 22 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
 
@@ -52,7 +52,7 @@ A nonzero exit means preparation failed. Repeat the readiness check and confirm 
 
 Plain `prepare` reuses a complete release cache under the same digest offline. When installing a missing cache, both preparation methods verify the archive SHA-256 before extraction. The local command checks the supplied archive even when the cache is ready. Stop on a nonzero exit and confirm `ready` at the printed `prebuilt-` path before opening a session. Session commands never download or build the runtime. Preserve older caches for rollback.
 
-On both release targets, `prepare` uses only the pinned release. A visual session passes the installed `references/grilling.md` to the runtime. Editing the reference does not change the cache key. To switch versions, update the skill, check readiness and prepare the new cache before going offline.
+On every release target, `prepare` uses only the pinned release. A visual session passes the installed `references/grilling.md` to the runtime. Editing the reference does not change the cache key. To switch versions, update the skill, check readiness and prepare the new cache before going offline.
 
 ### Prepare the macOS release offline
 
@@ -69,14 +69,14 @@ Preserve the pilot's `.selected` file for rollback. To return to the pilot, rest
 
 ### Prepare the Linux release offline
 
-Use native Node 26.13.1 on Linux x64. Substitute the path to the pinned archive.
+Use native Node 26.13.1 on Linux x64 or Linux ARM64. Substitute the path to the pinned archive for your architecture, `pstack-workshop-linux-x64.tar.gz` or `pstack-workshop-linux-arm64.tar.gz`.
 
 ```sh
 node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/pstack-workshop-linux-x64.tar.gz
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-Use the archive URL and SHA-256 from the launcher's `linux-x64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
+Use the archive URL and SHA-256 from the launcher's `linux-x64` or `linux-arm64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
 
 ### Reopen existing drafts
 

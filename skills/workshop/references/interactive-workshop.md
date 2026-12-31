@@ -2,7 +2,7 @@
 
 Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session.
 
-If the operator supplies a local release archive, use native Node 26.13.1 on Apple silicon or Linux x64. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
+If the operator supplies a local release archive, use native Node 26.13.1 on Apple silicon, Linux x64 or Linux ARM64. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
 
 For `not-prepared`, explain what preparation needs. A `prebuilt-` cache uses the pinned release for this platform from PStack Builds on GitHub. The launcher verifies its SHA-256 before extraction. Never switch to a source build on failure. On other targets the launcher downloads the pinned PStack Builds source archive, verifies its SHA-256 and extracts Workshop with tar. It builds locally and may download locked dependencies with `mise exec -- npm ci` when mise is on PATH or direct `npm ci` otherwise. Both disable install scripts.
 

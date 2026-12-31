@@ -8,18 +8,27 @@ import { chromium } from 'playwright'
 
 // WP-1 "Get the existing /workshop skill using our prebuilt runtime on macOS without local compilation or upstream downloads."
 // LW-3 "Stay laser-focused on getting /workshop running without local compilation or upstream Lavish access."
-if (process.version !== 'v26.13.1' || !['linux-x64', 'darwin-arm64'].includes(process.platform + '-' + process.arch)) {
+const releases = {
+  'darwin-arm64': {
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz',
+    digest: 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180',
+  },
+  'linux-x64': {
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
+    digest: '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47',
+  },
+  'linux-arm64': {
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-ad4a35999/pstack-workshop-linux-arm64.tar.gz',
+    digest: '749ddef0f5ae9b11940401b11d8c337661da6c0b0661e2bbeb5baa3ec95c2c65',
+  },
+}
+const release = process.version === 'v26.13.1' && releases[process.platform + '-' + process.arch]
+if (!release) {
   if (process.argv[2]) throw Error('Use the matching Workshop release platform and Node 26.13.1.')
-  console.log('Source build target. Run the installed prebuilt check on Apple silicon or Linux x64 with Node 26.13.1.')
+  console.log('Source build target. Run the installed prebuilt check on Apple silicon, Linux x64 or Linux ARM64 with Node 26.13.1.')
   process.exit(0)
 }
-const linux = process.platform === 'linux'
-const archiveDigest = linux
-  ? '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47'
-  : 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180'
-const url = linux
-  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz'
-  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz'
+const { url, digest: archiveDigest } = release
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Workshop home '))
 const skill = path.join(home, '.agents/skills/workshop')
 const dir = path.join(home, 'session')
