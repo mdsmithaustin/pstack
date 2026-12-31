@@ -451,7 +451,7 @@ def named_paths(line: str, bases: tuple[str, ...], unusual: list[str]) -> list[s
 
 def active(passage: str, line: str) -> bool:
     """Whether a line holds the passage outside a code span."""
-    spans = code_spans(line)
+    spans = [match.span() for match in REFERENCE.finditer(line) if match["ticks"]]
     return any(not any(start <= found.start() and found.end() <= end for start, end in spans)
                for found in re.finditer(re.escape(passage), line))
 
