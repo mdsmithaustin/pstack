@@ -132,7 +132,13 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-For an existing upstream gate, setup can offer handoff planning only. Keep the gate active. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to check eligibility and identify any separate policy changes. The [stock handoff probe](./stock-handoff-probe.md) describes why migration remains blocked.
+### Switch gates
+
+For an idle clone, ask `/gatekeeper switch this repository to Gatekeeper` or `/setup-pstack switch this repository to NoMistakes`. Either skill can switch in either direction. Keep the standalone NoMistakes installation available. A setup offer only previews the transition.
+
+Finish outstanding runs and save unpublished work before switching. When leaving Gatekeeper, [stop its private daemon](#upgrade-or-roll-back) once idle. Leave the shared NoMistakes daemon running. Keep all linked worktrees idle until verification finishes. Review the current gate, replacement, worktrees and publishing destinations before confirming. Removing NoMistakes deletes its gate repository and local run records. Either gate can start with empty history, even when you switch back. Reviews do not carry over.
+
+If the switch stops, pause publication. Check the owner with `/gatekeeper check gate status` in each worktree. If the original gate still owns the clone, resolve the reported issue there. If neither gate owns it, request setup of the intended gate or restore the previous one. Resume only after every worktree reports the same expected gate. Never [remove the Git remote by hand](./stock-handoff-probe.md).
 
 ### Prepare and activate
 

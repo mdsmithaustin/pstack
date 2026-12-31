@@ -91,7 +91,7 @@ For a disposable trial, give Gatekeeper the trusted absolute path to the launche
 
 For explicit run and recovery requests through the shortcut, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
-- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md). [Upstream migration remains blocked](./docs/stock-handoff-probe.md).
+- To [switch this clone between NoMistakes and Gatekeeper](./docs/integration-build.md#switch-gates), ask `/gatekeeper` or `/setup-pstack` and name the gate you want. Switching requires the matching `setup-pstack` skill and your confirmation. It can discard local run history. A setup offer alone keeps the current gate.
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
