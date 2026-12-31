@@ -11,18 +11,18 @@ process.umask(0o077)
 
 const releases = {
   'darwin-arm64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-a4b1754f7/pstack-workshop-darwin-arm64.tar.gz',
-    digest: 'f28e7888ff19fc013c4c4ca46858117205457058ec334f734a907b77b3ffbd5b',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz',
+    digest: 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180',
   },
   'linux-x64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-a4b1754f7/pstack-workshop-linux-x64.tar.gz',
-    digest: '57c31e6db4518968f6afdafa410b786e8ce4b6379524dd96c4efa2074e99ba6d',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
+    digest: '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47',
   },
 }
 const source = {
-  url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-a4b1754f7/pstack-builds-a4b1754f7.tar.gz',
-  revision: 'a4b1754f771b45cefd5e80beb333fd43bb5f3cf7',
-  digest: '8e994b7c8ad3b430772b8dac4acfb235be6bede37300f13ddc38cd9e3b879f82',
+  url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-3c3cbe215/pstack-builds-3c3cbe215.tar.gz',
+  revision: '3c3cbe2150e0b247cc015bebbf9b8db6b5479dd6',
+  digest: '41228b2a5571403af8c9ac412ea1c0b612fd4218007357de0fa54fef881b3b75',
 }
 const methodPath = path.join(import.meta.dirname, '../references/grilling.md')
 
