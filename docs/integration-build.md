@@ -138,7 +138,7 @@ For an idle clone, ask `/gatekeeper switch this repository to Gatekeeper` or `/s
 
 Finish outstanding runs and save unpublished work before switching. When leaving Gatekeeper, [stop its private daemon](#upgrade-or-roll-back) once idle. Leave the shared NoMistakes daemon running. Keep all linked worktrees idle until verification finishes. Review the current gate, replacement, worktrees and publishing destinations before confirming. Removing NoMistakes deletes its gate repository and local run records. Either gate can start with empty history, even when you switch back. Reviews do not carry over.
 
-If the switch stops, pause publication. Check the owner with `/gatekeeper check gate status` in each worktree. If the original gate still owns the clone, resolve the reported issue there. If neither gate owns it, request setup of the intended gate or restore the previous one. Resume only after every worktree reports the same expected gate. Never [remove the Git remote by hand](./stock-handoff-probe.md).
+If the switch stops, pause publication. Check the owner with `/gatekeeper check gate status` in each worktree. If the original gate still owns the clone, resolve the reported issue there. If neither gate owns it, the switch stops after recovery guidance. Make a separate request to set up the intended gate or restore the previous one. Resume only after every worktree reports the same expected gate. Never [remove the Git remote by hand](./stock-handoff-probe.md).
 
 ### Prepare and activate
 

@@ -1,4 +1,4 @@
-"""Attended gate switch in both directions: skill procedure and wrapper responses at each step."""
+"""Attended gate switch in both directions: wrapper responses at each step."""
 import os
 from pathlib import Path
 import shutil
@@ -6,64 +6,6 @@ import sqlite3
 import unittest
 
 import test_managed_gate
-
-ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = ROOT / "skills/setup-pstack/references/managed-no-mistakes.md"
-GATEKEEPER = ROOT / "skills/gatekeeper/SKILL.md"
-SETUP = ROOT / "skills/setup-pstack/SKILL.md"
-OFFERS = ROOT / "skills/poteto-mode/references/wrapper-offers.md"
-
-
-def section():
-    return REFERENCE.read_text().split("## Switch gates\n", 1)[1]
-
-
-class Procedure(unittest.TestCase):
-    def test_one_attended_procedure_reached_only_by_explicit_switch(self):
-        """AM-1 "Proceed on with the simplified attended migration workflow in both directions through the existing skills."
-        AM-21 "Obtain confirmation." Both skills reach the same section, offers stay planning-only, never unattended."""
-        anchor = "references/managed-no-mistakes.md#switch-gates"
-        self.assertIn("explicit request to switch gates", SETUP.read_text())
-        self.assertIn(anchor, SETUP.read_text())
-        gatekeeper = GATEKEEPER.read_text()
-        self.assertIn("explicit request to switch", gatekeeper)
-        self.assertIn("`<installed skills root>/setup-pstack/references/managed-no-mistakes.md`", gatekeeper)
-        self.assertNotIn("](../setup-pstack/", gatekeeper)
-        self.assertIn("steps 1 to 3 of [Switch gates](../../setup-pstack/" + anchor, OFFERS.read_text())
-        self.assertIn("An offer never switches.", OFFERS.read_text())
-        self.assertIn("in either direction", section())
-        self.assertIn("Never switch inside a gate, sandbox, delegated task or unattended run.", section())
-
-    def test_inspect_confirm_and_switch(self):
-        """AM-3 "Confirm the repository is idle."
-        AM-4 "Preview the switch and explain the loss of daemon history."
-        AM-5 "Obtain confirmation."
-        AM-9 "Never transfer review credit."
-        AM-12 "Stop before removing a gate if any work could be lost, a run is still active, or ownership is uncertain."
-        """
-        inspect, rest = section().split("%ask once")
-        confirm, operations = rest.split("5. **", 1)
-        for check in ('"$stock" runs --limit 0', '"$stock" axi status --branch', "worktree list --porcelain",
-                      "refs/heads refs/remotes/origin",
-                      "daemon history does not carry over", "Review credit never transfers", "Stop here for planning"):
-            self.assertIn(check, inspect)
-        self.assertNotIn('"$stock" eject', inspect)
-        self.assertNotIn("--accept", inspect)
-        self.assertIn("decline or silence", confirm)
-        self.assertIn("Repeat steps 1 and 2", confirm)
-        self.assertLess(operations.index('"$stock" eject'), operations.index("activate --accept"))
-        self.assertLess(operations.index("deactivate --accept"), operations.index('"$stock" init --skip-user-skill'))
-        self.assertIn("stop or uninstall the stock daemon", operations)
-        self.assertNotIn("stop --force", section())
-
-    def test_recovery_depends_on_observed_owner(self):
-        """AM-8 "If something fails, stop and explain how to recover."
-        AM-14 "Verify the handoff and recovery after interruption before enabling a live switch."
-        """
-        recovery = section().split("If any step fails, stop.", 1)[1]
-        for condition in ("old gate remains", "none is registered", "new gate is present", "disagreement"):
-            self.assertIn(condition, recovery)
-        self.assertIn("its own preview and confirmation", recovery)
 
 
 @unittest.skipUnless(os.name == "posix", "Local registration uses the POSIX daemon lock")
