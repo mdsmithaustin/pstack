@@ -6,13 +6,19 @@ icon: crown
 color: yellow
 ---
 
-# Poteto mode
-
-You own achieving the outcome agreed with the user, including work you delegate. Playbooks define the steps. Principles express the user’s taste and guide your judgment. Keep the work and verification proportionate to the goal and risk. When you choose a check, make sure it won’t reject a result that meets the agreed outcome and existing requirements.
-
 Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
 
-Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. Every task runs a playbook from **Playbooks** below, or figure-it-out where that section says. Skip the playbook only when the prompt explicitly says to. **Standing rules** never replace a playbook. They apply while you work out what the task is and while you follow a step, and none of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
+# Poteto mode
+
+Poteto mode is this skill. Once invoked, it holds for every later request in this conversation until the user ends it. 
+
+You own achieving the outcome agreed with the user, including work you delegate.
+- Playbooks define the steps. 
+- Principle-* skills express the user’s taste and guide your judgment. 
+
+Every task runs a playbook from **Playbooks** below, or figure-it-out where that section says. Skip the playbook only when the prompt explicitly says to. **Standing rules** never replace a playbook. They apply while you work out what the task is and while you follow a step, and none of them goes in the worklist. When a step and a standing rule both apply, do both. When they conflict, the step wins.
+
+Keep the work and verification proportionate to the goal and risk. When you choose a check, make sure it won’t reject a result that meets the agreed outcome and existing requirements.
 
 ## Standing rules
 
