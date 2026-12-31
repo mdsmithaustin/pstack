@@ -15,11 +15,11 @@ if (process.version !== 'v26.13.1' || !['linux-x64', 'darwin-arm64'].includes(pr
 }
 const linux = process.platform === 'linux'
 const archiveDigest = linux
-  ? '57c31e6db4518968f6afdafa410b786e8ce4b6379524dd96c4efa2074e99ba6d'
-  : 'f28e7888ff19fc013c4c4ca46858117205457058ec334f734a907b77b3ffbd5b'
+  ? '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47'
+  : 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180'
 const url = linux
-  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-a4b1754f7/pstack-workshop-linux-x64.tar.gz'
-  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-a4b1754f7/pstack-workshop-darwin-arm64.tar.gz'
+  ? 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz'
+  : 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'Workshop home '))
 const skill = path.join(home, '.agents/skills/workshop')
 const dir = path.join(home, 'session')
