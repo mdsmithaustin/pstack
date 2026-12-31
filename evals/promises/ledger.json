@@ -4083,7 +4083,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/SKILL.md",
-     "quote": "Skip a step only where its own text allows it, the user says no, it lies past the endpoint, or the project lacks what it needs, such as a git remote"
+     "quote": "Skip a step only where its own text allows it, the user says no, it lies past the endpoint, a re-match replaces its playbook, or the project lacks what it needs, such as a git remote"
     }
    ],
    "harness_sensitive": false,
