@@ -388,6 +388,44 @@ class ScratchWorktrees(unittest.TestCase):
         self.assertTrue((candidates[0] / ".git").is_file())
 
 
+class CodexDownloads(unittest.TestCase):
+    def test_only_the_downloaded_catalog_and_plugins_are_removed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "codex-home"
+            for name in ("cache/remote_plugin_catalog", "plugins/cache/openai-curated-remote", "plugins/local", "sessions"):
+                (home / name).mkdir(parents=True)
+                (home / name / "data").write_text("fixture")
+            live.discard_codex_downloads(live._snapshot(root))
+            self.assertTrue((home / "plugins/local/data").is_file())
+            self.assertTrue((home / "sessions/data").is_file())
+            self.assertFalse((home / "cache/remote_plugin_catalog").exists())
+            self.assertFalse((home / "plugins/cache/openai-curated-remote").exists())
+
+    def test_a_replaced_run_directory_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve() / "run"
+            root.mkdir()
+            snapshot = live._snapshot(root)
+            root.rename(root.with_name("original"))
+            catalog = root / "codex-home/cache/remote_plugin_catalog"
+            catalog.mkdir(parents=True)
+            with self.assertRaises(GradeRefused) as refused:
+                live.discard_codex_downloads(snapshot)
+            self.assertEqual(refused.exception.receipt["reason"], "root_replaced")
+            self.assertTrue(catalog.is_dir())
+
+    def test_a_linked_cache_parent_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "codex-home").mkdir()
+            (root / "codex-home/cache").symlink_to(root)
+            (root / "remote_plugin_catalog").mkdir()
+            with self.assertRaises(GradeRefused):
+                live.discard_codex_downloads(live._snapshot(root))
+            self.assertTrue((root / "remote_plugin_catalog").is_dir())
+
+
 @unittest.skipUnless((platform.system(), platform.release(), platform.machine()) == ("Darwin", "25.6.0", "arm64"),
                      "native parent grading requires the reviewed Darwin 25.6.0 arm64 runtime")
 class BootstrapDependencies(unittest.TestCase):

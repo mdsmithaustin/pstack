@@ -15,11 +15,12 @@ import sys
 import tarfile
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from case_inputs import run_inputs
-from grade_boundary import create_file, grade, GradeRefused, read_file, run_record, write_file, _before_turns, _json, _lookup, _Root, _seal, _write_record
+from grade_boundary import create_file, grade, GradeRefused, read_file, run_record, write_file, _before_turns, _json, _lookup, _Root, _seal, _snapshot, _write_record
 from harnesses.login import LoginRequired, auth_death, death_record, error_verdict
 
 HERE = Path(__file__).resolve().parent
@@ -397,6 +398,12 @@ def drive(module, run, authorization):
     return None
 
 
+def discard_codex_downloads(snapshot):
+    with closing(_Root.open(**snapshot)) as owned:
+        owned.remove("codex-home/cache/remote_plugin_catalog")
+        owned.remove("codex-home/plugins/cache/openai-curated-remote")
+
+
 def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, model=None, effort=None, workspace_models=False):
     if hermes_retain_out is not None and harness != "hermes":
         raise ValueError("--hermes-retain-out requires --harness hermes")
@@ -432,6 +439,7 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
     scratch = [run.root / rel for rel in SCRATCH_ROOTS[harness]]
     for path in scratch:
         _Root.open(path, create=True).close()
+    codex_root = _snapshot(root) if harness == "codex" else None
     authorization = _before_turns(run, scratch)
     pair = refusal = None
     try:
@@ -446,6 +454,8 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
         if run.turns or not died:
             trace = {**module.harvest(run), "x_implicit_off": run.implicit_off}
             _seal(authorization, meta(run), trace, error=error)
+            if codex_root is not None and not died:
+                discard_codex_downloads(codex_root)
             try:
                 verdict = grade(authorization)
             except GradeRefused as refused:

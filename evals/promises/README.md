@@ -460,6 +460,8 @@ Controller initializers hold an advisory lock on the controller directory descri
 
 The issuer key is a file owned by the same host user. Directory permissions do not hide it from an unconfined process running as that user. The grader's file policy blocks controller access during grading. Parent-grade authority requires a pipeline whose candidate launchers also block controller file access before grading. The current native candidate launchers do not establish that requirement. This patch does not establish key secrecy or authority for the whole pipeline.
 
+Once the evaluator seals a Codex run without a login failure, it removes the downloaded plugin catalog and the curated remote plugin cache from that run's private Codex home. Sessions, traces, local plugins and grading records stay in place.
+
 A completed run prints `authorization_id`. A grade-time refusal prints its receipt under `refusal` in place of `verdicts`, and the batch goes on to the next case. If the batch finishes after any grade-time refusal, `live.py run` exits 2. Refusals before grading, including cleanup and harvest refusals, still stop the batch. A `boundary_unavailable` or `unknown_authorization` refusal stops the batch at once with exit 2, because every later case would refuse the same way. To regrade that registered run, use the same evaluator output directory and its ID:
 
 ```sh
