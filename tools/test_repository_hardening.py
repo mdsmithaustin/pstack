@@ -195,6 +195,8 @@ class RepositoryHardening(unittest.TestCase):
         self.assertEqual(hook["templates"]["python"],
                          '\"$(git rev-parse --path-format=absolute --git-common-dir)/../.venv/bin/python\"')
         self.assertEqual(commit["skill-ci-check-fast"]["run"], "skill-ci check --fast")
+        self.assertEqual(push["harness-adapter-line"]["run"],
+                         "{python} tools/skill-references.py --adapter-line")
         self.assertEqual(push["skill-ci-check"]["run"], "skill-ci check")
 
 
