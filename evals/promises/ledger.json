@@ -424,11 +424,11 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "When the base has a merge queue, stop at merge-ready and report an open operator gate."
+     "quote": "When the base has a merge queue, stop at merge-ready and report an open user gate."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-full.md",
-     "quote": "**Reply:** Catch the operator up with $ketchup, covering each PR's state and verdict, what merged, countersigns and why, open operator gates, and parked follow-ups, with links to each PR and the trails."
+     "quote": "**Reply:** Catch the user up with $ketchup, covering each PR's state and verdict, what merged, countersigns and why, open user gates, and parked follow-ups, with links to each PR and the trails."
     }
    ],
    "harness_sensitive": false,
@@ -516,7 +516,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
-     "quote": "After the handoff, nobody pushes without the operator's go."
+     "quote": "After the handoff, nobody pushes without the user's go."
     },
     {
      "file": "skills/poteto-mode/playbooks/autopilot-stack.md",
@@ -1733,7 +1733,7 @@
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "Any caller can write a reason, so match it to the operator's own approval of that gap, and treat a reason with no such approval as exit 1."
+     "quote": "Any caller can write a reason, so match it to the user's own approval of that gap, and treat a reason with no such approval as exit 1."
     }
    ],
    "harness_sensitive": false,
@@ -2256,7 +2256,7 @@
     },
     {
      "file": "skills/poteto-mode/playbooks/multi-phase-plan.md",
-     "quote": "Execution starts on the operator's explicit go."
+     "quote": "Execution starts on the user's explicit go."
     }
    ],
    "harness_sensitive": false,
@@ -2554,7 +2554,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "In an unattended run, as defined in [unattended runs](../references/unattended.md), check before each `axi run` or `axi respond` whether the user or the matched playbook reserves a decision for the operator that the run could reach."
+     "quote": "In an unattended run, as defined in [unattended runs](../references/unattended.md), check before each `axi run` or `axi respond` whether the user or the matched playbook reserves a decision for the user that the run could reach."
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -2566,7 +2566,7 @@
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "A Test exception needs the operator's approval of the specific gap, even after a fix round."
+     "quote": "A Test exception needs the user's approval of the specific gap, even after a fix round."
     }
    ],
    "harness_sensitive": false,
@@ -3872,15 +3872,15 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the operator's words."
+     "quote": "Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the user's words."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Label states with what the operator sees or cares about, such as \"Paying\" or \"Lease held, write pending\", without variable names."
+     "quote": "Label states with what the user sees or cares about, such as \"Paying\" or \"Lease held, write pending\", without variable names."
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Put the operator's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape"
+     "quote": "Put the user's state labels, arrow labels, phases, colors, and title in a `--view FILE` module. Its `state(vars)` export picks the chart shape"
     }
    ],
    "harness_sensitive": false,
@@ -3906,7 +3906,7 @@
     },
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write what the operator sees happen, such as \"you press play\" or \"the connect fails\", without code or TLA+ action names."
+     "quote": "Write what the user sees happen, such as \"you press play\" or \"the connect fails\", without code or TLA+ action names."
     }
    ],
    "harness_sensitive": false,
@@ -3922,7 +3922,7 @@
    "evidence": [
     {
      "file": "skills/statechart/SKILL.md",
-     "quote": "Write each rule the operator agrees to as an `INVARIANT`."
+     "quote": "Write each rule the user agrees to as an `INVARIANT`."
     },
     {
      "file": "skills/statechart/SKILL.md",
@@ -4328,7 +4328,7 @@
    "evidence": [
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
-     "quote": "`wip:N` is N tracked uncommitted edits. Have the operator review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
+     "quote": "`wip:N` is N tracked uncommitted edits. Have the user review the edits privately and decide what to preserve or discard, since removing a clean worktree is recoverable from its branch but uncommitted work is gone."
     },
     {
      "file": "skills/poteto-mode/playbooks/worktree-cleanup.md",
