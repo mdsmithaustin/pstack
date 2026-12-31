@@ -230,16 +230,19 @@ def plain_loads(root: Path = ROOT) -> list[str]:
     It matches a load verb or an arrow directly before the name, past an article and "full", or
     "through" before a name in backticks or followed by "skill". An everyday word such as
     "why" also needs backticks, "skill", or a DIRECT_OBJECT_END after it. The
-    second name in "run unslop, then deslop" still needs a reviewer.
+    second name in "run unslop, then deslop" still needs a reviewer. A match that starts
+    inside a code span is a literal example.
     """
     pattern = plain_load_pattern(skill_names(root))
     rows = []
     for rel, lines in documents(root, "automations/*.md").items():
         own = rel.split("/")[1].removeprefix("principle-")
         for number, line in lines:
+            spans = [span.span() for span in REFERENCE.finditer(line) if span["ticks"]]
             for match in pattern.finditer(line):
                 name = match[match.lastgroup].lower().replace(" ", "-").removeprefix("principle-")
                 if (name == own or NEGATED.search(line, 0, match.start())
+                        or any(start < match.start() < end for start, end in spans)
                         or "**" in match[0] and SECTION_POINTER.match(line, match.end())
                         or not_a_load(line, rel, match.start(), match.end())):
                     continue

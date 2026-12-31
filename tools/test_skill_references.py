@@ -89,7 +89,8 @@ class SkillReferenceSpelling(unittest.TestCase):
                   "Run the notes through `correct`.",
                   "Fan-out → swarm. Contested design, or no approval yet.", "The task has not been reviewed → deslop once on the whole diff.",
                   "Motives → why.", "Load the **principle-model-the-domain** skill to choose its organizing structure.",
-                  "Load `how` first.", "Loading swarm helps."]
+                  "Load `how` first.", "Loading swarm helps.",
+                  "Replace `run deslop`, then run deslop."]
         ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
                    "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
@@ -102,7 +103,8 @@ class SkillReferenceSpelling(unittest.TestCase):
                    "Use swarm-verifier.", "Use swarm-verification.", "Use correct, complete sentences.", "Run the correct skill.",
                    "Use the workshop for calculations.", "Use a workshop question with options.", "Run workshop.mjs first.",
                    "Send it through the workshop listener.", "Follow why it broke.", "Do not use why here.",
-                   "Do not load swarm here.", "Load how it works into the brief.", "Findings → correct the code.", "Done → how it went."]
+                   "Do not load swarm here.", "Load how it works into the brief.", "Findings → correct the code.", "Done → how it went.",
+                   "Use `run deslop` as an example command.", "Write `Fan-out → swarm` in the table."]
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
