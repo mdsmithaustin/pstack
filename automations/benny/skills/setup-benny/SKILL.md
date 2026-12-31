@@ -121,14 +121,15 @@ The triage automation needs:
 
 - Read access to the configured source Slack channel and its threads
 - Thread-reply access in that channel
+- Optional read access to the configured operations channel, to search for evidence
 - Attachment metadata and file download access when reports include media
 - Search, read, create, and update access through the configured issue-tracker adapter
 
 The repro automation needs:
 
-- Read access to the source thread
+- Read access to the configured source Slack channel and its threads
 - Thread-reply access in the source channel
-- Optional post and edit access in the configured operations channel
+- Optional read, post, and edit access in the configured operations channel
 - Repository read and history access
 - A pull request action that can open a draft pull request
 - The configured control-adapter skill
@@ -224,7 +225,7 @@ For the existing triage automation, update:
 - Name and description
 - Direct instruction to read `.agents/automations/benny/skills/triage-issue-reports/SKILL.md`
 - New top-level Slack report trigger and source channel
-- Slack thread read and reply capabilities
+- Slack read and reply capabilities from step 4
 - Issue-tracker integration
 - Paraphrased triage instructions, thread-only rule, and Benny verdict markers
 
@@ -234,7 +235,7 @@ For the existing repro automation, update:
 - Direct instruction to read `.agents/automations/benny/skills/reproduce-and-fix-issues/SKILL.md`
 - Matching Slack trigger and source channel
 - Repository and default branch
-- Slack thread read and reply capabilities
+- Slack read and reply capabilities from step 4
 - Pull request action
 - Tracker, control-adapter, and feature-map requirements
 - Paraphrased marker wait, evidence, verification, and bounded-fix instructions

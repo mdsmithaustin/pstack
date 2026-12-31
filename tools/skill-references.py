@@ -132,6 +132,18 @@ def stale_exemptions(root: Path = ROOT) -> list[str]:
                     if not (root / rel).is_file() or passage not in (root / rel).read_text(encoding="utf-8")]
 
 
+CODE_SPAN = re.compile(r"\\[\\`]|(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)|`+")
+
+
+def code_spans(line: str) -> list[tuple[int, int]]:
+    """The extent of each code span in a line, including one inside a link label."""
+    return [match.span() for match in CODE_SPAN.finditer(line) if match["ticks"]]
+
+
+def starts_in_code(line: str, at: int) -> bool:
+    return any(start < at < end for start, end in code_spans(line))
+
+
 LEGACY_LOADS = (
     re.compile(r"(?:\b(?:[Uu]se|[Rr]un|[Ff]ollow|[Rr]ead|[Ss]ee|[Aa]pply|[Tt]hrough|[Rr]outes?\s+to)|→)\s+the\s+\*\*([a-z0-9][a-z0-9-]*)\*\*(?:\s+and\s+\*\*[a-z0-9-]+\*\*)?(?:\s+principle)?\s+skill"),
     re.compile(r"\b[Ww]ith\s+the\s+\*\*([a-z0-9][a-z0-9-]*)\*\*(?:\s+principle)?\s+skill"),
@@ -161,6 +173,7 @@ def not_a_load(text: str, rel: str, start: int, end: int) -> bool:
 
 
 def legacy_loads(root: Path = ROOT) -> list[str]:
+    """Name each skill load in an older spelling. A match that starts inside a code span is a literal example."""
     names = set(skill_names(root))
     rows = []
     for path in model_facing_files(root):
@@ -169,8 +182,10 @@ def legacy_loads(root: Path = ROOT) -> list[str]:
         for pattern in LEGACY_LOADS:
             for match in pattern.finditer(text):
                 start = text.rfind("\n", 0, match.start()) + 1
+                line = text[start:].partition("\n")[0]
                 rel = path.relative_to(root).as_posix()
                 if (match.group(1) in names and match.start(1) not in seen and not text.startswith("#", start)
+                        and not starts_in_code(line, match.start() - start)
                         and not not_a_load(text, rel, match.start(), match.end())):
                     seen.add(match.start(1))
                     number = text.count("\n", 0, match.start()) + 1
@@ -238,11 +253,10 @@ def plain_loads(root: Path = ROOT) -> list[str]:
     for rel, lines in documents(root, "automations/*.md").items():
         own = rel.split("/")[1].removeprefix("principle-")
         for number, line in lines:
-            spans = [span.span() for span in REFERENCE.finditer(line) if span["ticks"]]
             for match in pattern.finditer(line):
                 name = match[match.lastgroup].lower().replace(" ", "-").removeprefix("principle-")
                 if (name == own or NEGATED.search(line, 0, match.start())
-                        or any(start < match.start() < end for start, end in spans)
+                        or starts_in_code(line, match.start())
                         or "**" in match[0] and SECTION_POINTER.match(line, match.end())
                         or not_a_load(line, rel, match.start(), match.end())):
                     continue
@@ -437,7 +451,7 @@ def named_paths(line: str, bases: tuple[str, ...], unusual: list[str]) -> list[s
 
 def active(passage: str, line: str) -> bool:
     """Whether a line holds the passage outside a code span."""
-    spans = [match.span() for match in REFERENCE.finditer(line) if match["ticks"]]
+    spans = code_spans(line)
     return any(not any(start <= found.start() and found.end() <= end for start, end in spans)
                for found in re.finditer(re.escape(passage), line))
 

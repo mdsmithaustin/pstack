@@ -25,7 +25,7 @@ Load the external Benny configuration supplied by the automation. If the config 
 - Every child prompt must forbid `SendSlackMessage`, `PostToSlack`, `chat.postMessage`, and every other Slack write.
 - If worker isolation cannot enforce those limits, do the work in the coordinator.
 - These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
-- Search for evidence only in the sources Benny's configuration names: the source Slack channel, the repository with its history and pull requests, and the issue tracker. This limits the coordinator's own reads and every delegated worker. Never search another Slack channel or another connected evidence store, even when a loaded skill selects it. Put this limit in every worker prompt, and report a source it excludes as not searched.
+- Search for evidence only in the sources Benny's configuration names: the source Slack channel, the operations channel when configured, the repository with its history and pull requests, and the issue tracker. This limits the coordinator's own reads and every delegated worker. Never search another Slack channel or another connected evidence store, even when a loaded skill selects it. Put this limit in every worker prompt, and report a source it excludes as not searched.
 - Never create an issue that cannot link back to the source thread.
 - Prefer no ticket over a guessed or duplicate ticket.
 - When freezing source coordinates, apply $principle-separate-before-serializing-shared-state.
@@ -43,7 +43,7 @@ Before making a work list or delegating:
 6. Read the thread and verify that its root has exactly those coordinates.
 7. Fetch a stable source permalink.
 
-Every later source read and post must use those stored values. Never replace them with a reply timestamp or an operations-thread timestamp.
+Every later read of this report and every post must use those stored values. Never replace them with a reply timestamp or an operations-thread timestamp. They do not bar the evidence search allowed above, which may read other threads in the source channel and the configured operations channel. That search is read-only. Never post to the operations channel.
 
 ## 2. Read the whole report
 

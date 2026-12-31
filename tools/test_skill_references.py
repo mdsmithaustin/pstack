@@ -90,7 +90,8 @@ class SkillReferenceSpelling(unittest.TestCase):
                   "Fan-out → swarm. Contested design, or no approval yet.", "The task has not been reviewed → deslop once on the whole diff.",
                   "Motives → why.", "Load the **principle-model-the-domain** skill to choose its organizing structure.",
                   "Load `how` first.", "Loading swarm helps.",
-                  "Replace `run deslop`, then run deslop."]
+                  "Replace `run deslop`, then run deslop.", "See [`run deslop`](guide.md), then run deslop.",
+                  "Run `deslop` on it.", "An escaped \\` mark, then run deslop, then \\`."]
         ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
                    "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
@@ -104,7 +105,8 @@ class SkillReferenceSpelling(unittest.TestCase):
                    "Use the workshop for calculations.", "Use a workshop question with options.", "Run workshop.mjs first.",
                    "Send it through the workshop listener.", "Follow why it broke.", "Do not use why here.",
                    "Do not load swarm here.", "Load how it works into the brief.", "Findings → correct the code.", "Done → how it went.",
-                   "Use `run deslop` as an example command.", "Write `Fan-out → swarm` in the table."]
+                   "Use `run deslop` as an example command.", "Write `Fan-out → swarm` in the table.",
+                   "See [`run deslop`](guide.md).", "See [the `run deslop` example](guide.md)."]
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
@@ -132,6 +134,19 @@ class SkillReferenceSpelling(unittest.TestCase):
             self.assertEqual(skill_references.legacy_loads(root),
                              ["skills/demo/SKILL.md:1: Use the **demo** skill",
                               "skills/demo/SKILL.md:2: use the **demo** skill"])
+
+    def test_a_legacy_load_quoted_in_a_code_span_is_an_example(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                "skills/demo/SKILL.md": "Write `Use the **demo** skill` as an example.\n"
+                                        "See [`Use the **demo** skill`](guide.md).\n"
+                                        "Quote ``Run `demo` `` in the table.\n"
+                                        "Run `demo` on it.\n"
+                                        "Replace `Use the **demo** skill`, then use the **demo** skill.\n",
+            })
+            self.assertEqual(skill_references.legacy_loads(root),
+                             ["skills/demo/SKILL.md:4: Run `demo`",
+                              "skills/demo/SKILL.md:5: use the **demo** skill"])
 
     def test_upstream_load_forms_are_legacy(self):
         with tempfile.TemporaryDirectory() as tmp:
