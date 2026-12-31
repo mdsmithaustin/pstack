@@ -70,7 +70,7 @@ class SkillReferenceSpelling(unittest.TestCase):
         self.assertEqual(skill_references.plain_loads(), [], "use a $name token")
 
     def test_plain_loads_are_found_and_incidental_words_are_not(self):
-        names = ("swarm", "deslop", "arena", "how", "why", "correct", "poteto-tdd", "principle-laziness-protocol")
+        names = ("swarm", "deslop", "arena", "how", "why", "workshop", "anyharness", "correct", "poteto-tdd", "principle-laziness-protocol")
         caught = ["Then use **Swarm-verify once** to check.", "Run Deslop on the diff.", "Every brief requires deslop once.",
                   "Pick it, per the Laziness Protocol.", "Follow principle-laziness-protocol.", "Use poteto-tdd here.",
                   "Use the why skill on it.", "Invoke the `how` skill.", "Check it using Swarm-verify.",
@@ -79,7 +79,13 @@ class SkillReferenceSpelling(unittest.TestCase):
                   "Apply pstack's `deslop` to it.", "Never merge before you run deslop.", "Do not merge unless you run deslop.",
                   "Don't forget to run deslop.",
                   "Use `why` when the report looks like a regression or touches defensive code.",
-                  "Run the pull request text and all Slack updates through pstack's `deslop` skill."]
+                  "Run the pull request text and all Slack updates through pstack's `deslop` skill.",
+                  "Use how to trace the path from the reported action to the observed result.",
+                  "When the report touches defensive code, use why.", "Also run why, then report.", "Use how for the trace.",
+                  "If the user hasn't settled the choice, use workshop in conversation to ask.",
+                  "Use workshop on that brief.", "For a visual prototype, use workshop to return a walkthrough.",
+                  "Then run anyharness on every full setup.", "Use `correct` on this repo.", "Use the `correct` skill.",
+                  "Run the notes through `correct`."]
         ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
                    "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
@@ -87,7 +93,10 @@ class SkillReferenceSpelling(unittest.TestCase):
                    "Never run or apply deslop.", "A worker cannot run swarm.", "Make one directory per arena candidate.",
                    "Use one verifier per **Swarm-verify once** in [the playbook](demo.md).",
                    "Use **Swarm-verify once** in [the playbook](demo.md).",
-                   "Use principle-deslop.", "Use arena-verification.", "It has been through the deslop rules."]
+                   "Use principle-deslop.", "Use arena-verification.", "It has been through the deslop rules.",
+                   "Use swarm-verifier.", "Use swarm-verification.", "Use correct, complete sentences.", "Run the correct skill.",
+                   "Use the workshop for calculations.", "Use a workshop question with options.", "Run workshop.mjs first.",
+                   "Send it through the workshop listener.", "Follow why it broke.", "Do not use why here."]
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
