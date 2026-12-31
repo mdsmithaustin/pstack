@@ -16,11 +16,6 @@ import subprocess
 import sys
 import tempfile
 
-# Review custody rules against each new upstream schema before permitting a switch.
-CUSTODY_SCHEMAS = {
-    "a409f1eb5702f7a714c64d5e323349fdfbc24fd7": "af3183f367596a014b33bcb9cfd8e856fcb8bcdeb7915b8f36b80fd002957f5e",
-    "91d52d7b96068808cfc2f49c872b81957028a3fc": "af3183f367596a014b33bcb9cfd8e856fcb8bcdeb7915b8f36b80fd002957f5e",
-}
 REMOTE = "remote.no-mistakes.url"
 CONFIG = "intent:\n  publish_intent: false\ntest:\n  evidence:\n    store_in_repo: false\n    attach_media: false\n"
 
@@ -377,7 +372,7 @@ def identify(info, gate, git):
 
 
 @contextmanager
-def idle(home, info):
+def idle(home, info, pinned):
     import fcntl
     lock = home / "daemon.lock"
     if lock.is_symlink() or not lock.is_file() or lock.stat().st_nlink != 1:
@@ -387,38 +382,44 @@ def idle(home, info):
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError("The managed daemon is running. Finish its work and stop it before switching.") from None
-        check_idle(home, info, stream)
+        check_idle(home, info, stream, pinned)
         yield stream
 
 
-def check_idle(home, info, stream):
+def check_idle(home, info, stream, pinned):
     if not os.path.samestat(os.fstat(stream.fileno()), (home / "daemon.lock").lstat()):
         raise ValueError("Managed daemon lock changed during staging")
-    for name in ("socket", "daemon.pid", "held-pushes.jsonl", "state.sqlite-wal", "state.sqlite-journal"):
-        path = home / name
-        if path.is_symlink() or (path.exists() and (name in ("socket", "daemon.pid") or path.stat().st_size)):
-            raise ValueError("Check pending gate state before switching: " + name)
-    try:
-        uri = (home / "state.sqlite").as_uri() + "?mode=ro&immutable=1"
-        with closing(sqlite3.connect(uri, uri=True)) as db:
-            revision = json.loads((home.parent / "manifest.json").read_text())["revision"]
-            tables = db.execute("SELECT name, sql FROM sqlite_master WHERE type='table' ORDER BY name").fetchall()
-            if digest(json.dumps(tables).encode()) != CUSTODY_SCHEMAS.get(revision):
-                raise ValueError("Unrecognized gate database schema. Verify custody rules before switching.")
-            rows = db.execute("SELECT id, working_path, upstream_url FROM repos").fetchall()
-            if (len(rows) != 1 or rows[0][:2] != (gate_path(home, info["main"]).stem, info["main"])
-                    or digest(rows[0][2].encode()) != info["origin_hash"]):
-                raise ValueError("Database registration does not match this checkout")
-            # Match branchsync.unpublishedPipelineHead as well as active monitors and pushes.
-            pending = db.execute("""SELECT id, branch FROM runs WHERE status IS NULL OR push_active IS NULL OR status NOT IN
-                ('completed','failed','cancelled','checks_passed','handed_off')
-                OR push_active != 0 OR (custody_returned_at IS NULL AND submitted_head_sha IS NOT NULL AND
-                    (head_sha != COALESCE(last_pushed_sha, submitted_head_sha)
-                     OR (last_pushed_sha IS NULL AND terminal_head_verified_at IS NULL))) LIMIT 1""").fetchone()
-            if pending:
-                raise ValueError(f"Resolve custody for run {pending[0]!r} on {pending[1]!r} before switching.")
-    except sqlite3.Error as error:
-        raise ValueError("Cannot verify managed gate state") from error
+    report = custody(home, info, pinned)
+    if (report["repository"], report["main"], report["origin_sha256"]) != (
+            gate_path(home, info["main"]).stem, info["main"], info["origin_hash"]):
+        raise ValueError("Database registration does not match this checkout")
+    if report["held"]:
+        raise ValueError(f"Resolve custody for {report['held']} before switching.")
+
+
+def custody_engine(home):
+    """Return the gate's own engine if it was staged with the custody command, from Gatekeeper 0.2.0 on."""
+    manifest = json.loads((home.parent / "manifest.json").read_text())
+    name = manifest.get("custody")
+    return home / name if name in manifest["files"] else None
+
+
+def custody(home, info, pinned):
+    """Ask Gatekeeper whether a stopped gate still owns work. Only Gatekeeper knows its state layout."""
+    # An earlier gate cannot answer. The active gate or the pinned build reads its state.
+    engine = custody_engine(home) or info.get("binary") and custody_engine(Path(info["binary"]).parent) or pinned
+    if not engine.is_file():
+        raise ValueError("This gate predates the custody check. "
+                         "Prepare the pinned build, then preview the operation again.")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_"))}
+    result = subprocess.run([engine, "pstack-custody", home], env=env, capture_output=True, text=True, timeout=30)
+    if result.returncode:
+        raise ValueError("Cannot verify managed gate state: " + (result.stderr.strip() or "no reason given"))
+    report = json.loads(result.stdout)
+    if (not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1
+            or not isinstance(report.get("held"), str)):
+        raise ValueError("Cannot verify managed gate state: unexpected custody report")
+    return report
 
 
 def hook_command(path):
@@ -462,7 +463,7 @@ def stage(home, info, binary, preview):
             raise ValueError("Staged file differs from the approved preview: " + name)
     record = dict(schema=1, main=info["main"], generation=home.parent.name, previous=info.get("generation"),
                   build=preview["build"], revision=preview["revision"], origin=info["origin_hash"],
-                  files=files)
+                  files=files, custody=exe.name)
     if info.get("from_pilot"):
         record["pilot_manifest"] = preview["current_manifest"]
         (home.parent / "registered").touch(exist_ok=False)
@@ -551,7 +552,7 @@ def proposal(action, info, git, binary, revision, staged=None):
                        current_gate=info["gate"], current_build=info["build"])
     if current:
         preview["current_manifest"] = file_hash(current.parent / "manifest.json")
-        with idle(current, info):
+        with idle(current, info, binary):
             pass
     if action in ("activate", "upgrade"):
         if not binary.is_file() or binary.parent.is_symlink() or not os.access(binary, os.X_OK):
@@ -562,8 +563,6 @@ def proposal(action, info, git, binary, revision, staged=None):
                     or file_hash(current / "LICENSE") != preview["license_sha256"]):
                 raise ValueError("The same build identifier has different contents. Reject this build.")
             return dict(action=action, status="unchanged", generation=info["generation"], build=info["build"])
-        if revision not in CUSTODY_SCHEMAS:
-            raise ValueError("Review the target revision and database custody rules before staging.")
         if not info["policy"]["default_commit"]:
             raise ValueError("Resolve the local origin/HEAD before activating or upgrading.")
         branch = git("symbolic-ref", "refs/remotes/origin/HEAD").removeprefix("refs/remotes/origin/")
@@ -583,7 +582,7 @@ def proposal(action, info, git, binary, revision, staged=None):
         saved = pilot.verify(info, previous, git)
         if file_hash(previous.parent / "manifest.json") != info["pilot_manifest"]:
             raise ValueError("The retained pilot receipt changed. Leave the registration unchanged.")
-        with idle(previous, info):
+        with idle(previous, info, binary):
             pass
         preview.update(target_manifest=info["pilot_manifest"], build=saved["build"], revision=saved["revision"],
                        target_remote=pilot.REMOTE, target_gate=url,
@@ -593,7 +592,7 @@ def proposal(action, info, git, binary, revision, staged=None):
         url = str(gate_path(previous, info["main"]))
         verify_replacement_routes(info, git, url)
         saved = verify(info, previous, git)
-        with idle(previous, info):
+        with idle(previous, info, binary):
             pass
         preview.update(target_manifest=file_hash(previous.parent / "manifest.json"), build=saved["build"],
                        revision=saved["revision"], effect="Restore the previous build and its own history.")
@@ -717,12 +716,12 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging, notic
         if proposal(action, active, git, binary, revision, target) != plan:
             raise ValueError("Gate changed while waiting for the Git lock")
         if current:
-            current_lock = stack.enter_context(idle(current, info))
+            current_lock = stack.enter_context(idle(current, info, binary))
         restoring = action == "rollback" and "target_gate" in plan
         if target:
             verify_target = info["pilot"].verify if restoring else verify
             verify_target(info, target, git)
-            target_lock = stack.enter_context(idle(target, info))
+            target_lock = stack.enter_context(idle(target, info, binary))
         if file_hash(config) != plan["config_sha256"] or publication(info, git) != plan["publication"]:
             raise ValueError("Git settings changed during staging")
         if not info.get("from_pilot"):
@@ -755,13 +754,13 @@ def apply_switch(action, repo, git, binary, revision, info, plan, staging, notic
                     or file_hash(current.parent / "manifest.json") != plan["current_manifest"]):
                 raise ValueError("Gate registration changed during staging")
             verify_gate_origin(git, active["gate"], plan["publication"])
-            check_idle(current, info, current_lock)
+            check_idle(current, info, current_lock, binary)
             try:
                 verify_target(active, target, git)
                 verify_gate_origin(git, url, plan["publication"])
                 if file_hash(target.parent / "manifest.json") != target_manifest:
                     raise ValueError("Target receipt changed during staging")
-                check_idle(target, info, target_lock)
+                check_idle(target, info, target_lock, binary)
                 if not restoring:
                     entry = (target.parent / "registered").lstat()
                     if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:

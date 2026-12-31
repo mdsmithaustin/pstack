@@ -1,7 +1,7 @@
 # Rebuild PStack Gatekeeper from local inputs
 
 Use this pilot recipe from the PStack checkout on Linux amd64 or macOS arm64.
-Put Python 3.14 or later, Git and exactly Go 1.25.0 on `PATH`.
+Put Python 3.14 or later, Git and exactly Go 1.27.5 on `PATH`.
 Online collection also needs curl.
 Use a new directory for each output. Its parent must exist. Keep the build
 output outside the input directory.

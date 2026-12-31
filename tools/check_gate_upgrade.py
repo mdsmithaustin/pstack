@@ -43,7 +43,7 @@ def pending_upgrade(home, call, candidate):
     try:
         call(candidate, "upgrade")
     except subprocess.CalledProcessError as error:
-        if error.returncode != 2 or "Resolve custody for run 'pending-check'" not in json.loads(error.output)["reason"]:
+        if error.returncode != 2 or "Resolve custody for run pending-check on" not in json.loads(error.output)["reason"]:
             raise
     else:
         raise ValueError("Upgrade ignored pending work")
@@ -197,12 +197,15 @@ def round_trip(previous, candidate, old, new, *, package=None, releases=()):
             checkout = root / "project"
             if verify(candidate, new) != second:
                 raise ValueError("Worktrees disagree about the active generation")
+        cache = env["XDG_CACHE_HOME"]
         env["XDG_CACHE_HOME"] = str(root / "empty")
         change(candidate, "rollback")
         if verify(candidate, old) != first or (first / "state.sqlite").read_bytes() != history:
             raise ValueError("Rollback did not restore the previous gate and database")
         if package and (config.read_bytes() != original or digest(first / "no-mistakes") != executable):
             raise ValueError("Rollback changed the original executable or Git settings")
+        # A gate from before 0.2.0 needs the prepared build to report its custody.
+        env["XDG_CACHE_HOME"] = cache
         change(candidate, "deactivate")
         if config.read_bytes() != before or call(candidate, "readiness")["status"] != "off":
             raise ValueError("Deactivation did not restore the checkout")

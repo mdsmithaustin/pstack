@@ -1,5 +1,6 @@
 diff --git a/internal/scm/github/pstack_checks.go b/internal/scm/github/pstack_checks.go
 new file mode 100644
+index 0000000..b15c134
 --- /dev/null
 +++ b/internal/scm/github/pstack_checks.go
 @@ -0,0 +1,75 @@
@@ -79,24 +80,24 @@ new file mode 100644
 +	return names, nil
 +}
 diff --git a/internal/scm/github/github.go b/internal/scm/github/github.go
+index f85369a..e224c67 100644
 --- a/internal/scm/github/github.go
 +++ b/internal/scm/github/github.go
-@@ -561 +561 @@
+@@ -587 +587 @@ func (h *Host) getPRChecks(ctx context.Context, selector string) ([]scm.Check, e
 -	if err != nil {
 +	if err != nil && len(out) == 0 {
-@@ -563,4 +563,3 @@
+@@ -589,3 +589 @@ func (h *Host) getPRChecks(ctx context.Context, selector string) ([]scm.Check, e
 -			out = []byte("[]")
 -		} else {
 -			return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
--		}
 +			return []scm.Check{}, nil
-+		}
+@@ -592,0 +591 @@ func (h *Host) getPRChecks(ctx context.Context, selector string) ([]scm.Check, e
 +		return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
-@@ -577,0 +577,3 @@
+@@ -603,0 +603,3 @@ func (h *Host) getPRChecks(ctx context.Context, selector string) ([]scm.Check, e
 +	if raw == nil {
 +		return nil, fmt.Errorf("missing reported checks")
 +	}
-@@ -594 +596,13 @@
+@@ -620 +622,13 @@ func (h *Host) getPRChecks(ctx context.Context, selector string) ([]scm.Check, e
 -	return checks, nil
 +	if err == nil {
 +		return checks, nil
@@ -112,6 +113,7 @@ diff --git a/internal/scm/github/github.go b/internal/scm/github/github.go
 +	}
 +	return nil, fmt.Errorf("gh pr checks: %s: %w", detail, err)
 diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/require-no-mistakes/verify.py
+index 7379e69..d779b2d 100644
 --- a/.github/actions/require-no-mistakes/verify.py
 +++ b/.github/actions/require-no-mistakes/verify.py
 @@ -2,7 +2 @@
@@ -123,32 +125,32 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 -inline copies drifted (several fleet copies never gained the head_sha bind),
 -which is exactly what this file exists to prevent.
 +"""Verify a PStack Gatekeeper pull request record.
-@@ -12 +6 @@
+@@ -12 +6 @@ The verdict is a pure function of the pull request body plus the PR head SHA:
 -  1. the body carries the no-mistakes signature line;
 +  1. the body carries the PStack Gatekeeper signature line;
-@@ -71 +65 @@
+@@ -71 +65 @@ SIGNATURE_MARKER = (
 -    "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
 +    "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
-@@ -73 +67 @@
+@@ -73 +67 @@ SIGNATURE_MARKER = (
 -ATTESTATION_PREFIX = "<!-- no-mistakes-pipeline-attestation:v1 "
 +ATTESTATION_PREFIX = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
-@@ -81,2 +75,4 @@
+@@ -81,2 +75,4 @@ REQUIRED_STEPS = ("review", "test", "document")
 -VERSION_FLOOR = "1.46.0"
 -VERSION_FLOOR_PR = "https://github.com/kunchenguid/no-mistakes/pull/670"
 +TRIAL_GUIDANCE = (
 +    "The PStack Gatekeeper private trial cannot publish or update a PR. "
 +    "Request operator review of the current head before merging.\n\n"
 +)
-@@ -227 +223 @@
+@@ -227 +223 @@ def exemption_reason(facts: Facts) -> str:
 -    authors = parse_list(os.environ.get("NM_EXEMPT_AUTHORS") or "")
 +    authors = parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_AUTHORS") or "")
-@@ -231 +227 @@
+@@ -231 +227 @@ def exemption_reason(facts: Facts) -> str:
 -    if parse_bool(os.environ.get("NM_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
 +    if parse_bool(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_BOT_AUTHORS") or "") and facts.author.endswith("[bot]"):
-@@ -234 +230 @@
+@@ -234 +230 @@ def exemption_reason(facts: Facts) -> str:
 -    for pattern in parse_list(os.environ.get("NM_EXEMPT_HEAD_BRANCHES") or ""):
 +    for pattern in parse_list(os.environ.get("PSTACK_GATEKEEPER_EXEMPT_HEAD_BRANCHES") or ""):
-@@ -245,6 +241,2 @@
+@@ -245,6 +241,2 @@ def check_signature(facts: Facts) -> None:
 -        "::error::This PR was not raised through no-mistakes.\n\n"
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
 -        "That pipeline runs the required review/test/lint/CI steps and writes a\n"
@@ -157,7 +159,7 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 -        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
 +        "::error::This PR is missing the pipeline signature.\n\n"
 +        f"{TRIAL_GUIDANCE}"
-@@ -258,7 +250,2 @@
+@@ -258,7 +250,2 @@ def fail_missing_attestation(facts: Facts) -> "NoReturn":  # type: ignore[name-d
 -        f"This repository requires no-mistakes >= {VERSION_FLOOR} "
 -        f"({VERSION_FLOOR_PR}). "
 -        "Older no-mistakes that only writes the signature line is not enough.\n\n"
@@ -167,98 +169,101 @@ diff --git a/.github/actions/require-no-mistakes/verify.py b/.github/actions/req
 -        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
 +        "The signature alone cannot verify the required steps.\n\n"
 +        f"{TRIAL_GUIDANCE}"
-@@ -301,3 +288 @@
+@@ -301,3 +288 @@ def check_head_bind(facts: Facts, attested_head: str) -> None:
 -        "A later push must not pass on an older attestation. "
 -        "Re-run 'git push no-mistakes' so the PR body attestation binds to the current head.\n\n"
 -        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
 +        f"{TRIAL_GUIDANCE}"
-@@ -333 +318 @@
+@@ -333 +318 @@ def check_required_steps(facts: Facts, steps: list) -> None:
 -        f"::error::Required no-mistakes pipeline steps are not completed: {listed}.\n\n"
 +        f"::error::Required PStack Gatekeeper pipeline steps are not completed: {listed}.\n\n"
-@@ -337,2 +322 @@
+@@ -337,2 +322 @@ def check_required_steps(facts: Facts, steps: list) -> None:
 -        "Contributions to this repository must be submitted via 'git push no-mistakes'.\n"
 -        "See CONTRIBUTING.md for setup and the full workflow.\n\n"
 +        f"{TRIAL_GUIDANCE}"
-@@ -373 +357 @@
+@@ -373 +357 @@ def check_test_command_override(facts: Facts, payload: dict) -> None:
 -        ".no-mistakes.yaml to a non-empty reason if this repository intentionally "
 +        ".pstack-gatekeeper.yaml to a non-empty reason if this repository intentionally "
-@@ -392 +376 @@
+@@ -392 +376 @@ def main() -> int:
 -        print(f"Skipping no-mistakes enforcement: {reason}.")
 +        print(f"Skipping PStack Gatekeeper enforcement: {reason}.")
-@@ -415 +399 @@
+@@ -415 +399 @@ def main() -> int:
 -            "require-no-mistakes cannot safely evaluate compliance: falling back to the "
 +            "require-pstack-gatekeeper cannot safely evaluate compliance: falling back to the "
-@@ -420 +404 @@
+@@ -420 +404 @@ def main() -> int:
 -            "require-no-mistakes can verify against live PR state, or forward explicit "
 +            "require-pstack-gatekeeper can verify against live PR state, or forward explicit "
-@@ -427 +411 @@
+@@ -427 +411 @@ def main() -> int:
 -    print(f"Found no-mistakes signature in {label} body.")
 +    print(f"Found PStack Gatekeeper signature in {label} body.")
-@@ -437 +421 @@
+@@ -437 +421 @@ def main() -> int:
 -        "that no-mistakes produced it."
 +        "that PStack Gatekeeper produced it."
 diff --git a/internal/pipeline/steps/prsummary.go b/internal/pipeline/steps/prsummary.go
+index 0d04286..03ebc01 100644
 --- a/internal/pipeline/steps/prsummary.go
 +++ b/internal/pipeline/steps/prsummary.go
-@@ -39,2 +39,2 @@
+@@ -39,2 +39,2 @@ const (
 -	noMistakesPRSignature                  = "Updates from [git push no-mistakes](https://github.com/kunchenguid/no-mistakes)"
 -	pipelineAttestationCommentPrefix       = "<!-- no-mistakes-pipeline-attestation:v1 "
 +	noMistakesPRSignature                  = "Updates from [git push pstack-gatekeeper](https://github.com/mdsmithaustin/pstack)"
 +	pipelineAttestationCommentPrefix       = "<!-- pstack-gatekeeper-pipeline-attestation:v1 "
-@@ -46 +46 @@
+@@ -46 +46 @@ const (
 -	escapedPipelineAttestationCommentPrefix = "<!-- no-mistakes-pipeline-attestation\\:v1 "
 +	escapedPipelineAttestationCommentPrefix = "<!-- pstack-gatekeeper-pipeline-attestation\\:v1 "
 diff --git a/internal/pipeline/steps/pr_ownership.go b/internal/pipeline/steps/pr_ownership.go
+index b838f4f..0f0fb46 100644
 --- a/internal/pipeline/steps/pr_ownership.go
 +++ b/internal/pipeline/steps/pr_ownership.go
-@@ -18 +18 @@
+@@ -18 +18 @@ const (
 -	prAppendixNamespace = "no-mistakes-pr-appendix"
 +	prAppendixNamespace = "pstack-gatekeeper-pr-appendix"
-@@ -49,0 +50,2 @@
+@@ -49,0 +50,2 @@ var errPRAppendixMismatch = errors.New("PR appendix was edited or is malformed;
 +var disputedMarker = regexp.MustCompile(`(?i)<!--\s*/?\s*(?:no-mistakes-(?:pr-appendix|pipeline-attestation)|pstack-gatekeeper-(?:pr-appendix|pipeline-attestation))`)
 +
-@@ -50,0 +53,3 @@
+@@ -50,0 +53,3 @@ func parsePROwnedBody(body string) (prOwnedBody, error) {
 +	if len(disputedMarker.FindAllStringIndex(body, -1)) != strings.Count(body, prAppendixStart)+strings.Count(body, prAppendixEnd)+strings.Count(body, pipelineAttestationCommentPrefix)+strings.Count(body, escapedPipelineAttestationCommentPrefix)+strings.Count(body, `<!-- no-mistakes-pipeline-attestation\:v1 `) {
 +		return prOwnedBody{}, fmt.Errorf("ambiguous PR ownership markers")
 +	}
-@@ -145,0 +151,3 @@
+@@ -145,0 +151,3 @@ func composeOwnedPRContent(parts prOwnedBody, provider scm.Provider, title, appe
 +	if before != parts.before || after != parts.after {
 +		return prContent{}, fmt.Errorf("refusing to rewrite author text")
 +	}
-@@ -220,0 +229,3 @@
+@@ -220,0 +229,3 @@ func updateOwnedPRWithNarrative(sctx *pipeline.StepContext, host scm.Host, pr *s
 +			if err := verifyPublishedPR(sctx, host, pr); err != nil {
 +				return err
 +			}
-@@ -252,4 +262,0 @@
+@@ -252,4 +262,0 @@ func rebindOwnedPRAttestation(body, head string, steps []*db.StepResult, policy
 -	if !hasPRAppendixMarkers(body) {
 -		updated, rebound := rebindPipelineAttestationWithSteps(body, head, steps, policy)
 -		return updated, rebound, nil
 -	}
-@@ -259,0 +267,3 @@
+@@ -259,0 +267,3 @@ func rebindOwnedPRAttestation(body, head string, steps []*db.StepResult, policy
 +	if !parts.managed {
 +		return body, false, nil
 +	}
 diff --git a/internal/pipeline/steps/pr.go b/internal/pipeline/steps/pr.go
+index 02b4be0..8b4b7f8 100644
 --- a/internal/pipeline/steps/pr.go
 +++ b/internal/pipeline/steps/pr.go
-@@ -175,0 +176,3 @@
+@@ -175,0 +176,3 @@ func (s *PRStep) Execute(sctx *pipeline.StepContext) (*pipeline.StepOutcome, err
 +	if err := preflightPublication(sctx, branch, nil); err != nil {
 +		return nil, err
 +	}
-@@ -1992,2 +1995,2 @@
+@@ -1994 +1997 @@ func keepsPRUpdateText(sctx *pipeline.StepContext) bool {
 -	return sctx != nil && sctx.Config != nil && sctx.Config.PR.KeepsUpdateText()
--}
 +	return true
-+}
 diff --git a/internal/pipeline/steps/push.go b/internal/pipeline/steps/push.go
+index 5661a52..2335017 100644
 --- a/internal/pipeline/steps/push.go
 +++ b/internal/pipeline/steps/push.go
-@@ -187,0 +188,3 @@
+@@ -187,0 +188,3 @@ func publishRunHead(sctx *pipeline.StepContext, headBeingPushed, localRefUpdate
 +	if err := preflightPublication(sctx, branch, &decision); err != nil {
 +		return err
 +	}
 diff --git a/internal/pipeline/steps/pstack_preflight.go b/internal/pipeline/steps/pstack_preflight.go
 new file mode 100644
+index 0000000..5095159
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_preflight.go
 @@ -0,0 +1,95 @@

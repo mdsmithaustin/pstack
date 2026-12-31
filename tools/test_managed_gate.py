@@ -1,5 +1,6 @@
 """Lifecycle tests with a local staging fixture. No pipeline, network, or system service."""
-from contextlib import closing
+from contextlib import closing, contextmanager
+import hashlib
 from itertools import product
 import json
 import os
@@ -38,12 +39,6 @@ class ManagedGate(unittest.TestCase):
         self.wrapper = self.root / SCRIPT.name
         shutil.copy(SCRIPT, self.wrapper)
         shutil.copytree(SCRIPT.with_suffix(""), self.wrapper.with_suffix(""))
-        # The offline stand-in has only the two tables used by the custody query.
-        module = self.wrapper.with_suffix("") / "managed.py"
-        schemas = runpy.run_path(str(module))["CUSTODY_SCHEMAS"]
-        revision = runpy.run_path(str(self.wrapper))["REV"]
-        module.write_text(module.read_text().replace(
-            schemas[revision], "c35413732383693e78ba8fd2016e32a2869bb02facb5d2606d367cfa1e402ef6"))
         self.install()
 
     def git(self, *cmd):
@@ -54,8 +49,21 @@ class ManagedGate(unittest.TestCase):
             binary = runpy.run_path(str(self.wrapper))["release"]()[0] / "no-mistakes"
         binary.parent.mkdir(parents=True)
         binary.with_name("LICENSE").write_text("fixture")
-        binary.write_text("#!" + sys.executable + "\n" + """import hashlib, os, pathlib, sqlite3, subprocess, sys
+        # The stand-in answers for its own two tables. Gatekeeper's Go tests cover the real custody rules.
+        binary.write_text("#!" + sys.executable + "\n" + """import hashlib, json, os, pathlib, sqlite3, subprocess, sys
 if sys.argv[1] == 'pstack-check':
+    sys.exit(0)
+if sys.argv[1] == 'pstack-custody':
+    home = pathlib.Path(sys.argv[2])
+    with (home/'custody.log').open('a') as log:
+        log.write(sys.argv[0] + chr(10))
+    db = sqlite3.connect((home/'state.sqlite').as_uri() + '?mode=ro', uri=True)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='later'").fetchone():
+        sys.exit('unrecognized gate database: a later version added it')
+    repo, main, origin = db.execute('SELECT id, working_path, upstream_url FROM repos').fetchone()
+    held = db.execute("SELECT id, branch FROM runs WHERE status='running'").fetchone()
+    print(json.dumps(dict(schema=1, repository=repo, main=main, origin_sha256=hashlib.sha256(origin.encode()).hexdigest(),
+                          held='run %s on "%s"' % held if held else '')))
     sys.exit(0)
 assert sys.argv[1] == 'pstack-stage'
 home = pathlib.Path(os.environ['NM_HOME'])
@@ -264,38 +272,86 @@ db.commit()
             self.call("rollback", code=2)
         db = sqlite3.connect(self.owner() / "state.sqlite")
         self.addCleanup(db.close)
-        for state in (("running", 0, 1), ("completed", 1, 1), ("completed", 0, None), ("parked", 0, None)):
-            db.execute("DELETE FROM runs")
-            db.execute("INSERT INTO runs VALUES (1,'topic',?,?,?,'start','edit',NULL,NULL)", state)
-            db.commit()
-            self.call("deactivate", code=2)
+        db.execute("INSERT INTO runs VALUES (1,'topic','running',0,NULL,'start','edit',NULL,NULL)")
+        db.commit()
+        self.assertIn('Resolve custody for run 1 on "topic"', self.call("deactivate", code=2)["reason"])
         self.assertEqual(before, self.config.read_bytes())
 
-    def test_older_unresolved_run_identified_and_unknown_schema_held(self):
+    def test_switch_stops_when_the_engine_cannot_answer(self):
+        """Matt: "Gatekeeper owns its schema/migration compatibility check and pstack no longer keeps the
+        reviewed-layout list in managed.py." An unknown answer must never read as an idle gate."""
         self.change("activate")
+        preview = self.call("rollback")
+        before = self.config.read_bytes()
         db = sqlite3.connect(self.owner() / "state.sqlite")
         self.addCleanup(db.close)
-        db.execute("INSERT INTO runs VALUES (7,'topic','failed',0,NULL,'start','edit',NULL,NULL)")
-        db.execute("INSERT INTO runs VALUES (8,'topic','completed',0,NULL,'start','end','end',1)")
-        db.commit()
-        self.assertIn("run 7 on 'topic'", self.call("rollback", code=2)["reason"])
-        db.execute("UPDATE runs SET custody_returned_at=1 WHERE id=7")
-        db.commit()
-        preview = self.call("rollback")
-        db.execute("CREATE TABLE pending_work(id)")
+        db.execute("CREATE TABLE later(id)")
         db.commit()
         result = self.call("rollback", "--accept", preview["digest"], code=2)
-        self.assertIn("schema", result["reason"])
-        self.assertTrue(self.owner().exists())
+        self.assertIn("a later version added it", result["reason"])
+        db.execute("DROP TABLE later")
+        for change, reason in (("UPDATE repos SET working_path='/other'", "does not match this checkout"),
+                               ("UPDATE repos SET upstream_url='/other'", "does not match this checkout")):
+            saved = db.execute("SELECT * FROM repos").fetchone()
+            db.execute(change)
+            db.commit()
+            self.assertIn(reason, self.call("rollback", code=2)["reason"])
+            db.execute("UPDATE repos SET id=?, working_path=?, upstream_url=?", saved)
+            db.commit()
+        for report in ("", "[]", '{"schema": 2, "held": ""}', '{"schema": 1}', '{"schema": 1, "held": null}',
+                       '{"schema": true, "held": ""}'):
+            with self.subTest(report=report), self.engine_reports(report):
+                self.assertEqual(self.call("rollback", code=2)["route"], "hold")
+        self.assertEqual(self.config.read_bytes(), before)
+        self.assertEqual(self.change("rollback")["status"], "off")
 
-    def test_returned_and_published_work_is_not_held(self):
+    @contextmanager
+    def engine_reports(self, text):
+        """Replace the registered engine's custody answer and keep its receipt valid."""
+        engine, record = self.owner() / "no-mistakes", self.owner().parent / "manifest.json"
+        saved = engine.read_bytes(), record.read_bytes()
+        engine.write_text(f"#!{sys.executable}\nprint({text!r})\n")
+        manifest = json.loads(saved[1])
+        manifest["files"]["no-mistakes"] = hashlib.sha256(engine.read_bytes()).hexdigest()
+        record.write_text(json.dumps(manifest))
+        try:
+            yield
+        finally:
+            engine.write_bytes(saved[0])
+            record.write_bytes(saved[1])
+
+    def legacy(self, home):
+        """Make a generation look like one staged before Gatekeeper 0.2.0."""
+        record = home.parent / "manifest.json"
+        manifest = json.loads(record.read_text())
+        del manifest["custody"]
+        engine = home / "no-mistakes"
+        engine.write_text("#!/bin/sh\necho 'use the pstack wrapper to manage this gate' >&2\nexit 2\n")
+        manifest["files"]["no-mistakes"] = hashlib.sha256(engine.read_bytes()).hexdigest()
+        record.write_text(json.dumps(manifest))
+        (home / "custody.log").unlink()
+
+    def test_newer_engine_answers_for_an_earlier_gate(self):
+        """Gates from 0.1.x have no custody command. They must still upgrade, roll back and deactivate."""
         self.change("activate")
-        db = sqlite3.connect(self.owner() / "state.sqlite")
-        db.execute("INSERT INTO runs VALUES (1,'topic','completed',0,NULL,'start','end','end',1)")
-        db.execute("INSERT INTO runs VALUES (1,'topic','failed',0,NULL,'start','start',NULL,1)")
-        db.execute("INSERT INTO runs VALUES (1,'topic','cancelled',0,NULL,NULL,'start',NULL,NULL)")
-        db.commit()
-        db.close()
+        first = self.owner()
+        self.legacy(first)
+        self.next_build()
+        self.change("upgrade")
+        second = self.owner()
+        self.assertEqual(set((first / "custody.log").read_text().split()), {str(self.binary)})
+        (first / "custody.log").unlink()
+        shutil.rmtree(self.root / "cache")
+        self.change("rollback")
+        self.assertEqual(self.owner(), first)
+        self.assertEqual(set((first / "custody.log").read_text().split()), {str(second / "no-mistakes")})
+        reason = self.call("deactivate", code=2)["reason"]
+        self.assertIn("Prepare the pinned build", reason)
+        self.install()
+        self.assertEqual(self.change("deactivate")["status"], "off")
+
+    def test_branch_settings_in_the_gate_do_not_block_removal(self):
+        self.change("activate")
         gate = self.git("remote", "get-url", "no-mistakes")
         self.git("--git-dir", gate, "config", "branch.topic.merge", "refs/heads/main")
         self.assertEqual(self.change("rollback")["status"], "off")
@@ -358,9 +414,9 @@ db.commit()
             db.execute("INSERT INTO runs VALUES (3,'other','running',0,NULL,NULL,'start',NULL,NULL)")
             db.commit()
             self.assertIn("custody", self.call("rollback", code=2)["reason"])
-            db.execute("CREATE TABLE unknown(id)")
+            db.execute("CREATE TABLE later(id)")
             db.commit()
-            self.assertIn("schema", self.call("rollback", code=2)["reason"])
+            self.assertIn("a later version", self.call("rollback", code=2)["reason"])
         self.assertEqual(self.config.read_bytes(), original)
 
     def isolated_launcher(self):

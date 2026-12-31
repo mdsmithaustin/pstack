@@ -55,11 +55,11 @@ class OfflineGate(unittest.TestCase):
 
     def test_rejects_other_go_patch_before_fetch(self):
         go = self.root / "go"
-        go.write_text("#!/bin/sh\nprintf 'go1.25.1\\nlinux\\namd64\\n'\n")
+        go.write_text("#!/bin/sh\nprintf 'go1.27.6\\nlinux\\namd64\\n'\n")
         go.chmod(0o755)
         result = self.recipe("collect", PATH=str(self.root))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("go1.25.1", result.stderr)
+        self.assertIn("go1.27.6", result.stderr)
         self.assertFalse(self.output.exists())
 
     def test_build_rejects_substituted_archive(self):
@@ -115,7 +115,7 @@ class OfflineGate(unittest.TestCase):
         tools.mkdir()
         go = shutil.which("go")
         if go is None:
-            self.fail("The retained-media rehearsal requires Go 1.25.0 on PATH")
+            self.fail("The retained-media rehearsal requires Go 1.27.5 on PATH")
         (tools / "go").symlink_to(Path(go).absolute())
         fallback = self.root / "go"
         fallback.write_text("#!/bin/sh\nexit 1\n")
@@ -138,7 +138,7 @@ class OfflineGate(unittest.TestCase):
         self.assertTrue(os.access(binary, os.X_OK))
         metadata = subprocess.check_output(["go", "version", "-m", binary], text=True,
                                            env=os.environ | {"GOTOOLCHAIN": "local"})
-        self.assertIn("go1.25.0", metadata)
+        self.assertIn("go1.27.5", metadata)
         self.assertIn("CGO_ENABLED=0", metadata)
 
         managed = self.root / "pstack-nm"

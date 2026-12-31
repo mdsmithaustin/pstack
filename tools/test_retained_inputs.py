@@ -125,17 +125,18 @@ class RetainedInputs(unittest.TestCase):
 
     def test_upgrade_check_builds_the_base_from_the_retained_source(self):
         wrapper = ROOT / build.WRAPPER
-        candidate = runpy.run_path(str(wrapper))
+        # A base that predates the contract keeps its own revision after the current pin moves.
+        (legacy, url), = build.SOURCES.items()
         prior = self.tmp / "base.py"
-        prior.write_text(f'from pathlib import Path\nREV = "{PIN}"\nSHA256 = "{candidate["SHA256"]}"\n'
+        prior.write_text(f'from pathlib import Path\nREV = "{legacy}"\nSHA256 = "legacy"\n'
                          'def runtime():\n    return Path("base-build")\n'
                          'def prepare(archive):\n    Path(__file__).with_name("built").write_bytes(archive.read_bytes())\n')
-        self.serve(build.SOURCES[PIN], b"retained source")
+        self.serve(url, b"retained source")
         with patch.object(upgrade, "base_wrapper", return_value=prior), patch.object(upgrade, "round_trip") as trip:
             self.assertEqual(upgrade.check(ROOT, "a" * 40, wrapper)["status"], "passed")
         trip.assert_called_once()
         self.assertEqual(prior.with_name("built").read_bytes(), b"retained source")
-        self.assertEqual(self.calls(), ["curl " + build.SOURCES[PIN]])
+        self.assertEqual(self.calls(), ["curl " + url])
 
     def test_retained_gate_url_is_a_recipe_input(self):
         metadata = json.loads((ROOT / build.WRAPPER.with_suffix("") / "build-inputs.json").read_text())

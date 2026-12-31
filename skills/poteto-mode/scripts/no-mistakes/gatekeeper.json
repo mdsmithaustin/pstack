@@ -1,52 +1,52 @@
 {
-  "go": "1.25.0",
+  "go": "1.27.5",
   "patch": {
     "name": "anyharness.patch",
-    "sha256": "e3ff70a7b2a22ed1e162ad214b686944add4f139b1e9d5ff8deb85ed21e57ccf"
+    "sha256": "13cdeb96c481714983d17c8e5e3e4ba3950845ad02a6323a43704b61eb36f123"
   },
-  "revision": "91d52d7b96068808cfc2f49c872b81957028a3fc",
+  "revision": "46f4b652f05f35fcda211901efefd08d7ad57e9b",
   "schema": 1,
   "source": {
-    "name": "no-mistakes-91d52d7b.tar.gz",
-    "sha256": "b7c7215c84ec4c57c25b4d660bc11a8808eacebd85b8268a505116203894611d"
+    "name": "no-mistakes-46f4b652.tar.gz",
+    "sha256": "052c10aa01cfd4395bb5461944bdebed79c3c4d5de0c221890d81f6d88ea6a0b"
   },
   "targets": {
     "darwin-arm64": {
       "binary": {
         "name": "pstack-gatekeeper-darwin-arm64",
-        "sha256": "0708c8dcab2b25ab116d14100867db6736a34fa8caedbacab190f1761a0a311c"
+        "sha256": "9795567050a979b15f9385bf91ad656d348bb095bf29f534f16fb607210dddde"
       },
-      "key": "f7a0022e15820ca6aa090d15",
+      "key": "4af79e1b79640c3c9a011187",
       "notices": {
         "name": "pstack-gatekeeper-darwin-arm64-notices.txt",
-        "sha256": "7110e7768fa795707e6b731359d1835aad930ea9ffeb1d851efed75c61d5332c"
+        "sha256": "021d1186c4124a196f26fd56bf6e7072fdb190b61f88a1ddcc6a19a74711837d"
       },
-      "source_key": "f7a0022e15820ca6aa090d15"
+      "source_key": "4af79e1b79640c3c9a011187"
     },
     "linux-amd64": {
       "binary": {
         "name": "pstack-gatekeeper-linux-amd64",
-        "sha256": "4b865c0656875d4b03ade79dc0a5fc7bd50719edccda9501c2cbf39d487e10df"
+        "sha256": "ade9bfc898df821bdc7452fd5920f50b52357134166edfdd8beed816488d26d0"
       },
-      "key": "669d348030a5d035be3c2378",
+      "key": "bf6be1bbb766b813d0a3bc38",
       "notices": {
         "name": "pstack-gatekeeper-linux-amd64-notices.txt",
-        "sha256": "c217041ae6380b469597effe8d641b1d9149c698d6e00884fcc7d726345bbc8e"
+        "sha256": "8352ea21943683046c0e28323b031d2aa2414c9ce476ae307be6584b60af1cba"
       },
-      "source_key": "cf16f43d27d3e0ca97d10fe2"
+      "source_key": "61fb0bcef8ec402762ee62b9"
     },
     "linux-arm64": {
       "binary": {
         "name": "pstack-gatekeeper-linux-arm64",
-        "sha256": "84689b5317d7d29db1737393bdd9f486653d7da741032aba985701d425a583b3"
+        "sha256": "ed2d465775d4789a68b298920a4ac8c5b51981c39b83b88e45ff24ae9f7286bd"
       },
-      "key": "ec4d58aee387529d41f51006",
+      "key": "54cec35e3b64d408d31d2edb",
       "notices": {
         "name": "pstack-gatekeeper-linux-arm64-notices.txt",
-        "sha256": "c217041ae6380b469597effe8d641b1d9149c698d6e00884fcc7d726345bbc8e"
+        "sha256": "8352ea21943683046c0e28323b031d2aa2414c9ce476ae307be6584b60af1cba"
       },
-      "source_key": "ce87c8f9bf2f197e0cd9949c"
+      "source_key": "63cd2ebe148f8ad90b2095b9"
     }
   },
-  "version": "0.1.1"
+  "version": "0.2.0"
 }

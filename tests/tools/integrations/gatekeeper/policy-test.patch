@@ -1,6 +1,6 @@
 diff --git a/internal/pipeline/steps/pstack_policy_test.go b/internal/pipeline/steps/pstack_policy_test.go
 new file mode 100644
-index 0000000..cdfa212
+index 0000000..a7c817d
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_policy_test.go
 @@ -0,0 +1,104 @@
@@ -105,6 +105,50 @@ index 0000000..cdfa212
 +		got, err := os.ReadFile(filepath.Join(dir, path))
 +		if err != nil || string(got) != want {
 +			t.Fatalf("lost %s: %v", path, err)
++		}
++	}
++}
+diff --git a/internal/daemon/pstack_policy_test.go b/internal/daemon/pstack_policy_test.go
+new file mode 100644
+index 0000000..7278686
+--- /dev/null
++++ b/internal/daemon/pstack_policy_test.go
+@@ -0,0 +1,38 @@
++package daemon
++
++import (
++	"testing"
++
++	"github.com/kunchenguid/no-mistakes/internal/config"
++)
++
++func TestPstackPolicyHonorsPublicationOptOuts(t *testing.T) {
++	const remote = "https://github.com/acme/widget.git"
++	upstream := config.Policy{Requirements: []string{".no-mistakes.yaml"}}
++	for _, publish := range []bool{true, false} {
++		global, err := config.LoadGlobalFromBytes([]byte(map[bool]string{true: `
++intent: {publish_intent: true}
++test: {evidence: {store_in_repo: true, attach_media: true}}
++`, false: `
++intent: {publish_intent: true}
++test: {evidence: {store_in_repo: true, attach_media: true, publish: false}}
++repository_overrides: {"https://github.com/acme/widget": {intent: {publish_intent: false}}}
++`}[publish]))
++		if err != nil {
++			t.Fatal(err)
++		}
++		cfg := config.MergeForRemote(global, config.EffectiveRepoConfig(nil, &config.RepoConfig{}, false), remote)
++		if blocked := publicationError(upstream, cfg, nil, nil) != nil; blocked != publish {
++			t.Fatalf("publish=%t: blocked=%t", publish, blocked)
++		}
++		options, _ := config.Explain(global, nil, remote, false, nil)
++		for _, name := range []string{"intent.publish_intent", "test.evidence.store_in_repo", "test.evidence.attach_media"} {
++			if options[name].Value != publish {
++				t.Fatalf("publish=%t: %s reported %+v", publish, name, options[name])
++			}
++		}
++		if !publish && options["intent.publish_intent"].Scope != "local repository" {
++			t.Fatalf("unexpected intent source %+v", options["intent.publish_intent"])
 +		}
 +	}
 +}

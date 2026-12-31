@@ -13,7 +13,7 @@ import tempfile
 from types import SimpleNamespace
 
 WRAPPER = Path(__file__).resolve().parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
-GO = "go1.25.0"
+GO = "go1.27.5"
 VERSION = "v0.1.0-rc.1"
 ARCHIVE = "no-mistakes.tar.gz"
 

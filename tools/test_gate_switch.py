@@ -66,7 +66,7 @@ class RoundTrip(unittest.TestCase):
         db.execute("INSERT INTO runs VALUES (1,'feature','running',0,NULL,'start','edit',NULL,NULL)")
         db.commit()
         routes = f.config.read_bytes()
-        self.assertIn("run 1 on 'feature'", f.call("deactivate", code=2)["reason"])
+        self.assertIn('run 1 on "feature"', f.call("deactivate", code=2)["reason"])
         self.assertEqual(f.config.read_bytes(), routes)
         db.execute("DELETE FROM runs")
         db.commit()

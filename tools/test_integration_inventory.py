@@ -115,7 +115,7 @@ class InventoryTest(unittest.TestCase):
         }
         runtimes = {GATE: {"python": ">=3.14"}}
         toolchains = {
-            GATE: {"go": "1.25.0", "retained_go": "go1.25.0", "python": "3.14"},
+            GATE: {"go": "1.27.5", "retained_go": "go1.27.5", "python": "3.14"},
         }
         self.assertEqual(record["product"], products[key])
         inputs = record["inputs"]
@@ -765,7 +765,7 @@ class InventoryTest(unittest.TestCase):
     def test_setup_versions_only_come_from_the_matching_step(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
-        for tool, version in (("python", "3.14"), ("go", "1.25.0"), ("node", "26.13.1")):
+        for tool, version in (("python", "3.14"), ("go", "1.27.5"), ("node", "26.13.1")):
             key = f"{tool}-version"
             pin = f'          {key}: "{version}"'
             escaped = f'          "{tool}-v\\u0065rsion": "{version}"'
@@ -954,10 +954,10 @@ class InventoryTest(unittest.TestCase):
     def test_retained_gate_recipe_changes_gate_identities(self):
         path = "tools/integrations/gate.py"
         original = self.baseline["components"]
-        self.assertEqual(original[GATE]["inputs"]["toolchain"]["retained_go"], "go1.25.0")
+        self.assertEqual(original[GATE]["inputs"]["toolchain"]["retained_go"], "go1.27.5")
         for before, after, expected in (
-                ('GO = "go1.25.0"', 'GO = "go1.25.1"', "go1.25.1"),
-                ('CGO_ENABLED="0"', 'CGO_ENABLED="1"', "go1.25.0")):
+                ('GO = "go1.27.5"', 'GO = "go1.27.6"', "go1.27.6"),
+                ('CGO_ENABLED="0"', 'CGO_ENABLED="1"', "go1.27.5")):
             with self.subTest(change=after):
                 shutil.copyfile(self.template / path, self.root / path)
                 self.mutate(path, before, after)
@@ -974,10 +974,10 @@ class InventoryTest(unittest.TestCase):
 
     def test_retained_gate_requires_exact_go(self):
         path = "tools/integrations/gate.py"
-        for replacement in ("", 'GO = "latest"', 'GO = "go1.25"', 'GO = "1.25.0"'):
+        for replacement in ("", 'GO = "latest"', 'GO = "go1.27"', 'GO = "1.27.5"'):
             with self.subTest(replacement=replacement):
                 shutil.copyfile(self.template / path, self.root / path)
-                self.mutate(path, 'GO = "go1.25.0"', replacement)
+                self.mutate(path, 'GO = "go1.27.5"', replacement)
                 self.assert_rejected(b"Invalid pin in tools/integrations/gate.py: GO")
 
     def test_offline_gate_tests_only_change_gate_evidence(self):

@@ -49,7 +49,7 @@ def build_inputs(archive, work, bundle):
     print(f"Stock archive SHA-256 {wrapper['SHA256']}, revision {wrapper['REV']}", flush=True)
     go = shutil.which("go")
     if not go:
-        raise RuntimeError("Go 1.25.0 is required")
+        raise RuntimeError("Go 1.27.5 is required")
     home = work / "home"
     home.mkdir()
     env = dict(HOME=str(home), PATH=f"{Path(go).parent}:/usr/bin:/bin",
@@ -58,7 +58,7 @@ def build_inputs(archive, work, bundle):
                GOOS="linux", GOARCH="amd64", GOPROXY="https://proxy.golang.org",
                GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
     version = command(source, env, go, "version")
-    require("go1.25.0 " in version, "Expected Go 1.25.0")
+    require("go1.27.5 " in version, "Expected Go 1.27.5")
     command(source, env, go, "build", "-mod=readonly", "-trimpath",
             "-o", bundle / "stock", "./cmd/no-mistakes", timeout=600)
     patch = wrapper["download"](work, "patch")
