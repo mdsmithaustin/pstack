@@ -72,7 +72,7 @@
   },
   "anyharness-skill-dependencies": {
    "check": "static",
-   "claim": "Anyharness includes its own adapter. Every other skill loads it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
+   "claim": "Anyharness includes its own adapter. Most other skills load it, and the rest work without it. The adapter defines skill references, file includes, and delegation across agent CLIs. Unslop needs only Anyharness, and Technical Writing also calls Unslop.",
    "evidence": [
     {
      "file": "skills/anyharness/SKILL.md",
@@ -80,7 +80,7 @@
     },
     {
      "file": "skills/anyharness/SKILL.md",
-     "quote": "Other skills do not load this file. They load `references/harness-adapter.md` in this folder"
+     "quote": "Other skills do not load this file. Skills that rely on the adapter load `references/harness-adapter.md` in this folder"
     },
     {
      "file": "skills/unslop/SKILL.md",
@@ -119,6 +119,7 @@
     "skills/deslop/SKILL.md",
     "skills/documentation-impact/SKILL.md",
     "skills/figure-it-out/SKILL.md",
+    "skills/gatekeeper/SKILL.md",
     "skills/how/SKILL.md",
     "skills/in-your-own-words/SKILL.md",
     "skills/interrogate/SKILL.md",
@@ -8512,15 +8513,6 @@
    ],
    "text": "Did the work actually happen inside the timed region?"
   },
-  "638bd3f59b44": {
-   "class": "promise",
-   "file": "01-setup.md",
-   "promise": "anyharness-skill-dependencies",
-   "sources": [
-    "port"
-   ],
-   "text": "Every other PStack skill reads that adapter."
-  },
   "63a874252a50": {
    "class": "context",
    "file": "02-poteto-mode.md",
@@ -9401,6 +9393,15 @@
     "port"
    ],
    "text": "`/deslop` cleans slop out of the code, `/unslop` cleans it out of prose, and `/no-comments` hands the comments to a reviewer who didn't write them."
+  },
+  "7742493a8109": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "The rest, such as [Bro](../../skills/bro/SKILL.md), work without it."
   },
   "777ad2d0c068": {
    "class": "promise",
@@ -13612,6 +13613,15 @@
     "upstream"
    ],
    "text": "The coordinator doesn't write code."
+  },
+  "e1abee2081d4": {
+   "class": "promise",
+   "file": "01-setup.md",
+   "promise": "anyharness-skill-dependencies",
+   "sources": [
+    "port"
+   ],
+   "text": "Most other PStack skills read that adapter."
   },
   "e20faa4850ec": {
    "class": "promise",

@@ -4,8 +4,6 @@ description: "Apply when you repeat the same instruction or correction. Look for
 disable-model-invocation: true
 ---
 
-Before continuing, read [harness-adapter.md](../anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation.
-
 # Encode Lessons in Structure
 
 A demonstrated failure earns a repair. A recurring burden earns consideration for automation. An interesting possibility earns neither.

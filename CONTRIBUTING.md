@@ -21,7 +21,7 @@ tools/gate-check.sh lint
 tools/gate-check.sh test
 ```
 
-The [gate script](./tools/gate-check.sh) lists the checks in each tier. Lint checks local Markdown links, skill references, the [mode entry byte budget](./tools/check-mode-entry-size.py), personal paths, the agent bundle and promise evidence. The test tier runs the Workshop launcher checks, tools and promise suites, Bun tests and type checks. Run both tiers before submitting a change.
+The [gate script](./tools/gate-check.sh) lists the checks in each tier. Lint checks local Markdown links, skill references, the [harness-adapter line](#harness-adapter-line), the [mode entry byte budget](./tools/check-mode-entry-size.py), personal paths, the agent bundle and promise evidence. The test tier runs the Workshop launcher checks, tools and promise suites, Bun tests and type checks. Run both tiers before submitting a change.
 
 Run `mise run workshop-test` for the Workshop checks alone. A nonzero exit means a check failed. See the [Workshop test guide](tests/workshop/README.md) for release targets, prerequisites and application tests.
 
@@ -66,7 +66,7 @@ A nonzero exit or a zero-test summary leaves the routing check incomplete.
 
 When you change `gated-publish.md` or `usage-limit-recovery.md` under `skills/poteto-mode/references/`, update the corresponding SHA-256 digest in [Gatekeeper’s reference check](skills/gatekeeper/scripts/check-references.py). Run the installation tests to catch stale digests.
 
-The pre-commit hook runs the cross-suite-reference and personal-path checks with the main checkout's `.venv/bin/python`, from any worktree, and `skill-ci check --fast`, which runs the frontmatter, trigger declaration coverage, content, and staged PII checks. The personal-path pre-commit check uses `--source index` to inspect staged blobs, even when unstaged edits differ. The pre-push hook uses `--source pre-push` with Lefthook stdin forwarding to inspect each nondeleted local tip supplied by Git, and runs the full `skill-ci check`. It scans tip snapshots, not published base history. The default working-tree mode remains the gate and CI interface. For the full skill checks, hook configuration check, and whitespace check:
+The pre-commit hook runs the cross-suite-reference and personal-path checks with the main checkout's `.venv/bin/python`, from any worktree, and `skill-ci check --fast`, which runs the frontmatter, trigger declaration coverage, content, and staged PII checks. The personal-path pre-commit check uses `--source index` to inspect staged blobs, even when unstaged edits differ. The pre-push hook uses `--source pre-push` with Lefthook stdin forwarding to inspect each nondeleted local tip supplied by Git, and runs the [harness-adapter line](#harness-adapter-line) check and the full `skill-ci check`. The personal-path check scans tip snapshots, not published base history. The default working-tree mode remains the gate and CI interface. For the full skill checks, hook configuration check, and whitespace check:
 
 ```sh
 skill-ci check
@@ -117,3 +117,17 @@ skill-ci run skills/unslop --out evals/unslop/runs/$(date +%Y%m%d-%H%M%S)
 `evals_dir` in `.skill-ci.toml` points every command at `evals/`. Delete it and `check`, `validate`, and `audit` search `skills/`, find no manifest, and still exit 0, so `tools/test_eval_artifacts.py` pins its value.
 
 `tools/skill-trigger-cases.json` checks deterministic trigger declaration coverage. It confirms that every shipped skill has a realistic request, literal description anchors, and the expected invocation policy. `implicit_allowed` is false exactly for the skills whose `agents/openai.yaml` sets `allow_implicit_invocation: false`. It does not measure model-routing accuracy.
+
+### Harness-adapter line
+
+A skill has the line that reads [harness-adapter.md](skills/anyharness/references/harness-adapter.md) only when it needs the adapter. `python3 tools/skill-references.py --adapter-line` prints each problem and exits 1 in these cases:
+
+- A skill has no such line, but it or a file it loads uses a `$<name>`, `%<tool>` or `@<agent-name>@<role>` token, a relative Markdown link, or `<installed skills root>`.
+- A skill has the line, but neither it nor a file it loads uses any of those.
+- The line comes after the first use or after the first file whose load leads to one, or appears twice.
+
+A loaded file is any tracked Markdown file under `skills/` that the text names by path, except another skill's `SKILL.md`. Tokens and links in code font or code blocks don't count. Paths there do.
+
+Some skills keep the line because their prose relies on a rule the adapter defines, such as how to brief a delegate. List such a skill in `RELIES_ON_ADAPTER` in [skill-references.py](tools/skill-references.py), with the passage that relies on the adapter and the reason. The check fails when an entry's passage or line is gone, when the passage appears only in code font or a code block, when the passage comes before the line, or when the skill gains a token, link or path that needs the adapter anyway.
+
+The pre-push hook runs this check on the working tree. `tools/test_skill_references.py` repeats it in the lint tier and in CI. `skill-ci check` does not run it.

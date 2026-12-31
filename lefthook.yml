@@ -14,6 +14,9 @@
   },
   "pre-push": {
     "commands": {
+      "harness-adapter-line": {
+        "run": "{python} tools/skill-references.py --adapter-line"
+      },
       "personal-paths": {
         "run": "{python} tools/check-personal-paths.py --source pre-push",
         "use_stdin": true

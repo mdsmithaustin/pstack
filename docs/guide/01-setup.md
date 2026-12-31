@@ -6,7 +6,7 @@ In this page you install the skills, pick which models pstack uses, and run your
 
 ### Skill dependencies
 
-[Anyharness](../../skills/anyharness/SKILL.md) includes its own [adapter](../../skills/anyharness/references/harness-adapter.md). Every other PStack skill reads that adapter. The adapter defines how to load skills, include files, and delegate tasks across the supported agent CLIs.
+[Anyharness](../../skills/anyharness/SKILL.md) includes its own [adapter](../../skills/anyharness/references/harness-adapter.md). Most other PStack skills read that adapter. The rest, such as [Bro](../../skills/bro/SKILL.md), work without it. The adapter defines how to load skills, include files, and delegate tasks across the supported agent CLIs.
 
 [Unslop](../../skills/unslop/SKILL.md) needs only Anyharness. [Technical Writing](../../skills/technical-writing/SKILL.md) also needs Unslop.
 
