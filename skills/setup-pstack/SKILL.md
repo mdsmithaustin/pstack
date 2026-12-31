@@ -39,7 +39,7 @@ During full setup, check `command -v mise` and `mise --version`. If available, i
    node "<installed skills root>/workshop/scripts/workshop.mjs" readiness
    ```
 
-   - A nonzero exit means the check failed. Report the error and skip preparation. The check needs the Workshop skill and Node 22 or later.
+   - A nonzero exit means the check failed. Report the error and skip preparation. The check needs the Workshop skill and Node 24.11.0 or later.
    - Report the JSON `status` and `cache` path. `ready` means the local editor and renderer files are present. For `incomplete`, report `missing` and leave the cache intact. Explain that the user can select a fresh absolute `XDG_CACHE_HOME` for preparation, verification and later Workshop sessions. Do not switch directories automatically.
    - If the user supplies a local release archive, use native Node 26.13.1 on Apple silicon, Linux x64 or Linux ARM64. Set `archive` to the supplied path. Run `node "<installed skills root>/workshop/scripts/workshop.mjs" prepare --prebuilt "$archive"` offline. On success, confirm `ready` at the printed path. On failure, report the error and stop Workshop preparation.
    - For `not-prepared` with a `prebuilt-` cache, explain that preparation downloads and verifies the pinned release for this platform from PStack Builds on GitHub. It needs neither npm nor mise. Never switch to a source build.

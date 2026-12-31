@@ -46,7 +46,7 @@ Record the proposed change and its source in the brief. Use the ordinary worksho
 
 Skip this appendix for product work. The earlier clipboard experiment is optional and uses an undocumented format. Never require it to consume a comp, run the workshop or hand off a decision.
 
-Use Node 22 or later with Zstandard support and a private directory outside the served site. Set `S` to the installed poteto-mode scripts directory. The companion uses Node built-ins. It does not call an agent, Figma API or workshop listener. Stop its temporary loopback page with Ctrl+C after use. The clipboard format is undocumented and may change. Prefer an approved export if copying is unavailable.
+Use Node 24.11.0 or later and a private directory outside the served site. Set `S` to the installed poteto-mode scripts directory. The companion uses Node built-ins. It does not call an agent, Figma API or workshop listener. Stop its temporary loopback page with Ctrl+C after use. The clipboard format is undocumented and may change. Prefer an approved export if copying is unavailable.
 
 For an existing Design selection run `node "$S/figma.mjs" serve` without a base. Paste only the selected synthetic layers on the printed local page. Inspect the inventory before saving it. It can contain hidden text, layer names, relative boxes, parent IDs and interaction targets. It omits styling, history, comments and identity. Use this as source evidence. Never treat it as a patch.
 

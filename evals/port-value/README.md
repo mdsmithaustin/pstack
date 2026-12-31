@@ -51,7 +51,7 @@ PY
 
 ## Prepare a frozen comparison
 
-Use Python 3.12 or later. The application owner also needs `sbx`, Docker, the prepared native template, and working model credentials. Discover those tools through `PATH`. This repository has no `mise` task for this controller.
+Use Python 3.14 or later. The application owner also needs `sbx`, Docker, the prepared native template, and working model credentials. Discover those tools through `PATH`. This repository has no `mise` task for this controller.
 
 Before preparation, fetch the exact pinned upstream commit from `cursor/plugins` into this checkout and confirm it is available. Run these commands from the repository root. A nonzero exit from either command means the prerequisite failed; do not continue to preparation.
 
@@ -179,7 +179,7 @@ Preserve the raw native streams, captures, and private checker files outside Git
 
 The controller tests use actual application snapshots and replay. A recording application callable writes native outcome receipts, and local subprocess oracles check their output. A real Git clone checks guidance identity after the same Git mode normalization that the native sandbox uses. The tests run the upstream installer, inspect its native TOML files, and exercise report rejection of tampered captures, false grades, and broken evidence bindings. A test also calls the real application API with recorded sandbox command responses, then validates its actual harvest capture layout and retained durations through the report. These tests validate the controller, not named persona activation, model behavior, or Docker isolation. The application owner's tests cover native process handling and capture integrity separately.
 
-Use Python 3.12 or later. Before running the controller tests, fetch the exact pinned upstream commit from `cursor/plugins` into this checkout and confirm it is available. The tests export its skills and read its persona files, so a fresh clone needs this prerequisite even without model calls. Run these commands from the repository root. A nonzero exit from either command means the prerequisite failed; do not continue to the tests.
+Use Python 3.14 or later. Before running the controller tests, fetch the exact pinned upstream commit from `cursor/plugins` into this checkout and confirm it is available. The tests export its skills and read its persona files, so a fresh clone needs this prerequisite even without model calls. Run these commands from the repository root. A nonzero exit from either command means the prerequisite failed; do not continue to the tests.
 
 ```sh
 git fetch https://github.com/cursor/plugins.git 1b6d44ff26d4e242f4e8f68c391e6d2f7ca16def

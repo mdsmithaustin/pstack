@@ -4,7 +4,7 @@ Use this developer probe to check whether removing the stock Git remote leaves t
 It compiles the pinned stock source without patches and compiles the current managed engine
 from the same source with the PStack patch. It uses fresh build caches.
 
-Use Python 3.12 or later, Go 1.25.0, Git, curl, Docker with Linux amd64 support, and a local
+Use Python 3.14 or later, Go 1.25.0, Git, curl, Docker with Linux amd64 support, and a local
 copy of the upstream source archive. The probe downloads the patch from PStack Builds
 and checks both inputs against the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json).
 The build may download Go modules from the public Go module proxy. Prepare the

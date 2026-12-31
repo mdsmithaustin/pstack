@@ -87,8 +87,8 @@ def prepare(archive=None, patch=None):
         return binary
     if binary.exists() or binary.is_symlink() or target.is_symlink():
         raise ValueError("Invalid private build cache. Inspect it before preparing again.")
-    if sys.version_info < (3, 12):
-        raise ValueError("Preparing the trial needs Python 3.12 or later")
+    if sys.version_info < (3, 14):
+        raise ValueError("Preparing the trial needs Python 3.14 or later")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         work = Path(directory)
@@ -389,7 +389,7 @@ def build_status():
     return dict(
         revision=REV, key=target.name,
         cached=cached_binary(binary), release=bool(url),
-        python_3_12=sys.version_info >= (3, 12),
+        python_3_14=sys.version_info >= (3, 14),
         tools={name: bool(shutil.which(name)) for name in ("git", "go", "curl")},
     )
 

@@ -254,8 +254,8 @@ def read_archive(data, mode, allowance):
 
 def main():
     try:
-        if sys.version_info < (3, 9):
-            print(json.dumps({"error": "Python 3.9 or newer is required", "errorKind": "unavailable"}))
+        if sys.version_info < (3, 14):
+            print(json.dumps({"error": "Python 3.14 or newer is required", "errorKind": "unavailable"}))
             return
         mode, allowance = sys.argv[1], int(sys.argv[2])
         if mode not in ("junit", "logs") or not 0 < allowance <= 32 * 1024 * 1024:

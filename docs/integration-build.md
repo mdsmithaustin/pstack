@@ -27,7 +27,7 @@ Poteto Mode also ships a [generated build input record](../tools/integrations/RE
 
 Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon, Linux x64 and Linux ARM64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
 
-To check directly, use Node 22 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
+To check directly, use Node 24.11.0 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
 
 ```sh
 node .agents/skills/workshop/scripts/workshop.mjs readiness
@@ -142,7 +142,7 @@ If the switch stops, pause publication. Check the owner with `/gatekeeper check 
 
 ### Prepare and activate
 
-To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.12 or later for preparation. Substitute `python3.12` below if `python3` is older. Plain `prepare` reuses an executable cached for `private_build.key` offline. It does not hash the cached executable. Inspect an invalid cache before retrying.
+To prepare only the binary, ask `/setup-pstack` to prepare no-mistakes or run `prepare` with the same script you used for the check. Choose a trusted suite revision. Use Python 3.14 or later for preparation. Substitute `python3.14` below if `python3` is older. Plain `prepare` reuses an executable cached for `private_build.key` offline. It does not hash the cached executable. Inspect an invalid cache before retrying.
 
 The wrapper reads the installed [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json) offline. Its `version` selects one [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/releases) tag `gatekeeper-v<version>` for every listed platform and the source build inputs. The contract pins the upstream `revision`, `go` version, and the names and SHA-256 digests of the retained `source` and `patch` assets. Under `targets`, use `darwin-arm64` on Apple silicon, `linux-arm64` on Linux ARM64 and `linux-amd64` on Linux x86-64. The wrapper reads both `aarch64` and `arm64` as ARM64 and `x86_64` as x86-64. Each target lists the executable's name and SHA-256 under `binary`, the matching `notices`, the release `key` and the `source_key`.
 
@@ -212,7 +212,7 @@ Retained versions consume disk and include private run data. Removing a registra
 
 ### Check coexistence with stock no-mistakes on macOS
 
-This opt-in developer check runs on Apple silicon with Python 3.12 or later. It runs the real stock CLI and PStack Gatekeeper at the same time under one account. It uses disposable repositories, linked worktrees, a fresh `HOME`, separate private state and local origins. From the PStack checkout, supply three inputs. `--stock` is a copy of the installed stock executable. `--release` is the pinned `darwin-arm64` asset from the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json). `--next` is a directory holding the next release's `gatekeeper.json` and the `darwin-arm64` asset it names. The next contract must select a different build key and keep the upstream revision and the notice digest.
+This opt-in developer check runs on Apple silicon with Python 3.14 or later. It runs the real stock CLI and PStack Gatekeeper at the same time under one account. It uses disposable repositories, linked worktrees, a fresh `HOME`, separate private state and local origins. From the PStack checkout, supply three inputs. `--stock` is a copy of the installed stock executable. `--release` is the pinned `darwin-arm64` asset from the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json). `--next` is a directory holding the next release's `gatekeeper.json` and the `darwin-arm64` asset it names. The next contract must select a different build key and keep the upstream revision and the notice digest.
 
 ```sh
 python3 -IB tools/check_mac_coexist.py --stock /path/to/no-mistakes \
@@ -457,7 +457,7 @@ done
 
 Stop on any nonzero exit. Keep the existing `LICENSE` unless the source license changes. Review any license change. Stage the data and [regenerate the inventory](../tools/integrations/README.md). For a compatible release with unchanged notices and license, updating the contract selects the new engine. If the upstream revision changes, review the database custody rules before approving that revision for registration.
 
-[Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. The report is read-only and never installs tools.
+[Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci, the uv pin, and the versions in [`toolchain.json`](../toolchain.json) that PStack Builds also holds. Review warnings in the job summary. A lookup failure fails that separate job. The report is read-only and never installs tools.
 
 [Update skill-ci](../.github/workflows/update-skill-ci.yml) runs daily at 10:37 UTC in `mdsmithaustin/pstack`. You can also run it manually on `main`. [The updater](../tools/update_skill_ci.py) checks only skill-ci and selects its newest stable version tag without executing upstream code. A failed lookup fails the job. If the newest stable tag is newer than the pin, the workflow changes only `version` in `.skill-ci.toml` and opens or updates one pull request from `automation/update-skill-ci`. Otherwise the pin stays unchanged. Reserve that branch for the bot.
 
@@ -475,7 +475,7 @@ Use **Build optional integrations** under Actions on a trusted revision. A blank
 
 The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch` for review against the new upstream source in PStack Builds. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
 
-For local testing use Python 3.12 or later, Go 1.25, Node 26.13.1, npm, Git, jq and curl. Use a fresh output directory. Set `CHROME` to an existing Chromium executable or let Playwright install a temporary headless shell. Run these commands at the fork root. Stop on a nonzero exit or a missing `verified.json`.
+For local testing use Python 3.14 or later, Go 1.25.0, Node 26.13.1, npm, Git, jq and curl. Use a fresh output directory. Set `CHROME` to an existing Chromium executable or let Playwright install a temporary headless shell. Run these commands at the fork root. Stop on a nonzero exit or a missing `verified.json`.
 
 ```sh
 set -eu

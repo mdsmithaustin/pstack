@@ -136,7 +136,7 @@ describe('sketch tool', () => {
 
     const node = Bun.which('node');
     const nodeMajor = node ? Number(Bun.spawnSync([node, '--version']).stdout.toString().match(/^v(\d+)/)?.[1]) : 0;
-    const nodeTest = node && nodeMajor >= 20 && process.platform !== 'win32' ? test : test.skip;
+    const nodeTest = node && nodeMajor >= 24 && process.platform !== 'win32' ? test : test.skip;
 
     nodeTest('Node installs and renders when the Bun on PATH is current', () => {
       const dir = oddDir('current-bun');

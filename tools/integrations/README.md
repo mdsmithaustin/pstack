@@ -1,6 +1,6 @@
 # Integration input inventory
 
-Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. The inventory requires Git and Python 3.9 or later. You can run it offline without installing Python packages or integrations.
+Run `mise run integrations-inventory` or `python3 tools/integrations/inventory.py` from the PStack repository root. The command reads the working bytes of tracked files and writes canonical JSON to stdout. Stage new inputs, including verification inputs, before regenerating. The inventory requires Git and Python 3.14 or later. You can run it offline without installing Python packages or integrations.
 
 Run `python3 tools/integrations/inventory.py --write` to update `skills/poteto-mode/scripts/no-mistakes/build-inputs.json`.
 

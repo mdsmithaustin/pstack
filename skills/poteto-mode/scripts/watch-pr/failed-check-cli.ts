@@ -36,7 +36,7 @@ export async function main(argv: readonly string[], runtime: EvidenceRuntime = {
   stderr: (value) => process.stderr.write(value),
 }): Promise<number> {
   const program = new Command("failed-check-evidence")
-    .description("Read logs and JUnit artifacts for one exact Actions run and checked head. Requires Bun, gh, and Python 3.9 or newer. Never reruns CI.")
+    .description("Read logs and JUnit artifacts for one exact Actions run and checked head. Requires Bun, gh, and Python 3.14 or newer. Never reruns CI.")
     .configureOutput({ writeOut: runtime.stdout, writeErr: runtime.stderr })
     .exitOverride()
     .requiredOption("--owner <owner>", "GitHub repository owner", coordinate)

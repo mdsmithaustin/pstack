@@ -299,7 +299,7 @@ def workshop_test_tarballs(root):
         engines = manifest.get("engines")
         if engines != packages[""].get("engines"):
             raise ValueError(f"Manifest and lock disagree: {path} engines")
-        if engines != {"node": ">=22"}:
+        if engines != {"node": ">=24.11.0"}:
             raise ValueError(f"Expected reviewed Node engines in {path}")
     project_overrides = manifest.get("overrides", {})
     if not isinstance(project_overrides, dict):
@@ -491,7 +491,7 @@ def inventory(root):
         raise ValueError(f"Expected matching Gatekeeper reference SHA-256 pins in {GATE_CHECKER}")
     descriptions = {
         GATE: (gate_source(root, gate_files), gate_files, {"go": go, "retained_go": retained_go, "python": python},
-               {"python": ">=3.12"}),
+               {"python": ">=3.14"}),
     }
     if not isinstance(lock["targets"], dict) or lock["targets"].keys() != baselines.keys():
         raise ValueError("Missing or unsupported planned target")

@@ -4,7 +4,7 @@
 
 ## Invocation
 
-From the pstack checkout on macOS or Linux, with Python 3.12 or newer available as `python3`:
+From the pstack checkout on macOS or Linux, with Python 3.14 or newer available as `python3`:
 
 ```sh
 python3 evals/bot-triage/compare.py --cli codex

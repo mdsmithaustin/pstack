@@ -11,14 +11,19 @@ cd "$(git rev-parse --show-toplevel)"
 
 # no-mistakes runs in worktrees where mise and the .venv are unavailable, so the
 # interpreter comes from the environment, then the native 3.14 that evals/promises
-# pins (Python 3.12 fails its native fsmonitor test on this host), then CI's 3.12.
+# pins (Python 3.12 fails its native fsmonitor test on this host), then any 3.14, as in CI.
 pinned=$HOME/.local/share/mise/installs/python/3.14.7/bin/python3.14
 if [[ -n ${PSTACK_GATE_PYTHON:-} ]]; then
   py=("$PSTACK_GATE_PYTHON")
 elif [[ -x $pinned ]]; then
   py=("$pinned")
 else
-  py=(uv run -q --no-project --python 3.12 python)
+  py=(uv run -q --no-project --python 3.14 python)
+fi
+
+if ! "${py[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 14))'; then
+  echo "The gate needs Python 3.14 or later" >&2
+  exit 2
 fi
 
 failed=0

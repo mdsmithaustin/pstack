@@ -9,11 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
-
-try:
-    import tomllib
-except ImportError:
-    tomllib = None
+import tomllib
 
 
 CODEX_FEATURE_COMMANDS = {
@@ -314,7 +310,7 @@ def main():
     elif args.action == "codex":
         codex_home = os.environ.get("CODEX_HOME")
         config = Path(codex_home) / "config.toml" if codex_home else home_settings_path(".codex/config.toml")
-        status = "unknown" if tomllib is None else setting_status(
+        status = setting_status(
             config, tomllib.loads, ("tools", "update_plan", "enabled"), True
         )
         print("tools.update_plan.enabled", status)

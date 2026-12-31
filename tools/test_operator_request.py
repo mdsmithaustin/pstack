@@ -465,7 +465,7 @@ class OperatorRequestCLI(unittest.TestCase):
         self.assertTrue(text.startswith(b"Usage: operator-request.py"), text)
         for required in [b"work", b"evidence", b"dependency", b"source", b"observed text",
                          b"operator_action", b"new_approval", b"fact_confirmation", b"empty", b"hexadecimal",
-                         b"entire reply", b"Exit 2", b"Exit 69", b"Exit 70", b"Python 3.9",
+                         b"entire reply", b"Exit 2", b"Exit 69", b"Exit 70", b"Python 3.14",
                          b"generated data", b"completed success", b"final outer LF", b"${PSTACK_SKILLS_ROOT:-<poteto-mode parent directory>}"]:
             with self.subTest(required=required):
                 self.assertIn(required, text)

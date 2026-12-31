@@ -22,7 +22,7 @@ const [scenePath, outPath] = process.argv.slice(2);
 if (!scenePath || !outPath) fail('usage: bun sketch.mjs <scene.json> <out.png>');
 const refuseBun = problem => fail(
   `${problem}\n` +
-  `Run it through npx instead, which needs Node 20 or later, npm, and network access:\n` +
+  `Run it through npx instead, which needs Node 24.11.0 or later, npm, and network access:\n` +
   `  npx --allow-scripts=bun bun@${MIN_BUN.join('.')} ${[fileURLToPath(import.meta.url), resolve(scenePath), resolve(outPath)].map(quote).join(' ')}`);
 const refuseOldBun = version => refuseBun(
   `sketch.mjs needs Bun ${MIN_BUN.join('.')} or later, and this is Bun ${version}. Earlier releases ignore or cannot read bun.lock, so the packages would not be the pinned ones.`);

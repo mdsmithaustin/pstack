@@ -81,6 +81,21 @@ class IntegrationCI(unittest.TestCase):
         self.assertIn("Review update", log.getvalue())
         self.assertIn("Retry lookup", log.getvalue())
 
+    def test_monitor_warns_when_the_repositories_hold_different_versions(self):
+        """Matt, 2026-12-31: "pstack's weekly job warns on a difference between the repos"."""
+        ours = json.loads((ROOT / "toolchain.json").read_text())
+        ours["minimum"]["node"] = "20.0.0"
+        log = io.StringIO()
+        with patch.object(pins, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps(ours).encode())):
+            rows = [row for row in pins.checks() if row[0].startswith("PStack Builds")]
+            with patch.object(pins, "checks", return_value=rows), redirect_stdout(log), \
+                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
+                self.assertEqual(pins.main(), 0)
+        self.assertIn("PStack Builds python | 3.14 | 3.14 | Current", log.getvalue())
+        warnings = [line for line in log.getvalue().splitlines() if line.startswith("::warning::")]
+        self.assertEqual(len(warnings), 1, warnings)
+        self.assertIn("PStack Builds node differs from upstream (24.11.0 -> 20.0.0)", warnings[0])
+
     def test_script_and_reference_changes_select_the_whole_skill_once(self):
         paths = b"skills/poteto-mode/scripts/example.py\0skills/poteto-mode/references/guide.md\0"
         with patch.object(subprocess, "check_output", return_value=paths):

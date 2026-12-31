@@ -62,13 +62,13 @@ class RepositoryHardening(unittest.TestCase):
     def test_skills_job_has_read_only_pinned_tooling_and_required_checks(self) -> None:
         self.assertIn("permissions:\n  contents: read", WORKFLOW)
         self.assertIn("  skills:\n", WORKFLOW)
-        self.assertNotIn("setup-node", WORKFLOW)
         action_references = re.findall(r"^\s*- uses: (\S+)", WORKFLOW, re.MULTILINE)
         self.assertGreaterEqual(len(action_references), 3)
         for action_reference in action_references:
             self.assertRegex(action_reference, r"^[^@\s]+@[0-9a-f]{40}$")
-        self.assertIn('python-version: "3.12"', WORKFLOW)
+        self.assertIn('python-version: "3.14"', WORKFLOW)
         self.assertIn('bun-version: "1.4.0"', WORKFLOW)
+        self.assertIn('node-version: "24.11.0"', WORKFLOW)
         self.assertIn("bun install --frozen-lockfile", WORKFLOW)
         self.assertIn("bun run test", WORKFLOW)
         self.assertIn("bun run typecheck", WORKFLOW)

@@ -16,14 +16,14 @@ version() {
   }
 }
 node=$(version node)
-if [ "$node" -ge 23006000 ] || { [ "$node" -ge 22018000 ] && [ "$node" -lt 23000000 ]; }; then
+if [ "$node" -ge 24011000 ]; then
   exec node --disable-warning=ExperimentalWarning "$entry" "$@"
 fi
-if [ "$(version bun)" -ge 1001005 ]; then
+if [ "$(version bun)" -ge 1004000 ]; then
   exec bun "$entry" "$@"
 fi
 if [ "$(version deno)" -ge 2000000 ]; then
   exec deno run --quiet --no-prompt --allow-read --allow-write --allow-run --allow-env "$entry" "$@"
 fi
-echo "statechart needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or Deno 2.0 or later." >&2
+echo "statechart needs Node 24.11.0 or later, Bun 1.4.0 or later, or Deno 2.0 or later." >&2
 exit 127
