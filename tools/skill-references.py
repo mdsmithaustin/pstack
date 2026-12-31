@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Fail on unexempted skill sigils, legacy sibling-skill loads, undefined skill names, or a misplaced harness-adapter line.
+"""Fail on unexempted skill sigils, sibling-skill loads without a token, undefined skill names, or a misplaced harness-adapter line.
 
 The scan covers tracked markdown under skills/ that is still present on disk, so deleted
-files, an installed node_modules, or another untracked file never fail it. Only the
-advisory scan includes root agent bodies that load the harness adapter.
+files, an installed node_modules, or another untracked file never fail it. The plain-load
+scan also covers agents/. The advisory scan covers only agents that load the harness adapter.
 """
 from __future__ import annotations
 
@@ -189,6 +189,51 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
                 named.discard("pstack-harness")
             rows += [f"{rel}:{number}: **{name}**" for name in sorted(named - names)]
             rows += [f"{rel}:{number}: `{name}`" for name in sorted(set(SKILL_TOOL_NAME.findall(line)) - names)]
+    return rows
+
+
+# Everyday words and product names, which count only before "skill", or before "on" for how and why.
+AMBIGUOUS_NAMES = frozenset({"anyharness", "gatekeeper", "how", "recall", "reflect", "why", "workshop"})
+NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|forget to)\b)[^.;:,])*$", re.I)
+SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
+
+
+def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
+    def spelled(selected: list[str]) -> str:
+        return "|".join(re.escape(name.removeprefix("principle-")).replace(r"\-", "[- ]")
+                        for name in sorted(selected, key=len, reverse=True)) or r"(?!)"
+
+    ambiguous = [name for name in names if name in AMBIGUOUS_NAMES]
+    # "Use the correct skill" is plain English, so no unmarked spelling of correct can count.
+    distinct = [name for name in names if name not in AMBIGUOUS_NAMES | {"correct"}]
+    principles = [name for name in names if name.startswith("principle-")]
+    end = r"(?![\w/-]|\.\w)"
+    verb = r"(?:us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)|follow(?:s|ing)?|requires?|via)"
+    return re.compile(
+        rf"(?<![\w-])(?:{verb}\s+(?:the\s+)?[*`]{{0,2}}"
+        rf"(?:(?:principle-)?(?P<name>{spelled(distinct)})(?:-verif\w+)?{end}"
+        rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:(?:\s+and\s+\S+)?\s+skills?\b|(?<=how|why)\s+on\b))"
+        rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?:principle-)?(?P<principle>{spelled(principles)}){end})", re.I)
+
+
+def plain_loads(root: Path = ROOT) -> list[str]:
+    """Name each skill a sentence tells the agent to use without a $name token.
+
+    It matches a load verb directly before the name, so "run a full swarm" and the second
+    name in "run unslop, then deslop" still need a reviewer.
+    """
+    pattern = plain_load_pattern(skill_names(root))
+    rows = []
+    for rel, lines in documents(root).items():
+        own = rel.split("/")[1].removeprefix("principle-")
+        for number, line in lines:
+            for match in pattern.finditer(line):
+                name = (match["name"] or match["ambiguous"] or match["principle"]).lower().replace(" ", "-")
+                if (name == own or NEGATED.search(line, 0, match.start())
+                        or "**" in match[0] and SECTION_POINTER.match(line, match.end())
+                        or not_a_load(line, rel, match.start(), match.end())):
+                    continue
+                rows.append(f"{rel}:{number}: {match[0]}")
     return rows
 
 
@@ -513,7 +558,7 @@ def main() -> int:
         return 0
     found = violations()
     stale = stale_exemptions()
-    legacy = legacy_loads()
+    legacy = legacy_loads() + plain_loads()
     unresolved = unresolved_names() + unresolved_tokens()
     for row in found + legacy:
         print(f"{row}: use a $name skill token")

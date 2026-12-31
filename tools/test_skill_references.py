@@ -64,6 +64,41 @@ class SkillReferenceSpelling(unittest.TestCase):
     def test_model_facing_text_avoids_legacy_skill_loads(self):
         self.assertEqual(skill_references.legacy_loads(), [], "use a $name token")
 
+    def test_model_facing_text_does_not_load_skills_by_plain_name(self):
+        self.assertEqual(skill_references.plain_loads(), [], "use a $name token")
+
+    def test_plain_loads_are_found_and_incidental_words_are_not(self):
+        names = ("swarm", "deslop", "arena", "how", "why", "correct", "poteto-tdd", "principle-laziness-protocol")
+        caught = ["Then use **Swarm-verify once** to check.", "Run Deslop on the diff.", "Every brief requires deslop once.",
+                  "Pick it, per the Laziness Protocol.", "Follow principle-laziness-protocol.", "Use poteto-tdd here.",
+                  "Use the why skill on it.", "Invoke the `how` skill.", "Check it using Swarm-verify.",
+                  "Running deslop first helps.", "Run why on it.", "Use the how and why skills.",
+                  "Do not wait, run deslop.", "Never merge before you run deslop.",
+                  "Don't forget to run deslop."]
+        ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "Step 4 runs a full swarm once.",
+                   "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
+                   "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
+                   "Load the correct skill.", "Use the correct skill name.", "Don't use swarm here.", "Do not re-run deslop.",
+                   "Never run or apply deslop.", "A worker cannot run swarm.", "Make one directory per arena candidate.",
+                   "Use one verifier per **Swarm-verify once** in [the playbook](demo.md).",
+                   "Use **Swarm-verify once** in [the playbook](demo.md)."]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {
+                **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
+                "skills/demo/SKILL.md": "---\ndescription: Use why for motives, run deslop.\n---\n"
+                                        + "\n".join(caught + ignored) + "\n```sh\nrun deslop\n```\n",
+                "agents/reviewer.md": "I run deslop on it.\n",
+            })
+            self.assertEqual([row.rsplit(":", 1)[0] for row in skill_references.plain_loads(root)],
+                             ["agents/reviewer.md:1"] + [f"skills/demo/SKILL.md:{n}" for n in range(4, 4 + len(caught))])
+
+    def test_a_not_load_passage_exempts_a_plain_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tracked_repo(tmp, {"skills/swarm/SKILL.md": "Fan out.\n",
+                                      "skills/demo/SKILL.md": "Say when to use swarm.\nThen use swarm.\n"})
+            with mock.patch.object(skill_references, "NOT_LOADS", {"skills/demo/SKILL.md": ["Say when to use swarm"]}):
+                self.assertEqual(skill_references.plain_loads(root), ["skills/demo/SKILL.md:2: use swarm"])
+
     def test_a_use_the_load_is_legacy_and_a_bare_mention_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
