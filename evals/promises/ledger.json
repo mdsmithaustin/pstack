@@ -2827,6 +2827,41 @@
     "skills/poteto-mode/playbooks/perf-issue.md"
    ]
   },
+  "playbook-recovery-keeps-worklist-history": {
+   "check": "static",
+   "claim": "When evidence rules out the playbook for the original request, /poteto-mode re-matches that task and shows the old worklist with open items marked skipped.",
+   "evidence": [
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "If evidence rules out the playbook for the request that opened this worklist, [re-match the request](references/playbook-recovery.md) before continuing, even mid-step."
+    },
+    {
+     "file": "skills/poteto-mode/SKILL.md",
+     "quote": "a re-match replaces its playbook"
+    },
+    {
+     "file": "skills/poteto-mode/references/playbook-recovery.md",
+     "quote": "Record the fact that rules out the old playbook in its opening item. Keep any work location in that item. Preserve completed items, their evidence and existing skip reasons."
+    },
+    {
+     "file": "skills/poteto-mode/references/playbook-recovery.md",
+     "quote": "Open the new worklist under **Playbooks** ahead of the old history, with its opening as the sole active item. Carry over the original start commit and constraints."
+    },
+    {
+     "file": "skills/poteto-mode/references/playbook-recovery.md",
+     "quote": "In the same update, mark every open item of the old worklist `skipped: re-matched to <playbook>`, including an in-progress opening."
+    },
+    {
+     "file": "skills/poteto-mode/references/playbook-recovery.md",
+     "quote": "Show the new worklist and the old history before doing more work."
+    }
+   ],
+   "harness_sensitive": true,
+   "owners": [
+    "skills/poteto-mode/SKILL.md",
+    "skills/poteto-mode/references/playbook-recovery.md"
+   ]
+  },
   "poteto-help-finds-need-and-routes": {
    "check": "live",
    "claim": "/poteto-help infers what the user needs, asks one multiple-choice question when that stays unclear, and answers with an example prompt and a link to the public copy of the file the answer came from, without starting the work.",
@@ -5389,6 +5424,15 @@
     "port"
    ],
    "text": "The division of labor is worth keeping straight."
+  },
+  "1945dcd5d548": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "new-task-rematches",
+   "sources": [
+    "port"
+   ],
+   "text": "\"new task\" tells `/poteto-mode` that the prompt is a separate deliverable."
   },
   "198cd6f1a5a5": {
    "class": "substituted",
@@ -11164,6 +11208,15 @@
    ],
    "text": "For a choice between options, it returns a recommendation with a trade-offs table."
   },
+  "a8f54c88b929": {
+   "class": "promise",
+   "file": "02-poteto-mode.md",
+   "promise": "playbook-recovery-keeps-worklist-history",
+   "sources": [
+    "port"
+   ],
+   "text": "If evidence rules out the selected playbook, [playbook recovery](../../skills/poteto-mode/references/playbook-recovery.md) corrects the match within the same task and keeps the old worklist visible as history."
+  },
   "a92b1a2827cd": {
    "class": "context",
    "file": "05-build-and-clean.md",
@@ -13422,12 +13475,14 @@
    "text": "After them, run [`/maintain-formal-verification-skill`](../../skills/maintain-formal-verification-skill/SKILL.md)."
   },
   "dee8960c60b1": {
-   "class": "promise",
+   "class": "substituted",
    "file": "02-poteto-mode.md",
+   "ported_as": [
+    "1945dcd5d548"
+   ],
    "promise": "new-task-rematches",
    "sources": [
-    "upstream",
-    "port"
+    "upstream"
    ],
    "text": "\"new task\" tells `/poteto-mode` to re-match rather than continue the prior playbook."
   },
