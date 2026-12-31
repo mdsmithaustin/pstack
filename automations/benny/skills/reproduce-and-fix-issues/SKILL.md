@@ -4,6 +4,8 @@ description: Reproduce triaged Slack bugs through a configured app-control adapt
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../../../../skills/anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation. This pack sits outside the skills root, so load each `$<name>` token from `.agents/skills/<name>/SKILL.md` in the target repository. If the adapter or a required skill is missing, stop without posting or writing.
+
 # Reproduce and fix issues
 
 Wait for a trusted triage marker in the source thread. Reproduce the exact symptom through the target app's real UI. Verify an existing fix when one exists. Attempt a bounded fix only after a confirmed repro.
@@ -21,6 +23,7 @@ Load the external Benny configuration supplied by the automation. If the config,
 - Every child prompt must explicitly forbid `SendSlackMessage`, `PostToSlack`, `chat.postMessage`, and all other Slack writes.
 - Never give a child a Slack token, posting instructions, source coordinates for posting, or permission to report externally.
 - If a child needs Slack write access to run, do not launch it.
+- These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
 - Utility bots are evidence sources. They do not own the fix unless a person explicitly delegated the fix to them.
 - The exact discriminating symptom must appear twice through real UI interaction.
 - State inspection may confirm an observation. It must not inject or force the symptom.
@@ -28,8 +31,8 @@ Load the external Benny configuration supplied by the automation. If the config,
 - Existing pull requests or commits switch the run to verify mode. Do not author over them.
 - Use `github.com` pull request links.
 - Keep captures, recordings, logs, and tokens out of source control.
-- Use pstack's `principle-guard-the-context-window` for delegated analysis.
-- Apply pstack's `principle-sequence-verifiable-units`, `principle-fix-root-causes`, and `principle-prove-it-works` through repro, fix, and verification.
+- When delegating analysis, apply $principle-guard-the-context-window.
+- Through repro, fix, and verification, apply $principle-sequence-verifiable-units, $principle-fix-root-causes, and $principle-prove-it-works.
 
 ## 1. Freeze source coordinates
 
@@ -158,7 +161,7 @@ Collect:
 
 Inspect screenshots and video. Use read-only parallel workers for code history, test ideas, blast-radius mapping, and media review when useful. Each worker gets a narrow question and the Slack-write prohibition.
 
-Use pstack's `how` skill to trace the action through the repository. Use `why` for regression history and defensive code. Form competing cause hypotheses and identify evidence that would separate them.
+Use $how to trace the action through the repository. For regression history and defensive code, use $why. Form competing cause hypotheses and identify evidence that would separate them.
 
 ## 7. Reproduce
 
@@ -259,7 +262,7 @@ Confirm the mechanism with runtime evidence. Eliminate competing hypotheses befo
 
 Fix the root cause with the smallest justified change.
 
-- Invoke pstack's `tdd` skill when there is a cheap local test target, and write the failing test before the fix.
+- When there is a cheap local test target, use $poteto-tdd and write the failing test before the fix.
 - State why TDD was skipped when the path is expensive, unclear, or integration-heavy.
 - Keep unrelated cleanup out.
 - Stop if the change grows beyond the configured effort or risk budget.
@@ -297,7 +300,7 @@ Only after before-and-after proof:
 - Link the configured tracker issue using the tracker's supported pull request syntax.
 - Use the configured public URL form, normally `https://github.com/{owner}/{repo}/pull/{number}`.
 - Include the repro steps, root cause, test result, before and after evidence, and blast-radius checks.
-- Run the pull request text and all Slack updates through pstack's `unslop` skill.
+- Run $unslop on the pull request text and all Slack updates.
 
 If pull request creation fails, do not claim success. Keep the commit or branch state in the run output and mark operations status `Fix did not land`.
 

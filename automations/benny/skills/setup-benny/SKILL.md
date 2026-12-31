@@ -37,13 +37,14 @@ Install pstack at project scope in the target repository:
 npx skills add mdsmithaustin/pstack
 ```
 
-This lands the skills under `.agents/skills/` and links them into `.claude/skills/` and `.codex/skills/`. Preserve every unrelated skill and setting already installed. If pstack is already installed at project scope, leave it as is.
+This lands the skills under `.agents/skills/` and links them into `.claude/skills/` and `.codex/skills/`. Preserve every unrelated skill and setting already installed. If pstack is already installed at project scope, leave it as is unless a skill listed below is missing. Then ask the user to approve rerunning the install.
 
 Reload the target project or start a fresh agent rooted there. Verify that these shared pstack skills resolve from project scope:
 
+- `anyharness`
 - `how`
 - `why`
-- `tdd`
+- `poteto-tdd`
 - `unslop`
 - `principle-separate-before-serializing-shared-state`
 - `principle-minimize-reader-load`
@@ -55,6 +56,8 @@ Reload the target project or start a fresh agent rooted there. Verify that these
 Do not count a skill loaded from the current session or a user-scoped install. The check must show that a fresh agent in the target repository receives pstack through the project-scoped install.
 
 If project-scoped skill installation is unavailable or any shared dependency does not resolve, stop and explain the failure.
+
+Once every skill resolves, read [harness-adapter.md](../../../../skills/anyharness/references/harness-adapter.md) from the target repository's copy of this file, then apply it. Load each `$<name>` token below from `.agents/skills/<name>/SKILL.md` there, because this pack sits outside the skills root.
 
 The Benny files are read directly from `.agents/automations/benny/`. Do not add that directory to a skills manifest or expect its `SKILL.md` files to appear in the slash-skill list.
 
@@ -107,7 +110,7 @@ Use only model slugs shown as available in the user's CLI model picker or suppor
 
 The source channel, triage identity, repository, tracker adapter, control skill, and feature map must be explicit. Fail setup if any required value stays ambiguous.
 
-Use pstack's `unslop` skill on the final automation names, descriptions, and prompt shims before saving them.
+Run $unslop on the final automation names, descriptions, and prompt shims before saving them.
 
 ## 4. Check integration capabilities
 

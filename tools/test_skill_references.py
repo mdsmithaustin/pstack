@@ -45,12 +45,14 @@ class SkillReferenceSpelling(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 "agents/reviewer.md": "Read only.",
+                "automations/pack/skills/job/SKILL.md": "$demo then $absent\n",
                 "skills/demo/SKILL.md": "$demo @default@routine @reviewer@role @codex:reviewer@role\n"
                                         "$missing @typo@role @codex:typo@role\n"
                                         "`$literal` `@literal@role`\n```sh\n$variable\n```\n"
                                         "Use /demo.\n",
             })
             self.assertEqual(skill_references.unresolved_tokens(root), [
+                "automations/pack/skills/job/SKILL.md:1: $absent",
                 "skills/demo/SKILL.md:2: $missing", "skills/demo/SKILL.md:2: @typo@role",
                 "skills/demo/SKILL.md:2: @codex:typo@role",
             ])
@@ -89,9 +91,10 @@ class SkillReferenceSpelling(unittest.TestCase):
                 "skills/demo/SKILL.md": "---\ndescription: Use why for motives, run deslop.\n---\n"
                                         + "\n".join(caught + ignored) + "\n```sh\nrun deslop\n```\n",
                 "agents/reviewer.md": "I run deslop on it.\n",
+                "automations/pack/skills/job/SKILL.md": "Use pstack's `how` skill to trace it.\n",
             })
             self.assertEqual([row.rsplit(":", 1)[0] for row in skill_references.plain_loads(root)],
-                             ["agents/reviewer.md:1"] + [f"skills/demo/SKILL.md:{n}" for n in range(4, 4 + len(caught))])
+                             ["agents/reviewer.md:1", "automations/pack/skills/job/SKILL.md:1"] + [f"skills/demo/SKILL.md:{n}" for n in range(4, 4 + len(caught))])
 
     def test_a_not_load_passage_exempts_a_plain_name(self):
         with tempfile.TemporaryDirectory() as tmp:

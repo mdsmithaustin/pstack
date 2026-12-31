@@ -3,7 +3,8 @@
 
 The scan covers tracked markdown under skills/ that is still present on disk, so deleted
 files, an installed node_modules, or another untracked file never fail it. The plain-load
-scan also covers agents/. The advisory scan covers only agents that load the harness adapter.
+scan also covers agents/ and automations/, and token names are checked in automations/ too.
+The advisory scan covers only agents that load the harness adapter.
 """
 from __future__ import annotations
 
@@ -224,7 +225,7 @@ def plain_loads(root: Path = ROOT) -> list[str]:
     """
     pattern = plain_load_pattern(skill_names(root))
     rows = []
-    for rel, lines in documents(root).items():
+    for rel, lines in documents(root, "automations/*.md").items():
         own = rel.split("/")[1].removeprefix("principle-")
         for number, line in lines:
             for match in pattern.finditer(line):
@@ -244,7 +245,7 @@ def unresolved_tokens(root: Path = ROOT) -> list[str]:
     names = set(skill_names(root))
     agents = {p.stem for p in (root / "agents").glob("*.md")} | {"default"}
     rows = []
-    for path in model_facing_files(root):
+    for path in tracked_markdown(root, "skills/*.md", "automations/*.md"):
         fence = None
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             if fence:
@@ -357,9 +358,9 @@ def local_target(source: str, target: str) -> str:
     return posixpath.normpath(posixpath.join(posixpath.dirname(source), target.partition("#")[0]))
 
 
-def documents(root: Path):
+def documents(root: Path, *extra: str):
     docs = {}
-    for path in tracked_markdown(root, "skills/*.md", "agents/*.md"):
+    for path in tracked_markdown(root, "skills/*.md", "agents/*.md", *extra):
         rel = path.relative_to(root)
         if rel.parts[1] in USER_FACING_SKILLS or "examples" in rel.parts or rel.name == "CREDITS.md":
             continue

@@ -29,7 +29,7 @@ i want two automations that work together in one slack issue channel, running on
 - i treat utility and debug bots as evidence, not delegation or fix ownership.
 - i allow subagents to help, but they cannot post to slack or receive slack credentials.
 - i want this entire pack committed at `.agents/automations/benny/` in the target repository. its `SKILL.md` files are direct automation instructions, not registered plugin skills.
-- i want pstack installed at project scope through the target repository's committed `.agents/skills/` (via `npx skills add mdsmithaustin/pstack`) only for shared dependencies such as `how`, `why`, `tdd`, `unslop`, and the required principle skills.
+- i want pstack installed at project scope through the target repository's committed `.agents/skills/` (via `npx skills add mdsmithaustin/pstack`) only for shared dependencies such as `anyharness`, `how`, `why`, `poteto-tdd`, `unslop`, and the required principle skills.
 - i want each live automation prompt to read its committed operational file directly. i do not want plugin cache paths, copied excerpts, or slash-skill discovery.
 - i keep user-owned configuration, feature maps, routing maps, and secrets outside `.agents/automations/benny/` so pack refreshes cannot overwrite them.
 - i want both automations to fail closed when channel coordinates, tracker access, the control adapter, or the feature map are missing or uncertain.
@@ -72,7 +72,7 @@ npx skills add mdsmithaustin/pstack
 
 preserve every unrelated skill and setting already installed in the repository.
 
-i want verification from a fresh agent rooted in the target repository. confirm that pstack's `how`, `why`, `tdd`, `unslop`, and the principle skills used by benny resolve in project scope. do not count skills loaded from the current session or a user-scoped install.
+i want verification from a fresh agent rooted in the target repository. confirm that pstack's `anyharness`, `how`, `why`, `poteto-tdd`, `unslop`, and the principle skills used by benny resolve in project scope. do not count skills loaded from the current session or a user-scoped install.
 
 if project-scoped skill installs are unavailable or any shared dependency does not resolve, stop and explain what failed. do not add `.agents/automations/benny/skills/` to a skills manifest or expect its files to appear in the slash-skill list.
 

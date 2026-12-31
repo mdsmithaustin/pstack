@@ -4,6 +4,8 @@ description: Triage Slack issue reports with one thread-only verdict, evidence r
 disable-model-invocation: true
 ---
 
+Before continuing, read [harness-adapter.md](../../../../skills/anyharness/references/harness-adapter.md) if it is not already in this conversation, then apply it fresh for this invocation. This pack sits outside the skills root, so load each `$<name>` token from `.agents/skills/<name>/SKILL.md` in the target repository. If the adapter or a required skill is missing, stop without posting or writing.
+
 # Triage issue reports
 
 Classify one Slack report and post one useful verdict in its source thread. Create a tracker issue only for a clear, new bug. Do not reproduce or fix it here.
@@ -22,10 +24,11 @@ Load the external Benny configuration supplied by the automation. If the config 
 - Delegated workers return findings only. They must be read-only and receive no Slack credentials or write actions.
 - Every child prompt must forbid `SendSlackMessage`, `PostToSlack`, `chat.postMessage`, and every other Slack write.
 - If worker isolation cannot enforce those limits, do the work in the coordinator.
+- These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
 - Never create an issue that cannot link back to the source thread.
 - Prefer no ticket over a guessed or duplicate ticket.
-- Apply pstack's `principle-separate-before-serializing-shared-state` to source coordinates.
-- Apply pstack's `principle-minimize-reader-load` and `unslop` skills to the final verdict.
+- When freezing source coordinates, apply $principle-separate-before-serializing-shared-state.
+- When writing the final verdict, apply $principle-minimize-reader-load and $unslop.
 
 ## 1. Freeze source coordinates
 
@@ -68,7 +71,7 @@ Use evidence already in the thread before asking the reporter for more.
 
 ## 3. Trace cause before routing
 
-Do a bounded source and history pass before choosing an owner or destination. Use pstack's `how` skill to trace the path from the reported action to the observed result. Use `why` when the report looks like a regression or touches defensive code.
+Do a bounded source and history pass before choosing an owner or destination. Use $how to trace the path from the reported action to the observed result. When the report looks like a regression or touches defensive code, use $why.
 
 1. Identify the likely code path from the reported action to the observed result.
 2. Check whether the visible symptom belongs to that code path or a dependency below it.
