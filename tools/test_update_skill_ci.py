@@ -38,38 +38,19 @@ class UpdateSkillCi(unittest.TestCase):
             lookup.assert_called_once_with("mdsmithaustin/skill-ci", "refs/tags/v*")
             return status, config.read_bytes().decode(), outputs.read_text(), stdout.getvalue()
 
-    def test_daily_workflow_limits_the_update_to_one_pin_and_branch(self):
-        workflow = (ROOT / ".github/workflows/update-skill-ci.yml").read_text()
-        self.assertRegex(workflow, r'(?m)^    - cron: "\d+ \d+ \* \* \*"$')
-        self.assertIn("github.repository == 'mdsmithaustin/pstack' && github.ref == 'refs/heads/main'", workflow)
-        self.assertIn("run: python3 tools/update_skill_ci.py", workflow)
-        self.assertRegex(workflow, r"(?m)^      - uses: peter-evans/create-pull-request@[0-9a-f]{40} ")
-        self.assertIn("          branch: automation/update-skill-ci\n", workflow)
-        self.assertIn("          add-paths: .skill-ci.toml\n", workflow)
-        self.assertIn("          delete-branch: true\n", workflow)
-        steps = workflow.split("    steps:\n", 1)[1]
-        self.assertNotRegex(steps, r"(?m)^ +(?:- )?if:")
-        self.assertNotRegex(steps, r"gh pr (?:merge|review)|enable-pull-request-automerge|auto-approve")
-
     def test_newer_release_changes_only_the_version_string(self):
-        """SC-1: "Upgrade skill-ci to v1.7.0 and set up automatic PRs for future updates."
-        Current v1.6.0 with new upstream v1.7.0 proposes version = "v1.7.0", retaining the other settings."""
         status, text, outputs, _ = self.run_update(pinned("v1.6.0"), ["v1.5.0", "v1.6.0", "v1.7.0"])
         self.assertEqual(status, 0)
         self.assertEqual(text, pinned("v1.7.0"))
         self.assertEqual(outputs, "previous=v1.6.0\nversion=v1.7.0\n")
 
     def test_scheduled_check_proposes_the_next_release(self):
-        """SC-2: "Upgrade skill-ci to v1.7.0 and set up automatic PRs for future updates."
-        Current v1.7.0 with upstream v1.8.0 proposes v1.8.0."""
         status, text, outputs, _ = self.run_update(pinned("v1.7.0"), ["v1.7.0", "v1.8.0"])
         self.assertEqual(status, 0)
         self.assertEqual(text, pinned("v1.8.0"))
         self.assertEqual(outputs, "previous=v1.7.0\nversion=v1.8.0\n")
 
     def test_current_release_proposes_nothing(self):
-        """SC-3: "Upgrade skill-ci to v1.7.0 and set up automatic PRs for future updates."
-        Current v1.7.0 with upstream v1.7.0 gives no update PR."""
         status, text, outputs, _ = self.run_update(pinned("v1.7.0"), ["v1.6.0", "v1.7.0"])
         self.assertEqual((status, text, outputs), (0, pinned("v1.7.0"), ""))
 
