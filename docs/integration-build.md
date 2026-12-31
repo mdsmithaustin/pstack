@@ -453,6 +453,10 @@ Stop on any nonzero exit. Keep the existing `LICENSE` unless the source license 
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci and the lint job's uv pin. Review warnings in the job summary. A lookup failure fails that separate job. It never installs tools or changes a consumer's repository.
 
+[Update skill-ci](../.github/workflows/update-skill-ci.yml) runs daily at 10:37 UTC in `mdsmithaustin/pstack`. You can also run it manually on `main`. [The updater](../tools/update_skill_ci.py) reads stable tags without executing upstream code. A failed lookup fails the job. If a newer tag exists, the workflow changes only `version` in `.skill-ci.toml` and opens or updates one pull request from `automation/update-skill-ci`. Reserve that branch for the bot.
+
+The workflow needs **Allow GitHub Actions to create and approve pull requests** under Settings > Actions > General. It never approves or merges a PR. Review the diff and release notes. If GitHub requests approval for CI, select **Approve workflows to run**. Merge only after the required checks pass.
+
 [Scan changed skills](../.github/workflows/skill-security.yml) compares local Cisco Skill Scanner results for each changed skill in the PR base and the proposed tree. Inspect new warnings in the PR and the complete findings in the job summary. Findings are advisory. A scanner error fails the scan job. The installer uses a local source with telemetry off, so its public repository audit cannot assess this diff.
 
 The [credential disclosure rule](../tools/skill-scan/rules/signatures/disclosure.yaml) flags direct requests in Markdown to send credentials to a URL or for validation. It checks a single line at a time and can miss indirect or wrapped requests. The same rule runs on both revisions. The job tests it on sample instructions before scanning the diff. Findings stay advisory and the report omits matching text.

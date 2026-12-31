@@ -102,7 +102,7 @@ mise run skill-validate
 mise run skill-audit
 ```
 
-Local runs and CI read the same pin, and each run prints `skill-ci <version> (<commit>)` first, so the two logs show the commit they ran. `skill-ci update` moves the pin to the newest release tag.
+Local runs and CI read the same pin, and each run prints `skill-ci <version> (<commit>)` first, so the two logs show the commit they ran. The [daily updater](./docs/integration-build.md#review-dependency-updates) opens a PR for a newer stable tag. Check for an existing PR before running `skill-ci update` to move the pin manually.
 
 The pinned skill-ci runner validates declared `skill_paths`. Both `skill-ci validate` and `skill-ci audit` reject a manifest if an entry does not exist inside the manifest's skill root. `tools/test_eval_artifacts.py` also fails when any manifest under `evals/` names a path that is not a file.
 

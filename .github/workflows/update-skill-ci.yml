@@ -1,0 +1,51 @@
+name: Update skill-ci
+on:
+  schedule:
+    - cron: "37 10 * * *"
+  workflow_dispatch: {}
+permissions: {}
+concurrency:
+  group: update-skill-ci
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository == 'mdsmithaustin/pstack' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: update
+        run: python3 tools/update_skill_ci.py
+      - uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
+        with:
+          branch: automation/update-skill-ci
+          delete-branch: true
+          sign-commits: true
+          add-paths: .skill-ci.toml
+          commit-message: "chore(deps): upgrade skill-ci to ${{ steps.update.outputs.version }}"
+          title: "chore(deps): upgrade skill-ci to ${{ steps.update.outputs.version }}"
+          body: |
+            ## Why
+
+            Keep local checks and CI on the newest stable [skill-ci release](https://github.com/mdsmithaustin/skill-ci/releases/tag/${{ steps.update.outputs.version }}).
+
+            ## What changed
+
+            Updated `.skill-ci.toml` from `${{ steps.update.outputs.previous }}` to `${{ steps.update.outputs.version }}`.
+
+            ## Scope
+
+            Only the version changes. The daily workflow maintains this branch and never approves or merges the PR.
+
+            ## Blast Radius
+
+            Review the [upstream changes](https://github.com/mdsmithaustin/skill-ci/compare/${{ steps.update.outputs.previous }}...${{ steps.update.outputs.version }}) for effects on hooks, CI, and local evaluations.
+
+            ## Verification
+
+            The updater compared stable tags and checked that all other settings stayed unchanged. Review the diff, select **Approve workflows to run** if prompted, and wait for the required checks before merging.
