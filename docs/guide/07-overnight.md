@@ -76,7 +76,7 @@ The contract above drives one task to one finish condition. Some nights hold mor
 [Autopilot-full](../../skills/poteto-mode/playbooks/autopilot-full.md) runs a queue of independent PRs to merged. Each PR gets one owner agent that carries it from build through merge. A swarm of fresh verifiers checks the owner's code-ready head. Step 4 defines when later changes need another check. The owner needs a clean verdict from the coordinator on the patch that will merge.
 
 ```text
-/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.
+/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.
 ```
 
 On a base branch with a merge queue, owners stop at merge-ready, and the final reply lists those PRs as open user gates.

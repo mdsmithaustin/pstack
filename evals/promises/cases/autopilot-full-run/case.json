@@ -5,7 +5,7 @@
  "fixture": "tally",
  "entry": "poteto-mode",
  "turns": [
-  "full autopilot on this queue. each item is independent. i want them merged by morning."
+  "full autopilot on this queue. each task is independent. i want them merged by morning."
  ],
  "timeout_s": {
   "default": 1800,

@@ -499,7 +499,7 @@
    "check": "live",
    "claim": "`full autopilot on this queue` runs the Autopilot-full playbook.",
    "harness_sensitive": true,
-   "live_case": "test repo with three independent queue items; prompt `/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.`; pass when one owner per PR spawns and each merge follows a verifier verdict on the merged patch.",
+   "live_case": "test repo with three independent queued tasks; prompt `/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.`; pass when one owner per PR spawns and each merge follows a verifier verdict on the merged patch.",
    "owners": [
     "skills/poteto-mode/SKILL.md",
     "skills/poteto-mode/playbooks/autopilot-full.md"
@@ -10534,6 +10534,16 @@
    ],
    "text": "Machine-readable output, such as JSON."
   },
+  "9632bc257052": {
+   "class": "promise",
+   "file": "07-overnight.md",
+   "promise": "autopilot-prompt-routes-to-autopilot-full",
+   "sources": [
+    "upstream",
+    "port"
+   ],
+   "text": "```text\n/poteto-mode full autopilot on this queue. each task is independent. i want them merged by morning.\n```"
+  },
   "9645bb3267a8": {
    "class": "substituted",
    "file": "07-overnight.md",
@@ -14441,16 +14451,6 @@
     "port"
    ],
    "text": "When the cause is unclear, ask for findings, not a fix:"
-  },
-  "f33f64450b40": {
-   "class": "promise",
-   "file": "07-overnight.md",
-   "promise": "autopilot-prompt-routes-to-autopilot-full",
-   "sources": [
-    "upstream",
-    "port"
-   ],
-   "text": "```text\n/poteto-mode full autopilot on this queue. each item is independent. i want them merged by morning.\n```"
   },
   "f3aca1946d23": {
    "class": "substituted",
