@@ -2,7 +2,7 @@
 
 **You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your independent verifiers have proven the code that lands.**
 
-When another playbook's step runs this to plan verification, use **Swarm-verify once** to specify the checks and leave the plan to that playbook.
+When another playbook's step runs this to plan verification, specify the step 4 checks with Phase A of $swarm. Start no workers, and leave the plan to that playbook.
 
 A verdict covers one patch and green CI covers one head. Step 4 runs a full swarm once, and again only for a major change. When the head changes, apply the patch-id rule under **Re-check that each verdict still describes the patch** in [Shipping](shipping.md). Every new head needs its own green CI.
 
