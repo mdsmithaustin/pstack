@@ -389,6 +389,59 @@ class ScratchWorktrees(unittest.TestCase):
 
 
 class CodexDownloads(unittest.TestCase):
+    def test_run_case_discards_downloads_only_between_a_clean_codex_seal_and_grading(self):
+        for harness, outcome, retained in (
+            ("codex", "success", False),
+            ("codex", "grade refusal", False),
+            ("codex", "login death", True),
+            ("codex", "seal failure", True),
+            ("grok", "success", True),
+        ):
+            with self.subTest(harness=harness, outcome=outcome), tempfile.TemporaryDirectory() as tmp:
+                downloads = []
+                observed = []
+
+                def drive(module, run, authorization):
+                    home = run.root / "codex-home"
+                    for name in ("cache/remote_plugin_catalog", "plugins/cache/openai-curated-remote"):
+                        path = home / name
+                        path.mkdir(parents=True)
+                        downloads.append(path)
+                    run.turns.append({"index": 0})
+                    if outcome == "login death":
+                        return module.LOGIN, "expired", None
+
+                def seal(*args, **kwargs):
+                    observed.append(("seal", [path.exists() for path in downloads]))
+                    if outcome == "seal failure":
+                        raise GradeRefused("input_changed", "seal refused")
+
+                def grade(authorization):
+                    observed.append(("grade", [path.exists() for path in downloads]))
+                    if outcome == "grade refusal":
+                        raise GradeRefused("unsafe_link", "grade refused")
+                    return {"promises": {}}
+
+                failure = {"login death": LoginRequired, "seal failure": GradeRefused}.get(outcome)
+                with (
+                    mock.patch.object(live, "install_tree"),
+                    mock.patch.object(live, "_before_turns", return_value=mock.Mock(_id="test")),
+                    mock.patch.object(live, "drive", drive),
+                    mock.patch.object(live.adapter(harness), "harvest", return_value={}),
+                    mock.patch.object(live, "_seal", seal),
+                    mock.patch.object(live, "grade", grade),
+                    redirect_stdout(io.StringIO()),
+                    self.assertRaises(failure) if failure else nullcontext(),
+                ):
+                    screen = live.run_case(harness, "principle-steer-run", "HEAD", Path(tmp), 0)
+                    self.assertEqual("refusal" in screen, outcome == "grade refusal")
+
+                expected = [("seal", [True, True])]
+                if outcome != "seal failure":
+                    expected.append(("grade", [retained, retained]))
+                self.assertEqual(observed, expected)
+                self.assertEqual([path.exists() for path in downloads], [retained, retained])
+
     def test_only_the_downloaded_catalog_and_plugins_are_removed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
