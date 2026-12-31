@@ -216,7 +216,7 @@ def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
     lead = rf"(?:{direct}|(?:follow(?:s|ing)?|requires?|via)\s+)"
     return re.compile(
         rf"(?<![\w-])(?:{lead}{article}(?:full\s+)?[*`]{{0,2}}"
-        rf"(?:(?P<name>{spelled(distinct)})(?:(?<=swarm)-verify)?{end}"
+        rf"(?:(?P<name>{spelled(distinct)}){end}"
         rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:\s+and\s+\S+)?\s+skills?\b)"
         rf"|(?:{direct})(?P<bare>{spelled(ambiguous)}){DIRECT_OBJECT_END}"
         rf"|(?:{lead}|through\s+){article}`(?P<marked>{spelled(names)})`"

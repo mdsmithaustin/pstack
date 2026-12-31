@@ -72,9 +72,9 @@ class SkillReferenceSpelling(unittest.TestCase):
     def test_plain_loads_are_found_and_incidental_words_are_not(self):
         names = ("swarm", "deslop", "arena", "how", "why", "workshop", "anyharness", "correct", "poteto-tdd", "principle-laziness-protocol",
                  "principle-model-the-domain")
-        caught = ["Then use **Swarm-verify once** to check.", "Run Deslop on the diff.", "Every brief requires deslop once.",
+        caught = ["Run Deslop on the diff.", "Every brief requires deslop once.",
                   "Pick it, per the Laziness Protocol.", "Follow principle-laziness-protocol.", "Use poteto-tdd here.",
-                  "Use the why skill on it.", "Invoke the `how` skill.", "Check it using Swarm-verify.",
+                  "Use the why skill on it.", "Invoke the `how` skill.",
                   "Running deslop first helps.", "Run why on it.", "Use the how and why skills.",
                   "Do not wait, run deslop.", "Step 4 runs a full swarm once.", "Run another full swarm.",
                   "Apply pstack's `deslop` to it.", "Never merge before you run deslop.", "Do not merge unless you run deslop.",
@@ -95,8 +95,9 @@ class SkillReferenceSpelling(unittest.TestCase):
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
                    "Load the correct skill.", "Use the correct skill name.", "Don't use swarm here.", "Do not re-run deslop.",
                    "Never run or apply deslop.", "A worker cannot run swarm.", "Make one directory per arena candidate.",
+                   "Then use **Swarm-verify once** to specify the checks.", "Check it using Swarm-verify.",
                    "Use one verifier per **Swarm-verify once** in [the playbook](demo.md).",
-                   "Use **Swarm-verify once** in [the playbook](demo.md).",
+                   "Use **Swarm-verify once** in [the playbook](demo.md).", "Use **Swarm lanes** in [the playbook](demo.md).",
                    "Use principle-deslop.", "Use arena-verification.", "It has been through the deslop rules.",
                    "Use swarm-verifier.", "Use swarm-verification.", "Use correct, complete sentences.", "Run the correct skill.",
                    "Use the workshop for calculations.", "Use a workshop question with options.", "Run workshop.mjs first.",
