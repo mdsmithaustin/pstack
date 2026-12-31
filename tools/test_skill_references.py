@@ -253,7 +253,8 @@ class HarnessAdapterLine(unittest.TestCase):
         for text in ("Be brief.", "Type `$other`.", "```sh\necho $HOME %ask\n```",
                      "Run this:\n\n    echo $HOME %ask", "Run this:\n\n\techo $HOME %ask", "- Run this:\n\n      echo $HOME %ask",
                      "- Do this.\n\nRun this:\n\n    echo $HOME %ask",
-                     "-     echo $HOME %ask", "- ```sh\n  echo $HOME %ask\n  ```", "See [docs](https://example.com/a.md).",
+                     "-     echo $HOME %ask", "- Step\n## Example\n\n    echo $HOME %ask", "- Step\n```sh\nls\n```\n\n    echo $HOME %ask",
+                     "- Step\n- - -\n\n    echo $HOME %ask", "- ```sh\n  echo $HOME %ask\n  ```", "See [docs](https://example.com/a.md).",
                      "See [below](#below).", "[Mail](mailto:a@example.com) us.", "![Chart](chart.png)", "Ask a subagent."):
             with self.subTest(text=text):
                 self.assertEqual(self.check(text + "\n"), [])
@@ -298,6 +299,20 @@ class HarnessAdapterLine(unittest.TestCase):
                 self.assertIn(f"skills/demo/references/b.md:3: $other, loaded at {self.DEMO}:6, comes before the harness-adapter line", row)
         self.assertEqual(self.check("Read `references/plain.md`.\n\n" + self.LINE + load, files), [])
 
+    def test_a_code_example_before_the_line_does_not_hide_it(self):
+        self.assertEqual(self.check("- ```sh\n  ls\n  ```\n\n" + self.LINE + "Run $other.\n"), [])
+
+    def test_a_path_with_a_space_or_quote_counts_whole(self):
+        guide = "skills/demo/references/reviewer's guide.md"
+        for load in ("Read `references/reviewer's guide.md`.", "Read references/reviewer's guide.md."):
+            with self.subTest(load=load):
+                row, = self.check(f"{load}\n\n{self.LINE}Run $other.\n", {guide: "Run $other.\n"})
+                self.assertIn(f"{guide}:1: $other, loaded at", row)
+        files = {"skills/demo/references/new worker.md": "Be brief.\n", "skills/demo/worker.md": "Run $other.\n"}
+        for load in ("Read `references/new worker.md`.", "Read references/new worker.md."):
+            with self.subTest(load=load):
+                self.assertEqual(self.check(f"{load}\n\n{self.LINE}Run $other.\n", files), [])
+
     def test_a_loaded_path_may_contain_spaces(self):
         files = {"skills/demo/references/first steps.md": "Read `review steps.md`.\n", "skills/demo/references/review steps.md": "Run $other.\n"}
         for load in ("Read `references/first steps.md`.", "```sh\ncat \"references/first steps.md\"\n```"):
@@ -314,8 +329,10 @@ class HarnessAdapterLine(unittest.TestCase):
     def test_an_exception_holds_only_while_its_passage_and_line_stand_and_nothing_else_needs_the_adapter(self):
         relies = {"demo": skill_references.AdapterReliance("Ask a subagent.", "It spawns.")}
         self.assertEqual(self.check(self.LINE + "Ask a subagent.\n", relies=relies), [])
+        self.assertEqual(self.check("Type `Ask a subagent.`\n\n" + self.LINE + "Ask a subagent.\n", relies=relies), [])
         for body, problem in (("Ask a subagent.\n", "Restore the line or remove the entry"),
                               (self.LINE + "Be brief.\n", "the passage in RELIES_ON_ADAPTER is gone"),
+                              (self.LINE + "`Ask a subagent.`\n", "the passage in RELIES_ON_ADAPTER is gone"),
                               ("Ask a subagent.\n\n" + self.LINE, f"{self.DEMO}:6: the passage in RELIES_ON_ADAPTER comes before"),
                               (self.LINE + "Ask a subagent. Run $other.\n", "Remove demo from RELIES_ON_ADAPTER")):
             with self.subTest(body=body):

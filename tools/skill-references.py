@@ -232,6 +232,9 @@ REFERENCE = re.compile(
 
 
 LIST_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?=\s|$)")
+FENCE = re.compile(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+RULE = re.compile(r"([-*_])(?:\s*\1){2,}\s*$")
+HEADING = re.compile(r"#{1,6}(?:\s|$)")
 
 
 def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
@@ -262,13 +265,18 @@ def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
                 yield number, line
                 continue
             column = len(wide) - len(content)
-            if not paragraph or LIST_MARKER.match(content):
-                while items and column < items[-1]:
-                    items.pop()
-            if not paragraph and column - (items[-1] if items else 0) >= 4:
+            opened = [start for start in items if start <= column]
+            deep = column - (opened[-1] if opened else 0) >= 4
+            if deep and paragraph:
+                yield number, line
+                continue
+            leaf = any(kind.match(content) for kind in (FENCE, RULE, HEADING))
+            if not paragraph or leaf or content.startswith(">") or LIST_MARKER.match(content):
+                items = opened
+            if deep:
                 continue
             literal = False
-            while not literal and (marker := LIST_MARKER.match(content)):
+            while not literal and not RULE.match(content) and (marker := LIST_MARKER.match(content)):
                 rest = content[marker.end():].lstrip()
                 gap = len(content) - marker.end() - len(rest)
                 literal = bool(rest) and gap > 4
@@ -279,8 +287,8 @@ def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
                 paragraph = False
                 continue
             block = content
-            paragraph = bool(content) and not re.match(r"#{1,6}\s|`{3,}[^`]*$|~{3,}", content)
-        if start := re.match(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})", block):
+            paragraph = bool(content) and not any(kind.match(content) for kind in (FENCE, RULE, HEADING))
+        if start := FENCE.match(block):
             fence = start[1]
         elif nested or not line.startswith(("    ", "\t")):
             yield number, line
@@ -357,12 +365,28 @@ ADAPTER_LINE = re.compile(
     r"then apply it fresh for this invocation\.")
 SKILLS_ROOT = "<installed skills root>"
 MARKDOWN_PATH = re.compile(r"[\w./-]+\.md\b")
-DELIMITED_PATH = re.compile(r"""(?<=[`"'<])[^`"'<>\n]+?\.md(?=[`"'>#])""")  # Keeps the spaces in a path.
+
+
+def named_paths(line: str, bases: tuple[str, ...], unusual: list[str]) -> list[str]:
+    """The Markdown paths in a line. An `unusual` file, whose path has a space or a quote, counts whole and never by its last word."""
+    found = []
+    for target in unusual:
+        for spelling in {target, *(posixpath.relpath(target, posixpath.dirname(base)) for base in bases)}:
+            line, hits = re.subn(rf"(?<![\w./-])(?:\./)?{re.escape(spelling)}(?!\w)", " ", line)
+            found += [target] * bool(hits)
+    return found + MARKDOWN_PATH.findall(line)
+
+
+def active(passage: str, line: str) -> bool:
+    """Whether a line holds the passage outside a code span."""
+    spans = [match.span() for match in REFERENCE.finditer(line) if match["ticks"]]
+    return any(not any(start <= found.start() and found.end() <= end for start, end in spans)
+               for found in re.finditer(re.escape(passage), line))
 
 
 def adapter_lines(rel: str, text: str) -> list[int]:
     """The line numbers of each instruction to read the adapter whose link reaches the adapter."""
-    return [number for number, line in body_lines(text)
+    return [number for number, line in body_lines(text, nested=True)
             if (match := ADAPTER_LINE.fullmatch(line)) and local_target(rel, match["href"]) == ADAPTER]
 
 
@@ -379,6 +403,7 @@ def adapter_use(root: Path, entry: str, loadable: set[str]) -> AdapterUse | None
     Any Markdown path that reaches a tracked file counts as a load, except another skill's entry.
     """
     seen = {entry}
+    unusual = sorted((path for path in loadable if not MARKDOWN_PATH.fullmatch(path)), key=len, reverse=True)
 
     def first(rel: str) -> AdapterUse | None:
         text = (root / rel).read_text(encoding="utf-8")
@@ -392,7 +417,7 @@ def adapter_use(root: Path, entry: str, loadable: set[str]) -> AdapterUse | None
                         return AdapterUse(number, rel, number, match[0])
             if SKILLS_ROOT in line:
                 return AdapterUse(number, rel, number, SKILLS_ROOT)
-            for path in DELIMITED_PATH.findall(line) + MARKDOWN_PATH.findall(line):
+            for path in named_paths(line, (rel, entry), unusual):
                 for target in (local_target(rel, path), local_target(entry, path), posixpath.normpath(path)):
                     if target in loadable and target not in seen and not target.endswith("/SKILL.md") and target != ADAPTER:
                         seen.add(target)
@@ -414,7 +439,7 @@ def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | 
         lines = adapter_lines(rel, text)
         use = adapter_use(root, rel, loadable)
         kept = relies.get(name)
-        relied = [number for number, line in body_lines(text, nested=True) if kept and kept.passage in line]
+        relied = [number for number, line in body_lines(text, nested=True) if kept and active(kept.passage, line)]
         rows += [f"{rel}:{number}: repeats the harness-adapter line. Remove it." for number in lines[1:]]
         if use:
             at = f"{use.source}:{use.number}: {use.spelling}"
