@@ -1721,7 +1721,7 @@
   },
   "gated-run-test-exception-checked-before-ready": {
    "check": "static",
-   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no operator reason is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the user's own approval of that gap.",
+   "claim": "Before the agent reports a gated run's outcome or a merge-ready head, it runs the exception check on the run's status and Test round history. A Test exception recorded with no reason from the user is reported as blocked, never as passed or merge-ready, and a recorded reason counts only when it matches the user's own approval of that gap.",
    "evidence": [
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
@@ -1729,7 +1729,7 @@
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",
-     "quote": "Exit 1 means the status records a Test exception with no operator reason. Never report that run as passed or merge-ready."
+     "quote": "Exit 1 means the status records a Test exception with no reason from the user. Never report that run as passed or merge-ready."
     },
     {
      "file": "skills/poteto-mode/references/gated-publish.md",

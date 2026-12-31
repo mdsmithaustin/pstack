@@ -307,7 +307,7 @@ def brief_warnings(root):
         if "worker.md" not in text or "task.md" not in text:
             yield f"{at} [P7] check worker and source delivery for {kind}"
         if "--read-only" in options or "--rows-review" in options:
-            if re.search(r"\b(build what|return the uncommitted diff|commit on|run deslop|land the failing)\b", text, re.I):
+            if re.search(r"\b(build what|return the uncommitted diff|commit on|run \$?deslop|land the failing)\b", text, re.I):
                 yield f"{at} [P9] possible implementation or commit authority in {kind}"
             if "--rows-review" in options and "spec-rows.md" not in text:
                 yield f"{at} [P14] second reader lacks the shared row instructions"

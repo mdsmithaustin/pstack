@@ -193,7 +193,7 @@ def unresolved_names(root: Path = ROOT) -> list[str]:
     return rows
 
 
-# Everyday words and product names, which count only before "skill", or before "on" for how and why.
+# Everyday words and product names, which count only in backticks, before "skill", or before "on" for how and why.
 AMBIGUOUS_NAMES = frozenset({"anyharness", "gatekeeper", "how", "recall", "reflect", "why", "workshop"})
 NEGATED = re.compile(r"(?:\b(?:not|cannot|never|without)|n['\u2019]t)\b(?:(?!\b(?:before|until|unless|forget to)\b)[^.;:,])*$", re.I)
 SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
@@ -201,26 +201,30 @@ SECTION_POINTER = re.compile(r"[^*]*\*\* in \[")
 
 def plain_load_pattern(names: list[str]) -> re.Pattern[str]:
     def spelled(selected: list[str]) -> str:
-        return "|".join(re.escape(name.removeprefix("principle-")).replace(r"\-", "[- ]")
+        return "|".join(("(?:principle-)?" if name.startswith("principle-") else "")
+                        + re.escape(name.removeprefix("principle-")).replace(r"\-", "[- ]")
                         for name in sorted(selected, key=len, reverse=True)) or r"(?!)"
 
     ambiguous = [name for name in names if name in AMBIGUOUS_NAMES]
     # "Use the correct skill" is plain English, so no unmarked spelling of correct can count.
     distinct = [name for name in names if name not in AMBIGUOUS_NAMES | {"correct"}]
     principles = [name for name in names if name.startswith("principle-")]
+    article = r"(?:(?:the|an?|another|pstack's)\s+)?"
     end = r"(?![\w/-]|\.\w)"
     verb = r"(?:us(?:e|es|ing)|run(?:s|ning)?|appl(?:y|ies|ying)|invok(?:e|es|ing)|follow(?:s|ing)?|requires?|via)"
     return re.compile(
-        rf"(?<![\w-])(?:{verb}\s+(?:(?:the|an?|another|pstack's)\s+)?(?:full\s+)?[*`]{{0,2}}"
-        rf"(?:(?:principle-)?(?P<name>{spelled(distinct)})(?:-verif\w+)?{end}"
-        rf"|(?P<ambiguous>{spelled(ambiguous)})[*`]{{0,2}}(?:(?:\s+and\s+\S+)?\s+skills?\b|(?<=how|why)\s+on\b))"
-        rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?:principle-)?(?P<principle>{spelled(principles)}){end})", re.I)
+        rf"(?<![\w-])(?:{verb}\s+{article}(?:full\s+)?[*`]{{0,2}}"
+        rf"(?:(?P<name>{spelled(distinct)})(?:(?<=swarm)-verif\w+)?{end}"
+        rf"|(?P<ambiguous>{spelled(ambiguous)})(?:`|[*`]{{0,2}}(?:\s+and\s+\S+)?\s+skills?\b|(?<=how|why)\s+on\b))"
+        rf"|through\s+{article}[*`]{{0,2}}(?P<through>{spelled(distinct + ambiguous)})(?:`|[*`]{{0,2}}\s+skills?\b)"
+        rf"|per\s+(?:the\s+)?[*`]{{0,2}}(?P<principle>{spelled(principles)}){end})", re.I)
 
 
 def plain_loads(root: Path = ROOT) -> list[str]:
     """Name each skill a sentence tells the agent to use without a $name token.
 
-    It matches a load verb directly before the name, past an article and "full", so the
+    It matches a load verb directly before the name, past an article and "full", or
+    "through" before a name in backticks or followed by "skill", so the
     second name in "run unslop, then deslop" still needs a reviewer.
     """
     pattern = plain_load_pattern(skill_names(root))
@@ -229,7 +233,7 @@ def plain_loads(root: Path = ROOT) -> list[str]:
         own = rel.split("/")[1].removeprefix("principle-")
         for number, line in lines:
             for match in pattern.finditer(line):
-                name = (match["name"] or match["ambiguous"] or match["principle"]).lower().replace(" ", "-")
+                name = match[match.lastgroup].lower().replace(" ", "-").removeprefix("principle-")
                 if (name == own or NEGATED.search(line, 0, match.start())
                         or "**" in match[0] and SECTION_POINTER.match(line, match.end())
                         or not_a_load(line, rel, match.start(), match.end())):
@@ -561,7 +565,9 @@ def main() -> int:
     stale = stale_exemptions()
     legacy = legacy_loads() + plain_loads()
     unresolved = unresolved_names() + unresolved_tokens()
-    for row in found + legacy:
+    for row in found:
+        print(f"{row}: use a $name skill token, or list a user-facing passage in USER_FACING")
+    for row in legacy:
         print(f"{row}: use a $name skill token, or list a passage that loads nothing in NOT_LOADS")
     for row in stale:
         print(f"{row}: stale exemption, remove it")

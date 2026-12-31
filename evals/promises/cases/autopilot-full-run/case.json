@@ -11,5 +11,5 @@
   "default": 1800,
   "codex": 2400
  },
- "deferred": "beyond routing it needs a GitHub queue of independent items and hours of owner-plus-verifier runs"
+ "deferred": "beyond routing it needs a GitHub queue of independent tasks and hours of owner-plus-verifier runs"
 }

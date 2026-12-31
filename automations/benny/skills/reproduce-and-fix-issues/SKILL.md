@@ -24,6 +24,7 @@ Load the external Benny configuration supplied by the automation. If the config,
 - Never give a child a Slack token, posting instructions, source coordinates for posting, or permission to report externally.
 - If a child needs Slack write access to run, do not launch it.
 - These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
+- Search for evidence only in the sources Benny's configuration names: the source Slack channel, the operations channel when configured, the repository with its history and pull requests, and the issue tracker. This limits the coordinator's own reads and every delegated worker. Never search another Slack channel or another connected evidence store, even when a loaded skill selects it. Put this limit in every worker prompt, and report a source it excludes as not searched.
 - Utility bots are evidence sources. They do not own the fix unless a person explicitly delegated the fix to them.
 - The exact discriminating symptom must appear twice through real UI interaction.
 - State inspection may confirm an observation. It must not inject or force the symptom.

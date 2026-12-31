@@ -11,7 +11,7 @@ a later Test round of the same run, which drops it. With --rounds it also reads 
 Exit 0: the status read now records no Test exception. With --rounds, no Test round left a finding unfixed either.
   This never proves that Test drove every scenario. A round can end with no finding while scenarios stay undriven,
   so read the round summaries it prints. Without --rounds, an exception in an earlier round is not ruled out.
-Exit 1: a Test exception is recorded with no operator reason. Never report that run as passed or merge-ready.
+Exit 1: a Test exception is recorded with no reason from the user. Never report that run as passed or merge-ready.
 Exit 3: a Test exception is recorded with a reason, or a Test round left a finding unfixed and the status no longer
   shows how it was answered. Any caller can write a reason, so match it to the user's own approval of that gap.
 Exit 2: no verdict. The input is unreadable, a gate error, `axi status --branch` output, or an unparsed Test
@@ -78,7 +78,7 @@ def classify(text, history=None):
             return 2, ["UNREAD: the round history is not schema_version 1 Test rounds of the run the status names. Nothing was checked."]
     unapproved = [record for record in records if not reason(record) or NO_REASON in reason(record).casefold()]
     if unapproved:
-        return 1, [f"BLOCKED: {run} records a Test exception with no operator reason: {record}" for record in unapproved] + summaries
+        return 1, [f"BLOCKED: {run} records a Test exception with no reason from the user: {record}" for record in unapproved] + summaries
     if records:
         return 3, [f"MATCH: {run} records a Test exception with this reason: {reason(record)}" for record in records] + [
             "Match each reason to the user's own approval of that gap. A reason with no such approval is BLOCKED."] + summaries

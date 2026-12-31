@@ -25,6 +25,7 @@ Load the external Benny configuration supplied by the automation. If the config 
 - Every child prompt must forbid `SendSlackMessage`, `PostToSlack`, `chat.postMessage`, and every other Slack write.
 - If worker isolation cannot enforce those limits, do the work in the coordinator.
 - These rules override every skill this file loads, including the why skill's rule against read-only workers. Add the Slack-write ban to every worker prompt a loaded skill builds. If a worker cannot be kept away from Slack credentials and write actions, do its work in the coordinator. Keep skill output internal, and never post it as an extra reply.
+- Search for evidence only in the sources Benny's configuration names: the source Slack channel, the repository with its history and pull requests, and the issue tracker. This limits the coordinator's own reads and every delegated worker. Never search another Slack channel or another connected evidence store, even when a loaded skill selects it. Put this limit in every worker prompt, and report a source it excludes as not searched.
 - Never create an issue that cannot link back to the source thread.
 - Prefer no ticket over a guessed or duplicate ticket.
 - When freezing source coordinates, apply $principle-separate-before-serializing-shared-state.

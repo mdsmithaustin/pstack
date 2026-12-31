@@ -77,14 +77,17 @@ class SkillReferenceSpelling(unittest.TestCase):
                   "Running deslop first helps.", "Run why on it.", "Use the how and why skills.",
                   "Do not wait, run deslop.", "Step 4 runs a full swarm once.", "Run another full swarm.",
                   "Apply pstack's `deslop` to it.", "Never merge before you run deslop.", "Do not merge unless you run deslop.",
-                  "Don't forget to run deslop."]
+                  "Don't forget to run deslop.",
+                  "Use `why` when the report looks like a regression or touches defensive code.",
+                  "Run the pull request text and all Slack updates through pstack's `deslop` skill."]
         ignored = ["Use $swarm and run $deslop.", "Follow how the user works.", "Read why it broke.", "A full swarm runs once.",
                    "Do not run arena here.", "Read a swarm report.", "The why skill owns history.", "Use `swarm-workers`.",
                    "See **Swarm-verify once** below.", "Run `x`, then paste swarm logs.", "Use arena/output.", "Use swarm.py.",
                    "Load the correct skill.", "Use the correct skill name.", "Don't use swarm here.", "Do not re-run deslop.",
                    "Never run or apply deslop.", "A worker cannot run swarm.", "Make one directory per arena candidate.",
                    "Use one verifier per **Swarm-verify once** in [the playbook](demo.md).",
-                   "Use **Swarm-verify once** in [the playbook](demo.md)."]
+                   "Use **Swarm-verify once** in [the playbook](demo.md).",
+                   "Use principle-deslop.", "Use arena-verification.", "It has been through the deslop rules."]
         with tempfile.TemporaryDirectory() as tmp:
             root = tracked_repo(tmp, {
                 **{f"skills/{name}/SKILL.md": f"---\ndescription: Use {name}.\n---\nRun {name} again.\n" for name in names},
