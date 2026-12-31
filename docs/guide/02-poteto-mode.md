@@ -114,7 +114,9 @@ To switch subjects while a playbook is still in progress, say so:
 /poteto-mode new task. figure out why the cache entry survives logout. don't change any code yet.
 ```
 
-"new task" tells `/poteto-mode` to re-match rather than continue the prior playbook. "don't change any code yet" pins this one to Investigation. After the agent delivers the result, even a short follow-up starts a [new task with its own playbook and worklist](../../skills/poteto-mode/SKILL.md#playbooks).
+"new task" tells `/poteto-mode` that the prompt is a separate deliverable. "don't change any code yet" pins this one to Investigation. After the agent delivers the result, even a short follow-up starts a [new task with its own playbook and worklist](../../skills/poteto-mode/SKILL.md#playbooks).
+
+If evidence rules out the selected playbook, [playbook recovery](../../skills/poteto-mode/references/playbook-recovery.md) corrects the match within the same task and keeps the old worklist visible as history.
 
 ## Give parallel work its own worktree
 
