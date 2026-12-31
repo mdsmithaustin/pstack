@@ -33,7 +33,7 @@ __pycache__/
 # prompts, so they stay out of git until reviewed.
 **/review-inbox/
 
-# Agent worktrees that hold unpushed work, per the pstack-harness skill.
+# Agent worktrees that hold unpushed work, per skills/poteto-mode/references/isolation.md.
 .worktrees/
 eval-runs/
 evals/runs/

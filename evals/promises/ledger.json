@@ -6490,7 +6490,7 @@
   "31be68bf0a73": {
    "class": "cursor-only",
    "file": "01-setup.md",
-   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the pstack-harness skill maps harness names (see PORTING.md substitution map)",
+   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the Anyharness adapter maps skill instructions to each harness (see PORTING.md substitution map)",
    "sources": [
     "upstream"
    ],
@@ -11271,7 +11271,7 @@
   "a9e537532361": {
    "class": "cursor-only",
    "file": "01-setup.md",
-   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the pstack-harness skill maps harness names (see PORTING.md substitution map)",
+   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the Anyharness adapter maps skill instructions to each harness (see PORTING.md substitution map)",
    "sources": [
     "upstream"
    ],
@@ -12159,7 +12159,7 @@
   "bee1c6ad4572": {
    "class": "cursor-only",
    "file": "01-setup.md",
-   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the pstack-harness skill maps harness names (see PORTING.md substitution map)",
+   "reason": "Cursor's Claude Code plugin install and its adapter page; the port installs natively through `npx skills`, and the Anyharness adapter maps skill instructions to each harness (see PORTING.md substitution map)",
    "sources": [
     "upstream"
    ],
