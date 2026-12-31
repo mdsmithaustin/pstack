@@ -9,7 +9,7 @@ i want two automations that work together in one slack issue channel, running on
 - trigger: when someone posts a new top-level report in my configured source slack channel, i want this automation to start on that report and keep its original thread coordinates.
 - behavior: i want it to read the thread and attachments, classify the report as a bug or performance issue, feature request, question or feedback, or reroute, and trace the likely owning layer before routing.
 - tracker: i want it to search my configured tracker for duplicates, update a confident duplicate, and create a ticket only for a clear net-new bug.
-- tools: i want slack thread read and reply access, my configured tracker integration, and my optional routing map.
+- tools: i want the slack read and reply access listed in step 4 of the setup file, my configured tracker integration, and my optional routing map.
 - outcome: i want exactly one reply in the source thread with a short verdict and `[benny:bug]`, `[benny:performance]`, or `[benny:other]`. a bug or performance marker may include the tracker url.
 - boundary: i never want this automation to post a root message in the source channel.
 
@@ -19,7 +19,7 @@ i want two automations that work together in one slack issue channel, running on
 - gates: i want it to stop when someone clearly owns the fix. if an existing pull request or merged commit may fix the report, i want verification instead of a competing change.
 - behavior: i want it to use my configured control adapter and feature map, reproduce the exact symptom twice through the real ui, and capture screenshots, video, and a read-only state cross-check.
 - fix: i want it to verify existing pull requests without authoring over them. after a confirmed repro, it may attempt one bounded root-cause fix, use tdd when the test is cheap, smoke the blast radius, and open a draft pull request only when before-and-after proof passes.
-- tools: i want slack thread read and reply access, repository and history access, draft pull request creation, my configured tracker, and my control adapter.
+- tools: i want the slack read and reply access listed in step 4 of the setup file, repository and history access, draft pull request creation, my configured tracker, and my control adapter.
 - outcome: i want evidence and a verified result in the source or optional operations threads, plus an optional draft pull request. updates should be concise.
 - boundary: i never want this automation to post a root message in the source channel.
 
