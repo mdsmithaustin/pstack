@@ -241,6 +241,7 @@ class HarnessAdapterLine(unittest.TestCase):
     def test_each_kind_of_adapter_use_needs_the_line(self):
         for use in ("Run $other.", "Then %ask the user.", "Spawn @default@routine.", "Spawn @codex:default@routine.",
                     "Follow [the steps](references/steps.md).", "1. Do this.\n    - Run $other.",
+                    "- Do this.\n\n    Run $other.", "1. Do this.\n   - Then this.\n\n     Run $other.", "Do this, then\n    run $other.",
                     "```sh\npython3 \"<installed skills root>/demo/run.py\"\n```"):
             with self.subTest(use=use):
                 row, = self.check(use + "\n")
@@ -248,7 +249,9 @@ class HarnessAdapterLine(unittest.TestCase):
                 self.assertEqual(self.check(self.LINE + use + "\n"), [])
 
     def test_a_line_that_nothing_needs_fails(self):
-        for text in ("Be brief.", "Type `$other`.", "```sh\necho $HOME %ask\n```", "See [docs](https://example.com/a.md).",
+        for text in ("Be brief.", "Type `$other`.", "```sh\necho $HOME %ask\n```",
+                     "Run this:\n\n    echo $HOME %ask", "Run this:\n\n\techo $HOME %ask", "- Run this:\n\n      echo $HOME %ask",
+                     "- Do this.\n\nRun this:\n\n    echo $HOME %ask", "See [docs](https://example.com/a.md).",
                      "See [below](#below).", "[Mail](mailto:a@example.com) us.", "![Chart](chart.png)", "Ask a subagent."):
             with self.subTest(text=text):
                 self.assertEqual(self.check(text + "\n"), [])
@@ -282,6 +285,16 @@ class HarnessAdapterLine(unittest.TestCase):
         row, = self.check(self.LINE * 2 + "Run $other.\n")
         self.assertIn(f"{self.DEMO}:8: repeats the harness-adapter line", row)
         self.assertTrue(any("nothing here uses" in row for row in self.check(self.LINE * 2 + "Be brief.\n")))
+
+    def test_the_line_comes_before_the_first_file_that_leads_to_a_use(self):
+        files = {"skills/demo/references/a.md": "Then read `b.md`.\n", "skills/demo/references/b.md": "Be brief.\n\nRun $other.\n",
+                 "skills/demo/references/plain.md": "Be brief.\n"}
+        load = "Read `references/a.md`.\n\n"
+        for body in (load + self.LINE, load + self.LINE + "Run $other.\n"):
+            with self.subTest(body=body):
+                row, = self.check(body, files)
+                self.assertIn(f"skills/demo/references/b.md:3: $other, loaded at {self.DEMO}:6, comes before the harness-adapter line", row)
+        self.assertEqual(self.check("Read `references/plain.md`.\n\n" + self.LINE + load, files), [])
 
     def test_a_line_that_does_not_reach_the_adapter_does_not_count(self):
         for line in (self.LINE.replace("../anyharness/", ""), self.LINE.replace(" then apply it fresh", " apply it")):

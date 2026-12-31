@@ -124,9 +124,9 @@ A skill has the line that reads [harness-adapter.md](skills/anyharness/reference
 
 - A skill has no such line, but it or a file it loads uses a `$<name>`, `%<tool>` or `@<agent-name>@<role>` token, a relative Markdown link, or `<installed skills root>`.
 - A skill has the line, but neither it nor a file it loads uses any of those.
-- The line comes after the first use, or appears twice.
+- The line comes after the first use or after the first file whose load leads to one, or appears twice.
 
-A loaded file is any tracked Markdown file under `skills/` that the text names by path, except another skill's `SKILL.md`. Tokens in code font don't count.
+A loaded file is any tracked Markdown file under `skills/` that the text names by path, except another skill's `SKILL.md`. Tokens in code font or code blocks don't count.
 
 Some skills keep the line because their prose relies on a rule the adapter defines, such as how to brief a delegate. List such a skill in `RELIES_ON_ADAPTER` in [skill-references.py](tools/skill-references.py), with the passage that relies on the adapter and the reason. The check fails when an entry's passage or line is gone, or when the skill gains a token, link or path that needs the adapter anyway.
 

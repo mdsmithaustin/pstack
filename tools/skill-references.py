@@ -231,24 +231,52 @@ REFERENCE = re.compile(
 )
 
 
-def body_lines(text: str, *, indented: bool = False) -> Iterator[tuple[int, str]]:
+LIST_MARKER = re.compile(r"(?:[-*+]|\d{1,9}[.)])(?=\s|$)")
+
+
+def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
     """Yield numbered Markdown lines outside frontmatter and code blocks.
 
-    Lines indented four or more spaces count as code unless `indented` is set, which reads them as nested list items.
+    Lines indented four or more spaces count as code. With `nested`, the indent is measured from the
+    enclosing list item, so nested items and their paragraphs are yielded too.
     """
-    margin = r"\s*" if indented else " {0,3}"
+    margin = r"\s*" if nested else " {0,3}"
     fence = None
     frontmatter = text.startswith("---\n")
+    items: list[int] = []  # The content column of each open list item.
+    paragraph = False  # An indented line continues a paragraph. It can't start a code block there.
     for number, line in enumerate(text.splitlines(), 1):
         if frontmatter:
             if number > 1 and line.strip() == "---":
                 frontmatter = False
-        elif fence:
+            continue
+        if fence:
             if re.fullmatch(r"\s*" + fence[0] + "{" + str(len(fence)) + r",}\s*", line):
                 fence = None
-        elif start := re.match(margin + r"(`{3,}|~{3,})", line):
+            continue
+        if nested:
+            wide = line.expandtabs(4)
+            content = wide.lstrip()
+            if not content:
+                paragraph = False
+                yield number, line
+                continue
+            column = len(wide) - len(content)
+            if not paragraph or LIST_MARKER.match(content):
+                while items and column < items[-1]:
+                    items.pop()
+            if not paragraph and column - (items[-1] if items else 0) >= 4:
+                continue
+            while marker := LIST_MARKER.match(content):
+                rest = content[marker.end():].lstrip()
+                gap = len(content) - marker.end() - len(rest)
+                column += marker.end() + (gap if rest and gap <= 4 else 1)
+                items.append(column)
+                content = rest
+            paragraph = bool(content) and not re.match(r"#{1,6}\s|`{3,}|~{3,}", content)
+        if start := re.match(margin + r"(`{3,}|~{3,})", line):
             fence = start[1]
-        elif indented or not line.startswith(("    ", "\t")):
+        elif nested or not line.startswith(("    ", "\t")):
             yield number, line
 
 
@@ -331,30 +359,41 @@ def adapter_lines(rel: str, text: str) -> list[int]:
             if (match := ADAPTER_LINE.fullmatch(line)) and local_target(rel, match["href"]) == ADAPTER]
 
 
-def adapter_use(root: Path, entry: str, loadable: set[str]) -> tuple[str, int, str] | None:
-    """The first adapter token, instruction link or skills-root path in a skill's entry or a file it loads.
+class AdapterUse(NamedTuple):
+    line: int  # Where the entry uses the adapter, or names the file that leads to the use.
+    source: str
+    number: int
+    spelling: str
+
+
+def adapter_use(root: Path, entry: str, loadable: set[str]) -> AdapterUse | None:
+    """The adapter token, instruction link or skills-root path that a skill's entry reaches first, itself or in a file it loads.
 
     Any Markdown path that reaches a tracked file counts as a load, except another skill's entry.
     """
-    queue, seen = [entry], {entry}
-    while queue:
-        rel = queue.pop(0)
+    seen = {entry}
+
+    def first(rel: str) -> AdapterUse | None:
         text = (root / rel).read_text(encoding="utf-8")
         reads = adapter_lines(rel, text)
-        uses = [(number, SKILLS_ROOT) for number, line in enumerate(text.splitlines(), 1) if SKILLS_ROOT in line]
-        for number, line in body_lines(text, indented=True):
+        prose = dict(body_lines(text, nested=True))
+        for number, line in enumerate(text.splitlines(), 1):
             if number not in reads:
-                uses += [(number, match[0]) for match in REFERENCE.finditer(line)
-                         if match["tool"] or match["skill"] or match["agent"]
-                         or match["href"] and not match["image"] and not re.match(r"#|[a-z][a-z0-9+.-]*:", match["href"], re.I)]
-        if uses:
-            return rel, *min(uses)
-        for path in MARKDOWN_PATH.findall(text):
-            for target in (local_target(rel, path), local_target(entry, path), posixpath.normpath(path)):
-                if target in loadable and target not in seen and not target.endswith("/SKILL.md") and target != ADAPTER:
-                    seen.add(target)
-                    queue.append(target)
-    return None
+                for match in REFERENCE.finditer(prose.get(number, "")):
+                    if (match["tool"] or match["skill"] or match["agent"]
+                            or match["href"] and not match["image"] and not re.match(r"#|[a-z][a-z0-9+.-]*:", match["href"], re.I)):
+                        return AdapterUse(number, rel, number, match[0])
+            if SKILLS_ROOT in line:
+                return AdapterUse(number, rel, number, SKILLS_ROOT)
+            for path in MARKDOWN_PATH.findall(line):
+                for target in (local_target(rel, path), local_target(entry, path), posixpath.normpath(path)):
+                    if target in loadable and target not in seen and not target.endswith("/SKILL.md") and target != ADAPTER:
+                        seen.add(target)
+                        if use := first(target):
+                            return use._replace(line=number)
+        return None
+
+    return first(entry)
 
 
 def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | None = None) -> list[str]:
@@ -370,12 +409,12 @@ def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | 
         kept = relies.get(name)
         rows += [f"{rel}:{number}: repeats the harness-adapter line. Remove it." for number in lines[1:]]
         if use:
-            source, number, spelling = use
-            at = f"{source}:{number}: {spelling}"
+            at = f"{use.source}:{use.number}: {use.spelling}"
             if not lines:
                 rows.append(f"{at} needs the harness adapter, but {rel} has no line that reads it. Copy the line from another skill.")
-            elif source == rel and number < lines[0]:
-                rows.append(f"{at} comes before the harness-adapter line. Move the line above it.")
+            elif use.line < lines[0]:
+                via = "" if use.source == rel else f", loaded at {rel}:{use.line},"
+                rows.append(f"{at}{via} comes before the harness-adapter line. Move the line above it.")
             if kept:
                 rows.append(f"{at} already needs the harness adapter. Remove {name} from RELIES_ON_ADAPTER.")
         elif kept and not lines:
