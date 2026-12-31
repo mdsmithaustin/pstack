@@ -1,6 +1,6 @@
 # Test stock no-mistakes handoff compatibility
 
-Run this developer probe before implementing repository migration for a new upstream pin.
+Use this developer probe to check whether removing the stock Git remote leaves the old gate active.
 It compiles the pinned stock source without patches and compiles the current managed engine
 from the same source with the PStack patch. It uses fresh build caches.
 

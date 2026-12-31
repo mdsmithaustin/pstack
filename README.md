@@ -143,7 +143,7 @@ By default, roles inherit your session’s model. You can [choose a different mo
 
 Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [PStack Gatekeeper pilot build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
 
-Before an attended run, `/poteto-mode` can offer [upstream handoff planning](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
+Before an attended run, `/poteto-mode` can offer [planning for a switch to Gatekeeper](./docs/integration-build.md#switch-gates) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
 
 ## usage
 
@@ -229,7 +229,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. In Codex, type `$anyharness`. |
-| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate. See [installation requirements](#install-gatekeeper). |
+| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate, or [switch gates](./docs/integration-build.md#switch-gates). See [installation requirements](#install-gatekeeper). |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |
