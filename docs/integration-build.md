@@ -25,7 +25,7 @@ Poteto Mode also ships a [generated build input record](../tools/integrations/RE
 
 ## Prepare Workshop before going offline
 
-Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon and Linux x64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
+Ask `/setup-pstack` to check Workshop readiness or prepare Workshop for offline use. A request limited to Workshop skips the rest of setup. A check reads local files without installing dependencies. On Apple silicon, Linux x64 and Linux ARM64 with native Node 26.13.1, the matching skill uses the pinned PStack release for that platform. Other targets use the source build. Text interviews need no Workshop cache.
 
 To check directly, use Node 22 or later and the installed path for your harness. For example, in a Codex project with Workshop installed locally, run
 
@@ -52,7 +52,7 @@ A nonzero exit means preparation failed. Repeat the readiness check and confirm 
 
 Plain `prepare` reuses a complete release cache under the same digest offline. When installing a missing cache, both preparation methods verify the archive SHA-256 before extraction. The local command checks the supplied archive even when the cache is ready. Stop on a nonzero exit and confirm `ready` at the printed `prebuilt-` path before opening a session. Session commands never download or build the runtime. Preserve older caches for rollback.
 
-On both release targets, `prepare` uses only the pinned release. A visual session passes the installed `references/grilling.md` to the runtime. Editing the reference does not change the cache key. To switch versions, update the skill, check readiness and prepare the new cache before going offline.
+On every release target, `prepare` uses only the pinned release. A visual session passes the installed `references/grilling.md` to the runtime. Editing the reference does not change the cache key. To switch versions, update the skill, check readiness and prepare the new cache before going offline.
 
 ### Prepare the macOS release offline
 
@@ -69,14 +69,14 @@ Preserve the pilot's `.selected` file for rollback. To return to the pilot, rest
 
 ### Prepare the Linux release offline
 
-Use native Node 26.13.1 on Linux x64. Substitute the path to the pinned archive.
+Use native Node 26.13.1 on Linux x64 or Linux ARM64. Substitute the path to the pinned archive for your architecture, `pstack-workshop-linux-x64.tar.gz` or `pstack-workshop-linux-arm64.tar.gz`.
 
 ```sh
 node .agents/skills/workshop/scripts/workshop.mjs prepare --prebuilt /path/to/pstack-workshop-linux-x64.tar.gz
 node .agents/skills/workshop/scripts/workshop.mjs readiness
 ```
 
-Use the archive URL and SHA-256 from the launcher's `linux-x64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
+Use the archive URL and SHA-256 from the launcher's `linux-x64` or `linux-arm64` release entry. Extraction uses `/usr/bin/tar`. Follow the [release cache guidance](#release-cache).
 
 ### Reopen existing drafts
 
@@ -416,7 +416,7 @@ Use the same `no-mistakes.py` entry point for `plan`, `inspect` and `measure`. E
 
 The [lint workflow](../.github/workflows/lint.yml) calls [Build optional integrations](../.github/workflows/integration-build.yml) once in the required `skills` check. Before the installation probe, CI checks the generated Gatekeeper build input record for drift. Follow the [inventory regeneration instructions](../tools/integrations/README.md) when updating reviewed build inputs.
 
-The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [Gatekeeper installation and routing tests](../CONTRIBUTING.md#contributor-checks). The build applies the pinned no-mistakes patch, runs Go checks and compiles the trial. It also runs the [Workshop tests](../tests/workshop/) against the installed skill and the pinned Linux release in Chromium.
+The installation probe exercises copies and symlinks for Codex, Claude Code and Hermes, checks the integration files against the source, and checks the ordinary route in a fresh repository. The workflow also runs the [Gatekeeper installation and routing tests](../CONTRIBUTING.md#contributor-checks). The build applies the pinned no-mistakes patch, runs Go checks and compiles the trial. It also runs the [Workshop tests](../tests/workshop/) against the installed skill and the pinned Linux x64 release in Chromium.
 
 For pinned Gatekeeper builds, the build tool fetches the original source archive and patch from the release in the installed contract. It verifies both SHA-256 digests. The [legacy source map](../tools/rebase_integrations.py) supplies retained archives for PR bases that predate the contract. Missing inputs, a digest mismatch, a changed license, a patch conflict or a failed check block the required build.
 
@@ -430,7 +430,7 @@ For a named distribution, select a green default-branch commit, verify that its 
 
 ## Review dependency updates
 
-Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify both platform archives and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
+Dependabot checks GitHub Actions, the Bun projects, the scanner and the Workshop test manifest weekly. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) owns the Workshop application, npm dependencies, build recipe and release tests. For a Workshop update, verify every release archive in the launcher's `releases` table and retain the original source archive for the reviewed Builds commit as a PStack Builds release asset. Download the published asset and verify its SHA-256 against the reviewed archive before updating the launcher. Update the pins in [the launcher](../skills/workshop/scripts/workshop.mjs) and the installed test assertions. Run the installed checks and verify preparation on a source target.
 
 PStack Builds owns the Gatekeeper engine patch and versioned release. For a Gatekeeper update, verify the complete release. Set `release` to the verified directory of release assets. Copy the generated contract into [the wrapper data directory](../skills/poteto-mode/scripts/no-mistakes/). If the notice names and digests match the previous contract, keep the existing compressed notices. Otherwise regenerate the notice files from the release.
 

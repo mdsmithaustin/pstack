@@ -1,6 +1,6 @@
 # Test an installed Workshop skill
 
-Run these commands here with npm and Node 26.13.1 on Apple silicon or Linux x64. Stop on a nonzero exit. Expect the browser to save and reopen the same edit.
+Run these commands here with npm and Node 26.13.1 on Apple silicon, Linux x64 or Linux ARM64. Stop on a nonzero exit. Expect the browser to save and reopen the same edit.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

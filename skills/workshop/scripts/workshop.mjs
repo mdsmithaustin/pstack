@@ -18,6 +18,10 @@ const releases = {
     url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
     digest: '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47',
   },
+  'linux-arm64': {
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-ad4a35999/pstack-workshop-linux-arm64.tar.gz',
+    digest: '749ddef0f5ae9b11940401b11d8c337661da6c0b0661e2bbeb5baa3ec95c2c65',
+  },
 }
 const source = {
   url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-3c3cbe215/pstack-builds-3c3cbe215.tar.gz',
@@ -64,7 +68,7 @@ function buildPlan(archive) {
   const platform = process.platform + '-' + process.arch
   const release = process.version === 'v26.13.1' && releases[platform]
   if (archive && !release)
-    throw Error('This Workshop release requires native Node 26.13.1 on Apple silicon or Linux x64.')
+    throw Error('This Workshop release requires native Node 26.13.1 on Apple silicon, Linux x64 or Linux ARM64.')
   const key = release ? 'prebuilt-' + release.digest : `source-${platform}-${process.versions.modules}-${source.digest}`
   return { root, release, target: path.join(root, key) }
 }
