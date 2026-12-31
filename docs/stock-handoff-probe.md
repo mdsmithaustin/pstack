@@ -1,6 +1,6 @@
 # Test stock no-mistakes handoff compatibility
 
-Run this developer probe before implementing repository migration for a new upstream pin.
+Use this developer probe to check whether removing the stock Git remote leaves the old gate active.
 It compiles the pinned stock source without patches and compiles the current managed engine
 from the same source with the PStack patch. It uses fresh build caches.
 
@@ -74,13 +74,13 @@ On Linux amd64 with pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a
 the stock CLI refuses to initialize over another home's remote. Its `rerun` and
 old bare repository can still start runs after the managed gate takes over.
 The old hook can also publish to both local services with simulated review.
-Migration remains blocked on this pin. Other upstream revisions and targets
+Removing only the Git remote leaves the old gate active. Other upstream revisions and targets
 remain untested. The publication case covers a new branch and PR creation.
 Live provider behavior, PR updates, competing writes during handoff, and the
 exclusion of autonomous daemon jobs remain unverified. Queued retries and
 daemon restarts are also untested.
-See the [handoff prerequisites](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream)
-for the conditions that must be met before migration can proceed.
+The [attended switch](./integration-build.md#switch-gates) retires the old registration
+before activating its replacement. This probe tests remote removal alone.
 
 Exit 1 with `RESULT blocked` means the probe reproduced the incompatibility.
 Exit 2 means the experiment was incomplete, including when the observed behavior

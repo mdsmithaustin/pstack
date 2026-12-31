@@ -132,7 +132,13 @@ For a model preview append `--harness codex --builder feature` for a Codex Featu
 
 Ask `/setup-pstack` to activate no-mistakes for this checkout. Use the same skill to upgrade, roll back or deactivate it. A change here applies to all linked worktrees of this clone. Other clones keep their registrations.
 
-For an existing upstream gate, setup can offer handoff planning only. Keep the gate active. Follow the [handoff steps](../skills/setup-pstack/references/managed-no-mistakes.md#transition-from-upstream) to check eligibility and identify any separate policy changes. The [stock handoff probe](./stock-handoff-probe.md) describes why migration remains blocked.
+### Switch gates
+
+For an attended switch on an idle clone, ask `/gatekeeper switch this repository to Gatekeeper` or `/setup-pstack switch this repository to NoMistakes`. Either skill can switch in either direction using the [switch procedure](../skills/setup-pstack/references/managed-no-mistakes.md#switch-gates). Keep the standalone NoMistakes installation available and prepare the Gatekeeper build before switching to it. A transition offer only previews a switch.
+
+Finish outstanding runs, return branch custody and ensure that no work exists only in the gate. When leaving Gatekeeper, [stop its private daemon](#upgrade-or-roll-back) once idle. Leave the shared NoMistakes daemon running. Keep all linked worktrees idle until verification finishes. Review the current gate, replacement, worktrees, cached default branch and publishing destinations before confirming. Removing the NoMistakes registration deletes the clone's gate repository, local run records and run directories, including contents outside Git's worktree inventory. Follow the switch procedure's preservation checks before confirming. Either gate can start with empty history, even when you switch back. Reviews do not carry over.
+
+If the switch stops, pause publication. Check the owner with `/gatekeeper check gate status` in each worktree. If the original gate still owns the clone, resolve the reported issue there. If neither gate owns it, the switch stops after recovery guidance. Make a separate request to set up the intended gate or restore the previous one. Resume only after every worktree reports the same expected gate. Never [remove the Git remote by hand](./stock-handoff-probe.md).
 
 ### Prepare and activate
 
@@ -272,7 +278,7 @@ The packaged inspection checks gate routing across registered worktrees and requ
 
 If pilot readiness reports `conflict` with a retained pilot registration and a `pstack-gatekeeper` remote, check the owner with `readiness --launcher "$launcher"` using the trusted isolated package. Run `recover` with the returned launcher before changing any routing. An approved isolated upgrade keeps the pilot registration for rollback.
 
-For an ambiguous or interrupted switch, compare the active remote and owner with the saved registration using the [switch recovery procedure](../tools/integrations/gate.md#recover-an-interrupted-switch). Outside a switch, verify the saved managed registration before restoring a missing or misconfigured remote.
+For an ambiguous or interrupted upgrade to the isolated package or rollback to the pilot, compare the active remote and owner with the saved registration using the [isolated upgrade recovery procedure](../tools/integrations/gate.md#recover-an-interrupted-switch). For a switch between standalone NoMistakes and Gatekeeper, follow the recovery guidance in [Switch gates](#switch-gates). In other cases, verify the saved managed registration before restoring a missing or misconfigured remote.
 
 When inspecting an initialized isolated trial, set `PSTACK_GATEKEEPER_HOME` to the absolute home with the exact final directory name `pstack-gatekeeper-trial`. A `trial` status with a null `owner` requires a registration matching the checkout, gate ID, and origin destinations. Both effective receive hooks must match the package. If the trial remote is missing, a retained bare repository or database registration for a linked checkout can still block publication. This also applies to a legacy trial selected by `NM_HOME`. Verify the retained state and restore its original routing for recovery. Keep the trial package at its original path after initialization because the hooks refer to its engine.
 

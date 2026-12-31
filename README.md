@@ -91,7 +91,7 @@ For a disposable trial, give Gatekeeper the trusted absolute path to the launche
 
 For explicit run and recovery requests through the shortcut, [install the full suite](#install) in a fresh setup. To complete an existing installation, follow the selective installation, link repair and compatibility instructions above. Try `/gatekeeper run the gate to open this branch's PR` or `/gatekeeper recover the interrupted gate run`.
 
-- Attended runs can offer setup or transition planning. Those steps use [setup-pstack](./skills/setup-pstack/references/managed-no-mistakes.md). [Upstream migration remains blocked](./docs/stock-handoff-probe.md).
+- To [switch this clone between NoMistakes and Gatekeeper](./docs/integration-build.md#switch-gates), ask `/gatekeeper` or `/setup-pstack` and name the gate you want. Switching requires the matching `setup-pstack` skill and your confirmation. It can discard local run history. A setup offer alone keeps the current gate.
 - Recovery after a provider limit can require replacement agents. [Delegation](./skills/poteto-mode/references/delegation.md) uses [principle-guard-the-context-window](./skills/principle-guard-the-context-window/SKILL.md).
 
 ### upgrading a global installation
@@ -143,7 +143,7 @@ By default, roles inherit your session’s model. You can [choose a different mo
 
 Full setup checks the [offline Workshop cache](./docs/integration-build.md#prepare-workshop-before-going-offline) and the [PStack Gatekeeper pilot build](./docs/integration-build.md#check-no-mistakes-for-one-checkout), even outside Git. In a checkout it also checks gate registration. You choose what to prepare and confirm any gate change separately.
 
-Before an attended run, `/poteto-mode` can offer [upstream handoff planning](./docs/integration-build.md#manage-a-private-gate) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
+Before an attended run, `/poteto-mode` can offer [planning for a switch to Gatekeeper](./docs/integration-build.md#switch-gates) or a [managed build upgrade](./docs/integration-build.md#upgrade-or-roll-back). A gate change applies to this checkout and all linked worktrees. Choosing [don’t ask again](./skills/poteto-mode/references/wrapper-offers.md) mutes offers from both setup and Mode across those worktrees, even after updates. You can still request a gate change directly.
 
 ## usage
 
@@ -229,7 +229,7 @@ Before leaving a task [running overnight](./docs/guide/07-overnight.md#earn-the-
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
 | [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | [get started](#get-started) or recheck dependencies after a skills update. |
 | [`/anyharness`](./skills/anyharness/SKILL.md) | (port addition) check each harness’s tools and the model assigned to each role. In Codex, type `$anyharness`. |
-| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate. See [installation requirements](#install-gatekeeper). |
+| [`/gatekeeper`](./skills/gatekeeper/SKILL.md) | (port addition) check, run or recover the current branch's gate, or [switch gates](./docs/integration-build.md#switch-gates). See [installation requirements](#install-gatekeeper). |
 | [`/workshop`](./skills/workshop/SKILL.md) | (port addition) compare options for an idea or spec and record decisions in a brief. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/correct`](./skills/correct/SKILL.md) | you keep correcting agents for the same mistakes. mines history for mistake classes and fixes each at the highest level that works, from architecture down to docs. |
