@@ -11,7 +11,7 @@ Match the documentation to the behavior people will use. Inspect the actual chan
 
 ## Choose the mode and scope
 
-Use `author` when the task authorizes documentation updates. Use `review` for an audit, independent review, status request, or other read-only task. Honor the caller's mode. If update authority is unclear, inspect and report in `review` mode.
+Use `author` mode when the task authorizes documentation updates. Use `review` mode for an audit, independent review, status request, or other read-only task. Honor the caller's mode. If update authority is unclear, inspect and report in `review` mode.
 
 - In `author` mode, update affected documentation within the authorized change. Leave unrelated edits alone.
 - In `review` mode, inspect without editing the artifact you judge. Return findings to its author. Do not fix a document and certify your own fix.
