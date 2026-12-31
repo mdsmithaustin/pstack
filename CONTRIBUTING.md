@@ -128,6 +128,6 @@ A skill has the line that reads [harness-adapter.md](skills/anyharness/reference
 
 A loaded file is any tracked Markdown file under `skills/` that the text names by path, except another skill's `SKILL.md`. Tokens in code font or code blocks don't count.
 
-Some skills keep the line because their prose relies on a rule the adapter defines, such as how to brief a delegate. List such a skill in `RELIES_ON_ADAPTER` in [skill-references.py](tools/skill-references.py), with the passage that relies on the adapter and the reason. The check fails when an entry's passage or line is gone, or when the skill gains a token, link or path that needs the adapter anyway.
+Some skills keep the line because their prose relies on a rule the adapter defines, such as how to brief a delegate. List such a skill in `RELIES_ON_ADAPTER` in [skill-references.py](tools/skill-references.py), with the passage that relies on the adapter and the reason. The check fails when an entry's passage or line is gone, when the passage comes before the line, or when the skill gains a token, link or path that needs the adapter anyway.
 
-The lint tier and the pre-push hook run this check on the working tree, and the tools unit tests repeat it in CI. `skill-ci check` does not run it.
+The pre-push hook runs this check on the working tree. `tools/test_skill_references.py` repeats it in the lint tier and in CI. `skill-ci check` does not run it.

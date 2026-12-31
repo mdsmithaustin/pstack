@@ -225,7 +225,7 @@ READ = re.compile(r"\b(?:read|open|follow|consult|apply|per|refer to|(?:rules|in
 REFERENCE = re.compile(
     r"\\[\\%@$`\[]|https?://[^\s<>]+"
     r"|(?P<ticks>`+)(?!`)(?P<literal>.*?)(?<!`)(?P=ticks)(?!`)"
-    r"|(?P<image>!)?\[[^\]\n]*\]\(\s*<?(?P<href>[^\s)>]+)>?(?:\s+[\"'][^)]*[\"'])?\s*\)"
+    r"|(?P<image>!)?\[[^\]\n]*\]\(\s*(?P<angle><)?(?P<href>(?(angle)[^>\n]+|[^\s)>]+))(?(angle)>)(?:\s+[\"'][^)]*[\"'])?\s*\)"
     r"|(?<![\w%/])%(?P<tool>[a-zA-Z][\w-]*)(?![\w%-])"
     r"|" + TOKEN.pattern
 )
@@ -240,12 +240,12 @@ def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
     Lines indented four or more spaces count as code. With `nested`, the indent is measured from the
     enclosing list item, so nested items and their paragraphs are yielded too.
     """
-    margin = r"\s*" if nested else " {0,3}"
     fence = None
     frontmatter = text.startswith("---\n")
     items: list[int] = []  # The content column of each open list item.
     paragraph = False  # An indented line continues a paragraph. It can't start a code block there.
     for number, line in enumerate(text.splitlines(), 1):
+        block = line
         if frontmatter:
             if number > 1 and line.strip() == "---":
                 frontmatter = False
@@ -267,14 +267,20 @@ def body_lines(text: str, *, nested: bool = False) -> Iterator[tuple[int, str]]:
                     items.pop()
             if not paragraph and column - (items[-1] if items else 0) >= 4:
                 continue
-            while marker := LIST_MARKER.match(content):
+            literal = False
+            while not literal and (marker := LIST_MARKER.match(content)):
                 rest = content[marker.end():].lstrip()
                 gap = len(content) - marker.end() - len(rest)
-                column += marker.end() + (gap if rest and gap <= 4 else 1)
+                literal = bool(rest) and gap > 4
+                column += marker.end() + (gap if rest and not literal else 1)
                 items.append(column)
                 content = rest
-            paragraph = bool(content) and not re.match(r"#{1,6}\s|`{3,}|~{3,}", content)
-        if start := re.match(margin + r"(`{3,}|~{3,})", line):
+            if literal:
+                paragraph = False
+                continue
+            block = content
+            paragraph = bool(content) and not re.match(r"#{1,6}\s|`{3,}[^`]*$|~{3,}", content)
+        if start := re.match(r" {0,3}(`{3,}(?=[^`]*$)|~{3,})", block):
             fence = start[1]
         elif nested or not line.startswith(("    ", "\t")):
             yield number, line
@@ -351,6 +357,7 @@ ADAPTER_LINE = re.compile(
     r"then apply it fresh for this invocation\.")
 SKILLS_ROOT = "<installed skills root>"
 MARKDOWN_PATH = re.compile(r"[\w./-]+\.md\b")
+DELIMITED_PATH = re.compile(r"""(?<=[`"'<])[^`"'<>\n]+?\.md(?=[`"'>#])""")  # Keeps the spaces in a path.
 
 
 def adapter_lines(rel: str, text: str) -> list[int]:
@@ -385,7 +392,7 @@ def adapter_use(root: Path, entry: str, loadable: set[str]) -> AdapterUse | None
                         return AdapterUse(number, rel, number, match[0])
             if SKILLS_ROOT in line:
                 return AdapterUse(number, rel, number, SKILLS_ROOT)
-            for path in MARKDOWN_PATH.findall(line):
+            for path in DELIMITED_PATH.findall(line) + MARKDOWN_PATH.findall(line):
                 for target in (local_target(rel, path), local_target(entry, path), posixpath.normpath(path)):
                     if target in loadable and target not in seen and not target.endswith("/SKILL.md") and target != ADAPTER:
                         seen.add(target)
@@ -407,6 +414,7 @@ def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | 
         lines = adapter_lines(rel, text)
         use = adapter_use(root, rel, loadable)
         kept = relies.get(name)
+        relied = [number for number, line in body_lines(text, nested=True) if kept and kept.passage in line]
         rows += [f"{rel}:{number}: repeats the harness-adapter line. Remove it." for number in lines[1:]]
         if use:
             at = f"{use.source}:{use.number}: {use.spelling}"
@@ -419,8 +427,10 @@ def adapter_line_errors(root: Path = ROOT, relies: dict[str, AdapterReliance] | 
                 rows.append(f"{at} already needs the harness adapter. Remove {name} from RELIES_ON_ADAPTER.")
         elif kept and not lines:
             rows.append(f"{rel}: RELIES_ON_ADAPTER expects the harness-adapter line. Restore the line or remove the entry.")
-        elif kept and kept.passage not in text:
+        elif kept and not relied:
             rows.append(f"{rel}: the passage in RELIES_ON_ADAPTER is gone. Update the entry, or remove it and the harness-adapter line.")
+        elif kept and relied[0] < lines[0]:
+            rows.append(f"{rel}:{relied[0]}: the passage in RELIES_ON_ADAPTER comes before the harness-adapter line. Move the line above it.")
         elif lines and not kept:
             rows.append(f"{rel}:{lines[0]}: nothing here uses the harness adapter. Remove the line, "
                         "or add the skill to RELIES_ON_ADAPTER in tools/skill-references.py if its prose relies on an adapter rule.")
