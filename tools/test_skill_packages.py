@@ -61,6 +61,8 @@ class SkillPackages(unittest.TestCase):
                 stub = bindir / name
                 stub.write_text("#!/bin/sh\n" + body + "\n")
                 stub.chmod(0o755)
+            for name in ("mktemp", "rm", "chmod"):
+                (bindir / name).symlink_to(shutil.which(name))
             log = bindir / "calls"
             subprocess.run([shutil.which("bash"), "tools/gate-check.sh", "test"], cwd=ROOT,
                            env=dict(os.environ, PATH=str(bindir), PSTACK_GATE_PYTHON="true", LOG=str(log)),

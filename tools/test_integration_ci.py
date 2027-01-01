@@ -112,6 +112,18 @@ class IntegrationCI(unittest.TestCase):
             self.assertEqual(pins.main(), 1)
         self.assertIn("PStack Builds toolchain lookup failed: offline", log.getvalue())
 
+    def test_monitor_reports_a_malformed_companion_toolchain(self):
+        for theirs in ([], {"minimum": [], "pin": {}}, {"minimum": {}, "pin": {"java": 25, "go": "1.25.0"}}):
+            log = io.StringIO()
+            with self.subTest(theirs=theirs), redirect_stdout(log), \
+                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
+                with patch.object(pins, "urlopen", return_value=io.BytesIO(json.dumps(theirs).encode())):
+                    rows = list(pins.builds_checks())
+                with patch.object(pins, "checks", return_value=rows):
+                    self.assertEqual(pins.main(), 1)
+                self.assertIn("lookup failed", log.getvalue())
+                self.assertIn("| Dependency |", log.getvalue())
+
     def test_script_and_reference_changes_select_the_whole_skill_once(self):
         paths = b"skills/poteto-mode/scripts/example.py\0skills/poteto-mode/references/guide.md\0"
         with patch.object(subprocess, "check_output", return_value=paths):

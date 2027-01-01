@@ -21,10 +21,16 @@ else
   py=(uv run -q --no-project --python 3.14 python)
 fi
 
-if ! "${py[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 14))'; then
+if ! interpreter=$("${py[@]}" -c 'import sys; sys.version_info < (3, 14) and sys.exit(1); print(sys.executable)'); then
   echo "The gate needs Python 3.14 or later" >&2
   exit 2
 fi
+
+shim=$(mktemp -d)
+trap 'rm -rf "$shim"' EXIT
+printf '#!%s\nexec %q "$@"\n' "$BASH" "$interpreter" > "$shim/python3"
+chmod +x "$shim/python3"
+PATH=$shim:$PATH
 
 failed=0
 run() {

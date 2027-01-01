@@ -80,7 +80,13 @@ def cached_binary(binary):
     return binary.is_file() and os.access(binary, os.X_OK)
 
 
+def require_python():
+    if sys.version_info < (3, 14):
+        raise ValueError("Preparing the trial needs Python 3.14 or later")
+
+
 def prepare(archive=None, patch=None):
+    require_python()
     target = runtime()
     binary = target / "no-mistakes"
     if cached_binary(binary):
@@ -152,8 +158,7 @@ def install_notices(directory):
 
 
 def install(prebuilt=None):
-    if sys.version_info < (3, 14):
-        raise ValueError("Preparing the trial needs Python 3.14 or later")
+    require_python()
     target, url, digest = release()
     binary = target / "no-mistakes"
     if not url:

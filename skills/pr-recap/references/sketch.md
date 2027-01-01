@@ -88,7 +88,7 @@ Render again and repeat the read once. Report the reader's model and what you ch
 
 ## Setup
 
-The tool needs Bun 1.4.0 or later. Run through Node, it also needs Node 24.11.0 or later. Earlier releases cannot read its `bun.lock`, and some would install unpinned packages, so the tool checks the version first. With no Bun, or a Bun older than 1.4.0, run the command below, which needs Node 24.11.0 or later, npm, and network access.
+The tool needs Bun 1.4.0 or later. Earlier releases cannot read its `bun.lock`, and some would install unpinned packages, so the tool checks the version first. Run through Node, it also needs Node 24.11.0 or later. With no Bun, or a Bun older than 1.4.0, run the command below, which needs Node 24.11.0 or later, npm, and network access.
 
 ```sh
 npx --allow-scripts=bun bun@1.4.0 "<skill>/scripts/sketch/sketch.mjs" scene.json sketch.png

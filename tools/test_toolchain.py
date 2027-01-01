@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import re
 import runpy
-import shlex
 import shutil
 import subprocess
 import sys
@@ -21,10 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOLCHAIN = json.loads((ROOT / "toolchain.json").read_text())
 MINIMUM, PIN = TOOLCHAIN["minimum"], TOOLCHAIN["pin"]
 STATED = re.compile(r"\b(Python|Node|npm|Bun|Deno) (?:v?(\d+(?:\.\d+)*)(?:\+| or (?:later|newer))|`?>= ?v?(\d+(?:\.\d+)*))")
-# Recorded runs, port history and eval inputs keep the versions they were written with.
-HISTORY = re.compile(r"PORTING\.md|evals/promises/results/|evals/[^/]+/cases/")
+# Recorded runs and eval inputs keep the versions they were written with.
+HISTORY = re.compile(r"evals/promises/results/|evals/[^/]+/cases/")
 VERSION = r"(\d+(?:\.\d+)+)"
 RELEASE_WORKFLOW = ".github/workflows/integration-build.yml"
+UV_INSTALL = "python3 -m pip install --require-hashes -r tools/uv-requirements.txt".split()
 
 # Public statements that are not phrased as "X or later". (document, pattern with one group, expected value)
 DOCUMENTS = [
@@ -39,7 +39,13 @@ DOCUMENTS = [
     ("docs/stock-handoff-probe.md", rf"Go {VERSION}", PIN["go"]),
     ("docs/integration-build.md", rf"Substitute `python{VERSION}`", MINIMUM["python"]),
     ("docs/integration-build.md", rf"Go {VERSION}", PIN["go"]),
-    ("docs/integration-build.md", rf"Node {VERSION} on|Node {VERSION}, npm", PIN["node-release"]),
+    ("docs/integration-build.md", rf"native Node {VERSION}|Node {VERSION}, npm", PIN["node-release"]),
+    ("CONTRIBUTING.md", rf"integration job uses Node {VERSION}", PIN["node-release"]),
+    ("skills/setup-pstack/SKILL.md", rf"native Node {VERSION}", PIN["node-release"]),
+    ("skills/workshop/references/interactive-workshop.md", rf"native Node {VERSION}", PIN["node-release"]),
+    ("skills/poteto-mode/scripts/watch-pr/README.md", rf"`python3` version {VERSION}", MINIMUM["python"]),
+    ("PORTING.md", rf"pin Node {VERSION}", MINIMUM["node"]),
+    ("PORTING.md", rf"test_subagents\.py'` with Python {VERSION}", MINIMUM["python"]),
     ("tests/workshop/README.md", rf"Node {VERSION}", PIN["node-release"]),
     ("skills/pr-recap/references/sketch.md", rf"bun@{VERSION}", MINIMUM["bun"]),
     ("skills/pr-recap/SKILL.md", rf"bun@{VERSION}", MINIMUM["bun"]),
@@ -225,6 +231,8 @@ class RuntimeGuards(unittest.TestCase):
                                 with self.assertRaisesRegex(ValueError, f"Python {MINIMUM['python']} or later"):
                                     gate.install(Path(tmp) / "prebuilt" if release else None)
                                 self.assertFalse(gate.build_status()["python_3_14"])
+                                with self.assertRaisesRegex(ValueError, f"Python {MINIMUM['python']} or later"):
+                                    gate.prepare()
                                 gate.install_notices.assert_not_called()
                         run.assert_not_called()
                         self.assertEqual(sorted(Path(tmp).rglob("*")), before)
@@ -394,13 +402,8 @@ class Workflows(unittest.TestCase):
                                     tool = self.NEEDS[command]
                                     self.assertIn(tool, ready)
                                     self.assertIn(ready[tool], (None, step.get("if")))
-                        words = shlex.split(line, comments=True) if "pip install" in line else []
-                        if words:
-                            with self.subTest(file=name, job=job_name, line=line.strip()):
-                                self.assertIn("--require-hashes", words)
-                                self.assertTrue(words[words.index("-r") + 1].endswith("requirements.txt"))
-                                if "tools/uv-requirements.txt" in words:
-                                    uv.append(step.get("if"))
+                        if line.split() == UV_INSTALL:
+                            uv.append(step.get("if"))
                         for image in re.findall(r"^\s*docker pull (python:[^@\s]+)", line):
                             with self.subTest(file=name, job=job_name, image=image):
                                 self.assertEqual(image, f"python:{PIN['python-image']}-slim")
