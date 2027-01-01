@@ -299,7 +299,7 @@ def workshop_test_tarballs(root):
         engines = manifest.get("engines")
         if engines != packages[""].get("engines"):
             raise ValueError(f"Manifest and lock disagree: {path} engines")
-        if engines != {"node": ">=22"}:
+        if engines != {"node": ">=24.11.0"}:
             raise ValueError(f"Expected reviewed Node engines in {path}")
     project_overrides = manifest.get("overrides", {})
     if not isinstance(project_overrides, dict):
@@ -451,7 +451,7 @@ def inventory(root):
     retained_go = literal_pins(root, GATE_RECIPE, {"GO": "go" + VERSION})["GO"]
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/test_rebase_integrations.py", "tools/test_integration_ci.py", "tools/test_integration_inventory.py",
-              "tools/check_external_pins.py", "tools/skill-scan/scan.py",
+              "tools/check_external_pins.py", "toolchain.json", "tools/skill-scan/scan.py",
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",
@@ -491,7 +491,7 @@ def inventory(root):
         raise ValueError(f"Expected matching Gatekeeper reference SHA-256 pins in {GATE_CHECKER}")
     descriptions = {
         GATE: (gate_source(root, gate_files), gate_files, {"go": go, "retained_go": retained_go, "python": python},
-               {"python": ">=3.12"}),
+               {"python": ">=3.14"}),
     }
     if not isinstance(lock["targets"], dict) or lock["targets"].keys() != baselines.keys():
         raise ValueError("Missing or unsupported planned target")

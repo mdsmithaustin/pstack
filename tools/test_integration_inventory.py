@@ -113,9 +113,9 @@ class InventoryTest(unittest.TestCase):
         products = {
             GATE: {"name": "PStack Gatekeeper", "upstream": "kunchenguid/no-mistakes"},
         }
-        runtimes = {GATE: {"python": ">=3.12"}}
+        runtimes = {GATE: {"python": ">=3.14"}}
         toolchains = {
-            GATE: {"go": "1.25.0", "retained_go": "go1.25.0", "python": "3.12"},
+            GATE: {"go": "1.25.0", "retained_go": "go1.25.0", "python": "3.14"},
         }
         self.assertEqual(record["product"], products[key])
         inputs = record["inputs"]
@@ -249,7 +249,7 @@ class InventoryTest(unittest.TestCase):
             shutil.copyfile(self.template / file, self.root / file)
 
     def test_runner_engines_match_reviewed_node_versions(self):
-        reviewed = {"node": ">=22"}
+        reviewed = {"node": ">=24.11.0"}
         path = TEST_LOCK
         manifest_path = Path(path).with_name("package.json")
         manifest = json.loads((self.template / manifest_path).read_text())
@@ -594,9 +594,9 @@ class InventoryTest(unittest.TestCase):
         '''I8-2 "Keep the existing duplicate-key and required-pin checks."'''
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text() + "      - run: true\n"
-        pin = 'python-version: "3.12"'
+        pin = 'python-version: "3.14"'
         for content, error in (
-                (original.replace(pin, "python-version: 3.12"), b"Expected one pin for python-version"),
+                (original.replace(pin, "python-version: 3.14"), b"Expected one pin for python-version"),
                 (original.replace(pin, pin + "\n          " + pin), b"Expected one pin per workflow key"),
                 (original + "      - uses: vendor/action@main\n", b"Expected full commit for vendor/action")):
             workflow.write_text(content)
@@ -765,7 +765,7 @@ class InventoryTest(unittest.TestCase):
     def test_setup_versions_only_come_from_the_matching_step(self):
         workflow = self.root / ".github/workflows/integration-build.yml"
         original = workflow.read_text()
-        for tool, version in (("python", "3.12"), ("go", "1.25.0"), ("node", "26.13.1")):
+        for tool, version in (("python", "3.14"), ("go", "1.25.0"), ("node", "26.13.1")):
             key = f"{tool}-version"
             pin = f'          {key}: "{version}"'
             escaped = f'          "{tool}-v\\u0065rsion": "{version}"'
@@ -1043,6 +1043,7 @@ class InventoryTest(unittest.TestCase):
                 ("tools/test_integration_inventory.py", (GATE,)),
                 ("tools/test_rebase_integrations.py", (GATE,)),
                 ("tools/test_integration_ci.py", (GATE,)),
+                ("toolchain.json", (GATE,)),
                 ("tools/check_gate_upgrade.py", (GATE,)),
                 (".no-mistakes.yaml", (GATE,)),
                 (".github/pull_request_template.md", (GATE,)),

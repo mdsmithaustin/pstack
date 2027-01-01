@@ -372,7 +372,7 @@ def _help() -> str:
         "Unknown facts require evidence; do not invent a confirmation candidate.",
         "Unsupported faithful wording is a representation gap, not runtime unavailability.",
         "Already-authorized work and owned scheduled waiting need no operator request.",
-        "Python 3.9 or newer is required. Only the command-line interface is supported.",
+        "Python 3.14 or newer is required. Only the command-line interface is supported.",
         "Import refusal is an unsupported-import guard, not a security boundary.",
         "",
         "Executable examples follow. Expected kinds and statuses derive from the outcome declaration.",

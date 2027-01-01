@@ -1,8 +1,8 @@
 # Recover failed-check evidence
 
 `failed-check-evidence` reads logs and JUnit artifacts for one Actions run and
-the head SHA that the failed check tested. It requires Bun, authenticated `gh`,
-and `python3` version 3.9 or newer. It does not rerun, cancel, or dispatch CI.
+the head SHA that the failed check tested. It requires Bun 1.4.0 or newer,
+authenticated `gh`, and `python3` version 3.14 or newer. It does not rerun, cancel, or dispatch CI.
 
 Supply the repository, run ID, full checked SHA, and observed run attempt.
 These values identify the failed check. Artifact names do not establish the
@@ -60,8 +60,8 @@ sizes or checksums. It never extracts or executes archive contents.
 XML allows depth 64, 50,000 elements per document, and 16,384 combined attribute
 name and value characters per element. DTD and entity declarations and external
 resolution are forbidden, including declarations in UTF-16 input.
-The isolated Python parser supports
-Python 3.9.6 with Expat 2.2.8. Its parent enforces a three-second deadline.
+The isolated Python parser needs
+Python 3.14 or newer. Its parent enforces a three-second deadline.
 
 Collection retains at most 32 JUnit records. Its 24,576-character JUnit evidence
 budget counts JSON-serialized archive record data, including escaping, plus

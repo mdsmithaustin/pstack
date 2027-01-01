@@ -178,20 +178,20 @@ const unsetNode = () => {
   return bin;
 };
 
-const fakeBun = (version: string) => () => {
+const fakeRuntime = (version: string, name = "bun") => () => {
   const bin = launcherTools();
   fs.writeFileSync(
-    path.join(bin, "bun"),
+    path.join(bin, name),
     `#!/bin/sh\n[ "$1" = --version ] && echo ${version} && exit\necho "$1"\n`,
     { mode: 0o755 },
   );
   return bin;
 };
 
-test("the launcher runs statechart.ts on Bun 1.1.5 when PATH has no Node", () => {
+test("the launcher runs statechart.ts on Bun 1.4.0 when PATH has no Node", () => {
   const r = run(path.join(corpus, "Login"), {
     command: [launcher],
-    env: { PATH: fakeBun("1.1.5")() },
+    env: { PATH: fakeRuntime("1.4.0")() },
   });
   assert.equal(r.stderr, "");
   assert.equal(r.status, 0);
@@ -201,14 +201,15 @@ test("the launcher runs statechart.ts on Bun 1.1.5 when PATH has no Node", () =>
 for (const [what, bin] of [
   ["has none", launcherTools],
   ["has only a node that fails --version", unsetNode],
-  ["has only Bun 1.1.4", fakeBun("1.1.4")],
+  ["has only Bun 1.3.9", fakeRuntime("1.3.9")],
+  ["has only Node 24.10.0", fakeRuntime("v24.10.0", "node")],
 ] satisfies [string, () => string][]) {
   test(`the launcher stops with exit 127 and names only the runtimes when PATH ${what}`, () => {
     const r = run(path.join(corpus, "Login"), { command: [launcher], env: { PATH: bin() } });
     assert.equal(r.status, 127);
     assert.equal(
       r.stderr,
-      "statechart needs Node 22.18 to 22.x, Node 23.6 or later, Bun 1.1.5 or later, or Deno 2.0 or later.\n",
+      "statechart needs Node 24.11.0 or later, Bun 1.4.0 or later, or Deno 2.0 or later.\n",
     );
     assert.deepEqual(r.files, []);
   });

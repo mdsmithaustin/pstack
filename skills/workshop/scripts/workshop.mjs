@@ -208,7 +208,8 @@ async function prepare(archive) {
 
 const [cmd, folder, ...args] = process.argv.slice(2)
 try {
-  if (+process.versions.node.split('.')[0] < 22) throw Error('Workshop needs Node 22 or later')
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (major < 24 || (major === 24 && minor < 11)) throw Error('Workshop needs Node 24.11.0 or later')
   if (cmd === 'readiness' && folder === undefined) console.log(JSON.stringify(readiness()))
   else if (cmd === 'prepare' && folder === undefined) console.log(await prepare())
   else if (cmd === 'prepare' && folder === '--prebuilt' && args.length === 1 && args[0]) console.log(await prepare(args[0]))

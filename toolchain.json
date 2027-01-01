@@ -1,0 +1,21 @@
+{
+  "minimum": {
+    "bun": "1.4.0",
+    "deno": "2.0",
+    "node": "24.11.0",
+    "npm": "11.6.1",
+    "python": "3.14"
+  },
+  "pin": {
+    "go": "1.25.0",
+    "java": "25",
+    "lean": "4.34.1",
+    "node-grader": "24.20.0",
+    "node-release": "26.13.1",
+    "python-grader": "3.14.7",
+    "python-image": "3.12",
+    "skills": "1.11.0",
+    "tlc": "1.7.4",
+    "uv": "0.13.4"
+  }
+}

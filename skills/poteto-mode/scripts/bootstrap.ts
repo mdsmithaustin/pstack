@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+const MINIMUM_BUN = "1.4.0";
 const scriptsDirectory = import.meta.dir;
 const nodeModulesDirectory = join(scriptsDirectory, "node_modules");
 const commanderPackagePath = join(
@@ -23,6 +24,12 @@ function currentInstallKey(): string {
 }
 
 export function ensureDependenciesInstalled(): void {
+  if (Bun.semver.order(process.versions.bun, MINIMUM_BUN) < 0) {
+    throw new Error(
+      `Bun ${MINIMUM_BUN} or later is required, and this is Bun ${process.versions.bun}`
+    );
+  }
+
   const installKey = currentInstallKey();
   if (
     existsSync(commanderPackagePath) &&

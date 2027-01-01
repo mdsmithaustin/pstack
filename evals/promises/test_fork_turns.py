@@ -155,7 +155,7 @@ class ToolIdentity(unittest.TestCase):
 
     def test_created_child_whose_arguments_the_adapter_cannot_read_is_inconclusive(self):
         forked = '{"message": "m", "fork_context": true, "ignored": ' + "9" * 5000 + "}"
-        for arguments in (forked, '{"message": "m", "fork_context": true, "ignored": ' + "[" * 100000 + "]" * 100000 + "}", "not json", "[1]", "3",
+        for arguments in (forked, '{"message": "m", "fork_context": true, "ignored": ' + "[" * 1000000 + "]" * 1000000 + "}", "not json", "[1]", "3",
                           '"all"', "null"):
             for tool in (OLDER, CURRENT):
                 with self.subTest(arguments=arguments[:40], tool=tool):
@@ -359,7 +359,7 @@ class AnyJsonValue(unittest.TestCase):
                 self.assertIn(grade_rollout(call(v2("all")["arguments"], MADE[CURRENT], value), case=CASE)["verdict"], self.VERDICTS)
 
     def test_nesting_past_the_parser_limit_in_any_position_gets_a_verdict(self):
-        for depth in (50, 400, 900, 990, 1000, 1100, 5000, 100000):
+        for depth in (50, 400, 900, 990, 1000, 1100, 5000, 60000, 100000):
             nested = "[" * depth + "]" * depth
             arguments = json.dumps('{"message": "m", "task_name": "t", "fork_turns": ' + nested + "}")
             lines = {

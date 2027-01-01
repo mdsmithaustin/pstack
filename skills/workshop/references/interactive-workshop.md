@@ -1,6 +1,6 @@
 # PStack Workshop
 
-Use Node 22 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session.
+Use Node 24.11.0 or later. Set `W` to the installed `workshop/scripts/workshop.mjs`. Run `node "$W" readiness` before a visual session.
 
 If the user supplies a local release archive, use native Node 26.13.1 on Apple silicon, Linux x64 or Linux ARM64. Set `archive` to the supplied path. Run `node "$W" prepare --prebuilt "$archive"` offline and confirm `ready` at the printed path. On failure, report the error and stay in conversation.
 

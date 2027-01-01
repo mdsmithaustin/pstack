@@ -353,7 +353,10 @@ class GateInterpreter(unittest.TestCase):
             subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
             log = root / "runner.log"
             home = root / "home"
-            native = home / ".local/share/mise/installs/python/3.14.7/bin/python3.14"
+            toolchain = json.loads((ROOT / "toolchain.json").read_text())
+            grader = toolchain["pin"]["python-grader"]
+            minimum = toolchain["minimum"]["python"]
+            native = home / f".local/share/mise/installs/python/{grader}/bin/python{minimum}"
             override = root / "override"
             uv = root / "bin/uv"
             for path, name in ((native, "native"), (override, "override"), (uv, "uv")):
@@ -371,13 +374,41 @@ class GateInterpreter(unittest.TestCase):
                 done = subprocess.run(["/bin/bash", str(ROOT / "tools/gate-check.sh"), "lint"],
                                       cwd=root, env=current, capture_output=True, text=True, timeout=10)
                 self.assertEqual(done.returncode, 0, done.stderr)
-                lines = log.read_text().splitlines()
+                probe, *lines = log.read_text().splitlines()
+                self.assertTrue(probe.startswith(expected + " "), probe)
+                if expected == "uv":
+                    self.assertIn(f" --python {minimum} python ", probe)
                 self.assertEqual(len(lines), 11)
                 self.assertTrue(all(line.startswith(expected + " ") for line in lines), lines)
                 self.assertIn("tools/skill-references.py --advisory-only", "\n".join(lines))
                 self.assertIn("tools/check-personal-paths.py", "\n".join(lines))
                 self.assertIn("tools/check_doc_links.py", "\n".join(lines))
                 self.assertIn("evals/promises/freshness.py", "\n".join(lines))
+            override.write_text(override.read_text() + "exit 1\n")
+            log.unlink()
+            done = subprocess.run(["/bin/bash", str(ROOT / "tools/gate-check.sh"), "lint"], cwd=root,
+                                  env={**env, "PSTACK_GATE_PYTHON": str(override)},
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual(done.returncode, 2, done.stderr)
+            self.assertEqual(len(log.read_text().splitlines()), 1)
+
+    def test_child_python3_is_the_selected_interpreter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+            for name, body in (("selected", 'case $1 in -c) echo "$0";; child) echo selected >> "$LOG";; '
+                                            '*) python3 child;; esac'),
+                               ("python3", 'echo stale >> "$LOG"')):
+                (root / name).write_text("#!/bin/sh\n" + body + "\n")
+                (root / name).chmod(0o755)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            env = {**os.environ, "PSTACK_GATE_PYTHON": str(root / "selected"), "LOG": str(root / "log"),
+                   "PATH": f"{root}:/usr/bin:/bin", "TMPDIR": str(scratch)}
+            subprocess.run(["/bin/bash", str(ROOT / "tools/gate-check.sh"), "lint"], cwd=root, env=env,
+                           check=True, capture_output=True, timeout=10)
+            self.assertEqual(set((root / "log").read_text().split()), {"selected"})
+            self.assertEqual(list(scratch.iterdir()), [])
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ A useful repair should still feel like their product.
 
 ## Run the pair
 
-This spends Codex usage. Use a signed-in host Codex CLI, Python 3.12+, Node 22+
+This spends Codex usage. Use a signed-in host Codex CLI, Python 3.14+, Node 24.11.0+
 and the [Workshop](../../../tests/workshop/package.json) Playwright install.
 Use a new private directory outside the checkout. It will contain raw sessions.
 The fixture repositories have no remote. The runner installs skills and agents

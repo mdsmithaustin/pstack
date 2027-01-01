@@ -305,7 +305,7 @@ def main():
                         help="Directory with the next gatekeeper.json and its darwin-arm64 asset")
     args = parser.parse_args()
     require(platform.system() == "Darwin" and platform.machine() == "arm64", "Run on Apple silicon macOS")
-    require(sys.version_info >= (3, 12), "Use Python 3.12 or later")
+    require(sys.version_info >= (3, 14), "Use Python 3.14 or later")
     os.umask(0o077)
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="gkc-") as tmp:
         probe(Path(tmp).resolve(), args.stock, args.release, args.next)

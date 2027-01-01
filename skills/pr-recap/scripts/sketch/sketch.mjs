@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // usage: bun sketch.mjs <scene.json> <out.png>
 // Renders the scene at 2x with resvg, writes <out.png>, and prints a JSON report.
-// Exits 1 when the drawing breaks a layout rule, 2 on bad input, a render failure, or a Bun older than 1.4.0 (or none, when Node must install).
+// Exits 1 when the drawing breaks a layout rule, 2 on bad input, a render failure, a Node older than 24.11.0, or a Bun older than 1.4.0 (or none, when Node must install).
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,21 +12,26 @@ import { createRequire } from 'node:module';
 
 const fail = msg => { console.error(msg); process.exit(2); };
 const MIN_BUN = [1, 4, 0];
-const bunTooOld = version => {
+const MIN_NODE = [24, 11, 0];
+const older = (version, minimum) => {
   const parts = version.split(/[.-]/).map(Number);
-  for (let i = 0; i < MIN_BUN.length; i++) if (parts[i] !== MIN_BUN[i]) return !(parts[i] > MIN_BUN[i]);
+  for (let i = 0; i < minimum.length; i++) if (parts[i] !== minimum[i]) return !(parts[i] > minimum[i]);
   return false;
 };
+const bunTooOld = version => older(version, MIN_BUN);
 const quote = text => `'${text.replaceAll("'", `'\\''`)}'`;
 const [scenePath, outPath] = process.argv.slice(2);
 if (!scenePath || !outPath) fail('usage: bun sketch.mjs <scene.json> <out.png>');
 const refuseBun = problem => fail(
   `${problem}\n` +
-  `Run it through npx instead, which needs Node 20 or later, npm, and network access:\n` +
+  `Run it through npx instead, which needs Node 24.11.0 or later, npm, and network access:\n` +
   `  npx --allow-scripts=bun bun@${MIN_BUN.join('.')} ${[fileURLToPath(import.meta.url), resolve(scenePath), resolve(outPath)].map(quote).join(' ')}`);
 const refuseOldBun = version => refuseBun(
   `sketch.mjs needs Bun ${MIN_BUN.join('.')} or later, and this is Bun ${version}. Earlier releases ignore or cannot read bun.lock, so the packages would not be the pinned ones.`);
 if (process.versions.bun && bunTooOld(process.versions.bun)) refuseOldBun(process.versions.bun);
+if (!process.versions.bun && older(process.versions.node, MIN_NODE)) {
+  fail(`sketch.mjs needs Node ${MIN_NODE.join('.')} or later, and this is Node ${process.versions.node}. Upgrade Node, or run it with Bun ${MIN_BUN.join('.')} or later.`);
+}
 let bun = process.versions.bun ? process.execPath : undefined;
 function findBun() {
   const r = spawnSync('bun', ['--version'], { encoding: 'utf8' });
