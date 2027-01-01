@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shlex
 import shutil
 import subprocess
 import sys
@@ -228,8 +229,9 @@ class RuntimeGuards(unittest.TestCase):
                             if accepted:
                                 self.assertEqual(gate.install(), binary)
                             else:
-                                with self.assertRaisesRegex(ValueError, f"Python {MINIMUM['python']} or later"):
-                                    gate.install(Path(tmp) / "prebuilt" if release else None)
+                                for prebuilt in (None, Path(tmp) / "prebuilt") if release else (None,):
+                                    with self.assertRaisesRegex(ValueError, f"Python {MINIMUM['python']} or later"):
+                                        gate.install(prebuilt)
                                 self.assertFalse(gate.build_status()["python_3_14"])
                                 with self.assertRaisesRegex(ValueError, f"Python {MINIMUM['python']} or later"):
                                     gate.prepare()
@@ -268,9 +270,11 @@ class RuntimeGuards(unittest.TestCase):
     def test_gate_check_interpreter(self):
         for python, accepted in self.versions("python"):
             with self.subTest(file="tools/gate-check.sh", python=python), tempfile.TemporaryDirectory() as tmp:
-                interpreter = stub(Path(tmp) / "python", f"#!{sys.executable}\nimport sys\n"
-                                   f"if sys.argv[1] == '-c':\n    sys.version_info = {parts(python)}\n"
+                fixture = Path(tmp) / "fixture.py"
+                fixture.write_text(f"import sys\nif sys.argv[1] == '-c':\n    sys.version_info = {parts(python)}\n"
                                    "    exec(sys.argv[2])\n")
+                interpreter = stub(Path(tmp) / "python",
+                                   f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(fixture))} "$@"\n')
                 done = subprocess.run(["bash", "tools/gate-check.sh", "lint"], cwd=ROOT, capture_output=True,
                                       text=True, env={**os.environ, "PSTACK_GATE_PYTHON": str(interpreter)})
                 self.assertEqual(done.returncode, 0 if accepted else 2, done.stderr)
