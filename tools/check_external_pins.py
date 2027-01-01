@@ -8,6 +8,7 @@ import tomllib
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = r"[0-9a-f]{40}|v?\d+\.\d+\.\d+"
 
 
 def pin(path, pattern):
@@ -34,21 +35,26 @@ def skill_ci():
     return max(versions, key=lambda tag: tuple(map(int, tag[1:].split("."))))
 
 
-def builds_versions():
-    with urlopen("https://raw.githubusercontent.com/mdsmithaustin/pstack-builds/main/toolchain.json", timeout=20) as response:
-        toolchain = json.load(response)
+def toolchain_versions(data):
+    toolchain = json.loads(data)
     return {**toolchain["minimum"], **toolchain["pin"]}
 
 
-def shared_versions():
-    toolchain = json.loads((ROOT / "toolchain.json").read_bytes())
-    for name, version in toolchain["minimum"].items():
-        yield name, version
-    for name in ("go", "java", "node-release", "tlc"):
-        yield name, toolchain["pin"][name]
+def builds_checks():
+    try:
+        with urlopen("https://raw.githubusercontent.com/mdsmithaustin/pstack-builds/main/toolchain.json", timeout=20) as response:
+            theirs = toolchain_versions(response.read())
+    except (OSError, ValueError, KeyError) as error:
+        def failed(error=error):
+            raise error
+        yield "PStack Builds toolchain", "toolchain.json", failed, VERSION
+        return
+    ours = toolchain_versions((ROOT / "toolchain.json").read_bytes())
+    for name in sorted(ours.keys() & theirs.keys()):
+        yield f"PStack Builds {name}", ours[name], lambda value=theirs[name]: value, r"\d+(?:\.\d+){0,2}"
 
 
-def checks():
+def upstream_checks():
     setup = "skills/setup-pstack/SKILL.md"
     yield "no-mistakes", json.loads((ROOT / "skills/poteto-mode/scripts/no-mistakes/gatekeeper.json").read_bytes())["revision"], \
         lambda: refs("kunchenguid/no-mistakes", "HEAD")[0].split()[0]
@@ -59,17 +65,21 @@ def checks():
     for package, path in (("semgrep", setup), ("uv", "tools/uv-requirements.txt")):
         version = pin(path, package + r"==(\d+\.\d+\.\d+)")
         yield package, version, lambda name=package: latest(f"https://pypi.org/pypi/{name}/json")
-    for name, version in shared_versions():
-        yield f"PStack Builds {name}", version, lambda name=name: builds_versions()[name]
+
+
+def checks():
+    for check in upstream_checks():
+        yield *check, VERSION
+    yield from builds_checks()
 
 
 def main():
     rows = ["| Dependency | Fork | Upstream | Result |", "| --- | --- | --- | --- |"]
     failed = False
-    for name, current, fetch in checks():
+    for name, current, fetch, accepted in checks():
         try:
             upstream = fetch()
-            if not re.fullmatch(r"[0-9a-f]{40}|v?\d+(?:\.\d+){0,2}", upstream):
+            if not re.fullmatch(accepted, upstream):
                 raise ValueError("Unexpected upstream version")
             status = "Current" if current == upstream else "Review update"
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError) as error:

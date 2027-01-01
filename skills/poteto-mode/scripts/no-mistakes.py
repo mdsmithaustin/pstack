@@ -87,8 +87,6 @@ def prepare(archive=None, patch=None):
         return binary
     if binary.exists() or binary.is_symlink() or target.is_symlink():
         raise ValueError("Invalid private build cache. Inspect it before preparing again.")
-    if sys.version_info < (3, 14):
-        raise ValueError("Preparing the trial needs Python 3.14 or later")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         work = Path(directory)
@@ -154,6 +152,8 @@ def install_notices(directory):
 
 
 def install(prebuilt=None):
+    if sys.version_info < (3, 14):
+        raise ValueError("Preparing the trial needs Python 3.14 or later")
     target, url, digest = release()
     binary = target / "no-mistakes"
     if not url:

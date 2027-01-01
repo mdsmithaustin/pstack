@@ -30,7 +30,7 @@ The inventory validates the [Gatekeeper release contract](../../skills/poteto-mo
 
 PStack validates the [Workshop tests](../../tests/workshop/) that run in the integration workflow. [PStack Builds](https://github.com/mdsmithaustin/pstack-builds/tree/main/workshop) maintains the application inventory and rebuild checks.
 
-The test manifest must pin Playwright and match its version 3 lockfile. Remove any sibling `npm-shrinkwrap.json` because npm gives it precedence. Pin all direct dependencies, peers and overrides to exact versions. A root optional dependency cannot also appear in the dependency, development or peer declarations. Root peer metadata must match the lock. Omit `engines` in both files or declare Node `>=22` in both.
+The test manifest must pin Playwright and match its version 3 lockfile. Remove any sibling `npm-shrinkwrap.json` because npm gives it precedence. Pin all direct dependencies, peers and overrides to exact versions. A root optional dependency cannot also appear in the dependency, development or peer declarations. Root peer metadata must match the lock. Omit `engines` in both files or declare Node `>=24.11.0` in both.
 
 Each dependency must resolve to a compatible locked version. A transitive optional peer can be absent. Required dependency paths must support Linux x64 with glibc and macOS arm64. Use each package's registry tarball URL and SHA-512 integrity. Each URL must identify one digest and vice versa. Archive contents require separate verification.
 

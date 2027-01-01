@@ -68,8 +68,8 @@ class IntegrationCI(unittest.TestCase):
             self.assertEqual((previous.with_suffix("") / "anyharness.patch").read_text(), "base")
 
     def test_monitor_distinguishes_drift_from_lookup_failure(self):
-        rows = [("same", "1.0.0", lambda: "1.0.0"), ("changed", "1.0.0", lambda: "1.1.0"),
-                ("missing", "1.0.0", lambda: "unknown")]
+        rows = [("same", "1.0.0", lambda: "1.0.0", pins.VERSION), ("changed", "1.0.0", lambda: "1.1.0", pins.VERSION),
+                ("short", "1.0.0", lambda: "1", pins.VERSION)]
         log = io.StringIO()
         with patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull), redirect_stdout(log):
             with patch.object(pins, "checks", return_value=rows[:1]):
@@ -83,18 +83,34 @@ class IntegrationCI(unittest.TestCase):
 
     def test_monitor_warns_when_the_repositories_hold_different_versions(self):
         """Matt, 2026-12-31: "pstack's weekly job warns on a difference between the repos"."""
-        ours = json.loads((ROOT / "toolchain.json").read_text())
-        ours["minimum"]["node"] = "20.0.0"
+        theirs = json.loads((ROOT / "toolchain.json").read_text())
+        theirs["minimum"]["node"] = "20.0.0"
+        theirs["pin"]["python-image"] = "3.11"
+        theirs["pin"]["builds-only"] = "1.0"
+        del theirs["pin"]["lean"]
         log = io.StringIO()
-        with patch.object(pins, "urlopen", side_effect=lambda *args, **kwargs: io.BytesIO(json.dumps(ours).encode())):
-            rows = [row for row in pins.checks() if row[0].startswith("PStack Builds")]
-            with patch.object(pins, "checks", return_value=rows), redirect_stdout(log), \
-                    patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
-                self.assertEqual(pins.main(), 0)
+        with patch.object(pins, "urlopen", return_value=io.BytesIO(json.dumps(theirs).encode())) as fetch:
+            rows = list(pins.builds_checks())
+        fetch.assert_called_once()
+        with patch.object(pins, "checks", return_value=rows), redirect_stdout(log), \
+                patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
+            self.assertEqual(pins.main(), 0)
         self.assertIn("PStack Builds python | 3.14 | 3.14 | Current", log.getvalue())
+        self.assertNotIn("builds-only", log.getvalue())
+        self.assertNotIn("PStack Builds lean", log.getvalue())
         warnings = [line for line in log.getvalue().splitlines() if line.startswith("::warning::")]
-        self.assertEqual(len(warnings), 1, warnings)
+        self.assertEqual(len(warnings), 2, warnings)
         self.assertIn("PStack Builds node differs from upstream (24.11.0 -> 20.0.0)", warnings[0])
+        self.assertIn("PStack Builds python-image differs from upstream (3.12 -> 3.11)", warnings[1])
+
+    def test_monitor_reports_an_unreadable_companion_toolchain(self):
+        log = io.StringIO()
+        with patch.object(pins, "urlopen", side_effect=OSError("offline")):
+            rows = list(pins.builds_checks())
+        with patch.object(pins, "checks", return_value=rows), redirect_stdout(log), \
+                patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
+            self.assertEqual(pins.main(), 1)
+        self.assertIn("PStack Builds toolchain lookup failed: offline", log.getvalue())
 
     def test_script_and_reference_changes_select_the_whole_skill_once(self):
         paths = b"skills/poteto-mode/scripts/example.py\0skills/poteto-mode/references/guide.md\0"

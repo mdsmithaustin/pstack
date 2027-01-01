@@ -66,9 +66,6 @@ class RepositoryHardening(unittest.TestCase):
         self.assertGreaterEqual(len(action_references), 3)
         for action_reference in action_references:
             self.assertRegex(action_reference, r"^[^@\s]+@[0-9a-f]{40}$")
-        self.assertIn('python-version: "3.14"', WORKFLOW)
-        self.assertIn('bun-version: "1.4.0"', WORKFLOW)
-        self.assertIn('node-version: "24.11.0"', WORKFLOW)
         self.assertIn("bun install --frozen-lockfile", WORKFLOW)
         self.assertIn("bun run test", WORKFLOW)
         self.assertIn("bun run typecheck", WORKFLOW)

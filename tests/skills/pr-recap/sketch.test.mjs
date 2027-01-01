@@ -135,8 +135,20 @@ describe('sketch tool', () => {
     }, 30000);
 
     const node = Bun.which('node');
-    const nodeMajor = node ? Number(Bun.spawnSync([node, '--version']).stdout.toString().match(/^v(\d+)/)?.[1]) : 0;
-    const nodeTest = node && nodeMajor >= 24 && process.platform !== 'win32' ? test : test.skip;
+    const nodeVersion = node ? Bun.spawnSync([node, '--version']).stdout.toString().trim().slice(1) : '0.0.0';
+    const nodeTest = node && Bun.semver.order(nodeVersion, '24.11.0') >= 0 && process.platform !== 'win32' ? test : test.skip;
+
+    nodeTest('Node 24.10.0 refuses before it installs anything', () => {
+      const dir = oddDir('old-node');
+      const renderer = copySketch(dir);
+      const out = join(dir, 'sketch.png');
+      const old = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process.versions,'node',{value:'24.10.0'})")}`;
+      const r = Bun.spawnSync([node, '--import', old, renderer, flow, out]);
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr.toString()).toContain('needs Node 24.11.0 or later, and this is Node 24.10.0');
+      expect(existsSync(out)).toBe(false);
+      expect(existsSync(join(dirname(renderer), 'node_modules'))).toBe(false);
+    });
 
     nodeTest('Node installs and renders when the Bun on PATH is current', () => {
       const dir = oddDir('current-bun');
