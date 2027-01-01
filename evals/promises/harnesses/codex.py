@@ -144,10 +144,17 @@ def turn(run, text, index):
     return record
 
 
+def decode_json(text):
+    """json.loads, refusing a value nested too deep to write back into a trace: Python 3.14 parses deeper than it encodes."""
+    value = json.loads(text)
+    json.dumps([[[value]]])
+    return value
+
+
 def records(data):
     for line in data.decode(errors="replace").splitlines():
         try:
-            record = json.loads(line)
+            record = decode_json(line)
         except (ValueError, RecursionError):
             continue
         if isinstance(record, dict):
@@ -407,7 +414,7 @@ def argument_object(value):
     if isinstance(value, dict):
         return value
     try:
-        parsed = json.loads(value)
+        parsed = decode_json(value)
     except (TypeError, ValueError, RecursionError):
         return None
     return parsed if isinstance(parsed, dict) else None
@@ -418,7 +425,7 @@ def parse_arguments(value):
     if found is not None:
         return found
     try:
-        return {"value": json.loads(value)}
+        return {"value": decode_json(value)}
     except (TypeError, ValueError, RecursionError):
         return {"raw": value}
 
@@ -468,8 +475,8 @@ def js_update_plan_calls(code):
                 literal = code[start:index]
                 quoted = re.sub(r"([{,]\s*)([A-Za-z_]\w*)\s*:", r'\1"\2":', literal)
                 try:
-                    calls.append(json.loads(quoted))
-                except json.JSONDecodeError:
+                    calls.append(decode_json(quoted))
+                except (ValueError, RecursionError):
                     calls.append({"raw": literal})
                 break
     return calls
