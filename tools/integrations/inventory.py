@@ -451,7 +451,7 @@ def inventory(root):
     retained_go = literal_pins(root, GATE_RECIPE, {"GO": "go" + VERSION})["GO"]
     common = ("tools/rebase_integrations.py", CI, "tools/probe-subagent-install.py", TOOLCHAIN,
               "tools/test_rebase_integrations.py", "tools/test_integration_ci.py", "tools/test_integration_inventory.py",
-              "tools/check_external_pins.py", "tools/skill-scan/scan.py",
+              "tools/check_external_pins.py", "toolchain.json", "tools/skill-scan/scan.py",
               "tools/integrations/inventory.py", "agents/poteto-agent.md", "agents/comment-sicko.md",
               WRAPPER, GATE_SKILL + "/scripts/gate-review.py", GATE_SKILL + "/scripts/figma.mjs",
               GATE_SKILL + "/scripts/operator-request.py", GATE_SKILL + "/scripts/subagents.py",

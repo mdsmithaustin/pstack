@@ -1043,6 +1043,7 @@ class InventoryTest(unittest.TestCase):
                 ("tools/test_integration_inventory.py", (GATE,)),
                 ("tools/test_rebase_integrations.py", (GATE,)),
                 ("tools/test_integration_ci.py", (GATE,)),
+                ("toolchain.json", (GATE,)),
                 ("tools/check_gate_upgrade.py", (GATE,)),
                 (".no-mistakes.yaml", (GATE,)),
                 (".github/pull_request_template.md", (GATE,)),

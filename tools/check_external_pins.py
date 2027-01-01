@@ -1,4 +1,5 @@
 """Read-only drift checks for pins outside Dependabot's package manifests."""
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -44,7 +45,7 @@ def builds_checks():
     try:
         with urlopen("https://raw.githubusercontent.com/mdsmithaustin/pstack-builds/main/toolchain.json", timeout=20) as response:
             theirs = toolchain_versions(response.read())
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
         def failed(error=error):
             raise error
         yield "PStack Builds toolchain", "toolchain.json", failed, VERSION
@@ -82,7 +83,7 @@ def main():
             if not re.fullmatch(accepted, upstream):
                 raise ValueError("Unexpected upstream version")
             status = "Current" if current == upstream else "Review update"
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError) as error:
+        except (OSError, HTTPException, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError) as error:
             print(f"{name} lookup failed: {error}")
             upstream, status = "unknown", "Retry lookup"
             failed = True

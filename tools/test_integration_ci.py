@@ -1,5 +1,6 @@
 """Offline tests for the decisions around real integration builds."""
 from contextlib import redirect_stdout
+from http.client import IncompleteRead
 import io
 import json
 import os
@@ -111,6 +112,18 @@ class IntegrationCI(unittest.TestCase):
                 patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
             self.assertEqual(pins.main(), 1)
         self.assertIn("PStack Builds toolchain lookup failed: offline", log.getvalue())
+
+    def test_monitor_reports_a_truncated_response(self):
+        log = io.StringIO()
+        with patch.object(pins, "urlopen") as urlopen, redirect_stdout(log), \
+                patch.dict(os.environ, GITHUB_STEP_SUMMARY=os.devnull):
+            urlopen.return_value.__enter__.return_value.read.side_effect = IncompleteRead(b"{", 10)
+            rows = list(pins.builds_checks())
+            rows.append(("registry", "1.0.0", lambda: pins.latest("https://example.invalid"), pins.VERSION))
+            with patch.object(pins, "checks", return_value=rows):
+                self.assertEqual(pins.main(), 1)
+        self.assertIn("| PStack Builds toolchain | toolchain.json | unknown | Retry lookup |", log.getvalue())
+        self.assertIn("| registry | 1.0.0 | unknown | Retry lookup |", log.getvalue())
 
     def test_monitor_reports_a_malformed_companion_toolchain(self):
         for theirs in ([], {"minimum": [], "pin": {}}, {"minimum": {}, "pin": {"java": 25, "go": "1.25.0"}}):
