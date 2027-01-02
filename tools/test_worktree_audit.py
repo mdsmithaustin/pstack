@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import socketserver
 import ssl
@@ -606,6 +607,38 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
             finally:
                 proxy.shutdown()
                 worker.join()
+
+    def fake_mktemp(self, refusal: str) -> Path:
+        scratch = self.tmp / "scratch dir"
+        scratch.mkdir()
+        shim = self.tmp / "bin" / "mktemp"
+        shim.write_text(f'#!/bin/sh\n{refusal}\nexec {shlex.quote(shutil.which("mktemp"))} "$@"\n', encoding="utf-8")
+        shim.chmod(0o755)
+        self.env["TMPDIR"] = str(scratch)
+        return scratch
+
+    def test_mktemp_that_ignores_tmpdir_without_a_template_still_audits(self):
+        worktree = self.fixture("https://github.com/fork/project.git")
+        self.fake_mktemp('case "$*" in *"$TMPDIR"/*) ;; *) echo "mktemp: Operation not permitted" >&2; exit 1 ;; esac')
+        result = self.audit("-b", "main")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = next(line.split("\t") for line in result.stdout.splitlines() if line.endswith(str(worktree)))
+        self.assertEqual((row[3], row[5], row[7]), ("clean", "#17/open", "hold-open-pr"))
+
+    def test_any_failed_temp_file_stops_the_audit_before_it_prints(self):
+        self.fixture("https://github.com/fork/project.git")
+        merged_base = "feature-x"
+        calls = self.tmp / "mktemp-calls"
+        scratch = self.fake_mktemp('echo >> "$MKTEMP_CALLS"\n[ "$(wc -l < "$MKTEMP_CALLS")" -ne "$MKTEMP_FAILS_ON" ] || exit 1')
+        for call in range(1, 5):
+            with self.subTest(failed_call=call):
+                calls.unlink(missing_ok=True)
+                self.env.update(MKTEMP_CALLS=str(calls), MKTEMP_FAILS_ON=str(call))
+                result = self.audit("-b", merged_base)
+                self.assertEqual(result.stdout, "")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(list(scratch.glob("wt-audit.*")), [])
+                self.assertEqual(len(calls.read_text().splitlines()), call)
 
     def assert_unknown_origin(self, remote: str | None) -> None:
         worktree = self.fixture(remote)
