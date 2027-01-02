@@ -171,8 +171,8 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 			|| remote="ahead$(git -C "$wt" rev-list --count "origin/$branch..HEAD" 2>/dev/null)"
 	else remote=no-remote; fi
 
-	pr=$([ -n "$branch" ] && printf '%s' "$prs" | jq -r --arg b "$branch" \
-		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' 2>/dev/null | head -1)
+	pr=$(printf '%s' "$prs" | jq -r --arg b "$branch" \
+		'first(.[] | select($b != "" and .head==$b) | "#\(.number)/\(.state)")' 2>/dev/null) || pr=unreadable
 	[ -z "$pr" ] && pr="-"
 
 	# Most recent chat whose transcript operated in this worktree. Match path
@@ -204,7 +204,7 @@ print(last, "yes" if recent else "no", sep="\t")
 	fi
 
 	case "$dirty" in wip:*) bucket=hold-wip ;; kept:*|unreadable) bucket=hold-kept ;; *)
-		case "$pr" in */open|*/draft) bucket=hold-open-pr ;; *)
+		case "$pr" in */open|*/draft|unreadable) bucket=hold-open-pr ;; *)
 			if [ "$recent" = yes ]; then bucket=verify-recent-chat
 			elif [ "$merged" = YES ] || [ "$pr" != "-" ]; then bucket=safe
 			else bucket=review; fi ;;

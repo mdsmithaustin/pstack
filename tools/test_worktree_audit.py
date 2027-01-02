@@ -658,7 +658,7 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
 
     def test_unreadable_pull_request_list_stops_the_audit_before_it_prints(self):
         self.fixture("https://github.com/fork/project.git")
-        for cli in ("gh", "origin"):
+        for cli in ("origin", "gh"):
             stub = self.tmp / "bin" / cli
             for reply in ("", '[{"number": 17'):
                 with self.subTest(cli=cli, reply=reply):
@@ -668,6 +668,22 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
                     self.assertEqual(result.stdout, "")
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("could not parse the pull request list", result.stderr)
+                    self.assertFalse((self.tmp / "gh-log").exists())
+            stub.unlink()
+
+    def test_failed_pull_request_lookup_holds_the_worktree(self):
+        worktree = self.fixture("https://github.com/fork/project.git")
+        jq = self.tmp / "bin" / "jq"
+        jq.write_text(f'#!/bin/sh\ncase "$*" in *feature-x*) exit 5 ;; esac\nexec {shlex.quote(shutil.which("jq"))} "$@"\n', encoding="utf-8")
+        jq.chmod(0o755)
+        for cli in ("gh", "origin"):
+            with self.subTest(cli=cli):
+                if cli == "origin":
+                    self.origin_cli("open")
+                result = self.audit("-b", "feature-x")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                row = next(line.split("\t") for line in result.stdout.splitlines() if line.endswith(str(worktree)))
+                self.assertEqual((row[2], row[3], row[5], row[7]), ("YES", "clean", "unreadable", "hold-open-pr"))
 
     def assert_unknown_origin(self, remote: str | None) -> None:
         worktree = self.fixture(remote)
