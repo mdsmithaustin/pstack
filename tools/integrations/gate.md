@@ -285,7 +285,7 @@ If a command stops early, follow [interrupted switch recovery](#recover-an-inter
 
 The isolated generation starts with fresh history and private settings.
 The launcher verifies the pilot receipt and installed files, the database
-schema and custody, and the gate and origin routing in every worktree before
+registration and custody, and the gate and origin routing in every worktree before
 switching. Both previews check the effective fetch and push routes of the
 proposed gate in every worktree. The launcher checks the staged executable,
 license, configuration and receive hooks against the approved build before

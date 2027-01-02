@@ -70,7 +70,7 @@ The GitHub URLs in the log identify fixture data. No request leaves Docker.
   the origin ref and the PR head to the submitted commit. The PR double reads
   the head from the origin and saves the PR separately for each branch.
 
-On Linux amd64 with pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a3fc`,
+On Linux amd64 with the previously pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a3fc`,
 the stock CLI refuses to initialize over another home's remote. Its `rerun` and
 old bare repository can still start runs after the managed gate takes over.
 The old hook can also publish to both local services with simulated review.
