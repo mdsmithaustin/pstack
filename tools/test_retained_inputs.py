@@ -126,7 +126,9 @@ class RetainedInputs(unittest.TestCase):
     def test_upgrade_check_builds_the_base_from_the_retained_source(self):
         wrapper = ROOT / build.WRAPPER
         # A base that predates the contract keeps its own revision after the current pin moves.
-        (legacy, url), = build.SOURCES.items()
+        legacy = runpy.run_path(str(ROOT / "tests/tools/integrations/gatekeeper/no-mistakes.py.fixture"))["REV"]
+        url = ("https://github.com/mdsmithaustin/pstack-builds/releases/download/"
+               "gatekeeper-macos-arm64-f640bc52f/no-mistakes-91d52d7b.tar.gz")
         prior = self.tmp / "base.py"
         prior.write_text(f'from pathlib import Path\nREV = "{legacy}"\nSHA256 = "legacy"\n'
                          'def runtime():\n    return Path("base-build")\n'

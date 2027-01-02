@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 REMOTE = "remote.no-mistakes.url"
+ENGINE = "no-mistakes"
 CONFIG = "intent:\n  publish_intent: false\ntest:\n  evidence:\n    store_in_repo: false\n    attach_media: false\n"
 
 
@@ -32,6 +33,12 @@ def file_hash(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def cached_binary(binary):
+    if binary.is_symlink() or binary.parent.is_symlink():
+        return False
+    return binary.is_file() and os.access(binary, os.X_OK)
 
 
 def state_root():
@@ -305,14 +312,14 @@ def remote_config(git, info, target):
 
 def verify_files(home, main):
     gate = gate_path(home, main)
-    checks = ("build", "config.yaml", "no-mistakes", "LICENSE", "repos/" + gate.name + "/hooks/pre-receive",
+    checks = ("build", "config.yaml", ENGINE, "LICENSE", "repos/" + gate.name + "/hooks/pre-receive",
               "repos/" + gate.name + "/hooks/post-receive")
     if not (gate / "objects").is_dir() or not (gate / "HEAD").is_file():
         raise ValueError("Incomplete managed bare repository")
     for name in checks:
         path = home / name
         if (path.resolve() != path or path.stat().st_nlink != 1
-                or name.endswith(("receive", "no-mistakes")) and not os.access(path, os.X_OK)):
+                or name.endswith(("receive", ENGINE)) and not os.access(path, os.X_OK)):
             raise ValueError("Linked or unusable managed file: " + name)
     return {name: file_hash(home / name) for name in checks}
 
@@ -362,7 +369,7 @@ def identify(info, gate, git):
             raise ValueError("Managed gate path does not match the main checkout")
         remote_config(git, info, gate)
         record = verify(info, home, git)
-        return dict(info, status="managed", gate=str(gate), binary=str(home / "no-mistakes"),
+        return dict(info, status="managed", gate=str(gate), binary=str(home / ENGINE),
                     publication=record["publication"],
                     environment={"NM_HOME": str(home)}, build=record["build"], generation=record["generation"],
                     previous=record["previous"], pilot_manifest=record.get("pilot_manifest"),
@@ -397,25 +404,34 @@ def check_idle(home, info, stream, pinned):
         raise ValueError(f"Resolve custody for {report['held']} before switching.")
 
 
-def custody_engine(home):
+def custody_engine(home, info):
     """Return the gate's own engine if it was staged with the custody command, from Gatekeeper 0.2.0 on."""
     manifest = json.loads((home.parent / "manifest.json").read_text())
-    name = manifest.get("custody")
-    return home / name if name in manifest["files"] else None
+    pilot = info.get("pilot")
+    name = pilot.ENGINE if pilot and home.is_relative_to(pilot.location(info)) else ENGINE
+    return home / name if manifest.get("custody") == name else None
+
+
+def unique_members(pairs):
+    members = dict(pairs)
+    if len(members) != len(pairs):
+        raise ValueError("Cannot verify managed gate state: repeated member in the custody report")
+    return members
 
 
 def custody(home, info, pinned):
     """Ask Gatekeeper whether a stopped gate still owns work. Only Gatekeeper knows its state layout."""
     # An earlier gate cannot answer. The active gate or the pinned build reads its state.
-    engine = custody_engine(home) or info.get("binary") and custody_engine(Path(info["binary"]).parent) or pinned
-    if not engine.is_file():
+    engine = (custody_engine(home, info)
+              or info.get("binary") and custody_engine(Path(info["binary"]).parent, info) or pinned)
+    if not cached_binary(engine):
         raise ValueError("This gate predates the custody check. "
                          "Prepare the pinned build, then preview the operation again.")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "NM_"))}
     result = subprocess.run([engine, "pstack-custody", home], env=env, capture_output=True, text=True, timeout=30)
     if result.returncode:
         raise ValueError("Cannot verify managed gate state: " + (result.stderr.strip() or "no reason given"))
-    report = json.loads(result.stdout)
+    report = json.loads(result.stdout, object_pairs_hook=unique_members)
     if (not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1
             or not isinstance(report.get("held"), str)):
         raise ValueError("Cannot verify managed gate state: unexpected custody report")
@@ -428,7 +444,7 @@ def hook_command(path):
 
 def stage(home, info, binary, preview):
     home.mkdir(mode=0o700)
-    exe = home / "no-mistakes"
+    exe = home / ENGINE
     shutil.copyfile(binary, exe)
     exe.chmod(0o700)
     if file_hash(exe) != preview["binary_sha256"]:
@@ -555,7 +571,7 @@ def proposal(action, info, git, binary, revision, staged=None):
         with idle(current, info, binary):
             pass
     if action in ("activate", "upgrade"):
-        if not binary.is_file() or binary.parent.is_symlink() or not os.access(binary, os.X_OK):
+        if not cached_binary(binary):
             raise ValueError("Prepare the pinned build first, then preview the operation again.")
         preview["license_sha256"] = file_hash(binary.with_name("LICENSE"))
         if current and info["build"] == binary.parent.name:

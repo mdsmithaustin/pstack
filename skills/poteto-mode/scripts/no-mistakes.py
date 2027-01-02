@@ -75,9 +75,7 @@ def verified(data, asset):
 
 
 def cached_binary(binary):
-    if binary.is_symlink() or binary.parent.is_symlink():
-        return False
-    return binary.is_file() and os.access(binary, os.X_OK)
+    return managed().cached_binary(binary)
 
 
 def require_python():

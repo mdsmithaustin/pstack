@@ -298,8 +298,16 @@ db.commit()
             self.assertIn(reason, self.call("rollback", code=2)["reason"])
             db.execute("UPDATE repos SET id=?, working_path=?, upstream_url=?", saved)
             db.commit()
-        for report in ("", "[]", '{"schema": 2, "held": ""}', '{"schema": 1}', '{"schema": 1, "held": null}',
-                       '{"schema": true, "held": ""}'):
+        idle = dict(schema=1, held="", repository=Path(self.git("remote", "get-url", "no-mistakes")).stem,
+                    main=str(self.repo), origin_sha256=hashlib.sha256(str(self.root / "target.git").encode()).hexdigest())
+        with self.engine_reports(json.dumps(idle)):
+            self.assertEqual(self.call("rollback")["status"], "preview")
+        conflicts = dict(schema=2, held="run 7", repository="other", main="/other", origin_sha256="0" * 64)
+        reports = ["", "[]", json.dumps({k: v for k, v in idle.items() if k != "held"})]
+        reports += [json.dumps(idle | change) for change in (
+            dict(schema=2), dict(schema=True), dict(held=None), dict(repository="other"))]
+        reports += [f'{{{json.dumps(name)}: {json.dumps(value)}, {json.dumps(idle)[1:]}' for name, value in conflicts.items()]
+        for report in reports:
             with self.subTest(report=report), self.engine_reports(report):
                 self.assertEqual(self.call("rollback", code=2)["route"], "hold")
         self.assertEqual(self.config.read_bytes(), before)
@@ -349,6 +357,52 @@ db.commit()
         self.assertIn("Prepare the pinned build", reason)
         self.install()
         self.assertEqual(self.change("deactivate")["status"], "off")
+
+    def test_invalid_pinned_build_never_answers_for_an_earlier_gate(self):
+        self.change("activate")
+        home = self.owner()
+        self.legacy(home)
+        digest = self.call("deactivate")["digest"]
+        (home / "custody.log").unlink()
+        before = self.config.read_bytes()
+        folder, saved = self.binary.parent, self.root / "saved"
+
+        def link(path):
+            path.rename(saved)
+            path.symlink_to(saved)
+
+        def restore(path):
+            path.unlink()
+            saved.rename(path)
+
+        for name, spoil, repair in (
+                ("linked executable", lambda: link(self.binary), lambda: restore(self.binary)),
+                ("linked folder", lambda: link(folder), lambda: restore(folder)),
+                ("not executable", lambda: self.binary.chmod(0o600), lambda: self.binary.chmod(0o700))):
+            spoil()
+            for args in ((), ("--accept", digest)):
+                with self.subTest(name=name, args=args):
+                    self.assertIn("Prepare the pinned build", self.call("deactivate", *args, code=2)["reason"])
+                    self.assertFalse((home / "custody.log").exists())
+                    self.assertEqual(self.config.read_bytes(), before)
+            repair()
+        self.assertEqual(self.call("deactivate", "--accept", digest)["status"], "off")
+
+    def test_receipt_cannot_select_a_hook_as_the_custody_engine(self):
+        self.change("activate")
+        home, marker = self.owner(), self.root / "hook-ran"
+        hook = Path(self.git("remote", "get-url", "no-mistakes")) / "hooks/pre-receive"
+        hook.write_text(f"#!/bin/sh\ntouch '{marker}'\n")
+        record = home.parent / "manifest.json"
+        manifest = json.loads(record.read_text())
+        name = str(hook.relative_to(home))
+        manifest["files"][name] = hashlib.sha256(hook.read_bytes()).hexdigest()
+        manifest["custody"] = name
+        record.write_text(json.dumps(manifest))
+        (home / "custody.log").unlink()
+        self.assertEqual(self.call("deactivate")["status"], "preview")
+        self.assertFalse(marker.exists())
+        self.assertEqual(set((home / "custody.log").read_text().split()), {str(self.binary)})
 
     def test_branch_settings_in_the_gate_do_not_block_removal(self):
         self.change("activate")
