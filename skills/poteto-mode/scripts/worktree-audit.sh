@@ -59,11 +59,13 @@ git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 || { echo "error
 # PR state by branch, fetched once as [{number, state, head}] with a lowercase
 # state. Origin when its CLI can read this repo's PRs, otherwise gh against the
 # audited origin repository. Empty when neither can.
-prs=$(mktemp)
-kept_paths=$(mktemp)
-status_out=$(mktemp)
-nested_out=$(mktemp)
+prs="" kept_paths="" status_out="" nested_out=""
 trap 'rm -f "$prs" "$kept_paths" "$status_out" "$nested_out"' EXIT
+template="${TMPDIR:-/tmp}/wt-audit.XXXXXX"
+prs=$(mktemp "$template") || exit 1
+kept_paths=$(mktemp "$template") || exit 1
+status_out=$(mktemp "$template") || exit 1
+nested_out=$(mktemp "$template") || exit 1
 pr_repo=$(python3 - "$(git remote get-url origin 2>/dev/null)" <<'PY'
 import re
 import sys
