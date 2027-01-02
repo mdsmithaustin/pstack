@@ -95,8 +95,8 @@ if command -v origin >/dev/null 2>&1 \
 elif [ -n "$pr_repo" ] && raw=$(gh pr list --repo "$pr_repo" --author "@me" --state all --limit 1000 \
 	--json number,state,headRefName 2>/dev/null); then
 	printf '%s' "$raw" | jq '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]' > "$prs" 2>/dev/null
-fi
-[ -s "$prs" ] || echo "[]" > "$prs"
+fi && { [ -s "$prs" ] || echo "[]" > "$prs"; } \
+	|| { echo "error: could not store the pull request list in $prs" >&2; exit 1; }
 
 # Transcript stores, per CLI. Claude Code slugs the workspace path by turning
 # every character that isn't a letter or digit into "-"; Codex keeps a flat

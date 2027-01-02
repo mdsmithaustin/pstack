@@ -640,6 +640,20 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
                 self.assertEqual(list(scratch.glob("wt-audit.*")), [])
                 self.assertEqual(len(calls.read_text().splitlines()), call)
 
+    def test_failed_pull_request_list_write_stops_the_audit_before_it_prints(self):
+        self.fixture("https://github.com/fork/project.git")
+        shim = self.tmp / "bin" / "jq"
+        shim.write_text(f"#!/bin/sh\ntrap '' XFSZ\nulimit -f 0\nexec {shlex.quote(shutil.which('jq'))} \"$@\"\n", encoding="utf-8")
+        shim.chmod(0o755)
+        for cli in ("gh", "origin"):
+            with self.subTest(cli=cli):
+                if cli == "origin":
+                    self.origin_cli("open")
+                result = self.audit("-b", "feature-x")
+                self.assertEqual(result.stdout, "")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("could not store the pull request list", result.stderr)
+
     def assert_unknown_origin(self, remote: str | None) -> None:
         worktree = self.fixture(remote)
         result = self.audit("-b", "main")
