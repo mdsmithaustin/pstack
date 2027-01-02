@@ -31,6 +31,7 @@ while [ $# -gt 0 ]; do
 done
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
+TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd) || exit 1
 repo="${1:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -z "$repo" ] && { echo "not in a git repo; pass a repo path" >&2; exit 1; }
 cd "$repo" || exit 1
@@ -59,10 +60,9 @@ git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 || { echo "error
 # PR state by branch, fetched once as [{number, state, head}] with a lowercase
 # state. Origin when its CLI can read this repo's PRs, otherwise gh against the
 # audited origin repository. Empty when neither can.
-prs="" kept_paths="" status_out="" nested_out=""
-trap 'rm -f "$prs" "$kept_paths" "$status_out" "$nested_out"' EXIT
-template="${TMPDIR:-/tmp}/wt-audit.XXXXXX"
-prs=$(mktemp "$template") || exit 1
+kept_paths="" status_out="" nested_out=""
+trap 'rm -f "$kept_paths" "$status_out" "$nested_out"' EXIT
+template="$TMPDIR/wt-audit.XXXXXX"
 kept_paths=$(mktemp "$template") || exit 1
 status_out=$(mktemp "$template") || exit 1
 nested_out=$(mktemp "$template") || exit 1
@@ -88,15 +88,15 @@ if not re.fullmatch(r"[a-z\d](?:[a-z\d.-]*[a-z\d])?", host, re.I) or any(part in
 print(f"{host}/{'/'.join(parts)}")
 PY
 ) || pr_repo=""
+prs="[]"
 if command -v origin >/dev/null 2>&1 \
 	&& raw=$(origin pr list --author "@me" --state all --limit 1000 \
 		--json number,status,headRef 2>/dev/null); then
-	printf '%s' "$raw" | jq '[.[] | {number, state: .status, head: .headRef}]' > "$prs" 2>/dev/null
+	prs=$(printf '%s' "$raw" | jq -e '[.[] | {number, state: .status, head: .headRef}]')
 elif [ -n "$pr_repo" ] && raw=$(gh pr list --repo "$pr_repo" --author "@me" --state all --limit 1000 \
 	--json number,state,headRefName 2>/dev/null); then
-	printf '%s' "$raw" | jq '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]' > "$prs" 2>/dev/null
-fi && { [ -s "$prs" ] || echo "[]" > "$prs"; } \
-	|| { echo "error: could not store the pull request list in $prs" >&2; exit 1; }
+	prs=$(printf '%s' "$raw" | jq -e '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]')
+fi || { echo "error: could not parse the pull request list" >&2; exit 1; }
 
 # Transcript stores, per CLI. Claude Code slugs the workspace path by turning
 # every character that isn't a letter or digit into "-"; Codex keeps a flat
@@ -170,8 +170,8 @@ git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r wt
 			|| remote="ahead$(git -C "$wt" rev-list --count "origin/$branch..HEAD" 2>/dev/null)"
 	else remote=no-remote; fi
 
-	pr=$([ -n "$branch" ] && jq -r --arg b "$branch" \
-		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' "$prs" 2>/dev/null | head -1)
+	pr=$([ -n "$branch" ] && printf '%s' "$prs" | jq -r --arg b "$branch" \
+		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' 2>/dev/null | head -1)
 	[ -z "$pr" ] && pr="-"
 
 	# Most recent chat whose transcript operated in this worktree. Match path

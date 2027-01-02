@@ -630,7 +630,7 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
         merged_base = "feature-x"
         calls = self.tmp / "mktemp-calls"
         scratch = self.fake_mktemp('echo >> "$MKTEMP_CALLS"\n[ "$(wc -l < "$MKTEMP_CALLS")" -ne "$MKTEMP_FAILS_ON" ] || exit 1')
-        for call in range(1, 5):
+        for call in range(1, 4):
             with self.subTest(failed_call=call):
                 calls.unlink(missing_ok=True)
                 self.env.update(MKTEMP_CALLS=str(calls), MKTEMP_FAILS_ON=str(call))
@@ -640,19 +640,28 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
                 self.assertEqual(list(scratch.glob("wt-audit.*")), [])
                 self.assertEqual(len(calls.read_text().splitlines()), call)
 
-    def test_failed_pull_request_list_write_stops_the_audit_before_it_prints(self):
+    def test_relative_tmpdir_resolves_against_the_callers_directory(self):
+        worktree = self.fixture("https://github.com/fork/project.git")
+        (self.tmp / "scratch").mkdir()
+        self.env["TMPDIR"] = "./scratch"
+        result = subprocess.run(["bash", str(SCRIPT), "-b", "main", "repo"], cwd=self.tmp, env=self.env,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        row = next(line.split("\t") for line in result.stdout.splitlines() if line.endswith(str(worktree)))
+        self.assertEqual((row[3], row[5], row[7]), ("clean", "#17/open", "hold-open-pr"))
+
+    def test_unreadable_pull_request_list_stops_the_audit_before_it_prints(self):
         self.fixture("https://github.com/fork/project.git")
-        shim = self.tmp / "bin" / "jq"
-        shim.write_text(f"#!/bin/sh\ntrap '' XFSZ\nulimit -f 0\nexec {shlex.quote(shutil.which('jq'))} \"$@\"\n", encoding="utf-8")
-        shim.chmod(0o755)
         for cli in ("gh", "origin"):
-            with self.subTest(cli=cli):
-                if cli == "origin":
-                    self.origin_cli("open")
-                result = self.audit("-b", "feature-x")
-                self.assertEqual(result.stdout, "")
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("could not store the pull request list", result.stderr)
+            stub = self.tmp / "bin" / cli
+            for reply in ("", '[{"number": 17'):
+                with self.subTest(cli=cli, reply=reply):
+                    stub.write_text(f"#!/bin/sh\nprintf %s {shlex.quote(reply)}\n", encoding="utf-8")
+                    stub.chmod(0o755)
+                    result = self.audit("-b", "feature-x")
+                    self.assertEqual(result.stdout, "")
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("could not parse the pull request list", result.stderr)
 
     def assert_unknown_origin(self, remote: str | None) -> None:
         worktree = self.fixture(remote)
