@@ -463,7 +463,9 @@ If shutdown fails, the tests retain the affected fixture.
 
 The offline upgrade check rebuilds the earlier pilot from the `pilot` media and
 its retained client, build recipe, patches and upgrade helper. A separate check
-compares those retained files with their fixed digest and runs without archives.
+compares the retained client, build recipe and patches with their fixed digest
+and runs without archives, but does not cover the upgrade helper, which is an
+exact copy of the earlier checker.
 It upgrades through the isolated package launcher, checks the original client's
 conflict response in both worktrees,
 and rolls back after deleting the disposable build cache. It compares the
