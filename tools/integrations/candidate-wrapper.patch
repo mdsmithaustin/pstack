@@ -19,14 +19,15 @@ index b7305eb..f2e05e9 100644
 -    return cache / "pstack" / "no-mistakes" / key
 +    build = (DATA / "input.sha256").read_text(encoding="ascii")[:24]
 +    return cache / "pstack" / "pstack-gatekeeper" / build
-@@ -98 +93,39 @@ def prepare(archive=None, patch=None):
+@@ -98 +93,40 @@ def prepare(archive=None, patch=None):
 -        dist = work / "dist"
 +        command = re.compile(r"(?<![\w./-])no-mistakes (axi|daemon|doctor|rerun|sync)\b")
 +        prefix = "pstack-gatekeeper "
 +        guidance = {
-+            "branchsync/sync.go": 25,
++            "branchsync/sync.go": 26,
 +            "cli/axi.go": 6,
 +            "cli/axi_answer.go": 8,
++            "cli/axi_closes_hint.go": 1,
 +            "cli/axi_drive.go": 21,
 +            "cli/axi_guidance.go": 8,
 +            "cli/axi_pr_text.go": 1,
@@ -47,7 +48,7 @@ index b7305eb..f2e05e9 100644
 +            "pipeline/steps/command_failure_output.go": 2,
 +            "pipeline/steps/push_external_publisher.go": 1,
 +            "pipeline/steps/review_questions.go": 3,
-+            "tui/branch_sync.go": 2,
++            "tui/branch_sync.go": 4,
 +        }
 +        for name, expected in guidance.items():
 +            path = source / "internal" / name

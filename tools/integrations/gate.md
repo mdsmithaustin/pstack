@@ -1,7 +1,7 @@
 # Rebuild PStack Gatekeeper from local inputs
 
 Use this pilot recipe from the PStack checkout on Linux amd64 or macOS arm64.
-Put Python 3.14 or later, Git and exactly Go 1.25.0 on `PATH`.
+Put Python 3.14 or later, Git and exactly Go 1.27.5 on `PATH`.
 Online collection also needs curl.
 Use a new directory for each output. Its parent must exist. Keep the build
 output outside the input directory.
@@ -285,7 +285,7 @@ If a command stops early, follow [interrupted switch recovery](#recover-an-inter
 
 The isolated generation starts with fresh history and private settings.
 The launcher verifies the pilot receipt and installed files, the database
-schema and custody, and the gate and origin routing in every worktree before
+registration and custody, and the gate and origin routing in every worktree before
 switching. Both previews check the effective fetch and push routes of the
 proposed gate in every worktree. The launcher checks the staged executable,
 license, configuration and receive hooks against the approved build before
@@ -418,6 +418,16 @@ and patch from `inputs` and archive the contents of `inputs/proxy` at the root
 of `modules.tar.gz`. For older collections, obtain the exact patch from the
 matching Builds release before going offline and collect into a new directory.
 
+The isolated delivery test also rebuilds the earlier pilot with its original
+toolchain. Add a `pilot` directory inside `PSTACK_GATE_MEDIA` containing:
+
+- `no-mistakes.tar.gz`, the source archive at `91d52d7b96068808cfc2f49c872b81957028a3fc`
+- `anyharness.patch`, the patch published with Gatekeeper 0.1.1
+- `modules.tar.gz`, the module proxy contents for that source, archived the same way
+- `go`, an unpacked Go 1.25.0 toolchain for this system, so that `go/bin/go` exists
+
+Keep Go 1.27.5 on `PATH`. The test selects the pilot toolchain itself.
+
 The tests unpack a copy and use `collect --archive FILE --proxy DIRECTORY`
 to replace the online sources. Supply both options together or omit both.
 With a local archive, collection reads `anyharness.patch` beside the archive.
@@ -451,8 +461,11 @@ retained trial state, and package removal checks. The trial tests check that
 `daemon stop` removes private daemon sockets before deleting their fixtures.
 If shutdown fails, the tests retain the affected fixture.
 
-The offline upgrade check rebuilds the earlier pilot using its retained client
-fixtures, the verified patch from the collection, and its matching build recipe.
+The offline upgrade check rebuilds the earlier pilot from the `pilot` media and
+its retained client, build recipe, patches and upgrade helper. A separate check
+compares the retained client, build recipe and patches with their fixed digest
+and runs without archives, but does not cover the upgrade helper, which is an
+exact copy of the earlier checker.
 It upgrades through the isolated package launcher, checks the original client's
 conflict response in both worktrees,
 and rolls back after deleting the disposable build cache. It compares the

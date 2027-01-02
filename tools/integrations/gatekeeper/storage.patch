@@ -1,9 +1,10 @@
 diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
+index 70d8532..929bd1d 100644
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
-@@ -16,0 +17 @@
+@@ -16,0 +17 @@ import (
 +	"github.com/kunchenguid/no-mistakes/internal/git"
-@@ -29,0 +31,18 @@
+@@ -29,0 +31,18 @@ func main() {
 +	if _, nested := os.LookupEnv("NO_MISTAKES_GATE"); nested {
 +		if err := os.Setenv("PSTACK_GATEKEEPER_GATE", "1"); err != nil {
 +			panic(err)
@@ -22,7 +23,7 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 +		fmt.Print(git.PreReceiveHookScript(), "\x00", git.PostReceiveHookScript())
 +		return
 +	}
-@@ -55,2 +74,6 @@
+@@ -62,2 +81,6 @@ func main() {
 -		if len(os.Args) == 3 && os.Args[1] == "pstack-stage" {
 -			if err := gate.StagePstack(context.Background(), p, os.Args[2]); err != nil {
 +		if (len(os.Args) == 3 || len(os.Args) == 5) && os.Args[1] == "pstack-stage" {
@@ -32,12 +33,12 @@ diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
 +			}
 +			if err := gate.StagePstack(context.Background(), p, os.Args[2], generation, manifest); err != nil {
 diff --git a/internal/paths/paths.go b/internal/paths/paths.go
+index 204e0c7..48e43e4 100644
 --- a/internal/paths/paths.go
 +++ b/internal/paths/paths.go
-@@ -6,0 +7 @@
+@@ -6,0 +7 @@ import (
 +	"runtime"
-@@ -74,0 +76,16 @@
-+	}
+@@ -75,0 +77,16 @@ func CheckTrialRoot(candidate string) error {
 +	for _, dir := range []string{root, candidate, resolved} {
 +		if err := checkSocketPath(WithRoot(dir).Socket(), runtime.GOOS); err != nil {
 +			return err
@@ -53,23 +54,26 @@ diff --git a/internal/paths/paths.go b/internal/paths/paths.go
 +	}
 +	if len(path) >= limit {
 +		return fmt.Errorf("PStack Gatekeeper socket path too long")
++	}
 diff --git a/internal/cli/init.go b/internal/cli/init.go
+index ad2e718..4d3a38c 100644
 --- a/internal/cli/init.go
 +++ b/internal/cli/init.go
-@@ -39 +39,5 @@
+@@ -39 +39,5 @@ func newInitCmd() *cobra.Command {
 -				if existing, err := git.HasRemote(cmd.Context(), ".", "pstack-gatekeeper"); err != nil {
 +				trial, err := paths.New()
 +				if err != nil {
 +					return err
 +				}
 +				if err := gate.CheckVacant(cmd.Context(), trial); err != nil {
-@@ -41,2 +44,0 @@
+@@ -41,2 +44,0 @@ func newInitCmd() *cobra.Command {
 -				} else if existing {
 -					return fmt.Errorf("pstack trial requires a fresh checkout without an existing gate")
 diff --git a/internal/gate/gate.go b/internal/gate/gate.go
+index 0d028a8..70a28ad 100644
 --- a/internal/gate/gate.go
 +++ b/internal/gate/gate.go
-@@ -466 +466,4 @@
+@@ -466 +466,4 @@ func reachableRunWorktree(dir string, status types.RunStatus) bool {
 -func StagePstack(ctx context.Context, p *paths.Paths, branch string) error {
 +func StagePstack(ctx context.Context, p *paths.Paths, branch, generation, manifest string) error {
 +	if err := checkStage(ctx, p, generation, manifest); err != nil {
@@ -77,6 +81,7 @@ diff --git a/internal/gate/gate.go b/internal/gate/gate.go
 +	}
 diff --git a/internal/gate/vacant.go b/internal/gate/vacant.go
 new file mode 100644
+index 0000000..8a958b2
 --- /dev/null
 +++ b/internal/gate/vacant.go
 @@ -0,0 +1,215 @@
@@ -296,8 +301,9 @@ new file mode 100644
 +	return err == nil && info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1
 +}
 diff --git a/internal/shellenv/shellenv.go b/internal/shellenv/shellenv.go
+index af627a7..928e05e 100644
 --- a/internal/shellenv/shellenv.go
 +++ b/internal/shellenv/shellenv.go
-@@ -156 +156 @@
+@@ -156 +156 @@ func ApplyToProcessWithShellRetryExcept(window time.Duration, excluded ...string
 -		if key == "" {
 +		if key == "" || strings.HasPrefix(key, "NM_") || strings.HasPrefix(key, "NO_MISTAKES_") {

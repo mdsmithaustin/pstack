@@ -20,6 +20,7 @@ PACKAGER = RECIPE.parent / "gatekeeper/package-gatekeeper.py"
 WRAPPER = RECIPE.parents[2] / "skills/poteto-mode/scripts/no-mistakes.py"
 SOURCE_BUILD = RECIPE.parents[1] / "source_build.py"
 MEDIA = os.environ.get("PSTACK_GATE_MEDIA", "")
+PILOT_PATCH = "e3ff70a7b2a22ed1e162ad214b686944add4f139b1e9d5ff8deb85ed21e57ccf"
 COBRA = Path("github.com/spf13/cobra/@v/v1.10.2.zip")
 
 
@@ -55,11 +56,11 @@ class OfflineGate(unittest.TestCase):
 
     def test_rejects_other_go_patch_before_fetch(self):
         go = self.root / "go"
-        go.write_text("#!/bin/sh\nprintf 'go1.25.1\\nlinux\\namd64\\n'\n")
+        go.write_text("#!/bin/sh\nprintf 'go1.27.6\\nlinux\\namd64\\n'\n")
         go.chmod(0o755)
         result = self.recipe("collect", PATH=str(self.root))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("go1.25.1", result.stderr)
+        self.assertIn("go1.27.6", result.stderr)
         self.assertFalse(self.output.exists())
 
     def test_build_rejects_substituted_archive(self):
@@ -71,13 +72,14 @@ class OfflineGate(unittest.TestCase):
         self.assertIn("source digest", result.stderr)
         self.assertFalse(self.output.exists())
 
-    def media(self):
+    def media(self, folder="."):
         if not MEDIA:
             self.skipTest("Set PSTACK_GATE_MEDIA to the retained archives")
-        proxy = self.root / "proxy"
-        with tarfile.open(Path(MEDIA) / "modules.tar.gz") as modules:
+        media = Path(MEDIA).absolute() / folder
+        proxy = self.root / folder / "proxy"
+        with tarfile.open(media / "modules.tar.gz") as modules:
             modules.extractall(proxy, filter="data")
-        return ("collect", "--archive", Path(MEDIA).absolute() / "no-mistakes.tar.gz", "--proxy", proxy)
+        return ("collect", "--archive", media / "no-mistakes.tar.gz", "--proxy", proxy)
 
     def test_modified_module_fails_collection(self):
         args = self.media()
@@ -115,7 +117,7 @@ class OfflineGate(unittest.TestCase):
         tools.mkdir()
         go = shutil.which("go")
         if go is None:
-            self.fail("The retained-media rehearsal requires Go 1.25.0 on PATH")
+            self.fail("The retained-media rehearsal requires Go 1.27.5 on PATH")
         (tools / "go").symlink_to(Path(go).absolute())
         fallback = self.root / "go"
         fallback.write_text("#!/bin/sh\nexit 1\n")
@@ -138,7 +140,7 @@ class OfflineGate(unittest.TestCase):
         self.assertTrue(os.access(binary, os.X_OK))
         metadata = subprocess.check_output(["go", "version", "-m", binary], text=True,
                                            env=os.environ | {"GOTOOLCHAIN": "local"})
-        self.assertIn("go1.25.0", metadata)
+        self.assertIn("go1.27.5", metadata)
         self.assertIn("CGO_ENABLED=0", metadata)
 
         managed = self.root / "pstack-nm"
@@ -674,7 +676,9 @@ class OfflineGate(unittest.TestCase):
         G3-11 "- [ ] **Performance** Time a local hook delivery with simulated providers against the previous engine on identical commits. Apply the shared budget."
         G3-12 "Retain the original source archive at `91d52d7b96068808cfc2f49c872b81957028a3fc`, its SHA-256, license, patch, prior versions and the unmodified comparison binaries. Include Go 1.25.0, Python, Git and the module proxy verified against `go.sum`. Use fresh caches, `GOTOOLCHAIN=local`, `GOWORK=off`, read-only module files, native target and CGO disabled. Run the [offline recipe](../tools/integrations/gate.md) against local archives. Require a passing `TestPstack` in all eight packages and the expected IPC identifier. Archive the launcher, help, engine, license and full build receipt. Verify the branch inventory on the installed package."
         """
-        result = self.recipe(*self.media())
+        args = self.media()
+        previous, prior = self.retained_pilot()
+        result = self.recipe(*args)
         self.assertEqual(result.returncode, 0, result.stderr)
         inputs = self.output.rename(self.root / "inputs")
         result = self.recipe("candidate", "--inputs", inputs)
@@ -709,13 +713,25 @@ class OfflineGate(unittest.TestCase):
         self.assertIn(receipt["build"], version)
         self.check_delivery(pkg, pilot, receipt)
         upgrade = runpy.run_path(str(RECIPE.parents[1] / "check_gate_upgrade.py"))
-        previous = self.retained_source(inputs)
-        prior = self.root.resolve() / "prior-pilot"
-        subprocess.run([sys.executable, "-IB", previous / "tools/integrations/gate.py", "candidate",
-                        "--inputs", inputs, "--output", prior], check=True)
         upgrade["isolated_round_trip"](previous, prior, pkg)
 
-    def retained_source(self, inputs):
+    def retained_pilot(self):
+        media = Path(MEDIA).absolute() / "pilot"
+        previous = self.retained_source()
+        published = (media / "anyharness.patch").read_bytes()
+        self.assertEqual(hashlib.sha256(published).hexdigest(), PILOT_PATCH)
+        (previous / WRAPPER.relative_to(RECIPE.parents[2]).with_suffix("") / "anyharness.patch").write_bytes(published)
+        recipe = previous / "tools/integrations/gate.py"
+        inputs, prior = (self.root.resolve() / name for name in ("pilot-inputs", "prior-pilot"))
+        env = os.environ | {"PATH": str(media / "go/bin") + os.pathsep + os.environ["PATH"]}
+        for args in ((*self.media("pilot"), "--output", inputs), ("candidate", "--inputs", inputs, "--output", prior)):
+            subprocess.run([sys.executable, "-IB", recipe, *args], env=env, check=True)
+        return previous, prior
+
+    def test_retained_pilot_source_matches_its_digest(self):
+        self.retained_source()
+
+    def retained_source(self):
         root = RECIPE.parents[2]
         previous = self.root.resolve() / "a98f8f81c25bc42e41f1c761d3c417e08dd4e790"
         fixtures = root / "tests/tools/integrations/gatekeeper"
@@ -723,19 +739,16 @@ class OfflineGate(unittest.TestCase):
         for path in (WRAPPER, WRAPPER.with_suffix("") / "managed.py", WRAPPER.with_suffix("") / "anyharness.patch",
                      WRAPPER.with_suffix("") / "LICENSE", RECIPE, RECIPE.with_name("candidate-wrapper.patch"),
                      RECIPE.with_name("gatekeeper.patch")):
+            if path.name == "anyharness.patch":
+                digest.update(bytes.fromhex(PILOT_PATCH))
+                continue
             target = previous / path.relative_to(root)
             target.parent.mkdir(parents=True, exist_ok=True)
-            source = fixtures / (path.name + ".fixture") if path.name in (
-                "no-mistakes.py", "managed.py", "candidate-wrapper.patch") else path
-            if path.name == "anyharness.patch":
-                source = inputs / path.name
+            source = path if path.name == "LICENSE" else fixtures / (path.name + ".fixture")
             shutil.copyfile(source, target)
-            if path == RECIPE:
-                subprocess.run(["git", "apply", "--no-index", "--unidiff-zero", fixtures / "legacy-recipe.patch"],
-                               cwd=previous, check=True)
             digest.update(hashlib.sha256(target.read_bytes()).digest())
         self.assertEqual(digest.hexdigest(), "cc8112532fc56281c02e885e0788e12266ea2996a186adefc152a1308b029af6")
-        shutil.copyfile(root / "tools/check_gate_upgrade.py", previous / "tools/check_gate_upgrade.py")
+        shutil.copyfile(fixtures / "check_gate_upgrade.py.fixture", previous / "tools/check_gate_upgrade.py")
         return previous
 
     def check_delivery(self, pkg, pilot, receipt):

@@ -206,7 +206,7 @@ For a managed gate, setup can offer an upgrade when the active `build` differs f
 
 Before changing the origin URL, deactivate the gate. If the URL already changed, restore the original URL first. After the change, check readiness and activate a new gate if desired.
 
-An unknown database schema blocks switching. A new upstream pin requires checking its custody rules and recording the reviewed table digest in `CUSTODY_SCHEMAS`. The wrapper holds even an older unpublished run if it cannot verify that custody was returned. Inspect the reported run and branch before proceeding. A newer successful run alone is insufficient. The generation manifest, files listed in it, database and daemon lock must be regular files without symbolic or hard links.
+Before a switch, the wrapper holds the daemon lock and asks Gatekeeper with `pstack-custody` whether the gate still owns work. Gatekeeper checks its own database layout and run states. The wrapper stops if the command fails or gives an answer it does not recognize. A gate from before Gatekeeper 0.2.0 cannot answer, so the active newer gate or the prepared build reads its state. To deactivate such a gate, or to roll it back to another early one, prepare the pinned build first. Gatekeeper holds even an older unpublished run if it cannot verify that custody was returned. Inspect the reported run and branch before proceeding. A newer successful run alone is insufficient. The generation manifest, files listed in it, database and daemon lock must be regular files without symbolic or hard links.
 
 Retained versions consume disk and include private run data. Removing a registration leaves them on disk. Keep the state directory intact for recovery. Avoid deleting a gate or its lock files to clear a refusal.
 
@@ -455,7 +455,7 @@ printf '%s\n' "$names" | while read -r name; do
 done
 ```
 
-Stop on any nonzero exit. Keep the existing `LICENSE` unless the source license changes. Review any license change. Stage the data and [regenerate the inventory](../tools/integrations/README.md). For a compatible release with unchanged notices and license, updating the contract selects the new engine. If the upstream revision changes, review the database custody rules before approving that revision for registration.
+Stop on any nonzero exit. Keep the existing `LICENSE` unless the source license changes. Review any license change. Stage the data and [regenerate the inventory](../tools/integrations/README.md). For a compatible release with unchanged notices and license, updating the contract selects the new engine. If the upstream revision changes, Gatekeeper's `TestPstackCustody` tests must pass on it before release. They cover its database layout and custody rules.
 
 [Check external pins](../.github/workflows/external-pins.yml) compares the no-mistakes pin with upstream HEAD weekly. It also checks ast-grep and Semgrep setup examples, the skills installer, skill-ci, the uv pin, and the versions in [`toolchain.json`](../toolchain.json) that PStack Builds also holds. Review warnings in the job summary. A lookup failure fails that separate job. The report is read-only and never installs tools.
 
@@ -475,7 +475,7 @@ Use **Build optional integrations** under Actions on a trusted revision. A blank
 
 The build reconstructs the no-mistakes patch on the verified old source, uses Git's three-way merge and reapplies the result to a clean extraction. The artifact contains `verified.json` with the source commit, pins and digests. A successful version change also produces `candidate.patch` for review against the new upstream source in PStack Builds. Before proposing the candidate through normal review, follow the [dependency update review](#review-dependency-updates) and [inventory regeneration instructions](../tools/integrations/README.md). The required build then tests the newly committed pins.
 
-For local testing use Python 3.14 or later, Go 1.25.0, Node 26.13.1, npm, Git, jq and curl. Use a fresh output directory. Set `CHROME` to an existing Chromium executable or let Playwright install a temporary headless shell. Run these commands at the fork root. Stop on a nonzero exit or a missing `verified.json`.
+For local testing use Python 3.14 or later, Go 1.27.5, Node 26.13.1, npm, Git, jq and curl. Use a fresh output directory. Set `CHROME` to an existing Chromium executable or let Playwright install a temporary headless shell. Run these commands at the fork root. Stop on a nonzero exit or a missing `verified.json`.
 
 ```sh
 set -eu
@@ -487,6 +487,6 @@ python3 tools/rebase_integrations.py --installed-skills "$installed" --output "$
 
 For the selective Gatekeeper installation check, follow [Contributor checks](../CONTRIBUTING.md#contributor-checks).
 
-For a local round trip, add `--base "$(git rev-parse origin/main)"` to the build command. Use the actual PR base if it differs. A manual `--revision` trial generates a draft patch. Check the upstream changes to run status, pending pushes and branch custody before adding a reviewed schema entry. Retain the earlier entry for rollback. Test the resulting pin in a PR.
+For a local round trip, add `--base "$(git rev-parse origin/main)"` to the build command. Use the actual PR base if it differs. A manual `--revision` trial generates a draft patch. Check that Gatekeeper's `TestPstackCustody` tests pass on that revision and still read databases from earlier releases. Test the resulting pin in a PR.
 
 Pass `--revision` and `--sha256` together. Omitting `--installed-skills` tests the source checkout directly.

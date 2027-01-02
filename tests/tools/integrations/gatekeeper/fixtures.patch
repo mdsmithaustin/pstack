@@ -1,72 +1,80 @@
 diff --git a/cmd/no-mistakes/main_test.go b/cmd/no-mistakes/main_test.go
+index 205a75b..7686689 100644
 --- a/cmd/no-mistakes/main_test.go
 +++ b/cmd/no-mistakes/main_test.go
-@@ -390 +390 @@
+@@ -390 +390 @@ func TestPstackTrialHome(t *testing.T) {
 -	root := filepath.Join(dir, "pstack-nm-trial")
 +	root := filepath.Join(dir, "pstack-gatekeeper-trial")
-@@ -394 +394 @@
+@@ -394 +394 @@ func TestPstackTrialHome(t *testing.T) {
 -	t.Setenv("NM_HOME", root)
 +	t.Setenv("PSTACK_GATEKEEPER_HOME", root)
 diff --git a/internal/branchsync/gatekeeper_test.go b/internal/branchsync/gatekeeper_test.go
+index 0009729..1d68b6d 100644
 --- a/internal/branchsync/gatekeeper_test.go
 +++ b/internal/branchsync/gatekeeper_test.go
-@@ -8,2 +8,2 @@
+@@ -8,2 +8,2 @@ func TestGatekeeperRunTemplate(t *testing.T) {
 -		"pstack-nm-trial": ` [--pstack-profiles "<selected trial profile JSON>"]`,
 -		"pstack-nm":       " <accepted plan arguments>",
 +		"pstack-gatekeeper-trial": ` [--pstack-profiles "<selected trial profile JSON>"]`,
 +		"pstack-gatekeeper":       " <accepted plan arguments>",
-@@ -11 +11 @@
+@@ -11 +11 @@ func TestGatekeeperRunTemplate(t *testing.T) {
 -		t.Setenv("NM_HOME", home)
 +		t.Setenv("PSTACK_GATEKEEPER_HOME", home)
 diff --git a/internal/cli/gatekeeper_test.go b/internal/cli/gatekeeper_test.go
+index 640dd6c..84c09bb 100644
 --- a/internal/cli/gatekeeper_test.go
 +++ b/internal/cli/gatekeeper_test.go
-@@ -12 +12 @@
+@@ -12 +12 @@ func TestGatekeeperLaunchGuidance(t *testing.T) {
 -			"endpoint flags", "packaged pstack-gatekeeper", "trial NM_HOME", "reattach, use axi run without launch arguments"} {
 +			"endpoint flags", "packaged pstack-gatekeeper", "trial PSTACK_GATEKEEPER_HOME", "reattach, use axi run without launch arguments"} {
 diff --git a/internal/daemon/gatekeeper_test.go b/internal/daemon/gatekeeper_test.go
+index d01da8c..94c887f 100644
 --- a/internal/daemon/gatekeeper_test.go
 +++ b/internal/daemon/gatekeeper_test.go
-@@ -10,2 +10,2 @@
+@@ -10,2 +10,2 @@ func TestGatekeeperServiceSelection(t *testing.T) {
 -	t.Setenv("NM_TEST_START_DAEMON", "")
 -	if err := os.Unsetenv("NM_TEST_START_DAEMON"); err != nil {
 +	t.Setenv("PSTACK_GATEKEEPER_TEST_START_DAEMON", "")
 +	if err := os.Unsetenv("PSTACK_GATEKEEPER_TEST_START_DAEMON"); err != nil {
-@@ -14,2 +14,2 @@
+@@ -14,2 +14,2 @@ func TestGatekeeperServiceSelection(t *testing.T) {
 -	for _, home := range []string{"pstack-nm-trial", "pstack-nm", "ordinary"} {
 -		t.Setenv("NM_HOME", filepath.Join(t.TempDir(), home))
 +	for _, home := range []string{"pstack-gatekeeper-trial", "pstack-gatekeeper", "ordinary"} {
 +		t.Setenv("PSTACK_GATEKEEPER_HOME", filepath.Join(t.TempDir(), home))
 diff --git a/internal/git/hook_test.go b/internal/git/hook_test.go
+index b64731c..48f3893 100644
 --- a/internal/git/hook_test.go
 +++ b/internal/git/hook_test.go
-@@ -974,0 +975,3 @@
+@@ -1044,0 +1045,3 @@ func TestPstackNoHookFallback(t *testing.T) {
 +	if err := os.Link(filepath.Join(dir, "no-mistakes"), filepath.Join(dir, "pstack-gatekeeper")); err != nil {
 +		t.Fatal(err)
 +	}
 diff --git a/internal/pipeline/gatekeeper_test.go b/internal/pipeline/gatekeeper_test.go
+index ff8a2b8..cff2fb2 100644
 --- a/internal/pipeline/gatekeeper_test.go
 +++ b/internal/pipeline/gatekeeper_test.go
-@@ -14 +14 @@
+@@ -14 +14 @@ func TestGatekeeperDelivery(t *testing.T) {
 -	for _, home := range []string{"pstack-nm-trial", "pstack-nm"} {
 +	for _, home := range []string{"pstack-gatekeeper-trial", "pstack-gatekeeper"} {
-@@ -28 +28 @@
+@@ -28 +28 @@ func TestGatekeeperDelivery(t *testing.T) {
 -		if home == "pstack-nm-trial" {
 +		if home == "pstack-gatekeeper-trial" {
-@@ -42 +42 @@
+@@ -42 +42 @@ func TestGatekeeperUnconfiguredTrial(t *testing.T) {
 -		root := paths.WithRoot(filepath.Join(p.Root(), "pstack-nm-trial"))
 +		root := paths.WithRoot(filepath.Join(p.Root(), "pstack-gatekeeper-trial"))
 diff --git a/internal/pipeline/steps/document_test.go b/internal/pipeline/steps/document_test.go
+index d129906..41c850c 100644
 --- a/internal/pipeline/steps/document_test.go
 +++ b/internal/pipeline/steps/document_test.go
-@@ -659 +659 @@
+@@ -659 +659 @@ func TestPstackDocument(t *testing.T) {
 -	root := filepath.Join(t.TempDir(), "pstack-nm-trial")
 +	root := filepath.Join(t.TempDir(), "pstack-gatekeeper-trial")
-@@ -664 +664 @@
+@@ -664 +664 @@ func TestPstackDocument(t *testing.T) {
 -	t.Setenv("NM_HOME", root)
 +	t.Setenv("PSTACK_GATEKEEPER_HOME", root)
 diff --git a/internal/pipeline/steps/pstack_publication_test.go b/internal/pipeline/steps/pstack_publication_test.go
 new file mode 100644
+index 0000000..45c9cde
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_publication_test.go
 @@ -0,0 +1,225 @@
@@ -297,6 +305,7 @@ new file mode 100644
 +}
 diff --git a/internal/paths/pstack_test.go b/internal/paths/pstack_test.go
 new file mode 100644
+index 0000000..3d11eee
 --- /dev/null
 +++ b/internal/paths/pstack_test.go
 @@ -0,0 +1,25 @@
@@ -327,7 +336,7 @@ new file mode 100644
 +}
 diff --git a/internal/gate/pstack_test.go b/internal/gate/pstack_test.go
 new file mode 100644
-index 0000000..e5e504c
+index 0000000..ad671c5
 --- /dev/null
 +++ b/internal/gate/pstack_test.go
 @@ -0,0 +1,87 @@
@@ -420,7 +429,7 @@ index 0000000..e5e504c
 +}
 diff --git a/internal/evidence/pstack_test.go b/internal/evidence/pstack_test.go
 new file mode 100644
-index 0000000..e113b22
+index 0000000..09778ef
 --- /dev/null
 +++ b/internal/evidence/pstack_test.go
 @@ -0,0 +1,59 @@
@@ -485,6 +494,7 @@ index 0000000..e113b22
 +}
 diff --git a/internal/branchsync/pstack_recovery_test.go b/internal/branchsync/pstack_recovery_test.go
 new file mode 100644
+index 0000000..f75b22f
 --- /dev/null
 +++ b/internal/branchsync/pstack_recovery_test.go
 @@ -0,0 +1,50 @@
@@ -540,6 +550,7 @@ new file mode 100644
 +}
 diff --git a/internal/pipeline/steps/pstack_checks_test.go b/internal/pipeline/steps/pstack_checks_test.go
 new file mode 100644
+index 0000000..0a2ef05
 --- /dev/null
 +++ b/internal/pipeline/steps/pstack_checks_test.go
 @@ -0,0 +1,115 @@

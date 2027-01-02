@@ -472,7 +472,9 @@ def inventory(root):
         GATE: {"files": file_hashes(root, tracked, common + (TEST_LOCK, "tests/workshop/package.json",
                    "tools/check_gate_upgrade.py", "tools/test_offline_gate.py",
                    "tools/test_gatekeeper_linux_release.py", "tools/test_retained_inputs.py",
-                   "tests/tools/integrations/gatekeeper/legacy-recipe.patch",
+                   *("tests/tools/integrations/gatekeeper/" + name + ".fixture" for name in (
+                       "no-mistakes.py", "managed.py", "gate.py", "check_gate_upgrade.py",
+                       "candidate-wrapper.patch", "gatekeeper.patch")),
                    "tools/test_gatekeeper_candidate.py", "tools/integrations/gate.md",
                    "README.md", "tests/skills/gatekeeper/test_install.py", GATE_CHECKER,
                    "skills/gatekeeper/agents/openai.yaml",

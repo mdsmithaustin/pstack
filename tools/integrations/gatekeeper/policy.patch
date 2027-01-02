@@ -1,5 +1,5 @@
 diff --git a/cmd/no-mistakes/main.go b/cmd/no-mistakes/main.go
-index 71aea2e..423e92f 100644
+index 929bd1d..481d635 100644
 --- a/cmd/no-mistakes/main.go
 +++ b/cmd/no-mistakes/main.go
 @@ -44,0 +45,21 @@ func main() {
@@ -26,7 +26,7 @@ index 71aea2e..423e92f 100644
 +	}
 diff --git a/cmd/no-mistakes/policy.go b/cmd/no-mistakes/policy.go
 new file mode 100644
-index 0000000..f928140
+index 0000000..06a05d2
 --- /dev/null
 +++ b/cmd/no-mistakes/policy.go
 @@ -0,0 +1,94 @@
@@ -125,41 +125,39 @@ index 0000000..f928140
 +	}
 +}
 diff --git a/internal/config/config.go b/internal/config/config.go
-index dffcc16..e743b78 100644
+index f02a3a7..a205d90 100644
 --- a/internal/config/config.go
 +++ b/internal/config/config.go
-@@ -1356,8 +1356 @@ type EvidenceRaw struct {
+@@ -1406,4 +1406 @@ type EvidenceRaw struct {
 -	Compact *bool `yaml:"compact"`
--	// AttachMedia uploads image and video evidence to GitHub user-attachments
--	// and images to GitLab project uploads when explicitly enabled. It defaults
--	// on for GitHub so default-config PRs stop citing local disk paths for
--	// screenshots; set false to opt out even when
--	// store_in_repo is true. The orphan-branch store is independent: when both
--	// are on, the PR body carries both the commit-pinned link and the attachment.
--	// Like store_in_repo, this is pushed-readable.
+-	// AttachMedia controls GitHub image and video uploads (on by default)
+-	// and GitLab image uploads (opt-in). Like StoreInRepo it is pushed-readable
+-	// and subject to the global Publish preference.
 +	Compact     *bool   `yaml:"compact"`
-@@ -1430 +1423 @@ type Test struct {
--// AttachMedia (default true) additionally uploads image and video artifacts to
-+// AttachMedia (default false) additionally uploads image and video artifacts to
-@@ -1609,2 +1602 @@ type GlobalIntentRaw struct {
+@@ -1660,2 +1657 @@ type GlobalIntentRaw struct {
 -	// which then see no intent text at all. Default nil, which publishes when
 -	// the repository permits it.
 +	// which then see no intent text at all.
-@@ -1618 +1610 @@ func (g GlobalIntentRaw) PublishesIntentByDefault() bool {
+@@ -1669 +1665 @@ func (g GlobalIntentRaw) PublishesIntentByDefault() bool {
 -	return g.PublishIntent == nil || *g.PublishIntent
 +	return g.PublishIntent != nil && *g.PublishIntent
-@@ -2016 +2008 @@ intent:
+@@ -2083 +2079 @@ intent:
 -# disk under <PSTACK_GATEKEEPER_HOME>/evidence. attach_media (default true) uploads image and
 +# disk under <PSTACK_GATEKEEPER_HOME>/evidence. attach_media (default false) uploads image and
-@@ -2050,2 +2042,2 @@ intent:
+@@ -2087,2 +2083,2 @@ intent:
+-# behind a credential vault that prompts before it releases the token, note
+-# that a repository can override attach_media: false. See publish below.
++# behind a credential vault that prompts before it releases the token, leave
++# attach_media off. A repository cannot turn it on. See publish below.
+@@ -2121,2 +2117,2 @@ intent:
 -#     store_in_repo: true
 -#     attach_media: true
 +#     store_in_repo: false
 +#     attach_media: false
-@@ -3648,0 +3641,2 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
+@@ -3729,0 +3726,2 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
 +	effective.Test.Evidence.StoreInRepo = nil
 +	effective.Test.Evidence.AttachMedia = nil
-@@ -3705,8 +3698,0 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
+@@ -3786,8 +3783,0 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
 -		// test.evidence.branch names the git ref evidence commits are pushed
 -		// to with the maintainer's credentials. It is trusted-only so a pushed
 -		// branch cannot aim them at another branch of the repository; the rest
@@ -168,25 +166,21 @@ index dffcc16..e743b78 100644
 -		// The publisher independently refuses any branch without its marker
 -		// file, and the upload client refuses Actions/App installation tokens,
 -		// so this is defense in depth.
-@@ -3786,2 +3772,6 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
--	if allowRepoCommands {
--		return &effective
-+	if allowRepoCommands {
+@@ -3867,0 +3858,4 @@ func EffectiveRepoConfig(pushed, trusted *RepoConfig, allowRepoCommands bool) *R
 +		effective.Commands.Lint = ""
 +		if trusted != nil {
 +			effective.Commands.Lint = trusted.Commands.Lint
 +		}
-+		return &effective
-@@ -3854,2 +3844 @@ func applyIntentOverrides(dst *Intent, src *IntentRaw) {
+@@ -3935,2 +3929 @@ func applyIntentOverrides(dst *Intent, src *IntentRaw) {
 -// render time are on by default so remote reviewers can open screenshots
 -// without that branch.
 +// render time also require local opt-in.
-@@ -3861 +3850 @@ func testDefaults() Test {
+@@ -3942 +3935 @@ func testDefaults() Test {
 -			AttachMedia: true,
 +			AttachMedia: false,
 diff --git a/internal/config/policy.go b/internal/config/policy.go
 new file mode 100644
-index 0000000..0250f19
+index 0000000..ef7212d
 --- /dev/null
 +++ b/internal/config/policy.go
 @@ -0,0 +1,174 @@
@@ -332,7 +326,7 @@ index 0000000..0250f19
 +		}
 +		options[name] = opt
 +	}
-+	add("intent.publish_intent", global.Intent.PublishesIntentByDefault(), false, false, global.Intent.PublishIntent != nil, "")
++	add("intent.publish_intent", global.PublishesIntentFor(remote), false, repo.Intent.PublishIntent != nil, global.Intent.PublishIntent != nil, "")
 +	add("pr.publish_intent", cfg.PR.PublishesIntent(), team.PR.PublishIntent != nil, false, false, "")
 +	options["publish_intent"] = Option{Value: false, Source: "PStack Gatekeeper omits task instructions", Scope: "run"}
 +	add("pr.appendix", cfg.PR.AppendixMode(), team.PR.Appendix != "", repo.PR.Appendix != "", global.PR.Appendix != "", "")
@@ -342,8 +336,8 @@ index 0000000..0250f19
 +	add("ci.rebase_behind", cfg.CI.RebaseBehind, team.CI.RebaseBehind != nil, false, global.CI.RebaseBehind != nil, "")
 +	add("ci.carry_review_on_replay", cfg.CI.CarryReviewOnReplay, team.CI.CarryReviewOnReplay != nil, false, global.CI.CarryReviewOnReplay != nil, "")
 +	ev := cfg.Test.Evidence
-+	add("test.evidence.store_in_repo", ev.StoreInRepo, false, false, global.Test.Evidence.StoreInRepo != nil, "origin "+ev.Branch)
-+	add("test.evidence.attach_media", ev.AttachMedia, false, false, global.Test.Evidence.AttachMedia != nil, "origin hosting service attachments")
++	add("test.evidence.store_in_repo", ev.StoreInRepo && !ev.PublishDisabled, false, false, ev.PublishDisabled || global.Test.Evidence.StoreInRepo != nil, "origin "+ev.Branch)
++	add("test.evidence.attach_media", ev.AttachMedia && !ev.PublishDisabled, false, false, ev.PublishDisabled || global.Test.Evidence.AttachMedia != nil, "origin hosting service attachments")
 +	store := options["test.evidence.store_in_repo"]
 +	media := options["test.evidence.attach_media"]
 +	host, _, _ := strings.Cut(key, "/")
@@ -365,14 +359,14 @@ index 0000000..0250f19
 +	return options, remoteErr == nil && host == "github.com"
 +}
 diff --git a/internal/daemon/manager.go b/internal/daemon/manager.go
-index 7aed3ad..1324c51 100644
+index f45ac1f..bbd1df3 100644
 --- a/internal/daemon/manager.go
 +++ b/internal/daemon/manager.go
 @@ -13,0 +14 @@ import (
 +	"slices"
-@@ -296,0 +298,15 @@
+@@ -296,0 +298,15 @@ func validateRecoveredSessionProviders(database *db.DB, runID string, ag agent.A
 +func publicationError(policy config.Policy, cfg *config.Config, execSteps []pipeline.Step, skipped []types.StepName) error {
-+	if cfg.Test.Evidence.StoreInRepo {
++	if ev := cfg.Test.Evidence; ev.StoreInRepo && !ev.PublishDisabled {
 +		return policy.PublicationError()
 +	}
 +	for _, step := range execSteps {
@@ -393,7 +387,7 @@ index 7aed3ad..1324c51 100644
 +		return nil, err
 +	}
 +	trustedRepoCfg := policy.Team
-@@ -326,0 +347,15 @@
+@@ -326,0 +347,15 @@ func (m *RunManager) loadRecoveredConfig(ctx context.Context, run *db.Run, repo
 +	if policy.PublicationError() != nil {
 +		rows, err := m.db.GetStepsByRun(run.ID)
 +		if err != nil {
@@ -409,17 +403,18 @@ index 7aed3ad..1324c51 100644
 +			return nil, err
 +		}
 +	}
-@@ -2032,7 +2067,2 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+@@ -2032,8 +2067,2 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
 -	// The caller-side omit decision is the OR of the explicit per-run request
--	// and the operator's global tighten-only default. It is stamped here, at
--	// creation, and can only reduce publication: the repository's trusted
--	// pr.publish_intent is enforced independently by the PR step.
--	storedOmitIntent := omitIntent || (globalCfg != nil && !globalCfg.Intent.PublishesIntentByDefault())
+-	// and the operator's tighten-only defaults, global or for this repository
+-	// (repository_overrides). It is stamped here, at creation, and can only
+-	// reduce publication: the repository's trusted pr.publish_intent is enforced
+-	// independently by the PR step.
+-	storedOmitIntent := omitIntent || !globalCfg.PublishesIntentFor(repo.UpstreamURL)
 -
 -	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, storedOmitIntent, plan, prText, homes, destination, restrictions, pin, reviewer)
 +	const omitTaskInstructions = true
 +	run, err := m.db.InsertRunWithDestinationAndCallerRestrictions(repo.ID, branch, headSHA, baseSHA, runIntent, launchNonce, validationGeneration, intentDigest, storedPRBaseBranch, omitTaskInstructions, plan, prText, homes, destination, restrictions, pin, reviewer)
-@@ -2200 +2230,7 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
+@@ -2201 +2230,7 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
 -	trustedRepoCfg := loadTrustedRepoConfig(ctx, wtDir, trustedSHA, run.ID)
 +	policy, err := config.ReadPolicy(ctx, wtDir, trustedSHA, headSHA)
 +	if err != nil {
@@ -428,7 +423,7 @@ index 7aed3ad..1324c51 100644
 +		return "", err
 +	}
 +	trustedRepoCfg := policy.Team
-@@ -2352,0 +2389,6 @@
+@@ -2353,0 +2389,6 @@ func (m *RunManager) startRunWithIntentSourceLocked(ctx context.Context, repo *d
 +	if err := publicationError(policy, cfg, execSteps, skipSteps); err != nil {
 +		m.db.UpdateRunError(run.ID, err.Error())
 +		trackStartFailure("gate_requirement")
@@ -436,9 +431,10 @@ index 7aed3ad..1324c51 100644
 +	}
 +
 diff --git a/internal/pipeline/steps/pr_template.go b/internal/pipeline/steps/pr_template.go
+index 2f1cc43..72b97b5 100644
 --- a/internal/pipeline/steps/pr_template.go
 +++ b/internal/pipeline/steps/pr_template.go
-@@ -63,0 +64,4 @@
+@@ -63,0 +64,4 @@ func configuredPRTemplate(sctx *pipeline.StepContext) string {
 +func LoadTrustedPRTemplate(ctx context.Context, dir, sha, name string) (string, error) {
 +	return loadPRTemplate(ctx, dir, sha, name)
 +}

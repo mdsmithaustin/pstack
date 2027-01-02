@@ -4,7 +4,7 @@ Use this developer probe to check whether removing the stock Git remote leaves t
 It compiles the pinned stock source without patches and compiles the current managed engine
 from the same source with the PStack patch. It uses fresh build caches.
 
-Use Python 3.14 or later, Go 1.25.0, Git, curl, Docker with Linux amd64 support, and a local
+Use Python 3.14 or later, Go 1.27.5, Git, curl, Docker with Linux amd64 support, and a local
 copy of the upstream source archive. The probe downloads the patch from PStack Builds
 and checks both inputs against the [Gatekeeper contract](../skills/poteto-mode/scripts/no-mistakes/gatekeeper.json).
 The build may download Go modules from the public Go module proxy. Prepare the
@@ -70,7 +70,7 @@ The GitHub URLs in the log identify fixture data. No request leaves Docker.
   the origin ref and the PR head to the submitted commit. The PR double reads
   the head from the origin and saves the PR separately for each branch.
 
-On Linux amd64 with pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a3fc`,
+On Linux amd64 with the previously pinned stock revision `91d52d7b96068808cfc2f49c872b81957028a3fc`,
 the stock CLI refuses to initialize over another home's remote. Its `rerun` and
 old bare repository can still start runs after the managed gate takes over.
 The old hook can also publish to both local services with simulated review.
