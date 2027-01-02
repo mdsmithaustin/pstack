@@ -13,6 +13,7 @@ DECIDED = ("PASS", "FAIL")
 STATUS_TIMEOUT_S = 60
 DEATH_WINDOW = 4000
 USAGE_LIMIT = re.compile(r"You['\u2019]ve hit your .*limit.*")
+TURN_ENDS = ("result", "turn.completed", "turn.failed")
 
 
 @dataclass(frozen=True)
@@ -57,15 +58,19 @@ def auth_death(login, record):
 
 
 def usage_limit(record):
-    """The usage-limit text that ended a Claude Code or Codex turn, or None. Only an error event on the last stream line
-    counts, at any exit code, so a reply that quotes the message is not read as a limit."""
-    try:
-        last = json.loads(_last_line(record))
-    except ValueError:
-        return None
-    match last:
+    """The usage-limit text that ended a Claude Code or Codex turn, or None. Only the last event that ends a
+    turn counts, at any exit code, and only when its error starts with the message, so a quoted message is not read as a limit."""
+    end = None
+    for line in _read(record["stream"]).split("\n") if record.get("stream") else []:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") in TURN_ENDS:
+            end = event
+    match end:
         case {"type": "result", "is_error": True, "result": str(text)} | {"type": "turn.failed", "error": {"message": str(text)}}:
-            found = USAGE_LIMIT.search(text)
+            found = USAGE_LIMIT.match(text)
             return found.group(0) if found else None
     return None
 

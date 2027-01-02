@@ -1060,6 +1060,11 @@ class UsageLimit(unittest.TestCase):
     def claude(self, text, is_error):
         return {"type": "result", "subtype": "success", "is_error": is_error, "result": text}
 
+    def claude_timer(self, *responses):
+        lifecycle = {"type": "command_lifecycle", "command_uuid": "timer"}
+        return [self.claude("Done.", False), {**lifecycle, "state": "started", "wakeup_source": "loop_wakeup"}, *responses,
+                {**lifecycle, "state": "completed"}]
+
     def codex_failure(self, text):
         return [{"type": "error", "message": text}, {"type": "turn.failed", "error": {"message": text}}]
 
@@ -1099,10 +1104,11 @@ class UsageLimit(unittest.TestCase):
     def test_a_partial_run_a_usage_limit_stopped_is_inconclusive_for_every_promise(self):
         straight = self.CODEX.replace("\u2019", "'")
         for harness, text, events in (("claude-code", self.CLAUDE, [self.claude(self.CLAUDE, True)]),
+                                      ("claude-code", self.CLAUDE, self.claude_timer(self.claude(self.CLAUDE, True))),
                                       ("codex", self.CODEX, self.codex_failure(self.CODEX)),
                                       ("codex", straight, self.codex_failure(straight))):
             for exit_code in (0, 1):
-                with self.subTest(harness=harness, text=text, exit_code=exit_code):
+                with self.subTest(harness=harness, text=text, events=len(events), exit_code=exit_code):
                     graded = self.promises(harness, events, exit_code=exit_code)
                     self.assertEqual({pid: result["verdict"] for pid, result in graded.items()}, dict.fromkeys(self.GRADED, "INCONCLUSIVE"))
                     for result in graded.values():
@@ -1122,9 +1128,13 @@ class UsageLimit(unittest.TestCase):
     def test_a_finished_run_that_mentions_a_usage_limit_stays_graded(self):
         limited, done = [self.claude(self.CLAUDE, True)], [self.claude("Done.", False)]
         failed, completed = self.codex_failure(self.CODEX), self.codex_reply("Done.")
+        other = "API Error: the proxy refused the request after it logged: "
         for name, harness, turns in (("quoted", "claude-code", [[self.claude(self.CLAUDE, False)]]),
+                                     ("quoted by another error", "claude-code", [[self.claude(other + self.CLAUDE, True)]]),
                                      ("recovered in the turn", "claude-code", [limited + done]),
+                                     ("recovered in a timer response", "claude-code", [self.claude_timer(*limited, *done)]),
                                      ("quoted", "codex", [self.codex_reply(self.CODEX)]),
+                                     ("quoted by another error", "codex", [self.codex_failure(other + self.CODEX)]),
                                      ("recovered in the turn", "codex", [failed[:1] + completed])):
             with self.subTest(name, harness=harness):
                 graded = self.promises(harness, *turns, exit_code=0)
