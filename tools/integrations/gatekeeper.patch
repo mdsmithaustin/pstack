@@ -553,7 +553,7 @@ index 21ebc01..f202a29 100644
 +- You are the %s phase inside an already active PStack Gatekeeper run. Inspect, fix, and return only this assigned phase.
 +- Never invoke pstack-gatekeeper init, axi run, rerun, respond, sync, abort, eject, or directly push a gate. Never initialize or control another pipeline.
 diff --git a/internal/git/hook.go b/internal/git/hook.go
-index ec93ead..7507775 100644
+index ec93eadf3160..750777510495 100644
 --- a/internal/git/hook.go
 +++ b/internal/git/hook.go
 @@ -38 +38 @@ case "$NM_BIN" in
