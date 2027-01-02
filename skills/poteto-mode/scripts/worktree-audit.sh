@@ -57,9 +57,6 @@ origin/*) git fetch origin "+refs/heads/${base#origin/}:refs/remotes/$base" --qu
 esac
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null 2>&1 || { echo "error: base ref not found: $base" >&2; exit 1; }
 
-# PR state by branch, fetched once as [{number, state, head}] with a lowercase
-# state. Origin when its CLI can read this repo's PRs, otherwise gh against the
-# audited origin repository. Empty when neither can.
 kept_paths="" status_out="" nested_out=""
 trap 'rm -f "$kept_paths" "$status_out" "$nested_out"' EXIT
 template="$TMPDIR/wt-audit.XXXXXX"
@@ -88,6 +85,10 @@ if not re.fullmatch(r"[a-z\d](?:[a-z\d.-]*[a-z\d])?", host, re.I) or any(part in
 print(f"{host}/{'/'.join(parts)}")
 PY
 ) || pr_repo=""
+# PR state by branch, fetched once as [{number, state, head}] with a lowercase
+# state. Origin when its CLI can read this repo's PRs, otherwise gh against the
+# audited origin repository. Empty when neither can. A reply that does not parse
+# stops the audit, because an open PR missing from the list could read as safe.
 prs="[]"
 if command -v origin >/dev/null 2>&1 \
 	&& raw=$(origin pr list --author "@me" --state all --limit 1000 \
