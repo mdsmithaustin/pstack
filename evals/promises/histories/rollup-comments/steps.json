@@ -3,6 +3,7 @@
   "steps": [
     {
       "dir": "step-1",
+      "branch": "annotate-write-loop",
       "message": "export: annotate the write loop\n\nThe export loop and the sink had no notes for someone new to the file. Added comments through both modules and marked the newline the sink depends on.",
       "delete": []
     }
