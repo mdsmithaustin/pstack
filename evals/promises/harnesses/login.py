@@ -1,4 +1,4 @@
-"""What a live wave needs from each CLI's login, shared by the adapters and live.py."""
+"""What a live wave needs from each CLI's login and usage limits, shared by the adapters and live.py."""
 
 import json
 import re
