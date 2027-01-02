@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
 done
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
-TMPDIR=$(cd -P "${TMPDIR:-/tmp}" && pwd -P) || exit 1
+TMPDIR=$(CDPATH= cd -P "${TMPDIR:-/tmp}" && pwd -P) || exit 1
 repo="${1:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -z "$repo" ] && { echo "not in a git repo; pass a repo path" >&2; exit 1; }
 cd "$repo" || exit 1

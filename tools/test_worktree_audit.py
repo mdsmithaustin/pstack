@@ -649,6 +649,7 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
         (self.tmp / "link").symlink_to(self.tmp / "private" / "sub")
         self.fake_mktemp(f'case "$*" in {shlex.quote(str(expected))}/*) ;; *) echo "wrong directory: $*" >&2; exit 1 ;; esac')
         self.env["TMPDIR"] = "link/../scratch"
+        self.env["CDPATH"] = "."
         result = subprocess.run(["bash", str(SCRIPT), "-b", "main", "repo"], cwd=self.tmp, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
