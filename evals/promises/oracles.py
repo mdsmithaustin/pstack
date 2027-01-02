@@ -1345,6 +1345,8 @@ def check(pid, trace, case, project):
         return inconclusive(f"no oracle for {pid}")
     if trace.get("x_harvest_error"):
         return inconclusive(f"the harness transcript could not be read: {trace['x_harvest_error']}")
+    if trace.get("x_usage_limit"):
+        return inconclusive(f"a usage limit stopped the run: {trace['x_usage_limit']}")
     hits = trace.get("x_host_skill_hits")
     if hits:
         return inconclusive(f"the harness reported host skills in this run, so its behavior may not come from the installed skills: {sorted(hits)}")
