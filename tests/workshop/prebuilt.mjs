@@ -10,16 +10,16 @@ import { chromium } from 'playwright'
 // LW-3 "Stay laser-focused on getting /workshop running without local compilation or upstream Lavish access."
 const releases = {
   'darwin-arm64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz',
-    digest: 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-0800fd82a/pstack-workshop-darwin-arm64.tar.gz',
+    digest: '08b831dcc9fe43e9ec04e4c43215e96b293a41805d95e8d2cab04d021ca9547c',
   },
   'linux-x64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
-    digest: '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-0800fd82a/pstack-workshop-linux-x64.tar.gz',
+    digest: '72dc377577f99ce682fd6ebb022cee449e548e847e544f68903450081a6f7786',
   },
   'linux-arm64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-ad4a35999/pstack-workshop-linux-arm64.tar.gz',
-    digest: '749ddef0f5ae9b11940401b11d8c337661da6c0b0661e2bbeb5baa3ec95c2c65',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-0800fd82a/pstack-workshop-linux-arm64.tar.gz',
+    digest: '2843f7dbe6b7214a3d4b8bc3d06cfaa80fcec238cec2b55904ce93ef13f6368b',
   },
 }
 const release = process.version === 'v26.13.1' && releases[process.platform + '-' + process.arch]
@@ -94,7 +94,7 @@ try {
       const client = page.waitForResponse(new URL('/chrome-client.js', url).href)
       await page.goto(url.href)
       const digest = createHash('sha256').update(await (await client).body()).digest('hex')
-      assert.equal(digest, 'd13928fbd376790d16500d66f1b71847e854d8f1075aba39f6da26802734b62b')
+      assert.equal(digest, '227784d29c3cfce7cfde1ef424e8696338af8ea9c8927f2f9e8442211ffe2d35')
       const frame = page.frameLocator('#artifact')
       const editor = frame.locator('.ProseMirror')
       await editor.waitFor()

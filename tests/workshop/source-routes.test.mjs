@@ -20,11 +20,11 @@ test('only explicit preparation downloads the pinned target and a bad archive ne
     }
   `)
   const releases = {
-    'darwin-arm64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz',
-    'linux-x64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
-    'linux-arm64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-ad4a35999/pstack-workshop-linux-arm64.tar.gz',
+    'darwin-arm64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-0800fd82a/pstack-workshop-darwin-arm64.tar.gz',
+    'linux-x64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-0800fd82a/pstack-workshop-linux-x64.tar.gz',
+    'linux-arm64': 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-0800fd82a/pstack-workshop-linux-arm64.tar.gz',
   }
-  const sourceUrl = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-3c3cbe215/pstack-builds-3c3cbe215.tar.gz'
+  const sourceUrl = 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-0800fd82a/pstack-builds-0800fd82a.tar.gz'
   for (const target of [...Object.keys(releases), 'darwin-x64', 'linux-riscv64'])
     for (const version of ['v26.13.1', 'v24.21.0']) {
       const [platform, arch] = target.split('-')

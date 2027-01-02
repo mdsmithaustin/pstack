@@ -11,22 +11,22 @@ process.umask(0o077)
 
 const releases = {
   'darwin-arm64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-3c3cbe215/pstack-workshop-darwin-arm64.tar.gz',
-    digest: 'b6b8ad062520bb38eea93ea238a68ca8bea0b1c28c858f101a153a5d71717180',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-macos-arm64-0800fd82a/pstack-workshop-darwin-arm64.tar.gz',
+    digest: '08b831dcc9fe43e9ec04e4c43215e96b293a41805d95e8d2cab04d021ca9547c',
   },
   'linux-x64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-3c3cbe215/pstack-workshop-linux-x64.tar.gz',
-    digest: '92e323def135d36e77cabe17061fb63a6932de265a0a73be0a11475a79c9ac47',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-x64-0800fd82a/pstack-workshop-linux-x64.tar.gz',
+    digest: '72dc377577f99ce682fd6ebb022cee449e548e847e544f68903450081a6f7786',
   },
   'linux-arm64': {
-    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-ad4a35999/pstack-workshop-linux-arm64.tar.gz',
-    digest: '749ddef0f5ae9b11940401b11d8c337661da6c0b0661e2bbeb5baa3ec95c2c65',
+    url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-linux-arm64-0800fd82a/pstack-workshop-linux-arm64.tar.gz',
+    digest: '2843f7dbe6b7214a3d4b8bc3d06cfaa80fcec238cec2b55904ce93ef13f6368b',
   },
 }
 const source = {
-  url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-3c3cbe215/pstack-builds-3c3cbe215.tar.gz',
-  revision: '3c3cbe2150e0b247cc015bebbf9b8db6b5479dd6',
-  digest: '41228b2a5571403af8c9ac412ea1c0b612fd4218007357de0fa54fef881b3b75',
+  url: 'https://github.com/mdsmithaustin/pstack-builds/releases/download/workshop-source-0800fd82a/pstack-builds-0800fd82a.tar.gz',
+  revision: '0800fd82a0ece008999492b797b44f620c9c75e3',
+  digest: '240f6941489e3069fe96164d079259f6c1e0d4a148b61aee63057ad54c3fb64e',
 }
 const methodPath = path.join(import.meta.dirname, '../references/grilling.md')
 
