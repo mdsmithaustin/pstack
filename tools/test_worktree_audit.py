@@ -643,7 +643,12 @@ class WorktreeAuditRepositoryTest(WorktreeAuditBaseTest):
     def test_relative_tmpdir_resolves_against_the_callers_directory(self):
         worktree = self.fixture("https://github.com/fork/project.git")
         (self.tmp / "scratch").mkdir()
-        self.env["TMPDIR"] = "./scratch"
+        expected = self.tmp / "private" / "scratch"
+        expected.mkdir(parents=True)
+        (self.tmp / "private" / "sub").mkdir()
+        (self.tmp / "link").symlink_to(self.tmp / "private" / "sub")
+        self.fake_mktemp(f'case "$*" in {shlex.quote(str(expected))}/*) ;; *) echo "wrong directory: $*" >&2; exit 1 ;; esac')
+        self.env["TMPDIR"] = "link/../scratch"
         result = subprocess.run(["bash", str(SCRIPT), "-b", "main", "repo"], cwd=self.tmp, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

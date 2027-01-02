@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
 done
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 1
-TMPDIR=$(cd "${TMPDIR:-/tmp}" && pwd) || exit 1
+TMPDIR=$(cd -P "${TMPDIR:-/tmp}" && pwd -P) || exit 1
 repo="${1:-$(git rev-parse --show-toplevel 2>/dev/null)}"
 [ -z "$repo" ] && { echo "not in a git repo; pass a repo path" >&2; exit 1; }
 cd "$repo" || exit 1
@@ -92,11 +92,11 @@ prs="[]"
 if command -v origin >/dev/null 2>&1 \
 	&& raw=$(origin pr list --author "@me" --state all --limit 1000 \
 		--json number,status,headRef 2>/dev/null); then
-	prs=$(printf '%s' "$raw" | jq -e '[.[] | {number, state: .status, head: .headRef}]')
+	prs=$(printf '%s' "$raw" | jq '[.[] | {number, state: .status, head: .headRef}]')
 elif [ -n "$pr_repo" ] && raw=$(gh pr list --repo "$pr_repo" --author "@me" --state all --limit 1000 \
 	--json number,state,headRefName 2>/dev/null); then
-	prs=$(printf '%s' "$raw" | jq -e '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]')
-fi || { echo "error: could not parse the pull request list" >&2; exit 1; }
+	prs=$(printf '%s' "$raw" | jq '[.[] | {number, state: (.state | ascii_downcase), head: .headRefName}]')
+fi && [ -n "$prs" ] || { echo "error: could not parse the pull request list" >&2; exit 1; }
 
 # Transcript stores, per CLI. Claude Code slugs the workspace path by turning
 # every character that isn't a letter or digit into "-"; Codex keeps a flat
