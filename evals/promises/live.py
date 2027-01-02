@@ -21,7 +21,7 @@ from pathlib import Path
 
 from case_inputs import run_inputs
 from grade_boundary import create_file, grade, GradeRefused, read_file, run_record, write_file, _before_turns, _json, _lookup, _Root, _seal, _snapshot, _write_record
-from harnesses.login import LoginRequired, auth_death, death_record, error_verdict
+from harnesses.login import LoginRequired, auth_death, death_record, error_verdict, usage_limit
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -453,6 +453,8 @@ def run_case(harness, case_id, skills_at, out, index, hermes_retain_out=None, mo
                 project.close()
         if run.turns or not died:
             trace = {**module.harvest(run), "x_implicit_off": run.implicit_off}
+            if harness in ("codex", "claude-code"):
+                trace["x_usage_limit"] = next(filter(None, map(usage_limit, run.turns)), None)
             _seal(authorization, meta(run), trace, error=error)
             if codex_root is not None and not died:
                 discard_codex_downloads(codex_root)

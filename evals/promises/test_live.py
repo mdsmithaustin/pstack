@@ -1052,6 +1052,95 @@ class AuthDeath(unittest.TestCase):
         module.turn.assert_not_called()
 
 
+class UsageLimit(unittest.TestCase):
+    CLAUDE = "You've hit your weekly limit \u00b7 resets Jan 5, 7:29am (UTC)"
+    CODEX = "You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Jan 5th, 2027 7:28 AM."
+    GRADED = {"architect-runs-arena-for-sketches": "FAIL", "architect-sketches-before-implementation": "PASS"}
+
+    def claude(self, text, is_error):
+        return {"type": "result", "subtype": "success", "is_error": is_error, "result": text}
+
+    def claude_timer(self, *responses):
+        lifecycle = {"type": "command_lifecycle", "command_uuid": "timer"}
+        return [self.claude("Done.", False), {**lifecycle, "state": "started", "wakeup_source": "loop_wakeup"}, *responses,
+                {**lifecycle, "state": "completed"}]
+
+    def codex_failure(self, text):
+        return [{"type": "error", "message": text}, {"type": "turn.failed", "error": {"message": text}}]
+
+    def codex_reply(self, text):
+        return [{"type": "item.completed", "item": {"type": "agent_message", "text": text}}, {"type": "turn.completed", "usage": {}}]
+
+    def promises(self, harness, *turns, exit_code):
+        """Grade a stored partial trace after a fake CLI prints each turn's events. Native sealing and grading need the
+        reviewed Mac, so this calls the oracles directly."""
+        import oracles
+        module = live.adapter(harness)
+        case = {**live.load_case("architect-run"), "turns": ["go"] * len(turns)}
+        partial = json.loads((FIXTURES / "claude-code-after-ipc-trace.json").read_text())
+        sealed = []
+
+        def turn(run, text, index):
+            stream, stderr = run.root / f"stream-{index}", run.root / f"stderr-{index}"
+            printed = "\n".join(json.dumps(event) for event in turns[index])
+            record = live.execute([sys.executable, "-c", f"import sys; print({printed!r}); sys.exit({exit_code})"],
+                                  run.root, {}, 30, stream, stderr)
+            return {**record, "index": index, "stream": str(stream), "stderr": str(stderr)}
+
+        def harvest(run):
+            return {**partial, "harness": harness, "exit_code": exit_code, "x_turns": run.turns}
+
+        def grade(authorization):
+            return {"promises": {pid: oracles.check(pid, sealed[0], case, None) for pid in case["promises"]}}
+
+        with tempfile.TemporaryDirectory(prefix="pstack-usage-limit-") as tmp, redirect_stdout(io.StringIO()), \
+                mock.patch.multiple(module, prepare=mock.DEFAULT, turn=turn, harvest=harvest), \
+                mock.patch.multiple(live, load_case=lambda _: case, grade=grade, _write_record=mock.DEFAULT,
+                                    _before_turns=mock.Mock(return_value=mock.Mock(_id="id")), discard_codex_downloads=mock.DEFAULT,
+                                    _seal=lambda authorization, record, trace, error: sealed.append(trace)):
+            live.run_case(harness, case["id"], "HEAD", Path(tmp).resolve(), 0)
+            return grade(None)["promises"]
+
+    def test_a_partial_run_a_usage_limit_stopped_is_inconclusive_for_every_promise(self):
+        straight = self.CODEX.replace("\u2019", "'")
+        for harness, text, events in (("claude-code", self.CLAUDE, [self.claude(self.CLAUDE, True)]),
+                                      ("claude-code", self.CLAUDE, self.claude_timer(self.claude(self.CLAUDE, True))),
+                                      ("codex", self.CODEX, self.codex_failure(self.CODEX)),
+                                      ("codex", straight, self.codex_failure(straight))):
+            for exit_code in (0, 1):
+                with self.subTest(harness=harness, text=text, events=len(events), exit_code=exit_code):
+                    graded = self.promises(harness, events, exit_code=exit_code)
+                    self.assertEqual({pid: result["verdict"] for pid, result in graded.items()}, dict.fromkeys(self.GRADED, "INCONCLUSIVE"))
+                    for result in graded.values():
+                        self.assertIn(text, result["failures"][0])
+
+    def test_a_usage_limit_in_an_earlier_turn_is_inconclusive_whatever_follows(self):
+        for harness, limited, text, later in (
+                ("claude-code", [self.claude(self.CLAUDE, True)], self.CLAUDE, [self.claude("Done.", False)]),
+                ("codex", self.codex_failure(self.CODEX), self.CODEX, self.codex_reply("Done.")),
+                ("codex", self.codex_failure(self.CODEX), self.CODEX, self.codex_failure("stream disconnected"))):
+            with self.subTest(harness=harness, later=later):
+                graded = self.promises(harness, limited, later, exit_code=0)
+                self.assertEqual({pid: result["verdict"] for pid, result in graded.items()}, dict.fromkeys(self.GRADED, "INCONCLUSIVE"))
+                for result in graded.values():
+                    self.assertIn(text, result["failures"][0])
+
+    def test_a_finished_run_that_mentions_a_usage_limit_stays_graded(self):
+        limited, done = [self.claude(self.CLAUDE, True)], [self.claude("Done.", False)]
+        failed, completed = self.codex_failure(self.CODEX), self.codex_reply("Done.")
+        other = "API Error: the proxy refused the request after it logged: "
+        for name, harness, turns in (("quoted", "claude-code", [[self.claude(self.CLAUDE, False)]]),
+                                     ("quoted by another error", "claude-code", [[self.claude(other + self.CLAUDE, True)]]),
+                                     ("recovered in the turn", "claude-code", [limited + done]),
+                                     ("recovered in a timer response", "claude-code", [self.claude_timer(*limited, *done)]),
+                                     ("quoted", "codex", [self.codex_reply(self.CODEX)]),
+                                     ("quoted by another error", "codex", [self.codex_failure(other + self.CODEX)]),
+                                     ("recovered in the turn", "codex", [failed[:1] + completed])):
+            with self.subTest(name, harness=harness):
+                graded = self.promises(harness, *turns, exit_code=0)
+                self.assertEqual({pid: result["verdict"] for pid, result in graded.items()}, self.GRADED)
+
+
 @unittest.skipUnless((platform.system(), platform.release(), platform.machine()) == ("Darwin", "25.6.0", "arm64"),
                      "native parent grading requires the reviewed Darwin 25.6.0 arm64 runtime")
 class ErrorRun(unittest.TestCase):

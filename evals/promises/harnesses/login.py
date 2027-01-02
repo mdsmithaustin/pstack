@@ -1,5 +1,6 @@
-"""What a live wave needs from each CLI's login, shared by the adapters and live.py."""
+"""What a live wave needs from each CLI's login and usage limits, shared by the adapters and live.py."""
 
+import json
 import re
 import subprocess
 from dataclasses import dataclass
@@ -11,6 +12,8 @@ ERROR = "ERROR"
 DECIDED = ("PASS", "FAIL")
 STATUS_TIMEOUT_S = 60
 DEATH_WINDOW = 4000
+USAGE_LIMIT = re.compile(r"You['\u2019]ve hit your .*limit.*")
+TURN_ENDS = ("result", "turn.completed", "turn.failed")
 
 
 @dataclass(frozen=True)
@@ -49,11 +52,32 @@ def auth_death(login, record):
     tail = []
     if record.get("stderr"):
         tail.append(_read(record["stderr"])[-DEATH_WINDOW:])
-    if record.get("stream"):
-        lines = [line for line in _read(record["stream"]).splitlines() if line.strip()]
-        tail.append(lines[-1][-DEATH_WINDOW:] if lines else "")
+    tail.append(_last_line(record)[-DEATH_WINDOW:])
     found = login.death.search("\n".join(tail))
     return found.group(0) if found else None
+
+
+def usage_limit(record):
+    """The usage-limit text that ended a Claude Code or Codex turn, or None. Only the last event that ends a
+    turn counts, at any exit code, and only when its error starts with the message, so a quoted message is not read as a limit."""
+    end = None
+    for line in _read(record["stream"]).split("\n") if record.get("stream") else []:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") in TURN_ENDS:
+            end = event
+    match end:
+        case {"type": "result", "is_error": True, "result": str(text)} | {"type": "turn.failed", "error": {"message": str(text)}}:
+            found = USAGE_LIMIT.match(text)
+            return found.group(0) if found else None
+    return None
+
+
+def _last_line(record):
+    lines = _read(record["stream"]).splitlines() if record.get("stream") else []
+    return next((line for line in reversed(lines) if line.strip()), "")
 
 
 def _read(path):
